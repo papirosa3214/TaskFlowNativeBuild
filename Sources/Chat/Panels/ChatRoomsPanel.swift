@@ -114,7 +114,7 @@ struct ChatRoomsPanel: View {
 
     private func label(for role: ChatRoomsSnapshot.RoleRoom, in snapshot: ChatRoomsSnapshot) -> String {
         var parts = [role.name]
-        if role.working { parts.append("работает") }
+        if role.working { parts.append("в работе") }
         let peers = role.liveDMs.compactMap { snapshot.role($0.peerID)?.name }
         if !peers.isEmpty { parts.append("на связи с: " + peers.joined(separator: ", ")) }
         return parts.joined(separator: ", ")
