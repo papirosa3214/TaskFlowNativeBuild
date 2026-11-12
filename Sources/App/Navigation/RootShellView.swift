@@ -114,9 +114,11 @@ struct RootShellView: View {
                          isCreateMenuOpen: isCreateMenuOpen,
                          // Панель — только на главных экранах: внутри раздела «Чат»
                          // (роль, групповые чаты) её нет (владелец 08.11.2026).
+                         // На экране самой переписки её нет вовсе — иначе она
+                         // налезает на поле ввода (владелец 12.11.2026).
                          isTabBarVisible: quickAddDraft == nil
                              && (paths[selectedTab]?.isEmpty ?? true)
-                             && !(selectedTab == .chat && ChatSectionState.shared.isNested),
+                             && !ChatSectionState.shared.hidesTabBar,
                          showsCreateButton: isQuickCreateEnabled,
                          onSelect: handleTabSelection,
                          onCreateTap: { openQuickAddTask() }) { index in
@@ -517,7 +519,10 @@ struct RootShellView: View {
             }
             .navigationDestination(for: AppRoute.self) { routeDestination($0, reservesTabBarSpace: false) }
         }
-        .toolbar(isPillTabBarEnabled && (quickAddDraft != nil || !(paths[tab]?.isEmpty ?? true)) ? .hidden : .automatic, for: .tabBar)
+        // Экран с панелью ввода (комната чата, сессия владельца, чат задачи)
+        // живёт поверх любого состояния раздела: системную панель под ним
+        // тоже убираем, иначе её стекло остаётся над полем ввода.
+        .toolbar(isPillTabBarEnabled && (quickAddDraft != nil || !(paths[tab]?.isEmpty ?? true) || ChatSectionState.shared.hidesTabBar) ? .hidden : .automatic, for: .tabBar)
     }
 
     private func pathBinding(for tab: Tab) -> Binding<NavigationPath> {

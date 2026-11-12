@@ -140,6 +140,11 @@ struct OwnerSessionScreen: View {
             model.disconnect()
             ChatSectionState.shared.setNested(false)
         }
+        // Панель вкладок под сессией не нужна — поле ввода иначе упирается
+        // в неё (владелец 12.11.2026).
+        .toolbar(.hidden, for: .tabBar)
+        .onAppear { ChatSectionState.shared.setChatScreenOpen(true) }
+        .onDisappear { ChatSectionState.shared.setChatScreenOpen(false) }
     }
 
     private static let liveID = "owner-session-live"

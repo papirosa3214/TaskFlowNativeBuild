@@ -304,6 +304,12 @@ struct RoleChatRoomScreen: View {
         #if DEBUG
         .task { await runShakePreview() }
         #endif
+        // Панель вкладок под этим экраном не нужна и перекрывала бы низ
+        // панели ввода (владелец 12.11.2026). Оболочка узнаёт об открытом
+        // экране сама — вкладки не рисуются.
+        .toolbar(.hidden, for: .tabBar)
+        .onAppear { ChatSectionState.shared.setChatScreenOpen(true) }
+        .onDisappear { ChatSectionState.shared.setChatScreenOpen(false) }
     }
 
     #if DEBUG

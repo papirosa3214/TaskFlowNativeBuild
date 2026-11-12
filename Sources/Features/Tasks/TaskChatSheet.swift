@@ -36,5 +36,10 @@ struct TaskChatSheet: View {
             .presentationDetents([.large])
             .presentationContentInteraction(.scrolls)
             .presentationDragIndicator(.hidden)
+            // Шторка живёт над тем же приложением: панель вкладок под чужой
+            // панелью ввода не нужна (владелец 12.11.2026).
+            .toolbar(.hidden, for: .tabBar)
+            .onAppear { ChatSectionState.shared.setChatScreenOpen(true) }
+            .onDisappear { ChatSectionState.shared.setChatScreenOpen(false) }
     }
 }
