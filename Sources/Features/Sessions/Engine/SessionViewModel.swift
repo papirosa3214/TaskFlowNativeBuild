@@ -67,6 +67,17 @@ final class SessionViewModel {
     /// этому курсору, а не по источнику события (ревью владельца 14.11.2026).
     private var liveTurnPoint: SessionEventPoint?
 
+    /// Есть ли на экране живой ход. Отдельный признак, а не `liveTurn.isEmpty`:
+    /// история и панель ввода не должны зависеть от живого текста, который
+    /// меняется несколько раз в секунду (владелец 15.11.2026: «всё остальное на
+    /// экране уже исторически встало и не должно обновляться — обновляется
+    /// только живой блок»). Меняется дважды за ход: начался и закончился.
+    private(set) var liveTurnPresent = false
+    /// Работающие роли-субагенты — для пилюли над полем ввода.
+    private(set) var liveTurnRunning: [ChatComposerStatus.Running] = []
+    /// Начало хода (секунды) — для словечка в пилюле; не ноль только в ходе.
+    private(set) var liveTurnSeed = 0
+
     private var sessionGeneration: UInt64 = 0
     /// Очередь установки снимка: ответы не по порядку и события, пришедшие
     /// за время запроса, не должны ни затирать новый снимок, ни пропадать
@@ -112,7 +123,7 @@ final class SessionViewModel {
         var history = feedRows
         // Пока на экране напечатанный ход, его же записи из снимка не
         // показываем: хвост после последнего сообщения владельца.
-        if !liveTurn.isEmpty,
+        if liveTurnPresent,
            let lastUser = history.lastIndex(where: { if case .user = $0 { return true } else { return false } }) {
             history = Array(history[...lastUser])
         }
@@ -315,7 +326,7 @@ final class SessionViewModel {
         state.messages.enumerated().compactMap { index, message in
             let id = message.id ?? "live-\(index)-\(message.role)"
             if message.role == "user" { return .user(id: id, text: message.text) }
-            if message.role == "assistant", liveTurn.isEmpty, !message.text.isEmpty {
+            if message.role == "assistant", !liveTurnPresent, !message.text.isEmpty {
                 // Разметка — та же, что в истории: текст и блоки из события
                 // сервера (`message_end`). Без неё экран показал бы «Не удалось
                 // получить подготовленное содержимое» вместо самого ответа.
@@ -462,11 +473,12 @@ final class SessionViewModel {
         // оставался живым ходом под новым сообщением и пропадал, когда
         // начинался новый ответ (владелец 13.11.2026: «ответ исчез»). Сбрасываем
         // живой ход, только если в снимке уже есть его ответ — ничего не теряем.
-        if !isStreaming, !liveTurn.isEmpty {
+        if !isStreaming, liveTurnPresent {
             await refresh()
             let tail = feedRows.reversed().prefix { if case .user = $0 { return false } else { return true } }
             if tail.contains(where: { if case .reply = $0 { return true } else { return false } }) {
                 liveTurn.reset()
+                noteLiveTurn()
             }
         }
         pendingOutgoing = text
@@ -572,6 +584,7 @@ final class SessionViewModel {
             }
             updateLiveTurnStopState(event)
             liveTurn.apply(type: event.type, payload: event.payload, sessionID: event.sessionId)
+            noteLiveTurn()
             noteLiveTurnApplied(event)
         }
         SessionReducer.apply(event, to: &state)
@@ -698,13 +711,16 @@ final class SessionViewModel {
                         liveTurnHasGaps = true
                     } else {
                         liveTurn.reset()
+                        noteLiveTurn()
                         liveTurn.bind(sessionID: sessionID)
+                        noteLiveTurn()
                         liveTurnHasGaps = false
                         liveTurnPoint = nil
                     }
                     for event in liveReplay {
                         updateLiveTurnStopState(event)
                         liveTurn.apply(type: event.type, payload: event.payload, sessionID: sessionID)
+                        noteLiveTurn()
                         noteLiveTurnApplied(event)
                     }
                     // live не имеет своей точки. Используем только при отсутствии
@@ -715,6 +731,7 @@ final class SessionViewModel {
                            ["agent_start", "agent_settled", "message_start", "message_end"].contains($0.type)
                        }) {
                         liveTurn.installBridge(snapshot.live, sessionID: sessionID)
+                        noteLiveTurn()
                     }
                     if keepsLiveTurn, liveReplay.count < replay.count {
                         // Честно: часть окна новее точки снимка в ход не пошла —
@@ -751,6 +768,7 @@ final class SessionViewModel {
                     for event in liveFresh {
                         updateLiveTurnStopState(event)
                         liveTurn.apply(type: event.type, payload: event.payload, sessionID: sessionID)
+                        noteLiveTurn()
                         noteLiveTurnApplied(event)
                     }
                     SessionReducer.apply(payload, to: &state)
@@ -766,6 +784,18 @@ final class SessionViewModel {
         } catch {
             errorMessage = error.localizedDescription
         }
+    }
+
+    /// Обновляет признаки хода для остального экрана. Вызывается после каждой
+    /// правки живого хода, но пишет только при настоящей смене значения: иначе
+    /// @Observable пересобирал бы экран на каждом слове ответа.
+    private func noteLiveTurn() {
+        let present = !liveTurn.isEmpty
+        if liveTurnPresent != present { liveTurnPresent = present }
+        let running = SessionRoleCall.running(in: liveTurn.items)
+        if liveTurnRunning.count != running.count { liveTurnRunning = running }
+        let seed = liveTurn.startedAt.map { Int($0.timeIntervalSince1970) } ?? 0
+        if liveTurnSeed != seed { liveTurnSeed = seed }
     }
 
     private func refreshSnapshot() async {
@@ -844,17 +874,20 @@ final class SessionViewModel {
             liveTurnPoint = nil
         }
         liveTurn.bind(sessionID: snapshot.id)
+        noteLiveTurn()
         // Ход закончен — его шаги уже в записях снимка. Напечатанный ход
         // остаётся на экране как есть, без подмены записями снимка (владелец
         // 13.11.2026: «если он уже напечатался — итоговый ответ не нужен»);
         // сбрасывается на следующем `agent_start`. Если в ходе дыра — берём снимок.
         if !snapshot.isStreaming, liveTurnHasGaps {
             liveTurn.reset()
+            noteLiveTurn()
             liveTurnHasGaps = false
             liveTurnPoint = nil
         }
         if snapshot.isStreaming {
             liveTurn.installBridge(snapshot.live, sessionID: snapshot.id)
+            noteLiveTurn()
         }
         promptMode = snapshot.isStreaming ? .followUp : .prompt
     }

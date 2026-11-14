@@ -104,14 +104,11 @@ struct OwnerSessionScreen: View {
                                             onSelectText: { selectingText = SelectableMessageText(text: $0) })
                             .id(row.id)
                     }
-                    if !model.liveTurn.isEmpty {
-                        // Идущий ход — тем же пузырём, что ход роли в комнате:
-                        // текст проявляется по словам, шаги встают по мере вызова.
-                        SessionLiveTurnBubble(turn: liveRoleTurn, showsName: false,
-                                           scope: model.liveTurn.scope,
-                                           isComplete: !model.isStreaming, isStopped: model.isLiveTurnStopped, pacesText: true,
-                                           expansionRow: Self.liveTurnID, expansion: feedExpansion)
-                            .id(Self.liveTurnID)
+                    // Живой ход — отдельной вьюхой: только она читает растущий
+                    // текст, поэтому история и панель ввода не пересобираются от
+                    // каждого слова (владелец 15.11.2026).
+                    SessionLiveTurnSlot(model: model, expansion: feedExpansion) {
+                        if followsBottom, !userScrolling { scrollToEnd(proxy, animated: false) }
                     }
                     // Кубик хода из ленты убран (владелец 13.11.2026: «убери кубик…
                     // там было 4 иконки, двигающиеся» — нужен был не кубик).
@@ -179,7 +176,6 @@ struct OwnerSessionScreen: View {
             }
             // Ход растёт — лента идёт за низом, только если владелец у низа
             // (как лента комнаты: уехал читать выше — не дёргаем).
-            .onChange(of: model.liveTurn) { _, _ in if followsBottom, !userScrolling { scrollToEnd(proxy, animated: false) } }
             .onChange(of: scrollDownTick) { _, _ in
                 followsBottom = true
                 withAnimation(TFMotion.standard) { feedPosition.scrollTo(edge: .bottom) }
@@ -198,7 +194,7 @@ struct OwnerSessionScreen: View {
             VStack(spacing: 0) {
                 ChatComposerPill(
                     // Работающие роли-субагенты — в пилюле, как в чатах ролей.
-                    plans: todoPlans, members: [], status: ChatComposerStatus(running: SessionRoleCall.running(in: model.liveTurn.items)),
+                    plans: todoPlans, members: [], status: ChatComposerStatus(running: model.liveTurnRunning),
                     onDeletePlan: nil, onOpenChat: { _ in },
                     onSendNow: { _ in }, onRemove: { _ in },
                     planHeader: todoHeader,
@@ -208,7 +204,7 @@ struct OwnerSessionScreen: View {
                     isWorking: model.isStreaming,
                     workStartedAt: workStartedAt,
                     // Словечко кубика вместо «Работает» (владелец 13.11.2026).
-                    workingWordSeed: model.liveTurn.startedAt.map { Int($0.timeIntervalSince1970) } ?? 0
+                    workingWordSeed: model.liveTurnSeed
                 )
                 composer.padding(.bottom, TFSpacing.sm)
             }
@@ -331,15 +327,9 @@ struct OwnerSessionScreen: View {
     }
 
     private static let liveID = "owner-session-live"
-    private static let liveTurnID = "owner-session-live-turn"
     private static let bottomID = "owner-session-bottom"
 
     /// Идущий ход сессии в форме хода роли для `SessionLiveTurnBubble`.
-    private var liveRoleTurn: RoleChatLiveTurn {
-        RoleChatLiveTurn(chatID: model.activeSessionID ?? "session", userID: "u-secretary", name: "Помощник",
-                         startedAt: model.liveTurn.startedAt.map { $0.ISO8601Format() },
-                         items: model.liveTurn.items, thinking: nil)
-    }
 
     private func dismissKeyboard() {
         composerFocused = false
@@ -636,5 +626,35 @@ private struct SessionQuickReplyRow: View {
             }
         }
         .padding(.vertical, TFSpacing.xs)
+    }
+}
+
+/// Живой ход сессии. Единственное место, которое читает растущий текст:
+/// остальной экран подписан на признаки хода (`liveTurnPresent`,
+/// `liveTurnRunning`, `liveTurnSeed`), а не на сам ход (владелец
+/// 15.11.2026: «живой текст должен быть отдельно, остальное не обновляется»).
+private struct SessionLiveTurnSlot: View {
+    let model: SessionViewModel
+    let expansion: RoleFeedExpansion
+    /// Ход вырос — лента идёт за низом, если владелец у низа.
+    let onGrow: () -> Void
+
+    var body: some View {
+        if !model.liveTurn.isEmpty {
+            let turn = model.liveTurn
+            SessionLiveTurnBubble(turn: RoleChatLiveTurn(chatID: model.activeSessionID ?? "session",
+                                                         userID: "u-secretary", name: "Помощник",
+                                                         startedAt: turn.startedAt.map { $0.ISO8601Format() },
+                                                         items: turn.items, thinking: nil),
+                                  showsName: false,
+                                  scope: turn.scope,
+                                  isComplete: !model.isStreaming,
+                                  isStopped: model.isLiveTurnStopped,
+                                  pacesText: true,
+                                  expansionRow: "owner-session-live-turn",
+                                  expansion: expansion)
+                .id("owner-session-live-turn")
+                .onChange(of: turn) { _, _ in onGrow() }
+        }
     }
 }
