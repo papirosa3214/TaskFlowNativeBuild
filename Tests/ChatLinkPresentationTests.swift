@@ -74,6 +74,15 @@ final class ChatLinkPresentationTests: XCTestCase {
         XCTAssertEqual(link?.kind, .file(path: "Sources/App/App.swift", line: 12))
     }
 
+    /// Длинный путь с диапазоном и необычным расширением всё равно файл:
+    /// серый общий значок вместо красной ссылки (владелец 15.11.2026).
+    @objc func testLongPathWithRangeFallsBackToDefaultFile() {
+        let link = present("some/deep/very/long/path/File.qwerty:12-19")
+        XCTAssertEqual(link?.icon, .asset("file-default"))
+        XCTAssertEqual(link?.tint, .file)
+        XCTAssertEqual(link?.label, "File.qwerty:12")
+    }
+
     @objc func testFileURLIsAFile() {
         let link = present("file:///Users/max/Проекты/TaskFlow/README.md")
         XCTAssertEqual(link?.label, "README.md")

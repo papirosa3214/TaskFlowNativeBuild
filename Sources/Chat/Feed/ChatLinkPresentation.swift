@@ -161,6 +161,10 @@ enum ChatLinkPresentation {
             break
         }
         if let file = filePresentation(href: trimmed) { return file }
+        // Похоже на путь, но точный разбор не сработал (диапазон строк,
+        // странное имя): всё равно показываем файликом, серым, а не красной
+        // ссылкой (владелец 15.11.2026: «убери красный, поставь файлик»).
+        if let loose = looseFilePresentation(href: trimmed, text: text) { return loose }
         guard let url = URL(string: trimmed), let scheme = url.scheme?.lowercased() else { return nil }
         if scheme == "taskflow" || scheme == "thread" {
             let label = hasOwnLabel(text, for: trimmed) ? text : "Открыть в TaskFlow"
@@ -228,14 +232,53 @@ enum ChatLinkPresentation {
                             icon: .asset("file-" + icon), tint: tint(forIcon: icon))
     }
 
+    /// Похоже на путь, но точный разбор не сработал: файл с общим значком
+    /// `file-default` и серым цветом (`.file`). Так длинные пути, которые
+    /// переносятся по строке или содержат диапазон, больше не горят ссылочным
+    /// цветом (владелец 15.11.2026: «серого вообще нету… просто файлик»).
+    static func looseFilePresentation(href: String, text: String = "") -> Presentation? {
+        let trimmed = href.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed.count <= 400, !trimmed.contains(" "),
+              !trimmed.contains("://") else { return nil }
+        // Одиночный слэш или пунктуация — не путь (тест testBareSlashIsNotAPath).
+        guard trimmed.contains(where: { $0.isLetter || $0.isNumber }) else { return nil }
+        let hasSlash = trimmed.contains("/")
+        let tail = trimmed.split(separator: ":").first.map(String.init) ?? trimmed
+        let ext = (tail as NSString).pathExtension.lowercased()
+        let extOk = (1...8).contains(ext.count) && ext.allSatisfy { $0.isLetter || $0.isNumber }
+        guard hasSlash || extOk else { return nil }
+        let name = (tail as NSString).lastPathComponent
+        let line = splitLine(trimmed).line
+        let label = hasOwnLabel(text, for: trimmed) ? text : (line.map { name + ":" + String($0) } ?? name)
+        return Presentation(kind: .file(path: tail, line: line), label: label,
+                            icon: .asset("file-default"), tint: .file)
+    }
+
     /// Отделить `:строка` (или `:строка:колонка`) от пути.
+    ///
+    /// Диапазон (`Файл.swift:176-177`) — тоже номер строки: подпись берёт
+    /// первое число (владелец 14.11.2026: «давай уж диапазоны тоже выставим»).
     static func splitLine(_ raw: String) -> (path: String, line: Int?) {
         let parts = raw.split(separator: ":", omittingEmptySubsequences: false)
-        guard parts.count >= 2, let number = Int(parts[parts.count - 1]) else { return (raw, nil) }
-        if parts.count >= 3, Int(parts[parts.count - 2]) != nil {
-            return (parts.dropLast(2).joined(separator: ":"), Int(parts[parts.count - 2]))
+        guard parts.count >= 2 else { return (raw, nil) }
+        if let number = Int(parts[parts.count - 1]) {
+            if parts.count >= 3, Int(parts[parts.count - 2]) != nil {
+                return (parts.dropLast(2).joined(separator: ":"), Int(parts[parts.count - 2]))
+            }
+            return (parts.dropLast().joined(separator: ":"), number)
         }
-        return (parts.dropLast().joined(separator: ":"), number)
+        if let first = lineRangeStart(parts[parts.count - 1]) {
+            return (parts.dropLast().joined(separator: ":"), first)
+        }
+        return (raw, nil)
+    }
+
+    /// Первое число диапазона `176-177`; nil — это не диапазон строк.
+    static func lineRangeStart(_ piece: Substring) -> Int? {
+        let halves = piece.split(separator: "-", omittingEmptySubsequences: false)
+        guard halves.count == 2, let start = Int(halves[0]), let end = Int(halves[1]),
+              start > 0, end >= start else { return nil }
+        return start
     }
 
     /// Похоже ли на путь к файлу, а не на слово. Без каталога файлом считается
