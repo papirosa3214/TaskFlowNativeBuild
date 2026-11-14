@@ -229,13 +229,32 @@ enum ChatLinkPresentation {
     }
 
     /// Отделить `:строка` (или `:строка:колонка`) от пути.
+    ///
+    /// Диапазон (`Файл.swift:176-177`) — тоже номер строки: подпись берёт
+    /// первое число (владелец 14.11.2026: «давай уж диапазоны тоже выставим»).
+    /// Раньше `Int("176-177")` не разбирался, путь уходил в обычную ссылку —
+    /// без иконки языка и цветом ссылки, а не файла.
     static func splitLine(_ raw: String) -> (path: String, line: Int?) {
         let parts = raw.split(separator: ":", omittingEmptySubsequences: false)
-        guard parts.count >= 2, let number = Int(parts[parts.count - 1]) else { return (raw, nil) }
-        if parts.count >= 3, Int(parts[parts.count - 2]) != nil {
-            return (parts.dropLast(2).joined(separator: ":"), Int(parts[parts.count - 2]))
+        guard parts.count >= 2 else { return (raw, nil) }
+        if let number = Int(parts[parts.count - 1]) {
+            if parts.count >= 3, Int(parts[parts.count - 2]) != nil {
+                return (parts.dropLast(2).joined(separator: ":"), Int(parts[parts.count - 2]))
+            }
+            return (parts.dropLast().joined(separator: ":"), number)
         }
-        return (parts.dropLast().joined(separator: ":"), number)
+        if let first = lineRangeStart(parts[parts.count - 1]) {
+            return (parts.dropLast().joined(separator: ":"), first)
+        }
+        return (raw, nil)
+    }
+
+    /// Первое число диапазона `176-177`; nil — это не диапазон строк.
+    static func lineRangeStart(_ piece: Substring) -> Int? {
+        let halves = piece.split(separator: "-", omittingEmptySubsequences: false)
+        guard halves.count == 2, let start = Int(halves[0]), let end = Int(halves[1]),
+              start > 0, end >= start else { return nil }
+        return start
     }
 
     /// Похоже ли на путь к файлу, а не на слово. Без каталога файлом считается

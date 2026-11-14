@@ -74,6 +74,15 @@ final class ChatLinkPresentationTests: XCTestCase {
         XCTAssertEqual(link?.kind, .file(path: "Sources/App/App.swift", line: 12))
     }
 
+    /// Диапазон строк — тоже номер строки: подпись берёт первое число, путь —
+    /// без диапазона, иконка и цвет — по языку (владелец 14.11.2026).
+    @objc func testFileWithLineRangeIsAFile() {
+        let link = present("Sources/Chat/Feed/ChatRichContent.swift:176-177")
+        XCTAssertEqual(link?.label, "ChatRichContent.swift:176")
+        XCTAssertEqual(link?.kind, .file(path: "Sources/Chat/Feed/ChatRichContent.swift", line: 176))
+        XCTAssertEqual(link?.icon, .asset("file-swift"))
+    }
+
     @objc func testFileURLIsAFile() {
         let link = present("file:///Users/max/Проекты/TaskFlow/README.md")
         XCTAssertEqual(link?.label, "README.md")
