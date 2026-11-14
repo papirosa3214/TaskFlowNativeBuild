@@ -17,6 +17,8 @@ struct TaskFlowApp: App {
     @State private var projectStore: ProjectStore
     @State private var labelStore: LabelStore
     @State private var notificationStore: NotificationStore
+    /// Общий стор «Входящих»: красное число на вкладке видно с любого экрана.
+    @State private var attentionInbox: AttentionInboxStore
 
     init() {
         AppDiagnostics.shared.startMonitoring()
@@ -40,6 +42,7 @@ struct TaskFlowApp: App {
         _projectStore = State(initialValue: ProjectStore(apiClient: client))
         _labelStore = State(initialValue: LabelStore(apiClient: client))
         _notificationStore = State(initialValue: NotificationStore(apiClient: client))
+        _attentionInbox = State(initialValue: AttentionInboxStore(api: client))
     }
 
     var body: some Scene {
@@ -90,6 +93,7 @@ struct TaskFlowApp: App {
                 .environment(projectStore)
                 .environment(labelStore)
                 .environment(notificationStore)
+                .environment(attentionInbox)
                 .environment(realtimeClient)
                 .preferredColorScheme((AppAppearance(rawValue: appearanceRaw) ?? .dark).colorScheme)
                 // 14.09.2026, Dynamic Type. Верхняя граница системного размера

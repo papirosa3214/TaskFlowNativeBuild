@@ -1,85 +1,58 @@
 import SwiftUI
 import Observation
 
-@MainActor
-@Observable
-final class AttentionViewModel {
-    var data: ApiAttention?
-    var isLoading = false
-    var errorMessage: String?
-    private let api: APIClient
-    init(api: APIClient = APIClient()) { self.api = api }
-
-    func load() async {
-        guard !isLoading else { return }
-        isLoading = true
-        defer { isLoading = false }
-        errorMessage = nil
-        do {
-            data = try await api.request(.get, APIEndpoint.attention.list)
-        } catch is CancellationError {
-            // Leaving the tab does not turn cancellation into a failed request.
-        } catch {
-            errorMessage = error.localizedDescription
-        }
-    }
-}
-
 /// Only actionable owner requests. Opening a ticket never approves its action.
+///
+/// Данные и «что новое» держит общий `AttentionInboxStore` в корне приложения:
+/// один запрос на всё приложение и одно число для красного кружка на вкладке
+/// (владелец 15.11.2026).
 struct AttentionScreen: View {
-    @State private var model = AttentionViewModel()
+    @Environment(AttentionInboxStore.self) private var inbox
     @State private var answeringTicket: ApiAttentionTicket?
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
-                if let error = model.errorMessage {
+                if let error = inbox.errorMessage {
                     TFErrorBanner(error, variant: .block)
-                    Button("Повторить") { Task { await model.load() } }
+                    Button("Повторить") { Task { await inbox.load() } }
                 }
-                if let data = model.data {
-                    if let tickets = data.tickets {
-                        if tickets.isEmpty && model.errorMessage == nil {
-                            TFEmptyState(
-                                icon: "tray",
-                                text: "Нет обращений",
-                                description: "Агенты не ждут вашего ответа или решения."
-                            )
-                        }
-                        ForEach(AttentionTicketSection.grouping(tickets)) { section in
-                            Section {
-                                ForEach(section.tickets) { ticket in
-                                    ticketLink(ticket)
-                                        .padding(.vertical, TFSpacing.sm)
-                                    if ticket.id != section.tickets.last?.id {
-                                        Divider()
-                                    }
-                                }
-                            } header: {
-                                HStack(alignment: .firstTextBaseline, spacing: TFSpacing.sm) {
-                                    Image(systemName: section.symbol)
-                                        .imageScale(.large)
-                                        .foregroundStyle(ticketAccent(section.tickets[0]))
-                                        .accessibilityHidden(true)
-                                    Text(section.title)
-                                        .foregroundStyle(Color.tfText)
-                                }
-                                .tfText(.taskTitle)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(.vertical, TFSpacing.md)
-                                .tfScreenBackground()
-                                .accessibilityAddTraits(.isHeader)
-                            }
-                        }
-                    } else {
+                if inbox.data != nil {
+                    let tickets = inbox.tickets
+                    if tickets.isEmpty && inbox.errorMessage == nil {
                         TFEmptyState(
-                            icon: "arrow.triangle.2.circlepath",
-                            text: "Нужно обновление сервера",
-                            description: "Этот сервер ещё не поддерживает обращения во входящих."
+                            icon: "tray",
+                            text: "Нет обращений",
+                            description: "Агенты не ждут вашего ответа или решения."
                         )
                     }
-                } else if model.isLoading {
+                    ForEach(AttentionTicketSection.grouping(tickets)) { section in
+                        Section {
+                            ForEach(section.tickets) { ticket in
+                                ticketLink(ticket)
+                                    .padding(.vertical, TFSpacing.sm)
+                                if ticket.id != section.tickets.last?.id {
+                                    Divider()
+                                }
+                            }
+                        } header: {
+                            HStack(alignment: .firstTextBaseline, spacing: TFSpacing.sm) {
+                                Image(systemName: section.symbol)
+                                    .imageScale(.large)
+                                    .foregroundStyle(ticketAccent(section.tickets[0]))
+                                    .accessibilityHidden(true)
+                                Text(section.title)
+                                    .foregroundStyle(Color.tfText)
+                            }
+                            .tfText(.taskTitle)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.vertical, TFSpacing.md)
+                            .tfScreenBackground()
+                            .accessibilityAddTraits(.isHeader)
+                        }
+                    }
+                } else if inbox.isLoading {
                     TFLoading(.block)
                 }
             }
@@ -90,18 +63,18 @@ struct AttentionScreen: View {
         .tfScreenBackground()
         .tint(Color.tfText)
         .hintAnchor(HintAnchorID.inboxTickets)
-        .refreshable { await model.load() }
-        .onAppear { Task { await model.load() } }
+        .refreshable { await inbox.load() }
+        .onAppear { Task { await inbox.load() } }
         .task {
             while !Task.isCancelled {
                 do { try await Task.sleep(for: .seconds(30)) } catch { break }
-                if scenePhase == .active { await model.load() }
+                if scenePhase == .active { await inbox.load() }
             }
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { Task { await model.load() } }
+            if phase == .active { Task { await inbox.load() } }
         }
-        .tfSheet(item: $answeringTicket, onDismiss: { Task { await model.load() } }) { ticket in
+        .tfSheet(item: $answeringTicket, onDismiss: { Task { await inbox.load() } }) { ticket in
             if let question = ticket.question {
                 NavigationStack {
                     ScrollView {
@@ -115,7 +88,7 @@ struct AttentionScreen: View {
                                 try await APIClient().answerQuestion(questionID: question.id, answers: answers, note: note)
                             }
                             answeringTicket = nil
-                            await model.load()
+                            await inbox.load()
                         }
                         .padding(TFSpacing.screenHorizontal)
                     }
@@ -136,39 +109,64 @@ struct AttentionScreen: View {
     private func ticketLink(_ ticket: ApiAttentionTicket) -> some View {
         switch ticket.action {
         case .answer:
-            Button { answeringTicket = ticket } label: { ticketCard(ticket) }
+            Button {
+                inbox.markSeen(ticket.id)
+                answeringTicket = ticket
+            } label: { ticketCard(ticket) }
                 .buttonStyle(TFTapRowStyle())
         case .task(let id):
             TaskCardLink(taskID: id) { ticketCard(ticket) }
                 .buttonStyle(.plain)
+                .simultaneousGesture(TapGesture().onEnded { inbox.markSeen(ticket.id) })
         case .chat(let id):
             NavigationLink(value: AppRoute.roleChat(id: id)) { ticketCard(ticket) }
                 .buttonStyle(.plain)
+                .simultaneousGesture(TapGesture().onEnded { inbox.markSeen(ticket.id) })
         case nil:
             ticketCard(ticket)
         }
     }
 
+    /// Строка как письмо: кто пишет и когда — сверху, суть — ниже. Новое
+    /// (ещё не нажатое) отличается точкой, жирным текстом и цветом роли.
     private func ticketCard(_ ticket: ApiAttentionTicket) -> some View {
-        VStack(alignment: .leading, spacing: TFSpacing.xs) {
+        let isNew = AttentionInboxPolicy.isNew(ticket.id, seen: inbox.seen)
+        return VStack(alignment: .leading, spacing: TFSpacing.xs) {
+            HStack(alignment: .firstTextBaseline, spacing: TFSpacing.sm) {
+                Circle()
+                    .fill(ticketAccent(ticket))
+                    .frame(width: 7, height: 7)
+                    .opacity(isNew ? 1 : 0)
+                    .accessibilityHidden(true)
+                Text(ticket.role ?? "Команда")
+                    .tfText(.meta)
+                    .foregroundStyle(Color.tfDim)
+                    .lineLimit(1)
+                Spacer(minLength: TFSpacing.sm)
+                if let created = ticket.createdDate {
+                    Text(AttentionInboxPolicy.dateLine(createdAt: created, now: Date()))
+                        .tfText(.meta)
+                        .foregroundStyle(Color.tfDim)
+                        .lineLimit(1)
+                }
+            }
             if let summary = ticket.cardSummary {
                 Text(summary)
                     .tfText(.body)
                     .foregroundStyle(Color.tfText)
-                    .lineLimit(2)
+                    .fontWeight(isNew ? .semibold : .regular)
+                    .lineLimit(3)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            HStack(alignment: .bottom, spacing: TFSpacing.sm) {
-                VStack(alignment: .leading, spacing: TFSpacing.xs) {
-                    Text(ticket.role ?? "Команда")
-                        .lineLimit(1)
-                    Text(ticket.sourceTitle)
+            HStack(alignment: .firstTextBaseline, spacing: TFSpacing.xs) {
+                Text(ticket.cardTitle)
+                if let project = ticket.project, !project.isEmpty {
+                    Text("·")
+                    Text(project).lineLimit(1)
                 }
-                .tfText(.meta)
-                .foregroundStyle(Color.tfDim)
-                .frame(maxWidth: .infinity, alignment: .leading)
-
             }
+            .tfText(.meta)
+            .foregroundStyle(Color.tfDim)
         }
         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
         .multilineTextAlignment(.leading)

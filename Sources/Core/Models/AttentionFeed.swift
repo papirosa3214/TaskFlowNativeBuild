@@ -185,6 +185,52 @@ struct ApiAttentionTicket: Decodable, Identifiable {
     }
 }
 
+/// Правила «Входящих»: сколько живёт вопрос и как подписывается время.
+///
+/// Чистая логика без SwiftUI — проверяется на хосте (`Tools/test_attention_inbox.py`).
+enum AttentionInboxPolicy {
+    /// Потолок ожидания вопроса (владелец 15.11.2026: «поставь потолок, что
+    /// вопрос может висеть часик максимум, потом он без ответа и на этом всё»).
+    /// Час — для вопроса; согласования и решения по блокировке живут, пока
+    /// задача заблокирована.
+    static let questionLimit: TimeInterval = 60 * 60
+
+    /// Истёк ли вопрос: висел час без ответа — из «Входящих» уходит.
+    static func isExpired(kind: String, createdAt: Date?, now: Date) -> Bool {
+        guard kind == "question", let createdAt else { return false }
+        return now.timeIntervalSince(createdAt) >= questionLimit
+    }
+
+    /// Строка времени как в почте: «14:32» — сегодня, «вчера» — вчера,
+    /// «12 нояб.» — в этом году, «12 нояб. 2025» — раньше. Месяцы подписаны
+    /// по-русски вручную, без локали: подпись не должна зависеть от настроек
+    /// телефона и от часового пояса в тестах.
+    static func dateLine(createdAt: Date, now: Date, calendar: Calendar = .current) -> String {
+        let time = calendar.dateComponents([.hour, .minute], from: createdAt)
+        let clock = String(format: "%02d:%02d", time.hour ?? 0, time.minute ?? 0)
+        if calendar.isDate(createdAt, inSameDayAs: now) { return clock }
+        if let yesterday = calendar.date(byAdding: .day, value: -1, to: now),
+           calendar.isDate(createdAt, inSameDayAs: yesterday) { return "вчера, " + clock }
+        let day = calendar.component(.day, from: createdAt)
+        let month = calendar.component(.month, from: createdAt)
+        let name = monthNames[max(0, min(11, month - 1))]
+        let sameYear = calendar.component(.year, from: createdAt) == calendar.component(.year, from: now)
+        return sameYear ? "\(day) \(name)" : "\(day) \(name) \(calendar.component(.year, from: createdAt))"
+    }
+
+    static let monthNames = ["янв.", "февр.", "мар.", "апр.", "мая", "июн.",
+                             "июл.", "авг.", "сент.", "окт.", "нояб.", "дек."]
+
+    /// Новое обращение — то, которое владелец ещё не нажимал. Отличается от
+    /// «прочитанного» жирным и точкой, как непрочитанное письмо.
+    static func isNew(_ id: String, seen: Set<String>) -> Bool { !seen.contains(id) }
+
+    /// Сколько обращений ещё не нажато — это и есть красное число на вкладке.
+    static func unreadCount(_ tickets: [ApiAttentionTicket], seen: Set<String>) -> Int {
+        tickets.reduce(0) { $0 + (seen.contains($1.id) ? 0 : 1) }
+    }
+}
+
 /// Stable sections for the inbox; titles appear once above their requests.
 struct AttentionTicketSection: Identifiable {
     let title: String

@@ -57,6 +57,8 @@ struct RootShellView: View {
     }
 
     @Environment(TaskStore.self) private var taskStore
+    /// «Входящие» — общий стор: и экран, и красное число на вкладке.
+    @Environment(AttentionInboxStore.self) private var inboxStore
     @Environment(SessionStore.self) private var session
     @State private var voiceSession = SecretaryVoiceViewModel()
     /// Итог «Возобновить зависшие шаги» из меню «+» (только владелец).
@@ -226,7 +228,17 @@ struct RootShellView: View {
             rememberTodayTabSeen(isOnTodayTab: previous == .upcoming || current == .upcoming)
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { rememberTodayTabSeen(isOnTodayTab: selectedTab == .upcoming) }
+            if phase == .active {
+                rememberTodayTabSeen(isOnTodayTab: selectedTab == .upcoming)
+                Task { await inboxStore.load() }
+            }
+        }
+        .task {
+            // Число на вкладке должно жить без открытых «Входящих».
+            while !Task.isCancelled {
+                await inboxStore.load()
+                do { try await Task.sleep(for: .seconds(60)) } catch { break }
+            }
         }
         .onChange(of: session.currentUser?.id) { _, _ in
             Task { await voiceSession.stop() }
@@ -348,7 +360,9 @@ struct RootShellView: View {
 
     private var tabItems: [TFTabItem] {
         Tab.allCases.map { tab in
-            TFTabItem(icon: tab.icon, accessibilityLabel: tab.label, badgeCount: tab == .upcoming ? todayBadgeCount : nil, showsTodayDate: tab == .upcoming)
+            TFTabItem(icon: tab.icon, accessibilityLabel: tab.label,
+                      badgeCount: tab == .upcoming ? inboxBadgeCount : nil,
+                      showsTodayDate: tab == .upcoming)
         }
     }
 
@@ -425,6 +439,16 @@ struct RootShellView: View {
 
     /// Активные задачи со сроком «сегодня» — то же условие, что у веба
     /// (`due_date === todayStr() && status === "active"`, spec §2.1).
+    /// Красное число на «Входящих»: сколько обращений ещё не нажато. Пока
+    /// новых нет — то же, что раньше: сколько задач со сроком «сегодня»
+    /// (владелец 15.11.2026: «чтобы красненький кружочек с цифркой был —
+    /// сигнал, что-то новенькое пришло»).
+    private var inboxBadgeCount: Int? {
+        let unread = inboxStore.unreadCount
+        if unread > 0 { return unread }
+        return todayBadgeCount > 0 ? todayBadgeCount : nil
+    }
+
     private var todayBadgeCount: Int {
         UnreadBadgePolicy.todayTabCount(
             dueToday: taskStore.tasks.count { $0.status == .active && $0.isDueToday },
