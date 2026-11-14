@@ -108,6 +108,7 @@ struct SessionLiveItemsList: View {
     /// Область живой разметки: у сессии — свой ход, у остальных вызовов — nil.
     /// Без неё два ответа с одинаковым текстом брали чужие блоки.
     var scope: String? = nil
+    var retainedBlocks: [String: [ChatLiveBlock]] = [:]
     @AppStorage(RoleWorkDetailLevel.storageKey) private var detailLevel = RoleWorkDetailLevel.standard
 
     var body: some View {
@@ -121,7 +122,7 @@ struct SessionLiveItemsList: View {
                              isStreaming: isStreaming, stepDetailLoader: stepDetailLoader,
                              showsActionPreview: showsActionPreview, ungrouped: ungrouped,
                              expansionRow: expansionRow, store: expansion ?? ownExpansion,
-                             detail: $detail, detailLevel: detailLevel, scope: scope)
+                             detail: $detail, detailLevel: detailLevel, scope: scope, retainedBlocks: retainedBlocks)
     }
 }
 
@@ -144,6 +145,7 @@ private struct SessionLiveItemsContent: View {
     var detailLevel: RoleWorkDetailLevel
     /// Область реестра блоков этого хода (nil — общая, как у ролей и истории).
     var scope: String? = nil
+    var retainedBlocks: [String: [ChatLiveBlock]] = [:]
 
     var body: some View {
         let visible = detailLevel.visible(items)
@@ -228,7 +230,7 @@ private struct SessionLiveItemsContent: View {
                 // рефакторинг 07.11 выкинул `display`, и кнопка переключала
                 // только флаг). Перевод применяет общий вид ответа.
                 SessionReplyMarkdown(text: text,
-                                     segments: SessionLiveReplyContent.prepared(shown: text, scope: scope),
+                                     segments: SessionLiveReplyContent.prepared(shown: text, scope: scope, retained: retainedBlocks),
                                      color: textColor, fade: fade, isStreaming: isStreaming)
             case .step(let step) where SessionOwnerQuestion.question(in: step) != nil:
                 // Вопрос Помощника владельцу — карточкой с вариантами (сервер 4b774d50).
@@ -368,6 +370,7 @@ struct SessionLiveTurnBubble: View {
     /// берут одну и ту же строку `SessionLiveTurn.scope`, поэтому разметка
     /// одного хода не видна другому (владелец 14.11.2026).
     var scope: String? = nil
+    var retainedBlocks: [String: [ChatLiveBlock]] = [:]
     var isComplete = false
     /// Ответ закрыт остановкой: подпись «Ответ получен» была бы неправдой
     /// (владелец 30.10.2026 — ход прерван его же уточнением).
@@ -403,7 +406,7 @@ struct SessionLiveTurnBubble: View {
                                   showsActionPreview: true,
                                   expansionRow: expansionRow,
                                   expansion: expansion,
-                                  scope: scope)
+                                  scope: scope, retainedBlocks: retainedBlocks)
             }
             // Сервер до 30.09.2026 шлёт только признак «думает» без текста.
             // С 11.11.2026 индикатор без текста из ленты убран — он в пилюле.
@@ -915,8 +918,18 @@ enum SessionLiveReplyContent {
     }
 
     /// Живой ход и история: одна и та же разметка из серверных блоков.
-    static func prepared(shown: String, scope: String?) -> [ChatRichSegment]? {
+    static func prepared(shown: String, scope: String?, retained: [String: [ChatLiveBlock]] = [:]) -> [ChatRichSegment]? {
         guard let scope else { return nil }
+        if let blocks = retained[shown] {
+            let registry = ChatLiveBlockRegistry(limit: 1)
+            registry.register(blocks, for: shown, scope: scope)
+            return ChatRichContent.replySegments(shown: shown, scope: scope, registry: registry)
+        }
+        for (text, blocks) in retained where blocks.contains(where: { !$0.source.isEmpty && $0.source.hasPrefix(shown) }) {
+            let registry = ChatLiveBlockRegistry(limit: 1)
+            registry.register(blocks, for: text, scope: scope)
+            return ChatRichContent.replySegments(shown: shown, scope: scope, registry: registry)
+        }
         return ChatRichContent.replySegments(shown: shown, scope: scope)
     }
 }

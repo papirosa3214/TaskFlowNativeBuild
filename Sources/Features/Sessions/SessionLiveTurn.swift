@@ -13,6 +13,7 @@ typealias SessionJSON = JSONValue
 /// 12.11.2026: «вернуть живой ход, который был в старой версии… инструменты,
 /// DIF… полностью перенести всю логику чата в новую версию»).
 struct SessionLiveTurn: Equatable {
+    private(set) var replyBlocks: [String: [ChatLiveBlock]] = [:]
     private(set) var items: [RoleChatLiveItem] = []
     /// Часть текста ответа в ходе: пункт и номер части у сервера
     /// (`contentIndex`). Одно сообщение может содержать несколько текстовых
@@ -73,6 +74,13 @@ struct SessionLiveTurn: Equatable {
         return true
     }
 
+    /// Серверные блоки живут столько же, сколько показанные реплики хода.
+    /// Общий LRU может вытеснить их при обновлении других чатов.
+    private mutating func registerLive(_ value: SessionJSON?, for text: String, scope: String?) {
+        if let blocks = Self.liveBlocks(value), !blocks.isEmpty { replyBlocks[text] = blocks }
+        Self.register(value, for: text, scope: scope)
+    }
+
     /// Блоки серверной разметки списком. Разбираем ПО ОДНОМУ: нестандартный
     /// блок (сервер новее приложения) не должен уносить с собой остальные —
     /// иначе ответ оставался без разметки и его хвост не показывался вовсе.
@@ -118,6 +126,7 @@ struct SessionLiveTurn: Equatable {
     }
 
     mutating func reset() {
+        replyBlocks = [:]
         items = []
         textPart = nil
         startedAt = nil
@@ -153,6 +162,16 @@ struct SessionLiveTurn: Equatable {
             // номер выдаётся здесь же, и запись совпадёт с чтением.
             identity = ChatLiveTurnIdentity(sessionID: sessionID)
         }
+        defer {
+            let visible = Set(items.compactMap { item -> String? in
+                switch item {
+                case .text(let text): return text
+                case .thinking(let thought): return thought.text
+                default: return nil
+                }
+            })
+            replyBlocks = replyBlocks.filter { visible.contains($0.key) }
+        }
         let stamp = SessionFeed.stamp(now)
         let scope = self.scope
         switch type {
@@ -173,12 +192,12 @@ struct SessionLiveTurn: Equatable {
                 let text = server
                 items[items.count - 1] = .thinking(RoleChatThinking(
                     id: thought.id, text: text, isRunning: true, startedAt: thought.startedAt))
-                Self.register(payload["blocks"], for: text, scope: scope)
+                registerLive(payload["blocks"], for: text, scope: scope)
             } else {
                 let text = server ?? delta
                 items.append(.thinking(RoleChatThinking(
                     id: "thinking-\(items.count)", text: text, isRunning: true, startedAt: stamp)))
-                Self.register(payload["blocks"], for: text, scope: scope)
+                registerLive(payload["blocks"], for: text, scope: scope)
             }
         case "assistant_text_delta":
             guard let delta = payload["delta"]?.sessionString, !delta.isEmpty else { return }
@@ -203,7 +222,7 @@ struct SessionLiveTurn: Equatable {
                 items.append(.text(server))
                 textPart = TextPart(index: items.count - 1, contentIndex: part)
             }
-            Self.register(payload["blocks"], for: server, scope: scope)
+            registerLive(payload["blocks"], for: server, scope: scope)
         case "message_end":
             // Хвост ответа и размышления: сервер шлёт разметку не каждый раз,
             // а по абзацам; последняя — здесь (тонкий клиент без нагрева, 13.11.2026).
@@ -212,7 +231,7 @@ struct SessionLiveTurn: Equatable {
                case .thinking(let thought) = items[index] {
                 items[index] = .thinking(RoleChatThinking(id: thought.id, text: full, isRunning: thought.isRunning,
                                                           startedAt: thought.startedAt))
-                Self.register(thinking["blocks"], for: full, scope: scope)
+                registerLive(thinking["blocks"], for: full, scope: scope)
             }
             // Сообщение кончилось: следующий текст — уже другое сообщение.
             let current = textPart
@@ -221,7 +240,7 @@ struct SessionLiveTurn: Equatable {
             // Даже без блоков авторитетный хвост показывается обычным текстом.
             // Разбор на телефоне не выполняется: SessionReplyMarkdown имеет
             // простой текстовый fallback.
-            Self.register(payload["blocks"], for: full, scope: scope)
+            registerLive(payload["blocks"], for: full, scope: scope)
             // Контракт сервера: `text` здесь — весь текст ПОСЛЕДНЕЙ текстовой
             // части сообщения. Если это другая часть, чем показанная сейчас
             // (её держали конвертом, и куски не приходили), хвост встаёт своим

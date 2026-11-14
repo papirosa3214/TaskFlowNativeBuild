@@ -648,6 +648,7 @@ private struct SessionLiveTurnSlot: View {
                                                          items: turn.items, thinking: nil),
                                   showsName: false,
                                   scope: turn.scope,
+                                  retainedBlocks: turn.replyBlocks,
                                   isComplete: !model.isStreaming,
                                   isStopped: model.isLiveTurnStopped,
                                   pacesText: true,

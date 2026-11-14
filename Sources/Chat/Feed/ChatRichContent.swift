@@ -162,8 +162,8 @@ extension ChatRichContent {
     /// Живой ход: показанное начало реплики → блок сервера, обрезанный по
     /// открытой доле исходного текста. nil — блоков нет (старый сервер).
     /// `scope` — идентичность хода: чужой блок с таким же текстом не берётся.
-    static func liveSegments(shown: String, scope: String? = nil) -> [ChatRichSegment]? {
-        guard let live = ChatLiveBlockRegistry.shared.block(startingWith: shown, scope: scope) else { return nil }
+    static func liveSegments(shown: String, scope: String? = nil, registry: ChatLiveBlockRegistry = .shared) -> [ChatRichSegment]? {
+        guard let live = registry.block(startingWith: shown, scope: scope) else { return nil }
         let full = segments(fromServer: [live.block], key: liveCacheKey(live))
         guard live.isProse, case .document(let blocks, _)? = full.first else { return full }
         let fraction = live.source.isEmpty ? 1 : Double(shown.count) / Double(live.source.count)
@@ -173,15 +173,15 @@ extension ChatRichContent {
     /// Разметка реплики сессии — одна и та же в живом ходе и в истории.
     /// Сначала ищем целую запись по тексту (тогда показываем ВСЕ блоки ответа),
     /// иначе — один блок по началу текста: это хвост, который ещй пишется.
-    static func replySegments(shown: String, scope: String? = nil) -> [ChatRichSegment]? {
-        if let live = ChatLiveBlockRegistry.shared.blocks(for: shown, scope: scope), !live.isEmpty {
+    static func replySegments(shown: String, scope: String? = nil, registry: ChatLiveBlockRegistry = .shared) -> [ChatRichSegment]? {
+        if let live = registry.blocks(for: shown, scope: scope), !live.isEmpty {
             let blocks = live.map(\.block)
             // Ключ кэша — содержимое блоков, а не текст: у двух ходов с
             // одинаковым текстом разметка разная, и общий ключ отдавал одному
             // ходу блоки другого (тест `ChatLiveBlockScopeTests`).
             return segments(fromServer: blocks, key: replyCacheKey(blocks))
         }
-        return liveSegments(shown: shown, scope: scope)?.map { segment in
+        return liveSegments(shown: shown, scope: scope, registry: registry)?.map { segment in
             guard case .document(let blocks, let chars) = segment else { return segment }
             // Частичный абзац не должен занимать кэш полного под тем же id.
             let visible = blocks.map { block in

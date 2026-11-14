@@ -312,6 +312,33 @@ final class ChatLiveBlockScopeTests: XCTestCase {
         XCTAssertEqual(second.rows, [["два итога!"]], "кэш вернул ячейки прежней таблицы")
     }
 
+    func testVisibleSessionMarkupSurvivesSharedCacheEviction() {
+        let text = "Итог готов"
+        let turn = turn(in: "evicted-session", text: text, blocks: [.marked(text)], at: turnStart)
+        for index in 0..<80 {
+            registry.register(liveBlocks([.prose("other \(index)")]), for: "other \(index)", scope: "other-turn")
+        }
+        let segments = SessionLiveReplyContent.prepared(shown: text, scope: turn.scope, retained: turn.replyBlocks)
+        guard case .document(let blocks, _)? = segments?.first else {
+            return XCTFail("Видимый ответ потерял серверную разметку после вытеснения кэша")
+        }
+        XCTAssertTrue(blocks.flatMap { $0.runs }.contains(where: \.bold))
+    }
+
+    func testSessionRetainsOnlyCurrentTextAndClearsMarkupOnReset() {
+        var turn = turn(in: "retained-lifecycle", text: "Итог", blocks: [.marked("Итог")], at: turnStart)
+        let full = "Итог готов"
+        turn.apply(type: "assistant_text_delta", payload: textDelta(full, blocks: [.marked(full)]), sessionID: "retained-lifecycle")
+        XCTAssertEqual(Set(turn.replyBlocks.keys), [full])
+        for index in 0..<80 {
+            registry.register(liveBlocks([.prose("noise \(index)")]), for: "noise \(index)")
+        }
+        let partial = SessionLiveReplyContent.prepared(shown: "Итог го", scope: turn.scope, retained: turn.replyBlocks)
+        XCTAssertNotNil(partial, "Часть абзаца должна получать удержанную разметку")
+        turn.reset()
+        XCTAssertTrue(turn.replyBlocks.isEmpty, "Разметка не должна переживать свой ход")
+    }
+
     // MARK: — чаты ролей и история: без области, как раньше
 
     func testUnscopedLookupsStayTextOnly() {
