@@ -28,6 +28,8 @@ struct AgentProfileScreen: View {
     /// вставлять картинки, двигать квадратик» — раньше это жило в «Команде →
     /// Внешний вид → Настроить портреты»).
     @State private var isPortraitEditing = false
+    /// Открыт каталог навыков ClawHub для этой роли.
+    @State private var isSkillCatalogPresented = false
     /// Портрет кадрируется в UserDefaults и сам экран не обновляет — после
     /// редактора кружок в шапке перерисовывается по этому счётчику.
     @State private var portraitEpoch = 0
@@ -59,6 +61,11 @@ struct AgentProfileScreen: View {
             integrations = try? await APIClient().roleIntegrations(id: roleID)
         }
         .taskCardSheet(taskID: $sheetTaskID)
+        .fullScreenCover(isPresented: $isSkillCatalogPresented) {
+            NavigationStack {
+                SkillCatalogScreen(role: roleID, roleTitle: profile?.title ?? "роль")
+            }
+        }
         .tfSheet(isPresented: $isPortraitEditing, onDismiss: { portraitEpoch += 1 }) {
             if let profile {
                 AvatarCropEditor(role: profile.role,
@@ -151,11 +158,16 @@ struct AgentProfileScreen: View {
                     toolsBlock(profile)
                 }
                 rowDivider
+                // Тап открывает каталог ClawHub: навык ставится прямо из
+                // приложения, а не руками в папке роли (15.11.2026).
                 infoRow(
                     icon: "graduationcap",
                     title: "Навыки",
-                    subtitle: joined(profile.skills?.map(\.name) ?? [], empty: "не установлены")
+                    subtitle: joined(profile.skills?.map(\.name) ?? [], empty: "не установлены"),
+                    value: "Каталог",
+                    action: { isSkillCatalogPresented = true }
                 )
+                .accessibilityIdentifier("profile-skills-catalog")
                 if let permissions = profile.permissions, !permissions.isEmpty {
                     rowDivider
                     infoRow(icon: "lock.shield", title: "Права", subtitle: permissions)
