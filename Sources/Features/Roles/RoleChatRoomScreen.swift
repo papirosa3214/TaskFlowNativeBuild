@@ -2490,9 +2490,16 @@ struct RoleChatRoomScreen: View {
         let original = shown == message.text
         RoleReplyMarkdown(text: shown, allowsCommands: allowsCommands,
                           checklist: original ? checklist : nil,
-                          serverBlocks: original ? message.blocks : nil)
+                          serverBlocks: original ? message.blocks : nil,
+                          prepared: original ? nil : roleChatPrepared(shown))
             .equatable()
             .roleTranslationRequests([message.text])
+    }
+
+    /// Разметки нет — показываем сам текст абзацем, а не заглушку
+    /// «Не удалось получить подготовленное содержимое» (владелец 15.11.2026).
+    private func roleChatPrepared(_ text: String) -> [ChatRichSegment] {
+        [.document([NoteBlock(kind: .paragraph, runs: [RichRun(text: text)])], chars: text.count)]
     }
 
     private func copyMessage(_ message: RoleChatMessage) {
