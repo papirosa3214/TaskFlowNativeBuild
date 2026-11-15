@@ -82,6 +82,15 @@ public struct RoleChat: Decodable, Identifiable, Sendable {
         members.filter { $0.id != userID }
     }
 
+    /// Кого пригласить в свежую сессию «Начать заново»: участники-роли без
+    /// владельца. Пустой список — создавать нечего, пункт меню не показываем.
+    public func restartMemberIDs(excluding userID: String?) -> [String] {
+        RoleChatStartAnew.memberIDs(
+            members: members.map { (id: $0.id, roleKey: $0.roleKey) },
+            excluding: userID
+        )
+    }
+
     public func displayTitle(excluding userID: String?) -> String {
         if let title = title?.trimmingCharacters(in: .whitespacesAndNewlines), !title.isEmpty {
             return title

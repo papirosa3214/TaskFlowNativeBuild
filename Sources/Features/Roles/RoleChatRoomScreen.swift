@@ -68,6 +68,8 @@ struct RoleChatRoomScreen: View {
     @State private var selectedMessageIDs: Set<String> = []
     @State private var isDeleteSelectedConfirmOpen = false
     @State private var isClearChatConfirmOpen = false
+    /// Идёт создание свежей комнаты по «Начать заново» — повторный тап не плодит комнаты.
+    @State private var isStartingAnew = false
     @State private var isDetailsPresented = false
     @State private var isContentsPresented = false
     @State private var branchChat: RoleChat?
@@ -92,6 +94,10 @@ struct RoleChatRoomScreen: View {
     @State private var isLoadingOlder = false
     @State private var answeredMessageIDs: Set<String> = []
     private static let initialHistoryLimit = 150
+    /// Участники-роли для свежей комнаты «Начать заново» (без владельца).
+    private var startAnewRoleIDs: [String] {
+        chat.restartMemberIDs(excluding: session.currentUser?.id)
+    }
     @Environment(RealtimeClient.self) private var realtime
     @State private var realtimeObserver = RealtimeObserverSlot<UUID>()
     @State private var roomEventRevision = 0
@@ -927,6 +933,15 @@ struct RoleChatRoomScreen: View {
                             // начать стало негде.
                             Button { Task { await newSession() } } label: {
                                 Label("Новая сессия", systemImage: "arrow.triangle.2.circlepath")
+                            }
+                            // «Начать заново» (владелец 15.11.2026): свежая комната
+                            // с тем же составом ролей. Новый `chat_id` — значит
+                            // чистая сессия модели; прежняя комната остаётся.
+                            if !startAnewRoleIDs.isEmpty {
+                                Button { Task { await startAnew() } } label: {
+                                    Label("Начать заново", systemImage: "arrow.counterclockwise")
+                                }
+                                .accessibilityIdentifier("chat.room.startAnew")
                             }
                             compactMenuItem
                             ShareLink(item: RoleChatTranscript(title: chat.displayTitle(excluding: session.currentUser?.id),
@@ -2086,6 +2101,22 @@ struct RoleChatRoomScreen: View {
             try await api.compactRoleChatSession(chatID: chat.id, roleID: member.id)
             noticeMessage = "Сессия «\(member.name)» сжата."
             await composerControls.load(chat: chat)
+        } catch { errorMessage = error.localizedDescription }
+    }
+
+    /// «Начать заново» (владелец 15.11.2026): свежая комната с тем же
+    /// составом ролей, прежняя остаётся в списке. От «Новой сессии» отличается
+    /// тем, что это новый `chat_id` — чистая сессия модели, а не сброс памяти.
+    /// Решает сервер; клиент только передаёт запрос и переходит в новую.
+    private func startAnew() async {
+        guard !isStartingAnew else { return }
+        let memberIDs = startAnewRoleIDs
+        guard !memberIDs.isEmpty else { return }
+        isStartingAnew = true
+        defer { isStartingAnew = false }
+        do {
+            let fresh = try await api.createRoleChat(title: nil, memberIDs: memberIDs)
+            openRoute?(.roleChat(id: fresh.id))
         } catch { errorMessage = error.localizedDescription }
     }
 
