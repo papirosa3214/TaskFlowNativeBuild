@@ -4,6 +4,15 @@ import XCTest
 final class SessionCommandTests: XCTestCase {
     private let encoder = JSONEncoder()
 
+    func testSessionListPreservesServerStatus() throws {
+        for status in ["working", "done", "waiting", "blocked"] {
+            let json = try JSONValue.parse("{\"id\":\"s\",\"cwd\":\"/tmp\",\"status\":\"\(status)\"}")
+            XCTAssertEqual(SessionSummary(json: json)?.status, status)
+        }
+        let legacy = try JSONValue.parse(#"{"id":"s","cwd":"/tmp"}"#)
+        XCTAssertNil(SessionSummary(json: legacy)?.status)
+    }
+
     func testPromptModesEncodeExactlyLikeServerContract() throws {
         let cases: [(SessionPromptMode, String)] = [
             (.prompt, "prompt"), (.steer, "steer"), (.followUp, "follow_up"),

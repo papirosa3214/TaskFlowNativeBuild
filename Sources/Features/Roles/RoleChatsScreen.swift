@@ -30,6 +30,7 @@ struct RoleChatsScreen: View {
     }
 
     @Environment(SessionStore.self) private var session
+    @Environment(\.scenePhase) private var scenePhase
     @State private var chats: [RoleChat] = []
     /// Панель «Комнаты» (владелец 21.10.2026): Общая, личные комнаты ролей и
     /// их лички. Раньше личный чат с Помощником стоял отдельным блоком над
@@ -300,7 +301,17 @@ struct RoleChatsScreen: View {
                 }
             }
             .task(id: query) { await runSearch() }
-            .task(id: ownerSessionsBeta) { await reloadOwnerSessions() }
+            .task(id: ownerSessionsBeta) {
+                // Только пока список на экране: обе версии читают свой API.
+                while !Task.isCancelled {
+                    if scenePhase == .active {
+                        if ownerSessionsBeta { await reloadOwnerSessions() }
+                        else { await reloadSilently() }
+                    }
+                    do { try await Task.sleep(for: .seconds(5)) }
+                    catch { return }
+                }
+            }
             // Развилка версий: строки ролей → старая комната `RoleChatRoomScreen`,
             // «Сессии (бета)» → новый `OwnerSessionScreen` (владелец 13.11.2026).
             .navigationDestination(for: OwnerSessionRoute.self) { route in
@@ -741,6 +752,7 @@ struct RoleChatsScreen: View {
     @ViewBuilder
     private func ownerSessionRows(_ rows: [SessionSummary]) -> some View {
         ForEach(Array(rows.enumerated()), id: \.element.id) { index, summary in
+            let stage = ownerSessionStatus(summary.status)
             Button {
                 guard Date().timeIntervalSince(folderSwipeAt) > 0.4 else { return }
                 openedOwnerSession = OwnerSessionRoute(id: summary.id)
@@ -749,13 +761,26 @@ struct RoleChatsScreen: View {
                     title: summary.title ?? summary.firstMessage.map { String($0.prefix(60)) } ?? "Новый чат",
                     preview: summary.title == nil ? "" : (summary.firstMessage ?? ""),
                     time: ChatListTime.label(summary.modified),
-                    unread: 0
+                    unread: 0,
+                    status: stage.label,
+                    statusColor: stage.color
                 )
             }
             .buttonStyle(.plain)
             .contextMenu { ownerSessionMenu(summary) }
             .accessibilityIdentifier("chats.ownerSession.\(summary.id)")
             if index < rows.count - 1 { rowDivider() }
+        }
+    }
+
+    /// Оформление новых сессий; состояние приходит только из их рантайма.
+    private func ownerSessionStatus(_ status: String?) -> (label: String?, color: Color) {
+        switch status {
+        case "working": ("В работе", .tfBlue)
+        case "done": ("Выполнено", .tfGreen)
+        case "waiting": ("Ожидает", .tfDim)
+        case "blocked": ("Заблокировано", .tfOrange)
+        default: (nil, .tfDim)
         }
     }
 
@@ -843,7 +868,9 @@ struct RoleChatsScreen: View {
         // а свайп слева направо работает системный — шаг назад, как везде в
         // приложении (владелец 08.11.2026).
         let running = role.working || role.personalTurn?.running == true
-        let turn = running ? RoomTurn(running: true) : role.personalTurn
+        let turn = role.personalTurn?.status == "blocked"
+            ? role.personalTurn
+            : running ? RoomTurn(running: true, status: "working") : role.personalTurn
         if photoOnAvatar {
             HStack(alignment: .center, spacing: 0) {
                 avatarPhotoButton(role)
@@ -1206,10 +1233,8 @@ struct RoleChatsScreen: View {
             taskTitle: chat.taskTitle,
             turn: chat.turn,
             // Одна форма у всех сессий (владелец 12.11.2026): контекст есть
-            // всегда — без замера «0%», — и рядом стадия: ждёт или работает.
+            // всегда — без замера «0%», — стадия приходит с сервера.
             contextLabel: chat.contextUsage?.label ?? "Контекст 0%",
-            // 14.11.2026: спокойный чат ничего не ждёт; очередь здесь неизвестна.
-            status: chat.turn?.running == true ? "В работе" : nil,
             projectName: chat.projectName == chat.title ? nil : chat.projectName,
             member: rowMember(chat)
         )

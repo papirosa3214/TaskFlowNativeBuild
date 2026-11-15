@@ -19,7 +19,7 @@ struct ChatListRow: View {
     var turn: RoomTurn? = nil
     /// Занятый контекст сессии, например «Контекст 42%».
     var contextLabel: String? = nil
-    /// Стадия сессии: «Ожидает» или «В работе».
+    /// Подпись стадии, если вызывающая сторона передаёт её сама.
     var status: String? = nil
     var projectName: String? = nil
     /// Участник слева. Нет участника — строка без кружка.
@@ -28,16 +28,46 @@ struct ChatListRow: View {
     /// без левого отступа: его занимает кружок.
     var omitsAvatar = false
 
-    /// Строка под превью: контекст и проект. Ход — в названии («· в работе»).
-    private var metaLine: String? {
-        let parts = [contextLabel, status, projectName]
-            .compactMap { $0 }
-            .filter { !$0.isEmpty }
-        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    /// Сессии передают свой цвет; состояния ролей оформляются отдельно.
+    var statusColor: Color? = nil
+
+    private var roleStatus: (label: String?, color: Color) {
+        switch turn?.status {
+        case "working": ("В работе", .tfBlue)
+        case "done": ("Выполнено", .tfGreen)
+        case "waiting": ("Ожидает", .tfDim)
+        case "blocked": ("Заблокировано", .tfOrange)
+        default: (turn?.running == true ? "В работе" : nil, .tfBlue)
+        }
     }
 
-    private var displayedTitle: String {
-        ChatWorkingMark.titled(title, running: turn?.running == true)
+    /// Цвет получает только стадия; контекст и проект остаются приглушёнными.
+    private var metaLine: AttributedString? {
+        var line = AttributedString()
+        for (text, color) in [(contextLabel, Color.tfDim),
+                              (status ?? roleStatus.label, statusColor ?? roleStatus.color),
+                              (projectName, Color.tfDim)] {
+            guard let text, !text.isEmpty else { continue }
+            if !line.characters.isEmpty {
+                var separator = AttributedString(" · ")
+                separator.foregroundColor = .tfDim
+                line.append(separator)
+            }
+            var part = AttributedString(text)
+            part.foregroundColor = color
+            line.append(part)
+        }
+        return line.characters.isEmpty ? nil : line
+    }
+
+    private var displayedTitle: AttributedString {
+        var text = AttributedString(title)
+        if turn?.running == true && turn?.status != "blocked" {
+            var mark = AttributedString(" · " + ChatWorkingMark.label)
+            mark.foregroundColor = .tfBlue
+            text.append(mark)
+        }
+        return text
     }
 
     var body: some View {

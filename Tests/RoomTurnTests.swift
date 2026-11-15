@@ -9,6 +9,14 @@ final class RoomTurnTests: XCTestCase {
         try JSONDecoder().decode(type, from: Data(json.utf8))
     }
 
+    func testServerStatusDecodesIndependentlyFromRunning() throws {
+        for status in ["working", "done", "waiting", "blocked"] {
+            let turn = try decode(RoomTurn.self, "{\"running\":true,\"status\":\"\(status)\"}")
+            XCTAssertEqual(turn.status, status)
+        }
+        XCTAssertNil(try decode(RoomTurn.self, #"{"running":false}"#).status)
+    }
+
     func testRunningDecodes() throws {
         XCTAssertEqual(try decode(RoomTurn.self, #"{"running":true}"#), RoomTurn(running: true))
         XCTAssertEqual(try decode(RoomTurn.self, #"{"running":false}"#), RoomTurn(running: false))

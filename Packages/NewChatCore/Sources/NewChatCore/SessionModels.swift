@@ -27,6 +27,8 @@ public struct SessionSummary: Equatable, Sendable, Identifiable, JSONValueDecoda
     public var projectID: String?
     public var pinned: Bool
     public var archivedAt: String?
+    /// Готовая серверная стадия списка; клиент её не вычисляет.
+    public var status: String?
 
     public init(
         id: String,
@@ -39,7 +41,8 @@ public struct SessionSummary: Equatable, Sendable, Identifiable, JSONValueDecoda
         modified: String? = nil,
         projectID: String? = nil,
         pinned: Bool = false,
-        archivedAt: String? = nil
+        archivedAt: String? = nil,
+        status: String? = nil
     ) {
         self.id = id
         self.cwd = cwd
@@ -52,6 +55,7 @@ public struct SessionSummary: Equatable, Sendable, Identifiable, JSONValueDecoda
         self.projectID = projectID
         self.pinned = pinned
         self.archivedAt = archivedAt
+        self.status = status
     }
 
     public init?(json: JSONValue) {
@@ -68,7 +72,8 @@ public struct SessionSummary: Equatable, Sendable, Identifiable, JSONValueDecoda
             modified: json["modified"]?.stringValue,
             projectID: json["projectId"]?.stringValue,
             pinned: pinned,
-            archivedAt: json["archivedAt"]?.stringValue
+            archivedAt: json["archivedAt"]?.stringValue,
+            status: json["status"]?.stringValue
         )
     }
 }

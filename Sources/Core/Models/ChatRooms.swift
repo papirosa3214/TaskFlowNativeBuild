@@ -104,16 +104,20 @@ public struct ChatRoomsSnapshot: Decodable, Sendable {
 /// Ход роли в комнате для строки списка (владелец 27.10.2026): идёт сейчас или нет.
 public struct RoomTurn: Decodable, Sendable, Equatable {
     public let running: Bool
+    /// Подтверждённая сервером стадия, отдельно от признака активного хода.
+    public let status: String?
 
-    public init(running: Bool) {
+    public init(running: Bool, status: String? = nil) {
         self.running = running
+        self.status = status
     }
 
-    enum CodingKeys: String, CodingKey { case running }
+    enum CodingKeys: String, CodingKey { case running, status }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         running = try c.decodeIfPresent(Bool.self, forKey: .running) ?? false
+        status = try c.decodeIfPresent(String.self, forKey: .status)
     }
 }
 /// Пометка «в работе» в названии роли и сессии (владелец 11.11.2026).
