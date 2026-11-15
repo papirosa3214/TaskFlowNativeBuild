@@ -774,12 +774,14 @@ struct RoleChatsScreen: View {
     }
 
     /// Оформление новых сессий; состояние приходит только из их рантайма.
+    /// Цвета общие со статусами задач: в работе — зелёный, выполнено — синий
+    /// (владелец 15.11.2026). Подпись строчная — она стоит рядом с названием.
     private func ownerSessionStatus(_ status: String?) -> (label: String?, color: Color) {
         switch status {
-        case "working": ("В работе", .tfBlue)
-        case "done": ("Выполнено", .tfGreen)
-        case "waiting": ("Ожидает", .tfDim)
-        case "blocked": ("Заблокировано", .tfOrange)
+        case "working": ("в работе", .tfGreen)
+        case "done": ("выполнено", .tfBlue)
+        case "waiting": ("ожидает", .tfDim)
+        case "blocked": ("заблокировано", .tfOrange)
         default: (nil, .tfDim)
         }
     }

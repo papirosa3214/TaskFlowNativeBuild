@@ -31,41 +31,39 @@ struct ChatListRow: View {
     /// Сессии передают свой цвет; состояния ролей оформляются отдельно.
     var statusColor: Color? = nil
 
-    private var roleStatus: (label: String?, color: Color) {
+    /// Единственная отметка стадии на строке: подпись и цвет в одном месте.
+    /// Сначала явная подпись вызывающей стороны (сессии), затем подтверждённая
+    /// сервером стадия хода роли. Палитра общая со статусами задач
+    /// (`TFAgentStateTag`): в работе — зелёный, выполнено — синий.
+    private var statusMark: (label: String, color: Color)? {
+        if let status, !status.isEmpty {
+            return (status, statusColor ?? .tfDim)
+        }
         switch turn?.status {
-        case "working": ("В работе", .tfBlue)
-        case "done": ("Выполнено", .tfGreen)
-        case "waiting": ("Ожидает", .tfDim)
-        case "blocked": ("Заблокировано", .tfOrange)
-        default: (turn?.running == true ? "В работе" : nil, .tfBlue)
+        case "working": return ("в работе", .tfGreen)
+        case "done": return ("выполнено", .tfBlue)
+        case "waiting": return ("ожидает", .tfDim)
+        case "blocked": return ("заблокировано", .tfOrange)
+        default: return turn?.running == true ? ("в работе", .tfGreen) : nil
         }
     }
 
-    /// Цвет получает только стадия; контекст и проект остаются приглушёнными.
-    private var metaLine: AttributedString? {
-        var line = AttributedString()
-        for (text, color) in [(contextLabel, Color.tfDim),
-                              (status ?? roleStatus.label, statusColor ?? roleStatus.color),
-                              (projectName, Color.tfDim)] {
-            guard let text, !text.isEmpty else { continue }
-            if !line.characters.isEmpty {
-                var separator = AttributedString(" · ")
-                separator.foregroundColor = .tfDim
-                line.append(separator)
-            }
-            var part = AttributedString(text)
-            part.foregroundColor = color
-            line.append(part)
-        }
-        return line.characters.isEmpty ? nil : line
+    /// Строка под превью: контекст и проект. Стадия — рядом с названием.
+    private var metaLine: String? {
+        let parts = [contextLabel, projectName]
+            .compactMap { $0 }
+            .filter { !$0.isEmpty }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
+    /// Стадия стоит рядом с названием — одно место на строке
+    /// (владелец 15.11.2026: убрать вторую такую же отметку снизу).
     private var displayedTitle: AttributedString {
         var text = AttributedString(title)
-        if turn?.running == true && turn?.status != "blocked" {
-            var mark = AttributedString(" · " + ChatWorkingMark.label)
-            mark.foregroundColor = .tfBlue
-            text.append(mark)
+        if let mark = statusMark {
+            var suffix = AttributedString(" · " + mark.label)
+            suffix.foregroundColor = mark.color
+            text.append(suffix)
         }
         return text
     }
