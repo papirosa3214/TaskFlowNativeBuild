@@ -2238,7 +2238,11 @@ struct RoleChatRoomScreen: View {
                 // Текст и карточка задачи — вместе, а не вместо: раньше
                 // карточка подменяла всё сообщение, и вопрос роли пропадал
                 // (владелец 14.10.2026: «приходит только виджет»).
-                if !message.text.isEmpty || message.roleEnvelopeJSON != nil {
+                // Исключение — открытый вопрос: его текст сервер пишет как
+                // запасной для Telegram и старого клиента, а здесь вопрос
+                // рисует карточка. Иначе владелец видит вопрос дважды —
+                // текстом с вариантами и карточкой (владелец 15.11.2026).
+                if message.showsTextInChat {
                     roleMessageContent(message, allowsCommands: session.currentUser?.role == .owner && !isSelecting)
                 .environment(\.continueSlotPlan, slotContinueAction(for: message))
                 }
@@ -3107,5 +3111,22 @@ struct RoleChatRoomScreen: View {
             pendingVoiceExecutionModes[id] = nil
             uploadedVoiceIDs.removeValue(forKey: id)
         } catch { errorMessage = error.localizedDescription }
+    }
+}
+
+/// Показывать ли текст сообщения в ленте чата.
+///
+/// Сервер к открытому вопросу пишет ещё и текстовую версию — запасной путь
+/// для Telegram и старых клиентов (`renderQuestionText`, server/src/lib/
+/// chatQuestions.ts:299). Живому клиенту она не нужна: вопрос уже нарисован
+/// карточкой `RoleQuestionCard` под сообщением. Без этого правила владелец
+/// видит вопрос дважды — текстом с вариантами и карточкой (15.11.2026).
+///
+/// Отвеченный вопрос — наоборот: карточка уходит, а текст остаётся, иначе
+/// пропало бы, о чём спрашивали.
+extension RoleChatMessage {
+    var showsTextInChat: Bool {
+        if let question, !question.isAnswered { return false }
+        return !text.isEmpty || roleEnvelopeJSON != nil
     }
 }
