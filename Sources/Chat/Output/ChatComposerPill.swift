@@ -88,7 +88,8 @@ struct ChatComposerPill: View {
             .animation(TFMotion.standard, value: segmentKey)
             .frame(maxWidth: .infinity, alignment: .center)
             .padding(.horizontal, TFSpacing.lg)
-            .padding(.bottom, TFSpacing.xs)
+            // Зазор до поля ввода (владелец 15.11.2026: «чуть-чуть побольше»).
+            .padding(.bottom, TFSpacing.sm)
         }
     }
 
@@ -126,6 +127,9 @@ struct ChatComposerPill: View {
             }
         }
         .frame(maxWidth: stretches ? .infinity : nil, alignment: .leading)
+        // Высота пилюли зафиксирована: она не зависит от числа сегментов
+        // (владелец 15.11.2026: «должна быть ровно такой, какая она есть»).
+        .frame(height: Self.segmentHeight)
         .voiceCapsuleSurface()
         .tfGlassID("pill", in: glassNamespace)
         .fixedSize(horizontal: !stretches, vertical: true)
@@ -151,7 +155,7 @@ struct ChatComposerPill: View {
                     Group {
                         if compact { Image(systemName: "stop.fill") } else { Text("Стоп") }
                     }
-                    .padding(.horizontal, TFSpacing.md).frame(minHeight: Self.segmentHeight)
+                    .padding(.horizontal, TFSpacing.md).frame(height: Self.segmentHeight)
                     .tfText(.meta).foregroundStyle(Color.tfChatText).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -204,7 +208,7 @@ struct ChatComposerPill: View {
             .tfText(.meta)
             .foregroundStyle(Color.tfChatText)
             .padding(.horizontal, TFSpacing.md)
-            .frame(minHeight: Self.segmentHeight)
+            .frame(height: Self.segmentHeight)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -228,7 +232,7 @@ struct ChatComposerPill: View {
             .tfText(.meta)
             .foregroundStyle(Color.tfChatText)
             .padding(.horizontal, TFSpacing.md)
-            .frame(minHeight: Self.segmentHeight)
+            .frame(height: Self.segmentHeight)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -263,7 +267,9 @@ struct ChatComposerPill: View {
             .tfText(.meta)
             .foregroundStyle(Color.tfChatText)
             .padding(.horizontal, TFSpacing.md)
-            .frame(minHeight: TFHitTarget.min)
+            // Одна высота у всех сегментов: с чек-листом пилюля раньше
+            // подрастала до 44 и становилась выше (владелец 15.11.2026).
+            .frame(height: Self.segmentHeight)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
