@@ -117,6 +117,7 @@ final class ChatStoriesMotion {
 /// Отпустил ленту, когда ряд виден наполовину, — она доезжает до ближайшего
 /// края: ряд либо раскрыт целиком, либо спрятан. Дальше ряда не вмешивается.
 struct ChatStoriesSnap: ScrollTargetBehavior {
+    var deliberateSearch = false
     var rowHeight: CGFloat
     /// Высота поля поиска: оно тоже доводится — либо видно целиком, либо
     /// сжато в ноль (как в Telegram, владелец 12.11.2026).
@@ -136,7 +137,9 @@ struct ChatStoriesSnap: ScrollTargetBehavior {
                                              searchHeight: searchHeight,
                                              limit: limit)
         target.rect.origin.y = policy.target(offset: y,
-                                             wasExpanded: motion?.releasedExpanded ?? false)
+                                             wasExpanded: motion?.releasedExpanded ?? false,
+                                             searchStart: deliberateSearch ? context.originalTarget.rect.minY : nil,
+                                             searchRelease: deliberateSearch ? motion?.offset : nil)
     }
 }
 
@@ -356,6 +359,7 @@ struct ChatStoriesFlight: View {
 /// Подпись та же, что у системного поиска на экранах ролей. Плоская «впадина»
 /// системной заливки полей, без стекла — как в Telegram.
 struct ChatsSearchField: View {
+    var topGap: CGFloat = 0
     @Binding var text: String
     /// Откуда брать прокрутку для сжатия; нет — поле обычное.
     var motion: ChatStoriesMotion? = nil
@@ -367,16 +371,17 @@ struct ChatsSearchField: View {
         // Как в Telegram (владелец 12.11.2026, скриншоты): при прокрутке вверх
         // поле не уезжает под шапку, а сжимается на месте в полоску и
         // пропадает. Место в ленте прежнее — меняется только рисунок.
-        let shrink = min(ChatStoriesLayout.fieldHeight, max(0, (motion?.offset ?? 0) - rowHeight))
+        let shrink = min(ChatStoriesLayout.fieldHeight, max(0, (motion?.offset ?? 0) - rowHeight - topGap))
         let visible = ChatStoriesLayout.fieldHeight - shrink
         field
-            .opacity(Double(max(0, 1 - shrink / (ChatStoriesLayout.fieldHeight * 0.5))))
+            .opacity(Double(max(0, 1 - shrink / (ChatStoriesLayout.fieldHeight * (topGap > 0 ? 1 : 0.5)))))
             .frame(height: visible, alignment: .bottom)
             .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
             .clipShape(Capsule())
             .frame(height: ChatStoriesLayout.fieldHeight, alignment: .top)
             .offset(y: shrink)
             .padding(.horizontal, TFSpacing.screenHorizontal)
+            .padding(.top, topGap)
             .padding(.bottom, TFSpacing.xs)
             .zIndex(1)
     }

@@ -29,7 +29,18 @@ struct ChatStoriesScrollPolicy {
     /// Куда встанет лента, если её отпустить на смещении `y`.
     /// - Parameter wasExpanded: в момент отпускания ряд был виден больше чем
     ///   наполовину, то есть его ещё не задвинули пальцем.
-    func target(offset y: CGFloat, wasExpanded: Bool) -> CGFloat {
+    func target(offset y: CGFloat, wasExpanded: Bool, searchStart: CGFloat? = nil, searchRelease: CGFloat? = nil) -> CGFloat {
+        // Состояние поиска определяет пройденное пальцем расстояние,
+        // а не рассчитанный системой инерционный конец прокрутки.
+        if let start = searchStart, let release = searchRelease, searchHeight > 0,
+           start >= rowHeight - 1 {
+            let end = rowHeight + searchHeight
+            if start < rowHeight + searchHeight / 2 {
+                return release >= rowHeight + searchHeight * 0.75 ? end : rowHeight
+            }
+            if release < rowHeight + searchHeight * 0.25 { return rowHeight }
+            if release < end || y < end { return end }
+        }
         if let limit, y > limit { return limit }
         if y <= 0 { return 0 }
         guard rowHeight > 0 else { return y }

@@ -13,6 +13,31 @@ final class ChatStoriesScrollTests: XCTestCase {
         ChatStoriesScrollPolicy(rowHeight: row, searchHeight: search, limit: limit)
     }
 
+    func testSearchFlingCannotHideVisibleField() {
+        XCTAssertEqual(policy().target(offset: row + search * 3, wasExpanded: false,
+                                        searchStart: row, searchRelease: row + search * 0.2), row)
+    }
+
+    func testSearchDeliberateDragHidesField() {
+        XCTAssertEqual(policy().target(offset: row + search * 3, wasExpanded: false,
+                                        searchStart: row, searchRelease: row + search * 0.8), row + search)
+    }
+
+    func testSearchReverseFlingCannotRevealHiddenField() {
+        XCTAssertEqual(policy().target(offset: row, wasExpanded: false,
+                                        searchStart: row + search, searchRelease: row + search * 0.8), row + search)
+    }
+
+    func testSearchDeliberatePullRevealsField() {
+        XCTAssertEqual(policy().target(offset: row, wasExpanded: false,
+                                        searchStart: row + search, searchRelease: row + search * 0.2), row)
+    }
+
+    func testHiddenSearchAllowsNormalListScrolling() {
+        XCTAssertEqual(policy().target(offset: row + search + 200, wasExpanded: false,
+                                        searchStart: row + search + 100, searchRelease: row + search + 150), row + search + 200)
+    }
+
     /// Ряд раскрыт, ленту не двигали — остаётся раскрытым.
     @objc func testExpandedStaysExpanded() {
         XCTAssertEqual(policy().target(offset: 0, wasExpanded: true), 0)

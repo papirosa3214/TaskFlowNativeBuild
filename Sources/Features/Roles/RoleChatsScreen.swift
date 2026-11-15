@@ -434,6 +434,9 @@ struct RoleChatsScreen: View {
     /// в шапке (владелец 11.11.2026: «при переходе из чатов в чаты роли идёт
     /// задержка с появлением списка и поля ввода»). `LazyVStack` строит только
     /// то, что видно, — остальное достраивается по прокрутке.
+    private var sessionSearchGap: CGFloat { ownerSessionsBeta && openedScope == nil ? 12 : 0 }
+    private var sessionSearchHeight: CGFloat { ChatStoriesLayout.searchHeight + sessionSearchGap }
+
     private var chatScroll: some View {
         ScrollView {
             // Ряд и поиск — в обычном стеке над ленивым списком: внутри
@@ -444,7 +447,7 @@ struct RoleChatsScreen: View {
                 if storiesActive {
                     ChatStoriesRow(stories: stories, motion: storiesMotion)
                 }
-                ChatsSearchField(text: $query, motion: storiesMotion,
+                ChatsSearchField(topGap: sessionSearchGap, text: $query, motion: storiesMotion,
                                  rowHeight: storiesActive ? ChatStoriesLayout.rowHeight : 0)
             }
             // Полоска проектов — липкий заголовок списка: едет со списком,
@@ -531,9 +534,10 @@ struct RoleChatsScreen: View {
         }
         .scrollIndicators(.hidden)
         .scrollPosition($storiesScroll)
-        .scrollTargetBehavior(ChatStoriesSnap(rowHeight: storiesActive ? ChatStoriesLayout.rowHeight : 0,
+        .scrollTargetBehavior(ChatStoriesSnap(deliberateSearch: ownerSessionsBeta && openedScope == nil, rowHeight: storiesActive ? ChatStoriesLayout.rowHeight : 0,
+                                              searchHeight: sessionSearchHeight,
                                               limit: storiesActive && storiesFiller > 0
-                                                  ? ChatStoriesLayout.rowHeight + ChatStoriesLayout.searchHeight : nil,
+                                                  ? ChatStoriesLayout.rowHeight + sessionSearchHeight : nil,
                                               motion: storiesMotion))
         // Упругость (владелец 13.11.2026): флик не утаскивает ряд ролей и
         // полоску проектов. При начале жеста гасим прошлую отметку, при
@@ -611,7 +615,7 @@ struct RoleChatsScreen: View {
             // Наибольшее смещение = высота содержимого минус высота прокрутки,
             // шапка в него не входит (журнал: при 737 содержимого лента
             // упиралась в 30 вместо 106).
-            let need = max(0, storiesMotion.fullHeight + ChatStoriesLayout.rowHeight + ChatStoriesLayout.searchHeight + 2 - base)
+            let need = max(0, storiesMotion.fullHeight + ChatStoriesLayout.rowHeight + sessionSearchHeight + 2 - base)
             if abs(need - storiesFiller) > 1 {
                 storiesFiller = need
                 // Ленивый список сообщает новую высоту только при следующей
