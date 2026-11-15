@@ -339,6 +339,20 @@ final class ChatLiveBlockScopeTests: XCTestCase {
         XCTAssertTrue(turn.replyBlocks.isEmpty, "Разметка не должна переживать свой ход")
     }
 
+    func testPrivateRepairReplacesOnlyItsOriginalLiveReply() {
+        let old = "Первоначальный ответ"
+        var turn = turn(in: "private-repair", text: old, blocks: [.prose(old)], at: turnStart)
+        let marker: [String: SessionJSON] = ["message": .object([
+            "role": .string("custom"), "customType": .string("taskflow.reply_correction"),
+            "display": .bool(false), "details": .object(["replacesText": .string(old)])
+        ])]
+        turn.apply(type: "message_start", payload: marker, sessionID: "private-repair")
+        XCTAssertFalse(turn.items.contains(.text(old)))
+        let fixed = "Исправленный ответ"
+        turn.apply(type: "assistant_text_delta", payload: textDelta(fixed, blocks: [.prose(fixed)]), sessionID: "private-repair")
+        XCTAssertEqual(turn.items.compactMap { if case .text(let text) = $0 { return text }; return nil }, [fixed])
+    }
+
     // MARK: — чаты ролей и история: без области, как раньше
 
     func testUnscopedLookupsStayTextOnly() {

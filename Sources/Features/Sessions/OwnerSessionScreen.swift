@@ -513,7 +513,7 @@ private struct OwnerSessionRowView: View {
             HStack {
                 Spacer(minLength: 48)
                 Text(text)
-                    .tfText(.body)
+                    .tfChatText(.body)
                     .textSelection(.enabled)
                     .foregroundStyle(Color.tfText)
                     .padding(TFSpacing.md)

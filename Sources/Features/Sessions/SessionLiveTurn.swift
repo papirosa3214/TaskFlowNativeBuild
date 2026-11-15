@@ -175,6 +175,17 @@ struct SessionLiveTurn: Equatable {
         let stamp = SessionFeed.stamp(now)
         let scope = self.scope
         switch type {
+        case "message_start":
+            // Служебная переделка остаётся в контексте модели; на экране
+            // исправленный ответ заменяет только явно названную реплику.
+            guard case .object(let message)? = payload["message"],
+                  message["customType"]?.sessionString == "taskflow.reply_correction",
+                  case .object(let details)? = message["details"],
+                  let replaced = details["replacesText"]?.sessionString,
+                  let index = items.lastIndex(of: .text(replaced)) else { return }
+            items.remove(at: index)
+            textPart = nil
+
         case "agent_start":
             // Ход начат выше: reset(), startedAt и новая идентичность.
             break
