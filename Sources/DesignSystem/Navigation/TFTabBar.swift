@@ -294,7 +294,7 @@ public struct TFCreateMenu: View {
                 Button(action: item.action) {
                     HStack(spacing: TFSpacing.md) {
                         RoundedRectangle(cornerRadius: TFCreateMenuMetrics.itemIconSlotRadius)
-                            .fill(Color.white.opacity(0.1))
+                            .fill(Color.tfCard2)
                             .frame(width: TFCreateMenuMetrics.itemIconSlot, height: TFCreateMenuMetrics.itemIconSlot)
                             .overlay {
                                 Image(systemName: item.icon)
@@ -326,12 +326,14 @@ public struct TFCreateMenu: View {
     }
 }
 
-/// `tap-menu`: пункт во всплывающем меню, поверхность на 1 уровень выше — 6% подсветка.
+/// `tap-menu`: пункт во всплывающем меню. Подсветка нажатия — красная
+/// полупрозрачная (владелец 15.11.2026: «красные кнопки вместо светло-серых
+/// оттенков»), а не серая `white.opacity(0.06)`.
 public struct TFTapMenuStyle: ButtonStyle {
     public init() {}
     public func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .background(configuration.isPressed ? Color.white.opacity(0.06) : .clear)
+            .background(configuration.isPressed ? Color.tfRed.opacity(0.12) : .clear)
     }
 }
 

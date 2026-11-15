@@ -332,14 +332,20 @@ struct SettingsScreen: View {
         )
     }
 
+    /// Капсула «Изменить» рядом с пунктом меню. Была светло-серой
+    /// (`tfCard2` + `tfStroke`) — владелец 15.11.2026: «красные кнопки вместо
+    /// светло-серых оттенков». Теперь тот же вид, что у `TFButton`: красная
+    /// полупрозрачная заливка и тонкая тёмно-красная кромка `tfButtonEdge`.
     private var editAction: some View {
-        TFCard(padding: 0, surface: .card2, radius: TFRadius.md, bordered: true) {
-            Text("Изменить")
-                .tfText(.action)
-                .foregroundStyle(Color.tfText)
-                .padding(.horizontal, TFSpacing.sm)
-                .padding(.vertical, TFSpacing.xs)
-        }
+        Text("Изменить")
+            .tfText(.action)
+            .foregroundStyle(Color.tfText)
+            .padding(.horizontal, TFSpacing.sm)
+            .padding(.vertical, TFSpacing.xs)
+            .background(Color.tfRed.opacity(0.18), in: Capsule())
+            .overlay {
+                Capsule().strokeBorder(Color.tfButtonEdge, lineWidth: TFBorder.width)
+            }
     }
 
     private var rowDividerInset: CGFloat { TFSpacing.lg + 40 + TFSpacing.md }

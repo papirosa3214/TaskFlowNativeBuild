@@ -111,12 +111,12 @@ struct AppIconPickerSheet: View {
                             .contentShape(Rectangle())
                             .background(
                                 RoundedRectangle(cornerRadius: TFRadius.md, style: .continuous)
-                                    .fill(option == selection ? Color.tfCard2 : Color.tfCard)
+                                    .fill(option == selection ? Color.tfRed.opacity(0.18) : Color.tfCard)
                             )
                             .overlay(
                                 RoundedRectangle(cornerRadius: TFRadius.md, style: .continuous)
                                     .strokeBorder(
-                                        Color.tfStroke,
+                                        option == selection ? Color.tfButtonEdge : Color.tfStroke,
                                         lineWidth: option == selection ? 2 : TFBorder.width
                                     )
                             )
