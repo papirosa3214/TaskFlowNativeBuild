@@ -1,5 +1,25 @@
 import SwiftUI
 
+/// Разметка куска живого хода для показа.
+///
+/// Владелец 15.11.2026: открыл «Состояние» в карточке и увидел «Не удалось
+/// получить подготовленное содержимое» вместо хода. Заглушка вставала
+/// каждый раз, когда текст на экране не совпадал с текстом, под который
+/// сервер прислал блоки: перевод приходит с телефона и своих блоков не
+/// имеет; мысль, показанная переводом, и текст шага в реестре отсутствуют.
+/// `RoleReplyMarkdown` исходный текст сам не раскладывает, и пустые куски
+/// рисовались ошибкой.
+///
+/// В «Сессиях» это давно решено (`SessionReplyMarkdown`: разметки нет —
+/// показываем сам текст, а не заглушку). Здесь то же правило для окна роли:
+/// блоки сервера, если они есть, иначе текст одним абзацем.
+private func roleLivePrepared(_ text: String, server: [ChatServerBlock]?) -> [ChatRichSegment] {
+    if let blocks = server, !blocks.isEmpty {
+        return ChatRichContent.segments(fromServer: blocks, key: text)
+    }
+    return [.document([NoteBlock(kind: .paragraph, runs: [RichRun(text: text)])], chars: text.count)]
+}
+
 // ═══ СТАРАЯ ВЕРСИЯ ЧАТА: живой ход комнаты роли ═══
 // «Сессии (бета)» рисуют ход своей копией видов —
 // `Sources/Features/Sessions/SessionLiveTurnView.swift`; правки сессий — туда
@@ -281,7 +301,8 @@ private struct RoleLiveItemsContent: View {
                 // только флаг). Готовые куски — переводом, остальное — как есть.
                 let shown = RoleTranslator.shared.display(text)
                 RoleReplyMarkdown(text: shown, color: textColor, fade: fade, isStreaming: isStreaming,
-                                  prepared: shown == text ? ChatRichContent.liveSegments(shown: text) : nil)
+                                  prepared: (shown == text ? ChatRichContent.liveSegments(shown: text) : nil)
+                                      ?? roleLivePrepared(shown, server: nil))
             case .step(let step):
                 let hasDetail = !(step.detail ?? "").isEmpty
                 Button { openStep(step) } label: {
@@ -755,7 +776,9 @@ struct RoleThinkingWindow: View {
                 // `код` и **жирное** — ярче приглушённого текста, чтобы главное
                 // сразу бросалось в глаза (владелец 14.10.2026, по образцу).
                 RoleReplyMarkdown(text: text, color: .tfSub,
-                                  serverBlocks: ChatLiveBlockRegistry.shared.blocks(for: text)?.map(\.block),
+                                  prepared: roleLivePrepared(
+                                      text,
+                                      server: ChatLiveBlockRegistry.shared.blocks(for: text)?.map(\.block)),
                                   textGroup: .thinking)
                     .italic()
                     .foregroundStyle(Color.tfSub)
@@ -899,9 +922,11 @@ struct RoleLiveDetailSheet: View {
             // приложение), куски уходят в общий сеанс приложения.
             let shown = RoleTranslator.shared.display(thinking.text)
             RoleReplyMarkdown(text: shown, color: .tfText,
-                              serverBlocks: shown == thinking.text
-                                  ? ChatLiveBlockRegistry.shared.blocks(for: thinking.text)?.map(\.block)
-                                  : nil,
+                              prepared: roleLivePrepared(
+                                  shown,
+                                  server: shown == thinking.text
+                                      ? ChatLiveBlockRegistry.shared.blocks(for: thinking.text)?.map(\.block)
+                                      : nil),
                               textGroup: .thinking)
                 .italic()
                 .textSelection(.enabled)
