@@ -5,6 +5,38 @@ import XCTest
 /// ответом, текст. Владелец 12.11.2026: «вернуть живой ход, который был в
 /// старой версии… инструменты, DIF».
 final class SessionLiveTurnTests: XCTestCase {
+    @objc func testChildSessionHistoryKeepsAddressAndDuration() {
+        let entries = [
+            obj(["id": .string("call-entry"), "timestamp": .string("2026-11-15T12:00:00Z"), "message": obj([
+                "role": .string("assistant"), "content": .array([obj([
+                    "type": .string("toolCall"), "id": .string("call"), "name": .string("taskflow_spawn_session"),
+                    "arguments": obj(["role": .string("builder"), "task": .string("Проверь")])
+                ])])
+            ])]),
+            obj(["id": .string("result-entry"), "timestamp": .string("2026-11-15T12:00:12Z"), "message": obj([
+                "role": .string("toolResult"), "toolCallId": .string("call"),
+                "details": obj(["sessionId": .string("child-history")]),
+                "content": .array([obj(["type": .string("text"), "text": .string("Готово")])])
+            ])])
+        ]
+        guard case .work(_, let items)? = SessionFeed.rows(entries: entries).first,
+              case .step(let step)? = items.first else { return XCTFail("Missing saved child call") }
+        XCTAssertEqual(step.childSessionID, "child-history")
+        XCTAssertEqual(step.durationSeconds, 12)
+    }
+
+    @objc func testChildSessionAddressSurvivesLiveUpdatesAndCompletion() {
+        var turn = SessionLiveTurn()
+        turn.apply(type: "tool_start", payload: ["toolCallId": .string("call"), "toolName": .string("taskflow_spawn_session")])
+        let result = obj(["details": obj(["sessionId": .string("child-one"), "parentSession": .string("parent-file")])])
+        turn.apply(type: "tool_update", payload: ["toolCallId": .string("call"), "partialResult": result])
+        guard case .step(let live)? = turn.items.first else { return XCTFail("Missing live call") }
+        XCTAssertEqual(live.childSessionID, "child-one")
+        turn.apply(type: "tool_end", payload: ["toolCallId": .string("call"), "result": obj(["content": .array([])])])
+        guard case .step(let done)? = turn.items.first else { return XCTFail("Missing completed call") }
+        XCTAssertEqual(done.childSessionID, "child-one")
+    }
+
     @objc func testMessageEndWithoutBlocksStillDisplaysAuthoritativeTail() {
         var turn = SessionLiveTurn()
         turn.apply(type: "agent_start", payload: [:])

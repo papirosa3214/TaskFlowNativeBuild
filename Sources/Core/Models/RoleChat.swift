@@ -972,6 +972,8 @@ public struct RoleChatLiveStep: Decodable, Sendable, Equatable {
     public let resultReceived: Bool
     /// Точные аргументы вызова и ответ инструмента (сервер с 20.10.2026):
     /// владелец разбирает сбой шага сам. У старых снимков — nil.
+    /// Адрес дочерней сессии из результата вызова; у обычных шагов nil.
+    public var childSessionID: String? = nil
     public var args: String? = nil
     public var output: String? = nil
     /// В лёгкой проекции истории (29.10.2026) тела шага не присылаются, но
@@ -993,6 +995,7 @@ public struct RoleChatLiveStep: Decodable, Sendable, Equatable {
 
     private enum CodingKeys: String, CodingKey {
         case id, tool, detail, status, args, output
+        case childSessionID = "child_session_id"
         case startedAt = "started_at"
         case endedAt = "ended_at"
         case hasArgs = "has_args"
@@ -1018,6 +1021,7 @@ public struct RoleChatLiveStep: Decodable, Sendable, Equatable {
         endedAt = try container.decodeIfPresent(String.self, forKey: .endedAt)
         args = try container.decodeIfPresent(String.self, forKey: .args)
         output = try container.decodeIfPresent(String.self, forKey: .output)
+        childSessionID = try container.decodeIfPresent(String.self, forKey: .childSessionID)
         hasArgs = try container.decodeIfPresent(Bool.self, forKey: .hasArgs) ?? false
         hasOutput = try container.decodeIfPresent(Bool.self, forKey: .hasOutput) ?? false
     }

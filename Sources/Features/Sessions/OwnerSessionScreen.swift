@@ -59,6 +59,7 @@ struct OwnerSessionScreen: View {
     /// Метки этой сессии (название, проект, закрепление) — из списка сессий.
     @State private var summary: SessionSummary?
     @State private var projects: [ApiProject] = []
+    @State private var childRoute: OwnerSessionRoute?
     @State private var isContentsPresented = false
     @State private var scrollTarget: String?
     @State private var isRenaming = false
@@ -194,8 +195,8 @@ struct OwnerSessionScreen: View {
             VStack(spacing: 0) {
                 ChatComposerPill(
                     // Работающие роли-субагенты — в пилюле, как в чатах ролей.
-                    plans: todoPlans, members: [], status: ChatComposerStatus(running: model.liveTurnRunning),
-                    onDeletePlan: nil, onOpenChat: { _ in },
+                    plans: todoPlans, members: [], status: ChatComposerStatus(running: model.childSessionShortcuts),
+                    onDeletePlan: nil, onOpenChat: { id in childRoute = OwnerSessionRoute(id: id) },
                     onSendNow: { _ in }, onRemove: { _ in },
                     planHeader: todoHeader,
                     onStop: model.isStreaming ? { Task { await model.abort() } } : nil,
@@ -287,6 +288,9 @@ struct OwnerSessionScreen: View {
         }
         // Внутри сессии нижней панели вкладок нет — как в комнате чата
         // (владелец 08.11.2026: панель только на главных экранах).
+        .navigationDestination(item: $childRoute) { route in
+            OwnerSessionScreen(route: route)
+        }
         .onAppear { ChatSectionState.shared.hold(Self.tabBarHoldKey) }
         // Ответ закончен — перечитываем снимок: в нём ответ уже с разметкой.
         .onChange(of: model.isStreaming) { _, streaming in

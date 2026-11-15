@@ -299,6 +299,25 @@ final class SessionViewModel {
         if case .sending = state.commandDelivery { return true }
         return false
     }
+    /// Полоска не наблюдает растущий текст живого ответа.
+    private(set) var liveTurnChildLinks: [ChatComposerStatus.Running] = []
+    var childSessionShortcuts: [ChatComposerStatus.Running] {
+        var historyItems: [RoleChatLiveItem] = []
+        for row in feedRows {
+            if case .work(_, let work) = row { historyItems.append(contentsOf: work) }
+        }
+        var seen = Set<String>()
+        return (liveTurnChildLinks + roleSessionLinks(historyItems)).filter { seen.insert($0.chatID).inserted }
+    }
+    private func roleSessionLinks(_ items: [RoleChatLiveItem]) -> [ChatComposerStatus.Running] {
+        items.compactMap { item in
+            guard case .step(let step) = item, let childID = step.childSessionID,
+                  let call = SessionRoleCall(step) else { return nil }
+            return ChatComposerStatus.Running(chatID: childID, roleID: call.roleKey, name: call.title,
+                title: call.task, state: step.status == .running ? .working : .done)
+        }
+    }
+
     var childSessions: [SessionSummary] {
         guard let sessionFile = state.snapshot?.sessionFile else { return [] }
         return sessions.filter { $0.parentSession == sessionFile }
@@ -792,8 +811,10 @@ final class SessionViewModel {
     private func noteLiveTurn() {
         let present = !liveTurn.isEmpty
         if liveTurnPresent != present { liveTurnPresent = present }
+        let links = roleSessionLinks(liveTurn.items)
+        if liveTurnChildLinks != links { liveTurnChildLinks = links }
         let running = SessionRoleCall.running(in: liveTurn.items)
-        if liveTurnRunning.count != running.count { liveTurnRunning = running }
+        if liveTurnRunning != running { liveTurnRunning = running }
         let seed = liveTurn.startedAt.map { Int($0.timeIntervalSince1970) } ?? 0
         if liveTurnSeed != seed { liveTurnSeed = seed }
     }

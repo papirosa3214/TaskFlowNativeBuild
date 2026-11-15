@@ -277,6 +277,7 @@ struct SessionLiveTurn: Equatable {
             guard let id = payload["toolCallId"]?.sessionString, let index = stepIndex(id),
                   case .step(var step) = items[index] else { return }
             step.output = SessionFeed.resultText(payload["partialResult"]) ?? step.output
+            if step.tool == "taskflow_spawn_session" { step.childSessionID = SessionFeed.childSessionID(payload["partialResult"]) ?? step.childSessionID }
             items[index] = .step(step)
         case "tool_end":
             guard let id = payload["toolCallId"]?.sessionString, let index = stepIndex(id),
@@ -286,6 +287,7 @@ struct SessionLiveTurn: Equatable {
                                         status: failed ? .error : .done,
                                         startedAt: running.startedAt, endedAt: stamp)
             step.args = running.args
+            step.childSessionID = running.tool == "taskflow_spawn_session" ? (SessionFeed.childSessionID(payload["result"]) ?? running.childSessionID) : nil
             step.output = SessionFeed.resultText(payload["result"]) ?? running.output
             items[index] = .step(step)
         default:
@@ -408,8 +410,9 @@ enum SessionFeed {
                 }), case .step(let call) = work[index] {
                     var step = RoleChatLiveStep(id: call.id, tool: call.tool, detail: call.detail,
                                                 status: failed ? .error : .done,
-                                                startedAt: call.startedAt, endedAt: call.endedAt)
+                                                startedAt: call.startedAt, endedAt: object["timestamp"]?.sessionString ?? call.endedAt)
                     step.args = call.args
+                    if call.tool == "taskflow_spawn_session" { step.childSessionID = childSessionID(.object(message)) }
                     step.output = output
                     work[index] = .step(step)
                 }
@@ -435,7 +438,8 @@ enum SessionFeed {
                             var step = RoleChatLiveStep(
                                 id: value["id"]?.sessionString ?? "\(entryID)-tool-\(index)",
                                 tool: value["name"]?.sessionString ?? "tool",
-                                detail: detail(arguments), status: .done)
+                                detail: detail(arguments), status: .done,
+                                startedAt: object["timestamp"]?.sessionString)
                             step.args = pretty(arguments)
                             // Сервер говорит, что тела есть, а сами тела не прислал:
                             // шаг достанет их у загрузчика, когда владелец раскроет.
@@ -533,6 +537,7 @@ enum SessionFeed {
         var arguments: SessionJSON?
         var found = false
         var answer: String?
+        var childID: String?
         var failed = false
         for entry in entries {
             guard let message = messageObject(entry) else { continue }
@@ -541,6 +546,7 @@ enum SessionFeed {
                 guard message["toolCallId"]?.sessionString == stepID else { continue }
                 failed = message["isError"]?.sessionBool ?? false
                 answer = resultText(.object(message))
+                childID = childSessionID(.object(message))
                 continue
             }
             guard role == "assistant", case .array(let parts)? = message["content"] else { continue }
@@ -558,6 +564,7 @@ enum SessionFeed {
                                     status: failed ? .error : .done)
         step.args = pretty(arguments)
         step.output = answer
+        if tool == "taskflow_spawn_session" { step.childSessionID = childID }
         return step
     }
 
@@ -584,6 +591,15 @@ enum SessionFeed {
     }
 
     /// Ответ инструмента: текст его частей, а у правки — ещё и дифф.
+    /// Typed tool-result metadata; response text is never searched for an address.
+    static func childSessionID(_ value: SessionJSON?) -> String? {
+        guard case .object(let result)? = value,
+              case .object(let details)? = result["details"],
+              let id = details["sessionId"]?.sessionString?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !id.isEmpty else { return nil }
+        return id
+    }
+
     static func resultText(_ value: SessionJSON?) -> String? {
         guard let value else { return nil }
         if let text = value.sessionString { return text }

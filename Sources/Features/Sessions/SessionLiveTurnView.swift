@@ -240,13 +240,15 @@ private struct SessionLiveItemsContent: View {
                                                          answers: answers, note: note)
                 }
             case .step(let step) where SessionRoleCall(step) != nil:
-                Button { openStep(step) } label: {
-                    SessionRoleCallRow(call: SessionRoleCall(step)!, status: step.status)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .contentShape(Rectangle())
+                if let childID = step.childSessionID {
+                    NavigationLink(value: OwnerSessionRoute(id: childID)) {
+                        SessionRoleCallRow(call: SessionRoleCall(step)!, step: step)
+                    }
+                    .buttonStyle(.plain)
+                    .hintAnchor(HintAnchorID.sessionChildCall)
+                } else {
+                    SessionRoleCallRow(call: SessionRoleCall(step)!, step: step)
                 }
-                .buttonStyle(.plain)
-                .accessibilityHint("Показать ответ роли")
             case .step(let step):
                 let hasDetail = !(step.detail ?? "").isEmpty
                 Button { openStep(step) } label: {
@@ -857,8 +859,8 @@ struct SessionRoleCall: Equatable {
     /// Работающие роли — в пилюлю над полем ввода, как в чатах ролей.
     static func running(in items: [RoleChatLiveItem]) -> [ChatComposerStatus.Running] {
         items.compactMap { item in
-            guard case .step(let step) = item, step.status == .running, let call = SessionRoleCall(step) else { return nil }
-            return ChatComposerStatus.Running(chatID: step.id, roleID: call.roleKey, name: call.title,
+            guard case .step(let step) = item, step.status == .running, let childID = step.childSessionID, let call = SessionRoleCall(step) else { return nil }
+            return ChatComposerStatus.Running(chatID: childID, roleID: call.roleKey, name: call.title,
                                               title: call.task, state: .working)
         }
     }
@@ -868,31 +870,46 @@ struct SessionRoleCall: Equatable {
 /// идёт или готово.
 private struct SessionRoleCallRow: View {
     let call: SessionRoleCall
-    let status: RoleChatLiveStep.Status
+    let step: RoleChatLiveStep
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: TFSpacing.sm) {
-            Image(systemName: "arrow.turn.down.right")
-                .tfTypeFont(size: 12, weight: .medium)
-                .foregroundStyle(Color.tfDim)
-                .frame(width: 16)
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: TFSpacing.xs) {
+        HStack(alignment: .top, spacing: TFSpacing.md) {
+            RoleAvatarView(initials: String(call.title.prefix(1)), tint: roleAccentColor(call.roleKey),
+                           size: 36, role: call.roleKey)
+            VStack(alignment: .leading, spacing: TFSpacing.xs) {
+                HStack {
                     Text(call.title).tfText(.meta).foregroundStyle(Color.tfText)
-                    Text(statusText).tfText(.caption).foregroundStyle(Color.tfDim)
+                    Spacer(minLength: TFSpacing.xs)
+                    if step.childSessionID != nil {
+                        Image(systemName: "chevron.right").tfText(.caption).foregroundStyle(Color.tfDim)
+                    }
                 }
-                if !call.task.isEmpty {
-                    Text(call.task).tfText(.caption).foregroundStyle(Color.tfSub).lineLimit(2)
+                Text(call.task).tfText(.body).foregroundStyle(Color.tfText).lineLimit(3)
+                HStack(spacing: TFSpacing.sm) {
+                    Text(statusText).tfText(.caption).foregroundStyle(Color.tfSub)
+                    if let start = RoleChatTime.date(step.startedAt) {
+                        if step.status == .running {
+                            Text(start, style: .relative).tfText(.caption).foregroundStyle(Color.tfDim)
+                        } else if let seconds = step.durationSeconds {
+                            Text("\(Int(seconds)) с").tfText(.caption).foregroundStyle(Color.tfDim)
+                        }
+                    }
                 }
             }
         }
+        .padding(TFSpacing.md)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.tfCard, in: RoundedRectangle(cornerRadius: TFRadius.md))
+        .overlay(RoundedRectangle(cornerRadius: TFRadius.md).stroke(Color.tfStroke, lineWidth: 1))
+        .accessibilityElement(children: .combine)
+        .accessibilityHint("Открыть дочернюю сессию")
     }
 
     private var statusText: String {
-        switch status {
-        case .running: "работает"
-        case .error: "не ответила"
-        default: "ответила"
+        switch step.status {
+        case .running: step.childSessionID == nil ? "Создаётся сессия" : "Работает"
+        case .error: "Завершилась с ошибкой"
+        case .done: "Завершена"
         }
     }
 }
