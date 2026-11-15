@@ -2521,6 +2521,9 @@ struct RoleChatRoomScreen: View {
                 RoleWorkBar(message: message, stepDetailLoader: stepDetailLoader(for: message))
             }
             if let usage = message.steps?.usage { RoleTurnUsageRow(usage: usage) }
+            if let usage = message.steps?.resourceUsage {
+                RoleTurnResourceUsageRow(usage: usage)
+            }
             if let changes = message.steps?.codeChanges {
                 TurnCodeChangesRow(changes: changes) { text in
                     draft = draft.isEmpty ? text : draft + "\n\n" + text

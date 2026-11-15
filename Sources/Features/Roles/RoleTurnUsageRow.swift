@@ -54,3 +54,16 @@ struct RoleTurnUsageRow: View {
         return "≈ $" + String(format: "%.2f", usd).replacingOccurrences(of: ".", with: ",")
     }
 }
+
+/// Серверные счётчики отдельно от токенов и стоимости ответа.
+struct RoleTurnResourceUsageRow: View {
+    let usage: RoleTurnResourceUsage
+
+    var body: some View {
+        Text("Навыки \(usage.skillsUsed) · память \(usage.memoryCalls) · БЗ \(usage.knowledgeCalls)")
+            .tfText(.caption)
+            .monospacedDigit()
+            .foregroundStyle(Color.tfSub)
+            .accessibilityLabel("Использовано навыков: \(usage.skillsUsed). Обращений в память: \(usage.memoryCalls). Обращений в базу знаний: \(usage.knowledgeCalls).")
+    }
+}

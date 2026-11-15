@@ -413,11 +413,13 @@ public struct RoleChatSteps: Decodable, Sendable, Equatable {
     public let items: [RoleChatLiveItem]
     /// Расход хода: токены, кэш, цена (сервер с 19.10.2026; старые — nil).
     public let usage: RoleTurnUsage?
+    public let resourceUsage: RoleTurnResourceUsage?
     /// Файлы, которые роль поменяла за ход (сервер с 27.10.2026; старые — nil).
     let codeChanges: TurnCodeChanges?
 
     enum CodingKeys: String, CodingKey {
         case items, usage
+        case resourceUsage = "resource_usage"
         case durationMs = "duration_ms"
         case codeChanges = "code_changes"
     }
@@ -434,6 +436,19 @@ public struct RoleChatSteps: Decodable, Sendable, Equatable {
     public var stepCount: Int { items.filter(\.isStep).count }
     /// Есть что показать свёрнутой строкой: шаги или размышления.
     public var hasDetails: Bool { items.contains { !$0.isText } }
+}
+
+/// Серверные факты вызовов. Отсутствующее поле у старого ответа не означает нуль.
+public struct RoleTurnResourceUsage: Decodable, Sendable, Equatable {
+    public let skillsUsed: Int
+    public let memoryCalls: Int
+    public let knowledgeCalls: Int
+
+    enum CodingKeys: String, CodingKey {
+        case skillsUsed = "skills_used"
+        case memoryCalls = "memory_calls"
+        case knowledgeCalls = "kb_calls"
+    }
 }
 
 /// Расход хода роли — строка под ответом в чате. `input` — без кэша.

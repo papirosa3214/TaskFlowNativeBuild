@@ -8,11 +8,20 @@ struct RoleActionPresentation: Equatable {
 
     static func forStep(_ step: RoleChatLiveStep) -> Self {
         let tool = normalized(step.tool)
+        if tool == "taskflow_use_skill" {
+            let title: String
+            switch step.status {
+            case .running: title = "Использует навык"
+            case .done: title = step.resultReceived ? "Навык использован" : "Использование не подтверждено"
+            case .error: title = "Не удалось использовать навык"
+            }
+            return Self(title: title, symbol: "book.closed", skillName: step.detail)
+        }
         if tool == "read", let name = skillName(in: step.detail) {
             let title: String
             switch step.status {
-            case .running: title = "Подключение навыка"
-            case .done: title = step.resultReceived ? "Навык подключён" : "Чтение навыка не подтверждено"
+            case .running: title = "Читает инструкцию навыка"
+            case .done: title = step.resultReceived ? "Инструкция навыка прочитана" : "Чтение навыка не подтверждено"
             case .error: title = "Ошибка чтения навыка"
             }
             return Self(title: title, symbol: "book.closed", skillName: name)
@@ -22,6 +31,7 @@ struct RoleActionPresentation: Equatable {
 
     static func forTool(_ raw: String, detail: String? = nil) -> Self {
         let tool = normalized(raw)
+        if tool == "taskflow_use_skill" { return Self(title: "Использование навыка", symbol: "book.closed") }
         if tool.hasPrefix("taskflow_") {
             if tool.contains("kb_search") { return Self(title: "База знаний", symbol: "books.vertical") }
             if tool.contains("recall") { return Self(title: "Поиск в памяти Mnemosyne", symbol: "brain") }
