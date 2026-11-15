@@ -45,4 +45,19 @@ final class OwnerCommandTests: XCTestCase {
             if case .codeBlock = $0.kind { return true }; return false
         })
     }
+
+    /// Мак владельца: кнопка передаёт target=mac, сервер сам выбирает машину.
+    func testMacMachineSendsTargetAndKeepsServerDefault() async throws {
+        CommandURLProtocol.status = 200
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [CommandURLProtocol.self]
+        let api = APIClient(session: URLSession(configuration: configuration))
+        _ = try await api.runOwnerCommand("xcodebuild -list", machine: .mac)
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: CommandURLProtocol.lastBody ?? Data()) as? [String: Any])
+        XCTAssertEqual(json["target"] as? String, "mac")
+
+        _ = try await api.runOwnerCommand("uptime")
+        json = try XCTUnwrap(JSONSerialization.jsonObject(with: CommandURLProtocol.lastBody ?? Data()) as? [String: Any])
+        XCTAssertNil(json["target"], "без machine команда идёт на .110, как раньше")
+    }
 }

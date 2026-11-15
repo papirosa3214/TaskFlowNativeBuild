@@ -153,7 +153,9 @@ struct ChatStructuredOutputView: View {
                     Text(title).tfText(.meta).foregroundStyle(Color.tfSub)
                 }
                 if allowsCommands {
-                    BashCommandBlock(command: command).id(command)
+                    BashCommandBlock(command: command,
+                                     machine: block.machine == "mac" ? .mac : nil)
+                        .id(command + (block.machine ?? ""))
                 } else {
                     // Команда — готовым блоком кода, без разбора строки.
                     RoleReplyMarkdown(text: command, prepared: [.document(
@@ -637,6 +639,9 @@ private struct StructuredOutputBlock: Decodable {
     let artifactKey: String?
     let summary: String?
     let command: String?
+    /// Где выполнять команду блока `command`: "mac" — мак владельца, иначе
+    /// .110. Необязательное поле: старые ответы приходят без него.
+    let machine: String?
     let url: String?
     /// Блок `widget` контракта v1 — объект виджета (`ChatWidgetView`).
     let widget: JSONValue?
@@ -654,7 +659,7 @@ private struct StructuredOutputBlock: Decodable {
     enum CodingKeys: String, CodingKey {
         case textBlocks = "text_blocks"
         case serverHtml = "server_html"
-        case type, text, level, items, ordered, title, columns, rows, code, current, total, unit, label, kind, points, sections, summary, command, url, widget, html
+        case type, text, level, items, ordered, title, columns, rows, code, current, total, unit, label, kind, points, sections, summary, command, machine, url, widget, html
         case reportKind = "report_kind"
         case artifactKey = "artifact_key"
     }

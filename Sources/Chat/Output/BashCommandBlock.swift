@@ -2,6 +2,10 @@ import SwiftUI
 
 struct BashCommandBlock: View {
     let command: String
+    /// Где выполнять: `nil` — сервер .110 (прежнее поведение), `.mac` — мак
+    /// владельца через шлюз хостов. Приходит из блока `command` (поле
+    /// `machine`), клиент ничего не решает сам.
+    var machine: APIClient.OwnerCommandMachine? = nil
     @State private var confirming = false
     @State private var running = false
     @State private var result: OwnerCommandResult?
@@ -18,7 +22,7 @@ struct BashCommandBlock: View {
                 TFLoading(.inline)
             } else {
                 Button { confirming = true } label: {
-                    Label(result == nil ? "Запустить на .110" : "Запустить ещё раз", systemImage: "play.fill")
+                    Label(result == nil ? "Запустить на \(whereTitle)" : "Запустить ещё раз", systemImage: "play.fill")
                 }
                 .accessibilityIdentifier("chat-command-play")
             }
@@ -35,15 +39,15 @@ struct BashCommandBlock: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         }
         // Вывод прошлого запуска возвращается после повторного открытия чата.
-        .onAppear { if result == nil && !running { result = OwnerCommandResultStore.load(command) } }
+        .onAppear { if result == nil && !running { result = OwnerCommandResultStore.load(command, machine: machine) } }
         .tfSheet(isPresented: $confirming) {
             NavigationStack {
                 Form {
-                    Section("Команда на сервере .110") {
+                    Section("Команда на \(whereTitle)") {
                         Text(command).tfChatText(.mono).textSelection(.enabled)
                     }
                     Section {
-                        Button("Выполнить на .110") {
+                        Button("Выполнить на \(whereShort)") {
                             confirming = false
                             guard !running else { return }
                             running = true
@@ -52,9 +56,9 @@ struct BashCommandBlock: View {
                             Task {
                                 defer { running = false }
                                 do {
-                                    let fresh = try await APIClient().runOwnerCommand(command)
+                                    let fresh = try await APIClient().runOwnerCommand(command, machine: machine)
                                     result = fresh
-                                    OwnerCommandResultStore.save(fresh, for: command)
+                                    OwnerCommandResultStore.save(fresh, for: command, machine: machine)
                                 }
                                 catch { self.error = error.localizedDescription }
                             }
@@ -69,6 +73,10 @@ struct BashCommandBlock: View {
             }
         }
     }
+    /// Куда уйдёт команда — словами в кнопке и подтверждении, чтобы владелец
+    /// не запускал сборку мака на сервере и наоборот.
+    private var whereTitle: String { machine?.title ?? "сервере .110" }
+    private var whereShort: String { machine == .mac ? "маке" : ".110" }
     private func output(_ text: String) -> some View {
         ScrollView(.horizontal) {
             Text(text).tfChatText(.mono, scale: TFChatTypeGroup.meta.baseSize / TFChatTypeGroup.mono.baseSize).textSelection(.enabled)
@@ -89,11 +97,19 @@ enum OwnerCommandResultStore {
     private static let limit = 40
     private static let outputLimit = 20_000
 
-    static func load(_ command: String) -> OwnerCommandResult? {
-        entries().last { $0.command == command }?.result
+    /// Ключ записи: машина плюс команда. Одна и та же команда на .110 и на
+    /// маке — два разных запуска, их вывод не должен подменять друг друга.
+    private static func key(_ command: String, machine: APIClient.OwnerCommandMachine?) -> String {
+        (machine?.rawValue ?? "server") + ":" + command
     }
 
-    static func save(_ result: OwnerCommandResult, for command: String) {
+    static func load(_ command: String, machine: APIClient.OwnerCommandMachine?) -> OwnerCommandResult? {
+        let wanted = key(command, machine: machine)
+        return entries().last { $0.command == wanted }?.result
+    }
+
+    static func save(_ result: OwnerCommandResult, for command: String, machine: APIClient.OwnerCommandMachine?) {
+        let command = key(command, machine: machine)
         let stored = OwnerCommandResult(
             outcome: result.outcome,
             exitCode: result.exitCode,
