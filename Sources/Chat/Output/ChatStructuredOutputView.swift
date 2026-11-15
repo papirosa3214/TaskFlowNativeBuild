@@ -684,6 +684,10 @@ private struct StructuredOutputBlock: Decodable {
         artifactKey = try values.decodeIfPresent(String.self, forKey: .artifactKey)
         summary = try values.decodeIfPresent(String.self, forKey: .summary)
         command = try values.decodeIfPresent(String.self, forKey: .command)
+        // Поле добавлено в 1651838c, а разбор забыли: без этой строки сборка
+        // падала «return from initializer without initializing all stored
+        // properties» (15.11.2026).
+        machine = try values.decodeIfPresent(String.self, forKey: .machine)
         url = try values.decodeIfPresent(String.self, forKey: .url)
         html = try values.decodeIfPresent(String.self, forKey: .html)
         textBlocks = try? values.decodeIfPresent([ChatServerBlock].self, forKey: .textBlocks)
