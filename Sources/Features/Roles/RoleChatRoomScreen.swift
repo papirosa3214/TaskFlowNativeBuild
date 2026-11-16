@@ -2169,6 +2169,8 @@ struct RoleChatRoomScreen: View {
             memoryUpdateChipRow(memoryUpdate)
         } else if message.isSessionMarker {
             sessionMarkerRow(message)
+        } else if message.serviceTurn != nil {
+            serviceTurnRow(message)
         } else if isFlatReply(message) {
             flatReplyRow(message, replyExcerpts: replyExcerpts)
         } else {
@@ -2305,6 +2307,28 @@ struct RoleChatRoomScreen: View {
             }
             Spacer()
         }
+    }
+
+    /// Ответ, поднятый служебной подсказкой сторожа (16.11.2026): не реплика
+    /// роли, а служебная строка. Тихо, мелко, без имён и без расхода токенов —
+    /// его видно, но за ответ роли он не считается.
+    private func serviceTurnRow(_ message: RoleChatMessage) -> some View {
+        HStack(spacing: TFSpacing.xs) {
+            Image(systemName: "gearshape")
+                .tfTypeFont(size: 11, weight: .regular)
+            Text("Служебный ответ")
+                .tfText(.caption)
+            if !message.text.isEmpty {
+                Text("· " + message.text.replacingOccurrences(of: "\n", with: " "))
+                    .tfText(.caption)
+                    .lineLimit(2)
+                    .opacity(0.8)
+            }
+            Spacer(minLength: 0)
+        }
+        .foregroundStyle(Color.tfDim)
+        .padding(.vertical, 2)
+        .accessibilityIdentifier("chat.serviceTurn")
     }
 
     /// Тихий чип наблюдателя памяти — как «Навык подключён», без пузыря ответа.

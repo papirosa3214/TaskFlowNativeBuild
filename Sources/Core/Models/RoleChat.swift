@@ -240,6 +240,11 @@ public struct RoleChatMessage: Decodable, Identifiable, Sendable {
     /// Чип наблюдателя памяти (сервер с 03.11.2026): тихая метка «Память обновлена».
     /// nil — старый сервер или обычное сообщение.
     public var memoryUpdate: RoleChatMemoryUpdate? = nil
+    /// Ответ поднят служебной подсказкой сторожа (16.11.2026): сервер ставит
+    /// метку, когда между подсказкой и ответом роль ничего не делала. Такой
+    /// ответ — служебная строка, а не реплика роли в разговоре. nil — обычный
+    /// ответ или старый сервер.
+    public var serviceTurn: String? = nil
     public var sequence: Int? = nil
     /// Сохранено или уже передано исполнителю (карточка b504958a, контракт §10).
     /// Признак несёт сообщение владельца, которому роль должна ответить; у
@@ -322,6 +327,7 @@ public struct RoleChatMessage: Decodable, Identifiable, Sendable {
         case partialFlag = "partial"
         case blocks
         case question
+        case serviceTurn = "service_turn"
     }
 }
 
