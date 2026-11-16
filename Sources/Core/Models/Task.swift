@@ -108,6 +108,11 @@ public struct ApiTask: Codable, Identifiable, Sendable, Hashable {
     /// 28.09.2026). Дешёвый коррелированный подзапрос на сервере
     /// (TASK_COLUMNS), не отдельный вызов.
     public let childrenCount: Int
+    /// Вид задачи (владелец 16.11.2026): название рутины, которая создала
+    /// карточку. `nil` — обычная карточка. Сервер считает это поле в выдаче
+    /// (`routine_title`), клиент только показывает ярлык «рутина»: рутина —
+    /// запланированная автоматика, а не карточка, которую завёл автомат.
+    public let routineTitle: String?
     /// Есть ли у задачи УТВЕРЖДЁННЫЙ collaboration plan (LOCK-246/247) —
     /// для ярлыка «есть план» в строке списка. Тот же приём, что и
     /// childrenCount.
@@ -248,6 +253,7 @@ public struct ApiTask: Codable, Identifiable, Sendable, Hashable {
         case recurrenceSpawned = "recurrence_spawned"
         case childrenCount = "children_count"
         case hasCollaborationPlan = "has_collaboration_plan"
+        case routineTitle = "routine_title"
         case planResponsibleId = "plan_responsible_id"
         case planTeam = "plan_team"
         case planResponsibleAvatarUrl = "plan_responsible_avatar_url"
@@ -320,6 +326,8 @@ public struct ApiTask: Codable, Identifiable, Sendable, Hashable {
         recurrenceSpawned = try c.decodeIfPresent(Int.self, forKey: .recurrenceSpawned)
         childrenCount = try c.decodeIfPresent(Int.self, forKey: .childrenCount) ?? 0
         hasCollaborationPlan = try c.decodeIntBool(forKey: .hasCollaborationPlan)
+        let routine = try c.decodeIfPresent(String.self, forKey: .routineTitle)
+        routineTitle = (routine?.isEmpty == false) ? routine : nil
         planResponsibleId = try c.decodeIfPresent(String.self, forKey: .planResponsibleId)
         planTeam = (try c.decodeIfPresent(String.self, forKey: .planTeam))?.split(separator: ",").map(String.init) ?? []
         planResponsibleAvatarUrl = try c.decodeIfPresent(String.self, forKey: .planResponsibleAvatarUrl)
@@ -398,6 +406,7 @@ public struct ApiTask: Codable, Identifiable, Sendable, Hashable {
         try c.encodeIfPresent(recurrenceSpawned, forKey: .recurrenceSpawned)
         try c.encode(childrenCount, forKey: .childrenCount)
         try c.encode(hasCollaborationPlan ? 1 : 0, forKey: .hasCollaborationPlan)
+        try c.encodeIfPresent(routineTitle, forKey: .routineTitle)
         try c.encodeIfPresent(planResponsibleId, forKey: .planResponsibleId)
         if !planTeam.isEmpty { try c.encode(planTeam.joined(separator: ","), forKey: .planTeam) }
         try c.encodeIfPresent(planResponsibleAvatarUrl, forKey: .planResponsibleAvatarUrl)
