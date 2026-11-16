@@ -74,6 +74,10 @@ public enum RoleChatLiveDeltaOp: Sendable, Equatable {
     case textReplace(itemID: String, text: String)
     case itemUpdate(itemID: String, fields: [String: RoleChatLiveJSON])
     case blocks(itemID: String, blocks: RoleChatLiveJSON)
+    /// Прирост разметки: заменить узлы документа с индекса `from` внутри
+    /// блока `block_index`. Сервер шлёт так всё, кроме финала: целиком
+    /// документ в каждом кадре давал квадратичный трафик (этап 3 ТЗ).
+    case docSplice(itemID: String, blockIndex: Int, from: Int, nodes: RoleChatLiveJSON)
     /// Последняя фраза размышлений; nil — роль больше не думает.
     case thinking(String?)
 }
@@ -82,8 +86,9 @@ private struct RoleChatLiveDeltaOpSlot: Decodable {
     let op: RoleChatLiveDeltaOp?
 
     private enum CodingKeys: String, CodingKey {
-        case op, item, text, fields, blocks, phrase
+        case op, item, text, fields, blocks, phrase, from, nodes
         case itemID = "item_id"
+        case blockIndex = "block_index"
     }
 
     init(from decoder: Decoder) throws {
@@ -94,6 +99,7 @@ private struct RoleChatLiveDeltaOpSlot: Decodable {
         case "text_replace": op = .textReplace(itemID: try c.decode(String.self, forKey: .itemID), text: try c.decode(String.self, forKey: .text))
         case "item_update": op = .itemUpdate(itemID: try c.decode(String.self, forKey: .itemID), fields: try c.decode([String: RoleChatLiveJSON].self, forKey: .fields))
         case "blocks": op = .blocks(itemID: try c.decode(String.self, forKey: .itemID), blocks: try c.decode(RoleChatLiveJSON.self, forKey: .blocks))
+        case "doc_splice": op = .docSplice(itemID: try c.decode(String.self, forKey: .itemID), blockIndex: try c.decode(Int.self, forKey: .blockIndex), from: try c.decode(Int.self, forKey: .from), nodes: try c.decode(RoleChatLiveJSON.self, forKey: .nodes))
         case "thinking": op = .thinking(try c.decodeIfPresent(String.self, forKey: .phrase))
         default: op = nil
         }
@@ -327,6 +333,19 @@ public struct RoleChatLiveTurnState: Decodable, Sendable, Equatable {
             return update(id) { $0.merge(fields) }
         case .blocks(let id, let blocks):
             return update(id) { $0.blocks = blocks }
+        case .docSplice(let id, let blockIndex, let from, let nodes):
+            return update(id) { item in
+                guard case .array(var allBlocks)? = item.blocks, blockIndex < allBlocks.count,
+                      case .object(var block) = allBlocks[blockIndex],
+                      case .object(var document)? = block["doc"],
+                      case .array(let content)? = document["content"],
+                      case .array(let incoming) = nodes else { return }
+                let head = from <= content.count ? Array(content.prefix(from)) : content
+                document["content"] = .array(head + incoming)
+                block["doc"] = .object(document)
+                allBlocks[blockIndex] = .object(block)
+                item.blocks = .array(allBlocks)
+            }
         }
     }
 
