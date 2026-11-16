@@ -1,0 +1,988 @@
+diff --git a/COMPONENTS.md b/COMPONENTS.md
+index 85ea0c2d..77efab3e 100644
+--- a/COMPONENTS.md
++++ b/COMPONENTS.md
+@@ -192,7 +192,6 @@ DESIGN.md про разные наборы статус-иконок по экр
+ | Компонент | Что это |
+ |---|---|
+ | `TFSwipeRowRegistry` | `@Observable`-синглтон: следит, какая строка сейчас открыта свайпом, закрывает её при скролле списка |
+-| `TFRowSwipe` | Константы порогов смещения/скорости защёлкивания (скопированы с веба) |
+ | `TFRowActionWidth` | Ширина панели действий при свайпе — `84` |
+ | `HorizontalPanRecognizer` / `HorizontalPan` | `UIGestureRecognizerRepresentable`, блокирует вертикальный скролл только при горизонтальном движении |
+ 
+diff --git a/Sources/App/Navigation/RouteDestinationView.swift b/Sources/App/Navigation/RouteDestinationView.swift
+index 30015539..e514bf83 100644
+--- a/Sources/App/Navigation/RouteDestinationView.swift
++++ b/Sources/App/Navigation/RouteDestinationView.swift
+@@ -1,9 +1,7 @@
+ import SwiftUI
+ 
+-/// Фабрика «маршрут → вью» — spec/INTEGRATION.md, правило 1 и 3: сейчас
+-/// ветки написанных экранов уже отдают настоящие вью, остальные — заглушку
+-/// `…ScreenStub`; по мере готовности экрана оркестратор меняет его ветку
+-/// одной строкой, структуру `switch` трогать не нужно.
++/// Фабрика «маршрут → вью» — spec/INTEGRATION.md, правило 1 и 3: каждая ветка
++/// отдаёт настоящий экран, заглушек `…ScreenStub` в дереве давно нет.
+ /// Писатели экранов сюда не ходят (файл в `Sources/App/`, правило 2 контракта).
+ ///
+ /// Отступ снизу под `TFTabBar` — здесь, а не в каждом экране по отдельности
+diff --git a/Sources/Chat/Composer/ChatComposerControlsView.swift b/Sources/Chat/Composer/ChatComposerControlsView.swift
+index d2d68436..0c0231f6 100644
+--- a/Sources/Chat/Composer/ChatComposerControlsView.swift
++++ b/Sources/Chat/Composer/ChatComposerControlsView.swift
+@@ -36,68 +36,6 @@ final class ChatComposerControlStore {
+     }
+ }
+ 
+-struct ChatContextControl: View {
+-    let snapshot: ChatContextSnapshot?
+-    let roleName: String?
+-    let loadError: String?
+-    let onRefresh: () -> Void
+-    @State private var showsDetails = false
+-    @State private var contextDetent: PresentationDetent = .medium
+-
+-    var body: some View {
+-        contextRingButton
+-            .tfSheet(isPresented: $showsDetails) { contextSheet }
+-    }
+-
+-    /// Кольцо в ряду ярлычков (владелец 26.10.2026): заполняется по мере
+-    /// расхода окна — белое, жёлтое, красное; нажатие — расшифровка листом.
+-    ///
+-    /// Кнопка и шторка вынесены в отдельные свойства намеренно: единая цепочка
+-    /// модификаторов не успевала type-check'иться на CI («the compiler is unable
+-    /// to type-check this expression in reasonable time», `ChatComposerControlsView.swift:60`).
+-    /// Вид не меняется — те же элементы, тот же порядок.
+-    private var contextRingButton: some View {
+-        Button { contextDetent = .medium; showsDetails = true } label: {
+-            ChatContextRing(fraction: snapshot?.fraction ?? 0)
+-                .frame(width: 20, height: 20)
+-                .frame(width: 40, height: 40)
+-                .contentShape(Rectangle())
+-        }
+-        .buttonStyle(.plain)
+-        .accessibilityLabel("Контекст" + (roleName.map { ", " + $0 } ?? "") + ". " + (snapshot?.summary ?? "Нет замера"))
+-        .accessibilityHint("Показать, из чего состоит контекст")
+-        .accessibilityIdentifier("chat.context-window")
+-        .hintAnchor(HintAnchorID.chatContextWindow)
+-    }
+-
+-    /// Содержимое шторки с расшифровкой окна контекста.
+-    private var contextSheet: some View {
+-        ChatContextSheet(snapshot: snapshot, roleName: roleName, loadError: loadError, onRefresh: onRefresh)
+-            .presentationDetents([.medium, .large], selection: $contextDetent)
+-            .presentationDragIndicator(.visible)
+-    }
+-}
+-
+-/// Кольцо заполнения окна: дорожка и дуга по доле; цвет — по порогам.
+-struct ChatContextRing: View {
+-    let fraction: Double
+-
+-    private var color: Color {
+-        fraction >= 0.85 ? .red : fraction >= 0.6 ? .yellow : .primary
+-    }
+-
+-    var body: some View {
+-        ZStack {
+-            Circle().stroke(Color.primary.opacity(0.2), lineWidth: 2.5)
+-            Circle()
+-                .trim(from: 0, to: min(1, max(0, fraction)))
+-                .stroke(color, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+-                .rotationEffect(.degrees(-90))
+-        }
+-        .accessibilityHidden(true)
+-    }
+-}
+-
+ /// Цвет части контекста — один и тот же в полосе и в расшифровке.
+ enum ChatContextPalette {
+     static func color(_ id: String) -> Color {
+diff --git a/Sources/Chat/Panels/ChatSessionPanel.swift b/Sources/Chat/Panels/ChatSessionPanel.swift
+index 0eb21383..7e48d3bd 100644
+--- a/Sources/Chat/Panels/ChatSessionPanel.swift
++++ b/Sources/Chat/Panels/ChatSessionPanel.swift
+@@ -70,6 +70,7 @@ struct ChatSessionPanel: View {
+             .accessibilityLabel("Контекст модели")
+             .accessibilityValue(context?.summary ?? "Нет замера")
+             .accessibilityIdentifier("chat.session.context")
++            .hintAnchor(HintAnchorID.chatSessionContext)
+ 
+             if let onAttachmentSource {
+                 Divider()
+diff --git a/Sources/Core/Common/DirectoryDate.swift b/Sources/Core/Common/DirectoryDate.swift
+index aaf0262c..fc33842a 100644
+--- a/Sources/Core/Common/DirectoryDate.swift
++++ b/Sources/Core/Common/DirectoryDate.swift
+@@ -69,7 +69,7 @@ enum DirectoryDate {
+         dueShort(dueDate)
+     }
+ 
+-    /// МСК-«сегодня» как `YYYY-MM-DD` — та же формула, что `TodayDate.todayString()`.
++    /// МСК-«сегодня» как `YYYY-MM-DD`.
+     private static func todayStringMoscow() -> String {
+         CalendarDateMath.dateString(Date(), timeZone: moscow)
+     }
+diff --git a/Sources/Core/Networking/APIClient+AgentDetails.swift b/Sources/Core/Networking/APIClient+AgentDetails.swift
+index 90f08be6..189c83b6 100644
+--- a/Sources/Core/Networking/APIClient+AgentDetails.swift
++++ b/Sources/Core/Networking/APIClient+AgentDetails.swift
+@@ -12,88 +12,6 @@ public extension APIClient {
+ 
+     // MARK: - Мутации (owner)
+ 
+-    /// Подключить MCP-сервер агенту. `config` — пользовательская правка
+-    /// поверх `defaultConfig` каталога (токены, scope, фильтры). `enabled`
+-    /// по умолчанию true; false — записать в БД, но не использовать.
+-    @discardableResult
+-    func connectMcpServer(
+-        agentId: String,
+-        serverId: String,
+-        config: [String: JSONValue]? = nil,
+-        enabled: Bool = true
+-    ) async throws -> APIOkResponse {
+-        var body: [String: JSONValue] = [
+-            "serverId": .string(serverId),
+-            "enabled": .bool(enabled),
+-        ]
+-        if let config { body["config"] = .object(config) }
+-        return try await request(
+-            .post, "/agents/\(agentId)/mcp-servers",
+-            body: body
+-        )
+-    }
+-
+-    /// Отключить MCP-сервер у агента (удалить запись подключения).
+-    @discardableResult
+-    func disconnectMcpServer(
+-        agentId: String,
+-        serverId: String
+-    ) async throws -> APIOkResponse {
+-        try await request(
+-            .delete,
+-            "/agents/\(agentId)/mcp-servers/\(Self.agentDetailsPathSegment(serverId))"
+-        )
+-    }
+-
+-    /// Установить скилл агенту.
+-    @discardableResult
+-    func installSkill(
+-        agentId: String,
+-        skillId: String,
+-        config: [String: JSONValue]? = nil
+-    ) async throws -> APIOkResponse {
+-        var body: [String: JSONValue] = ["skillId": .string(skillId)]
+-        if let config { body["config"] = .object(config) }
+-        return try await request(.post, "/agents/\(agentId)/skills", body: body)
+-    }
+-
+-    /// Удалить скилл у агента.
+-    @discardableResult
+-    func uninstallSkill(
+-        agentId: String,
+-        skillId: String
+-    ) async throws -> APIOkResponse {
+-        try await request(
+-            .delete,
+-            "/agents/\(agentId)/skills/\(Self.agentDetailsPathSegment(skillId))"
+-        )
+-    }
+-
+-    /// Задать модель агента. `nil`/пустая строка — сброс к дефолту (NULL).
+-    @discardableResult
+-    func updateAgentModel(
+-        agentId: String,
+-        model: String?
+-    ) async throws -> APIOkResponse {
+-        try await request(
+-            .put, "/agents/\(agentId)/model",
+-            body: ["model": model.map(JSONValue.string) ?? .null]
+-        )
+-    }
+-
+-    /// Сохранить индивидуальный системный промпт. `nil`/пустая строка —
+-    /// использовать внешний или ролевой промпт по умолчанию.
+-    @discardableResult
+-    func updateAgentPrompt(
+-        agentId: String,
+-        prompt: String?
+-    ) async throws -> APIOkResponse {
+-        try await request(
+-            .put, "/agents/\(agentId)/prompt",
+-            body: ["prompt": prompt.map(JSONValue.string) ?? .null]
+-        )
+-    }
+-
+     /// Сохранить свой ключ доступа (когда сервер не отдал — например, для
+     /// агента, заведённого в другой сессии). Хранится хешем, наружу больше
+     /// не возвращается.
+diff --git a/Sources/Core/Networking/APIClient+Coordination.swift b/Sources/Core/Networking/APIClient+Coordination.swift
+index 93dc55a9..a62d6ef6 100644
+--- a/Sources/Core/Networking/APIClient+Coordination.swift
++++ b/Sources/Core/Networking/APIClient+Coordination.swift
+@@ -121,26 +121,6 @@ public extension APIClient {
+         }
+     }
+ 
+-    /// Конверт `GET /api/coordination/_metrics?window=hour|day` — счётчики
+-    /// по причинам и действиям + список «непонятных» узлов.
+-    struct CoordinationMetricsResponse: Decodable, Sendable, Equatable {
+-        public let window: String
+-        public let since: String
+-        public let until: String
+-        public let counts: [String: Int]
+-        public let actions: [String: Int]
+-        public let topUnknownSubtasks: [TopUnknown]
+-        public struct TopUnknown: Decodable, Sendable, Equatable {
+-            public let subtaskId: String
+-            public let lastSeenAt: String
+-
+-            enum CodingKeys: String, CodingKey {
+-                case subtaskId = "subtask_id"
+-                case lastSeenAt = "last_seen_at"
+-            }
+-        }
+-    }
+-
+     /// `GET /api/coordination/tasks/:id/resolve` — список `Resolution` по
+     /// подзадачам карточки.
+     func fetchTaskResolutions(taskId: String) async throws -> [CoordinationResolution] {
+@@ -148,27 +128,6 @@ public extension APIClient {
+         return response.items
+     }
+ 
+-    /// `GET /api/coordination/subtasks/:id/resolve` — один `Resolution`
+-    /// по конкретному узлу (используется при тапе на узел графа для
+-    /// детального sheet).
+-    func fetchSubtaskResolution(subtaskId: String) async throws -> CoordinationResolution {
+-        try await request(.get, "/coordination/subtasks/\(subtaskId)/resolve")
+-    }
+-
+-    /// `GET /api/coordination/attempts/:id/resolve` — что случилось с
+-    /// конкретной попыткой. Нужен для ленты «история шага» в Details.
+-    func fetchAttemptResolution(attemptId: String) async throws -> CoordinationResolution {
+-        try await request(.get, "/coordination/attempts/\(attemptId)/resolve")
+-    }
+-
+-    /// `GET /api/coordination/_metrics?window=hour|day` — счётчики.
+-    func fetchCoordinationMetrics(window: String = "hour") async throws -> CoordinationMetricsResponse {
+-        try await request(
+-            .get,
+-            "/coordination/_metrics",
+-            query: [URLQueryItem(name: "window", value: window)]
+-        )
+-    }
+ }
+ 
+ public extension APIClient.CoordinationResolution {
+diff --git a/Sources/Core/Networking/APIClient+Directory.swift b/Sources/Core/Networking/APIClient+Directory.swift
+index 07cf0164..ad4621b7 100644
+--- a/Sources/Core/Networking/APIClient+Directory.swift
++++ b/Sources/Core/Networking/APIClient+Directory.swift
+@@ -29,16 +29,6 @@ public extension APIClient {
+ 
+     // MARK: - Поиск (3 группы) — spec/SCREENS-2.md §11, живой search.ts
+ 
+-    struct DirectorySearchResult: Decodable, Sendable {
+-        public let tasks: [ApiTask]
+-        public let projects: [ApiProject]
+-        public let labels: [ApiLabel]
+-    }
+-
+-    func directorySearch(_ query: String) async throws -> DirectorySearchResult {
+-        try await request(.get, "/search", query: [URLQueryItem(name: "q", value: query)])
+-    }
+-
+     // MARK: - Уведомления — пути, которые реально принимает сервер
+ 
+     /// `PATCH /notifications/:id/read`, без тела — сервер молча игнорирует
+@@ -60,30 +50,6 @@ public extension APIClient {
+ 
+     // MARK: - Заметки: список с превью (для секции «Документация» проекта)
+ 
+-    struct DirectoryNoteSummary: Decodable, Identifiable, Sendable, Hashable {
+-        public let id: String
+-        public let title: String
+-        public let folderId: Int?
+-        public let preview: String?
+-        public let createdAt: String?
+-        public let updatedAt: String?
+-
+-        enum CodingKeys: String, CodingKey {
+-            case id, title
+-            case folderId = "folder_id"
+-            case preview
+-            case createdAt = "created_at"
+-            case updatedAt = "updated_at"
+-        }
+-    }
+-
+-    private struct DirectoryNotesResponse: Decodable { let notes: [DirectoryNoteSummary] }
+-
+-    func directoryNotes() async throws -> [DirectoryNoteSummary] {
+-        let response: DirectoryNotesResponse = try await request(.get, "/notes")
+-        return response.notes
+-    }
+-
+     // MARK: - Документация проекта одним запросом — spec/API.md §5.9,
+     // `server/src/routes/notes.ts` (`GET /projects/:id/docs`). Русские ключи
+     // «папка»/«подсказка»/«как читать» — буквально из ответа сервера.
+diff --git a/Sources/Core/Networking/APIClient+Knowledge.swift b/Sources/Core/Networking/APIClient+Knowledge.swift
+index 071066a0..c4eec23d 100644
+--- a/Sources/Core/Networking/APIClient+Knowledge.swift
++++ b/Sources/Core/Networking/APIClient+Knowledge.swift
+@@ -84,12 +84,6 @@ public extension APIClient {
+         )
+     }
+ 
+-    func moveKnowledgeSection(id: Int, position: Int) async throws {
+-        let _: APIOkResponse = try await request(
+-            .patch, "/knowledge/sections/\(id)", body: ["position": JSONValue.number(Double(position))]
+-        )
+-    }
+-
+     func deleteKnowledgeSection(id: Int) async throws {
+         let _: APIOkResponse = try await request(.delete, "/knowledge/sections/\(id)")
+     }
+@@ -225,18 +219,4 @@ public extension APIClient {
+         return try await request(.post, "/knowledge/ask", body: body, timeout: 120)
+     }
+ 
+-    /// Что вообще лежит в базе знаний — включая документы проектов, которых
+-    /// в TaskFlow уже нет: удаление проекта индекс не трогает, и это и есть
+-    /// архив.
+-    func knowledgeDocuments(page: Int = 1, pageSize: Int = 50) async throws -> [ApiKnowledgeDocument] {
+-        struct Response: Decodable { let documents: [ApiKnowledgeDocument] }
+-        let response: Response = try await request(
+-            .get, "/knowledge/documents",
+-            query: [
+-                URLQueryItem(name: "page", value: String(page)),
+-                URLQueryItem(name: "page_size", value: String(pageSize)),
+-            ]
+-        )
+-        return response.documents
+-    }
+ }
+diff --git a/Sources/Core/Networking/APIClient+RoleChats.swift b/Sources/Core/Networking/APIClient+RoleChats.swift
+index 438de503..6c94a0eb 100644
+--- a/Sources/Core/Networking/APIClient+RoleChats.swift
++++ b/Sources/Core/Networking/APIClient+RoleChats.swift
+@@ -38,10 +38,6 @@ private struct CreateRoleChatBody: Encodable {
+ }
+ 
+ public extension APIClient {
+-    func projectChat(projectID: String) async throws -> RoleChat {
+-        let response: RoleChatEnvelope = try await request(.post, "/projects/\(projectID)/chat", body: [String: String]())
+-        return response.chat
+-    }
+     func taskTopic(taskID: String) async throws -> RoleChat {
+         let response: RoleChatEnvelope = try await request(.post, "/tasks/\(taskID)/topic", body: [String: String]())
+         return response.chat
+@@ -69,13 +65,6 @@ public extension APIClient {
+         try await request(.get, "/chats/rooms")
+     }
+ 
+-    /// Закрыть или вернуть сессию; постоянные комнаты сервер не закрывает.
+-    func closeRoleChat(id: String, closed: Bool) async throws -> RoleChat {
+-        struct Body: Encodable { let closed: Bool }
+-        let response: RoleChatEnvelope = try await request(.post, "/chats/\(id)/close", body: Body(closed: closed))
+-        return response.chat
+-    }
+-
+     /// «В архив» (владелец 08.11.2026): чат уходит из списка, история остаётся.
+     func archiveRoleChat(id: String) async throws -> RoleChat {
+         let response: RoleChatEnvelope = try await request(.post, "/chats/\(id)/archive", body: [String: String]())
+@@ -173,22 +162,6 @@ public extension APIClient {
+                query: [URLQueryItem(name: "projection", value: "list")])?.messages
+     }
+ 
+-    /// Идущие сейчас ходы ролей в чате — снимок для открывшего чат посреди
+-    /// ответа или после переподключения; дальше обновления идут `chats:live`.
+-    func reactToRoleChatMessage(chatID: String, messageID: String, emoji: String?) async throws -> RoleChatMessage {
+-        struct Body: Encodable {
+-            let emoji: String?
+-            enum CodingKeys: String, CodingKey { case emoji }
+-            func encode(to encoder: Encoder) throws {
+-                var container = encoder.container(keyedBy: CodingKeys.self)
+-                if let emoji { try container.encode(emoji, forKey: .emoji) }
+-                else { try container.encodeNil(forKey: .emoji) }
+-            }
+-        }
+-        let response: RoleChatMessageEnvelope = try await request(.post, "/chats/\(chatID)/messages/\(messageID)/reaction", body: Body(emoji: emoji))
+-        return response.message
+-    }
+-
+     /// Отметка пункта checklist-виджета — один POST, ровно как у реакции
+     /// (карточка 21842242). Сервер проверяет, что такой пункт есть в тексте
+     /// сообщения, и отдаёт состояние всего сообщения: перерисовывать по
+@@ -367,7 +340,6 @@ extension APIClient {
+     }
+ }
+ 
+-private struct RoleChatDiscussionEnvelope: Decodable { let discussion: RoleChatDiscussion }
+ private struct RoleChatDiscussionsEnvelope: Decodable { let discussions: [RoleChatDiscussion] }
+ 
+ public extension APIClient {
+@@ -375,44 +347,10 @@ public extension APIClient {
+     // карточка 252c400e, этапы 3–4). Обсуждение — отдельная сущность: свой
+     // жизненный цикл, свой итог и своё обязательство для исполнителя.
+ 
+-    /// Открыть обсуждение карточки: `POST /api/tasks/:taskId/discussions`.
+-    /// Открывает владелец карточки.
+-    func createTaskDiscussion(taskID: String, subtaskID: String, role: String,
+-                              title: String? = nil) async throws -> RoleChatDiscussion {
+-        struct Body: Encodable {
+-            let subtask_id: String
+-            let role: String
+-            let title: String?
+-        }
+-        let response: RoleChatDiscussionEnvelope = try await request(
+-            .post, "/tasks/\(taskID)/discussions",
+-            body: Body(subtask_id: subtaskID, role: role, title: title))
+-        return response.discussion
+-    }
+-
+     /// Обсуждения карточки: `GET /api/tasks/:taskId/discussions`.
+     func taskDiscussions(taskID: String) async throws -> [RoleChatDiscussion] {
+         let response: RoleChatDiscussionsEnvelope = try await request(.get, "/tasks/\(taskID)/discussions")
+         return response.discussions
+     }
+ 
+-    /// Состояние обсуждения: `GET /api/discussions/:id`.
+-    func taskDiscussion(id: String) async throws -> RoleChatDiscussion {
+-        let response: RoleChatDiscussionEnvelope = try await request(.get, "/discussions/\(id)")
+-        return response.discussion
+-    }
+-
+-    /// Закрыть обсуждение: сервер собирает итог и обязательство для
+-    /// исполнителя. Повторный вызов возвращает тот же итог, а не второй.
+-    func closeTaskDiscussion(id: String, recipientSubtaskID: String? = nil) async throws -> RoleChatDiscussion {
+-        let body: [String: JSONValue] = ["recipient_subtask_id": recipientSubtaskID.map { .string($0) } ?? .null]
+-        let response: RoleChatDiscussionEnvelope = try await request(.post, "/discussions/\(id)/close", body: body)
+-        return response.discussion
+-    }
+-
+-    /// Принять обязательство: подтверждение, что итог доставлен исполнителю.
+-    func acceptTaskDiscussion(id: String) async throws -> RoleChatDiscussion {
+-        let response: RoleChatDiscussionEnvelope = try await request(.post, "/discussions/\(id)/accept", body: [String: JSONValue]())
+-        return response.discussion
+-    }
+ }
+diff --git a/Sources/Core/Networking/APIClient+Tasks.swift b/Sources/Core/Networking/APIClient+Tasks.swift
+index 00a9b0c6..e6e19dd5 100644
+--- a/Sources/Core/Networking/APIClient+Tasks.swift
++++ b/Sources/Core/Networking/APIClient+Tasks.swift
+@@ -6,14 +6,6 @@ private struct TaskResponse: Decodable {
+     let task: ApiTask
+ }
+ 
+-private struct TaskHeartbeatResponse: Decodable {
+-    let leaseExpiresAt: String?
+-
+-    enum CodingKeys: String, CodingKey {
+-        case leaseExpiresAt = "lease_expires_at"
+-    }
+-}
+-
+ private struct StructureTaskRequest: Encodable {
+     let text: String
+ }
+@@ -323,21 +315,6 @@ public extension APIClient {
+     // видит статус агента/аренду, поэтому клиенту нужно уметь их читать; сами
+     // мутации (claim/heartbeat/state) пригодятся экрану «Работа агента».
+ 
+-    func claimTask(id: String, sessionId: String? = nil) async throws -> ApiTask {
+-        var body: [String: JSONValue] = [:]
+-        if let sessionId { body["session_id"] = .string(sessionId) }
+-        let response: TaskResponse = try await request(.post, "/tasks/\(id)/claim", body: body)
+-        return response.task
+-    }
+-
+-    /// Сервер не возвращает задачу для heartbeat, только новый срок аренды.
+-    func heartbeatTask(id: String, sessionId: String? = nil) async throws -> String? {
+-        var body: [String: JSONValue] = [:]
+-        if let sessionId { body["session_id"] = .string(sessionId) }
+-        let response: TaskHeartbeatResponse = try await request(.post, "/tasks/\(id)/heartbeat", body: body)
+-        return response.leaseExpiresAt
+-    }
+-
+     /// Комментарий ОБЯЗАТЕЛЕН при переходе в `blocked`/`review` и при
+     /// `review → in_progress` — без него сервер отвечает 400 (spec §7).
+     func setTaskAgentState(id: String, state: AgentState?, comment: String? = nil) async throws -> ApiTask {
+diff --git a/Sources/Core/Stores/ProjectStore.swift b/Sources/Core/Stores/ProjectStore.swift
+index 3467b1df..7658b451 100644
+--- a/Sources/Core/Stores/ProjectStore.swift
++++ b/Sources/Core/Stores/ProjectStore.swift
+@@ -53,9 +53,16 @@ public final class ProjectStore {
+     public private(set) var archivedProjects: [ApiProject] = []
+     public var archiveErrorMessage: String?
+ 
+-    public func loadArchive() async {
++    /// См. `TaskStore.loadArchive`: один раз за сессию, дальше — только `force`.
++    private var archiveLoaded = false
++
++    public func loadArchive(force: Bool = false) async {
++        guard force || !archiveLoaded else { return }
+         archiveErrorMessage = nil
+-        do { archivedProjects = try await apiClient.archivedProjects() }
++        do {
++            archivedProjects = try await apiClient.archivedProjects()
++            archiveLoaded = true
++        }
+         catch is CancellationError {}
+         catch { archiveErrorMessage = (error as? APIError)?.errorDescription ?? error.localizedDescription }
+     }
+@@ -65,7 +72,7 @@ public final class ProjectStore {
+         do {
+             try await apiClient.restoreProject(id: projectId)
+             await load()
+-            await loadArchive()
++            await loadArchive(force: true)
+             return true
+         } catch { archiveErrorMessage = (error as? APIError)?.errorDescription ?? error.localizedDescription; return false }
+     }
+@@ -78,7 +85,7 @@ public final class ProjectStore {
+         }
+         do {
+             try await apiClient.permanentlyDeleteProject(id: projectId)
+-            await loadArchive()
++            await loadArchive(force: true)
+             return true
+         } catch { archiveErrorMessage = (error as? APIError)?.errorDescription ?? error.localizedDescription; return false }
+     }
+@@ -88,7 +95,7 @@ public final class ProjectStore {
+         projects.removeAll { $0.id == projectId }
+         do {
+             try await apiClient.deleteProject(id: projectId)
+-            await loadArchive()
++            await loadArchive(force: true)
+         } catch {
+             projects = snapshot
+             errorMessage = (error as? APIError)?.errorDescription ?? error.localizedDescription
+diff --git a/Sources/Core/Stores/TaskStore.swift b/Sources/Core/Stores/TaskStore.swift
+index 9b5288bb..a67f40d0 100644
+--- a/Sources/Core/Stores/TaskStore.swift
++++ b/Sources/Core/Stores/TaskStore.swift
+@@ -195,13 +195,20 @@ public final class TaskStore {
+         }
+     }
+ 
+-    public func loadArchive() async {
++    /// Архив грузится один раз за сессию и дальше только обновляется по явному
++    /// запросу (`force`): он сам по себе не меняется, а прежний код тянул весь
++    /// архив (задачи с детьми) при каждом входе в «Проекты» ради счётчика.
++    private var archiveLoaded = false
++
++    public func loadArchive(force: Bool = false) async {
++        guard force || !archiveLoaded else { return }
+         isLoadingArchive = true
+         archiveErrorMessage = nil
+         defer { isLoadingArchive = false }
+         do {
+             archivedTasks = try await apiClient.tasks(includeChildren: true, archived: true)
+                 .filter { $0.isArchived }
++            archiveLoaded = true
+         } catch is CancellationError {
+         } catch {
+             archiveErrorMessage = Self.message(for: error)
+@@ -219,7 +226,7 @@ public final class TaskStore {
+             }
+             upsert(archived)
+             await load(silent: true)
+-            await loadArchive()
++            await loadArchive(force: true)
+             return true
+         } catch {
+             errorMessage = Self.message(for: error)
+@@ -238,7 +245,7 @@ public final class TaskStore {
+             }
+             upsert(restored)
+             await load(silent: true)
+-            await loadArchive()
++            await loadArchive(force: true)
+             return true
+         } catch {
+             archiveErrorMessage = Self.message(for: error)
+@@ -258,7 +265,7 @@ public final class TaskStore {
+         do {
+             try await apiClient.permanentlyDeleteTask(id: taskId)
+             archivedTasks.removeAll { $0.id == taskId }
+-            await loadArchive()
++            await loadArchive(force: true)
+             return true
+         } catch {
+             archiveErrorMessage = Self.message(for: error)
+diff --git a/Sources/DesignSystem/Components/HorizontalPan.swift b/Sources/DesignSystem/Components/HorizontalPan.swift
+index 1bfae6ab..4690063f 100644
+--- a/Sources/DesignSystem/Components/HorizontalPan.swift
++++ b/Sources/DesignSystem/Components/HorizontalPan.swift
+@@ -88,56 +88,6 @@ final class TFSwipeRowRegistry {
+     }
+ }
+ 
+-/// Общие числа свайпа строки — веб-хук `useRowSwipe.ts`. Раньше каждая строка
+-/// держала свою копию, и они уже разъехались (88pt вместо 84 в справочниках).
+-public enum TFRowSwipe {
+-    /// Смещение, после которого строка защёлкивается открытой.
+-    public static let openThreshold: CGFloat = 36
+-    /// Скорость, при которой открывается и без порога по смещению.
+-    public static let openVelocity: CGFloat = 280
+-    /// Обратное движение, закрывающее раскрытую строку.
+-    public static let closeThreshold: CGFloat = 25
+-    public static let closeVelocity: CGFloat = 250
+-
+-    /// Спринг защёлкивания строки. Принимает скорость жеста в pt/с и
+-    /// пробрасывает её в `initialVelocity` — так быстрый флик даёт короткий
+-    /// снап, медленный — мягкое докатывание (как в нативном Mail/Notes).
+-    /// Скорость нормализована к ширине действия: `initialVelocity = 1`
+-    /// соответствует одному полному открытию в секунду; кламп ±3 удерживает
+-    /// в диапазоне, где спринг не «выстреливает».
+-    /// 16.09.2026, владелец: «надо их чуть-чуть желейными сделать, чтобы не
+-    /// резко тык-тык двигались».
+-    ///
+-    /// Было `stiffness: 380, damping: 32` — отношение к критическому
+-    /// демпфированию ≈0.82 (критическое для 380 это ≈39). Пружина приезжала
+-    /// и почти мгновенно замирала: движение читалось как щелчок, без живости.
+-    ///
+-    /// Стало `stiffness: 240, damping: 21` — отношение ≈0.68. Плашка доезжает
+-    /// чуть дольше, с одним едва заметным перелётом и возвратом: то самое
+-    /// «чуть-чуть желе». Ниже 0.6 начинается заметное качание — это уже
+-    /// игрушечно и мешает читать строку, поэтому туда не идём.
+-    ///
+-    /// 16.09.2026, владелец — после сверки с нативными приложениями:
+-    /// «плитка не реагирует уже на палец, она со своей скоростью просто
+-    /// доезжает, чтобы все анимации плавненько делались. Рука может быстро
+-    /// свайпнуть, может чуть медленнее, а анимация всегда должна быть одной».
+-    ///
+-    /// Поэтому скорость жеста больше НЕ подмешивается в пружину. Раньше она
+-    /// уходила в `initialVelocity`, и один и тот же свайп выглядел по-разному
+-    /// в зависимости от того, как резко дёрнули рукой: быстрый флик давал
+-    /// жёсткий снап, медленный — вялое докатывание. Теперь доводка всегда
+-    /// одинаковая, и движение читается как «своё» у интерфейса, а не как
+-    /// продолжение руки.
+-    ///
+-    /// Параметр `velocity` оставлен в сигнатуре: вызывающие строки передают
+-    /// его для решения ОТКРЫТЬ или ЗАКРЫТЬ (пороги `openVelocity`/
+-    /// `closeVelocity`), и это решение по-прежнему зависит от жеста — меняется
+-    /// только то, как плашка едет после принятия решения.
+-    public static func settleAnimation(velocity: CGFloat = 0) -> Animation {
+-        .interpolatingSpring(stiffness: 240, damping: 21)
+-    }
+-}
+-
+ /// Ширина открывающейся панели действия (веб: `ROW_ACTION_W`, `ACTION_W`).
+ public let TFRowActionWidth: CGFloat = 84
+ /// Порог, после которого решается направление (веб: `DIRECTION_LOCK_PX`).
+diff --git a/Sources/DesignSystem/Hints/HintScenarios.swift b/Sources/DesignSystem/Hints/HintScenarios.swift
+index a723ef1d..921b19be 100644
+--- a/Sources/DesignSystem/Hints/HintScenarios.swift
++++ b/Sources/DesignSystem/Hints/HintScenarios.swift
+@@ -44,7 +44,8 @@ enum HintAnchorID {
+     static let memoryObserver = "memory.observer"
+     static let chatDictation = "chat.dictation"
+     static let chatComposerActions = "chat.composer.actions"
+-    static let chatContextWindow = "chat.context-window"
++    /// Строка «Контекст модели» в окне сессии — там же, где кольцо расхода.
++    static let chatSessionContext = "chat.session-context"
+     static let roleActions = "role.live-actions"
+     static let chatMembersMenu = "chat.members-menu"
+     /// Полоса чек-листа роли над полем ввода: серверные состояния пункта.
+@@ -98,8 +99,10 @@ enum HintScenarios {
+         id: "chat-composer-controls", title: "Панель чата", start: "actions",
+         steps: [
+             "actions": HintStep(anchor: HintAnchorID.chatComposerActions, title: "Действия в одном меню",
+-                text: "Здесь вложения и режимы: Работа, Планирование, Цель, а у помощницы и исследователя — Исследование. В личном чате помощница работает только в чате. Выбор модели находится рядом; модели разложены по провайдерам.", next: "context"),
+-            "context": HintStep(anchor: HintAnchorID.chatContextWindow, title: "Сколько осталось контекста",
++                text: "Здесь вложения и режимы: Работа, Планирование, Цель, а у помощницы и исследователя — Исследование. В личном чате помощница работает только в чате. Выбор модели находится рядом; модели разложены по провайдерам.", next: "session"),
++            "session": HintStep(anchor: HintAnchorID.chatSession, title: "Окно сессии",
++                text: "Кнопка «Сессия» открывает окно разговора: модель и уровень размышлений, рабочая папка, вложения, режим работы и расход контекста. Откройте его — следующий шаг покажет строку контекста.", next: "context"),
++            "context": HintStep(anchor: HintAnchorID.chatSessionContext, title: "Сколько осталось контекста",
+                 text: "Здесь размер последнего измеренного окна и лимит фактической модели, а не суммарный расход беседы. Откройте строку, чтобы увидеть свежесть замера, обновить его, сжать контекст или начать новую сессию. После сжатия до нового ответа замер может быть неизвестен. Процент — ориентир, не гарантия места для следующего запроса.", next: "commands"),
+             "commands": HintStep(anchor: HintAnchorID.chatComposerActions, title: "Навыки и инструменты",
+                 text: "В личном чате наберите / или выберите «Навыки и инструменты» в меню. Список приходит от сервера для этого агента. Выбор вставит команду в поле; допишите поручение и отправьте сообщение. Сам выбор ничего не запускает.", next: nil)
+diff --git a/Sources/DesignSystem/Theme/Metrics.swift b/Sources/DesignSystem/Theme/Metrics.swift
+index 236c22fc..2da561cf 100644
+--- a/Sources/DesignSystem/Theme/Metrics.swift
++++ b/Sources/DesignSystem/Theme/Metrics.swift
+@@ -145,16 +145,6 @@ public enum TFCreateMenuMetrics {
+     public static let gapAboveTabBar: CGFloat = 8
+ }
+ 
+-/// Тумблер (`TaskFilterSheet.tsx`, `SettingsScreen.tsx`) — идентичен во всех местах
+-/// приложения. Имя `Metrics`, потому что `TFToggle` занят одноимённым View-компонентом
+-/// (`Components/TFToggle.swift`), как и у `TFButtonMetrics` выше.
+-public enum TFToggleMetrics {
+-    public static let trackWidth: CGFloat = 43
+-    public static let trackHeight: CGFloat = 25
+-    public static let knobSize: CGFloat = 20
+-    public static let knobInset: CGFloat = 2.5
+-}
+-
+ /// Поля ввода / FieldGroup.
+ public enum TFField {
+     public static let height: CGFloat = 52
+@@ -162,12 +152,6 @@ public enum TFField {
+     public static let cardInsetH: CGFloat = 16
+ }
+ 
+-/// Строка ввода чата — базовый ритм H=44 у всех элементов на одной линии.
+-public enum TFChatComposer {
+-    public static let elementHeight: CGFloat = 44
+-    public static let iconSize: CGFloat = 32
+-}
+-
+ /// Кнопки (`Button`, UI.tsx). Имя `Metrics`, потому что `TFButton` занят
+ /// одноимённым View-компонентом (`Components/TFButton.swift`).
+ public enum TFButtonMetrics {
+@@ -175,10 +159,3 @@ public enum TFButtonMetrics {
+     public static let radius: CGFloat = TFRadius.lg
+ }
+ 
+-/// Нижняя шторка.
+-public enum TFSheet {
+-    public static let handleWidth: CGFloat = 36
+-    public static let handleHeight: CGFloat = 4
+-    public static let headerCloseSize: CGFloat = 44
+-    public static let maxWidthWide: CGFloat = 640 // ≥1024px десктоп — не растягивается на всё окно
+-}
+diff --git a/Sources/Features/Settings/SettingsScreen.swift b/Sources/Features/Settings/SettingsScreen.swift
+index af82675e..143f4a78 100644
+--- a/Sources/Features/Settings/SettingsScreen.swift
++++ b/Sources/Features/Settings/SettingsScreen.swift
+@@ -3,11 +3,9 @@ import SwiftUI
+ /// `/settings` — spec/SCREENS-2.md §6. Дерево настроек: профиль, тема/
+ /// биометрия/иконка/шаблоны/метки, ИИ и команда, сервер с интеграциями, выход.
+ ///
+-/// Шапка — `SettingsHeaderChrome` (своя композиция, не `TFScreenHeader`):
+-/// см. комментарий в файле компонента — веб держит здесь `variant="large"`
+-/// (по умолчанию) СО стрелкой «назад» (правило добавлено в
+-/// `ScreenHeader.tsx` 27.08.2026), а нативный `TFScreenHeader.large` стрелку
+-/// не рисует вовсе — гэп, не мой файл чинить.
++/// Шапка — системная, `.tfNativeHeader("Настройки")`: заголовок и стрелку
++/// «назад» рисует навбар. Свои `TFScreenHeader`/`SettingsHeaderChrome` сняты
++/// 11.09.2026 — второго заголовка и второй стрелки здесь больше нет.
+ struct SettingsScreen: View {
+     @Environment(\.colorScheme) private var colorScheme
+     @AppStorage(AppAppearance.storageKey) private var appearanceRaw = AppAppearance.dark.rawValue
+@@ -45,9 +43,8 @@ struct SettingsScreen: View {
+                 .padding(.vertical, TFSpacing.lg)
+             }
+         }
+-        // Своя шапка уже несёт заголовок и кнопку «назад» — системный навбар
+-        // поверх неё давал ВТОРУЮ стрелку и лишнюю полосу.
+-        // Нативная сворачивающаяся шапка по официальным гайдам SwiftUI.
++        // Шапка системная (`.tfNativeHeader` ниже): второй заголовок и вторая
++        // стрелка «назад» не рисуются.
+         .tfSheet(isPresented: $showDevicePairing) {
+             DevicePairingSheet().presentationDetents([.large])
+         }
+diff --git a/Sources/Features/Tasks/Fields/SubtaskFormFieldView.swift b/Sources/Features/Tasks/Fields/SubtaskFormFieldView.swift
+index d1f815bb..5bcaa517 100644
+--- a/Sources/Features/Tasks/Fields/SubtaskFormFieldView.swift
++++ b/Sources/Features/Tasks/Fields/SubtaskFormFieldView.swift
+@@ -5,7 +5,7 @@ import SwiftUI
+ // Два режима были реализованы отдельными view (`SubtaskDraftListView` — create,
+ // `SubtaskEditListView` — edit). Оба архивированы 2026-09-11 в
+ // archive/task-fields-2026-09-11/ по DEAD-CODE-CLEANUP-REPORT.md; текущая форма
+-// работает только с моделью `SubtaskDraft` и полем ввода `AddSubtaskRow`.
++// работает только с моделью `SubtaskDraft`.
+ 
+ struct SubtaskDraft: Identifiable, Equatable {
+     let id = UUID()
+@@ -24,34 +24,3 @@ struct SubtaskDraft: Identifiable, Equatable {
+     }
+ }
+ 
+-/// `AddSubtaskRow` — spec §3.7: плейсхолдер «Добавить подзадачу...», галочка
+-/// справа появляется только когда в поле есть текст, Enter добавляет и чистит поле.
+-///
+-/// Была в карточке (`Color.tfCard` + скруглённый фон) — просьба владельца
+-/// 03.09.2026: «название задачи без оболочки, описание без оболочки —
+-/// подзадача тоже должна быть без оболочки, это всё текстовые вещи,
+-/// должно быть однородно». Фон убран — тот же голый текстовый ввод, что у
+-/// названия/описания задачи.
+-struct AddSubtaskRow: View {
+-    @Binding var text: String
+-    var onSubmit: () -> Void
+-
+-    var body: some View {
+-        HStack(spacing: TFField.iconTextGap) {
+-            TextField("", text: $text, prompt: Text("Добавить подзадачу...").foregroundStyle(Color.tfDim))
+-                .tfText(.input)
+-                .foregroundStyle(Color.tfText)
+-                .onSubmit(onSubmit)
+-            if !text.trimmingCharacters(in: .whitespaces).isEmpty {
+-                Button(action: onSubmit) {
+-                    Image(systemName: "checkmark")
+-                        .tfTypeFont(size: 16, weight: .semibold)
+-                        .foregroundStyle(Color.tfRed)
+-                        .frame(width: TFHitTarget.min, height: TFHitTarget.min)
+-                }
+-                .buttonStyle(TFTapScaleStyle())
+-            }
+-        }
+-        .frame(minHeight: TFField.height)
+-    }
+-}
+diff --git a/Sources/Features/Tasks/TaskArchiveScreen.swift b/Sources/Features/Tasks/TaskArchiveScreen.swift
+index 97fa183a..228f4608 100644
+--- a/Sources/Features/Tasks/TaskArchiveScreen.swift
++++ b/Sources/Features/Tasks/TaskArchiveScreen.swift
+@@ -22,13 +22,15 @@ struct TaskArchiveScreen: View {
+                 historySection
+ 
+                 TFErrorBanner(taskStore.archiveErrorMessage, variant: .inline)
++                TFErrorBanner(projectStore.archiveErrorMessage, variant: .inline)
+ 
+                 if taskStore.isLoadingArchive && tasks.isEmpty {
+                     TFLoading(.block)
+-                } else if tasks.isEmpty && taskStore.archiveErrorMessage == nil {
++                } else if tasks.isEmpty && projectStore.archivedProjects.isEmpty
++                            && taskStore.archiveErrorMessage == nil {
+                     TFEmptyState(
+                         icon: "archivebox",
+-                        text: "Задачи, отправленные в архив, можно восстановить или удалить окончательно."
++                        text: "Задачи и проекты из архива можно восстановить или удалить окончательно."
+                     )
+                     .padding(.horizontal, TFSpacing.xs)
+                 } else if !tasks.isEmpty {
+@@ -45,6 +47,8 @@ struct TaskArchiveScreen: View {
+                     }
+                 }
+ 
++                projectArchiveSection
++
+             }
+             .listRowInsets(EdgeInsets())
+         }
+@@ -56,7 +60,7 @@ struct TaskArchiveScreen: View {
+         .accessibilityIdentifier("taskArchiveList")
+         .tfNativeHeader("Архив", displayMode: .inline)
+         .task { await loadArchive() }
+-        .refreshable { await loadArchive() }
++        .refreshable { await loadArchive(force: true) }
+         .confirmationDialog(pendingProjectDelete == nil ? "Удалить задачу окончательно?" : "Удалить проект окончательно?", isPresented: Binding(
+             get: { pendingDelete != nil || pendingProjectDelete != nil },
+             set: { if !$0 { pendingDelete = nil; pendingProjectDelete = nil } }
+@@ -192,9 +196,9 @@ struct TaskArchiveScreen: View {
+         DateFormats.sqliteUTC(raw)?.formatted(date: .abbreviated, time: .shortened) ?? raw
+     }
+ 
+-    private func loadArchive() async {
+-        await taskStore.loadArchive()
+-        await projectStore.loadArchive()
++    private func loadArchive(force: Bool = false) async {
++        await taskStore.loadArchive(force: force)
++        await projectStore.loadArchive(force: force)
+     }
+ 
+     private func restoreProject(_ project: ApiProject) {
+diff --git a/Sources/Features/Tasks/TaskFormViewModel.swift b/Sources/Features/Tasks/TaskFormViewModel.swift
+index 9848a6d0..5d8af478 100644
+--- a/Sources/Features/Tasks/TaskFormViewModel.swift
++++ b/Sources/Features/Tasks/TaskFormViewModel.swift
+@@ -596,7 +596,8 @@ final class TaskFormViewModel {
+     }
+ 
+     // MARK: - Подзадачи (просмотр — карточки-агенты) — перенесено буквально
+-    // из TaskDetailViewModel, для `SubtaskFeedView` в режиме чтения.
++    // из TaskDetailViewModel (экран снят, архив 2026-09-11). Лента
++    // `SubtaskFeedView`, для которой это писалось, тоже в архиве с 11.11.2026.
+ 
+     func toggleSubtaskDone(_ subtask: ApiSubtask) async {
+         do {
+@@ -913,13 +914,6 @@ final class TaskFormViewModel {
+         }
+     }
+ 
+-    func reorderSubtasks(_ newOrder: [ApiSubtask]) async {
+-        subtasks = newOrder
+-        for (index, subtask) in newOrder.enumerated() where subtask.position != index {
+-            _ = try? await apiClient.patchSubtask(id: subtask.id, fields: ["position": .number(Double(index))])
+-        }
+-    }
+-
+     // MARK: - Связанные задачи (`tasks.parent_id`)
+ 
+     /// Вывести задачу в островок (Dynamic Island).
+diff --git a/Tests/CalendarDateMathTests.swift b/Tests/CalendarDateMathTests.swift
+index 7c940bc4..7a01e0c3 100644
+--- a/Tests/CalendarDateMathTests.swift
++++ b/Tests/CalendarDateMathTests.swift
+@@ -159,7 +159,7 @@ final class CalendarDateMathTests: XCTestCase {
+         // Тот же объём через экранный хелпер: он зовёт разбор даты и считает
+         // подпись. Раньше на каждый вывод создавался `DateFormatter`.
+         let helperStart = DispatchTime.now().uptimeNanoseconds
+-        for sample in samples { _ = TodayDate.formatDueLabel(sample) }
++        for sample in samples { _ = DirectoryDate.formatDueLabel(sample) }
+         let helperElapsed = Double(DispatchTime.now().uptimeNanoseconds - helperStart) / Double(samples.count)
+ 
+         print("ЗАМЕР календарных дат: эталонный разбор \(String(format: "%.2f", referenceElapsed / 1000)) мкс, экранный хелпер \(String(format: "%.2f", helperElapsed / 1000)) мкс")
+@@ -193,16 +193,11 @@ final class CalendarDateMathTests: XCTestCase {
+     // MARK: - Поведение экранов не изменилось
+ 
+     func testПодписиЭкрановНеИзменились() {
+-        XCTAssertEqual(TodayDate.formatDuePlain("2026-10-24"), "24 окт")
+-        XCTAssertEqual(TodayDate.formatWeekdayLabel("2026-10-24"), "Суббота")
+-        XCTAssertEqual(TodayDate.formatColumnDateLabel("2026-10-24"), "24 окт. · Суббота")
+         XCTAssertEqual(UpcomingDate.jsWeekday("2026-10-24"), 6)
+         XCTAssertEqual(UpcomingDate.day("2026-10-24"), 24)
+         XCTAssertEqual(UpcomingDate.yearMonth("2026-10-24").year, 2026)
+         XCTAssertEqual(UpcomingDate.yearMonth("2026-10-24").month, 9)
+         XCTAssertEqual(UpcomingDate.addDays("2026-10-24", 8), "2026-11-01")
+         XCTAssertEqual(UpcomingDate.mondayOf("2026-10-24"), "2026-10-19")
+-        XCTAssertEqual(TodayDate.addDays("2026-10-24", 8), "2026-11-01")
+-        XCTAssertEqual(TodayDate.calendarDateString(reference.date(from: "2026-10-24")!), "2026-10-24")
+     }
+ }
+diff --git a/Tests/HintCenterTests.swift b/Tests/HintCenterTests.swift
+index ed28ff22..e94e021c 100644
+--- a/Tests/HintCenterTests.swift
++++ b/Tests/HintCenterTests.swift
+@@ -41,6 +41,25 @@ final class HintCenterTests: XCTestCase {
+         XCTAssertTrue(center.completed.contains(scenario.id))
+     }
+ 
++    /// Цепочка «панель чата»: меню действий → окно сессии → строка контекста
++    /// → команды. Проверяет, что подсказка про расход контекста ведёт в окно
++    /// сессии (там она и живёт), а не в снятое кольцо панели ввода.
++    func testChatComposerControlsWalksThroughSessionContext() throws {
++        let scenario = try XCTUnwrap(HintScenarios.all.first { $0.id == "chat-composer-controls" })
++        let defaults = UserDefaults(suiteName: UUID().uuidString)!
++        let center = HintCenter(defaults: defaults, scenarios: [scenario])
++        center.start(scenario.id)
++        XCTAssertEqual(center.currentStep?.anchor, HintAnchorID.chatComposerActions)
++        center.next()
++        XCTAssertEqual(center.currentStep?.anchor, HintAnchorID.chatSession)
++        center.next()
++        XCTAssertEqual(center.currentStep?.anchor, HintAnchorID.chatSessionContext)
++        center.next()
++        XCTAssertEqual(center.currentStep?.anchor, HintAnchorID.chatComposerActions)
++        center.next()
++        XCTAssertTrue(center.completed.contains(scenario.id))
++    }
++
+     func testAssistantSessionHintCompletes() {
+         let scenario = HintScenarios.assistantSession
+         let center = HintCenter(defaults: defaults, scenarios: [scenario])
+diff --git a/archive/dead-code-2026-11-11/README.md b/archive/dead-code-2026-11-11/README.md
+index 2f0f0a94..16c92497 100644
+--- a/archive/dead-code-2026-11-11/README.md
++++ b/archive/dead-code-2026-11-11/README.md
+@@ -23,6 +23,7 @@
+ | `Sources/Core/Models/TaskRoleContent.swift` | `Sources/Core/Models/` | Не используется; тест `Tests/TaskRoleContentTests.swift` перенесён вместе | — |
+ | `Sources/Core/Models/AgentDetails.swift` | `Sources/Core/Models/` | Типы использовались только мёртвыми методами `APIClient+AgentDetails` | `Sources/Core/Networking/APIClient+AgentDetails.swift`: удалены `agentDetails`, `mcpServersCatalog`, `skillsCatalog`, `updateAgentConnection`, `updateAgentPermissions`, структуры `McpCatalogEntry`, `SkillCatalogEntry` и заголовки `// MARK: - Чтение`, `// MARK: - Каталожные записи`. Живые `saveAgentApiToken`, `rotateAgentApiToken`, `RotatedAgentToken` оставлены |
+ | `Sources/Core/Networking/APIClient+ChatAttachments.swift` | `Sources/Core/Networking/` | `extractTasksFromAttachment`, `attachmentSupportsTaskExtraction` не вызываются | — |
++| `Sources/Features/Planner/PlannerDate.swift` | `Sources/Features/Planner/` | `TodayDate` не используется ни одним экраном: после снятия «Сегодня» и «Ленты дня» остались только упоминания в комментариях. Тест `Tests/Today/TodayDateTests.swift` проверял только этот тип — перенесён вместе | — |
+ | `Sources/DesignSystem/Components/TFHeaderBackdrop.swift` | `Sources/DesignSystem/Components/` | Не используется: единственная ссылка — собственный `#Preview`; шапки экранов теперь системные (`.tfNativeHeader`), самодельные подложки не нужны | `COMPONENTS.md`: убран раздел «Подложка шапки»; `Sources/Features/Tasks/TaskCardContent.swift`: комментарий больше не ссылается на компонент |
+ 
+ Тесты, перенесённые вместе с кодом: `Tests/SubagentRailTests.swift`, `Tests/ChatScrollTraceTests.swift`, `Tests/TaskRoleContentTests.swift`, `Tools/test_chat_scroll_trace.py`, `Tools/test_role_message_reveal_interrupt.py`.
+diff --git a/Sources/Features/Planner/PlannerDate.swift b/archive/dead-code-2026-11-11/Sources/Features/Planner/PlannerDate.swift
+similarity index 100%
+rename from Sources/Features/Planner/PlannerDate.swift
+rename to archive/dead-code-2026-11-11/Sources/Features/Planner/PlannerDate.swift
+diff --git a/Tests/Today/TodayDateTests.swift b/archive/dead-code-2026-11-11/Tests/Today/TodayDateTests.swift
+similarity index 100%
+rename from Tests/Today/TodayDateTests.swift
+rename to archive/dead-code-2026-11-11/Tests/Today/TodayDateTests.swift
