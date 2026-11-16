@@ -439,3 +439,30 @@ public extension APIClient {
         return response.discussion
     }
 }
+
+
+extension APIClient {
+    func chatSections() async throws -> [ChatSection] {
+        let response: ChatSectionsEnvelope = try await request(.get, "/chat-sections")
+        return response.sections
+    }
+
+    func saveChatSection(id: String?, name: String, chatIDs: [String]) async throws -> ChatSection {
+        let body = ChatSectionUpdate(name: name, chat_ids: chatIDs)
+        let response: ChatSectionEnvelope
+        if let id { response = try await request(.patch, "/chat-sections/\(id)", body: body) }
+        else { response = try await request(.post, "/chat-sections", body: body) }
+        return response.section
+    }
+
+    func setChatSectionMembership(id: String, chatID: String, included: Bool) async throws -> ChatSection {
+        let response: ChatSectionEnvelope = try await request(included ? .put : .delete,
+                                                              "/chat-sections/\(id)/chats/\(chatID)")
+        return response.section
+    }
+
+    func deleteChatSection(id: String) async throws {
+        let _: DeleteChatSectionResponse = try await request(.delete, "/chat-sections/\(id)")
+    }
+}
+private struct DeleteChatSectionResponse: Decodable { let ok: Bool }

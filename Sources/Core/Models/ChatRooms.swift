@@ -44,6 +44,8 @@ public struct ChatRoomsSnapshot: Decodable, Sendable {
         public let working: Bool
         public let lastMessage: RoomMessage?
         public let dms: [DirectRoom]
+        /// Active structured “role → role” messages; server owns their lifecycle.
+        public var communicationLinks: [CommunicationLink]? = nil
         /// Ход роли в личной комнате. Старый сервер поля не шлёт.
         public var personalTurn: RoomTurn? = nil
 
@@ -55,6 +57,7 @@ public struct ChatRoomsSnapshot: Decodable, Sendable {
             case personalChatID = "personal_chat_id"
             case lastMessage = "last_message"
             case personalTurn = "personal_turn"
+            case communicationLinks = "communication_links"
         }
 
         /// Тот же вид участника, что в чатах: аватар рисуется общим компонентом.
@@ -64,6 +67,18 @@ public struct ChatRoomsSnapshot: Decodable, Sendable {
 
         /// Живые лички роли — по ним горит облачко.
         public var liveDMs: [DirectRoom] { dms.filter(\.live) }
+    }
+
+    public struct CommunicationLink: Decodable, Sendable, Equatable {
+        public let messageID: String
+        public let peerID: String
+        public let pair: String
+        public let status: String
+        enum CodingKeys: String, CodingKey {
+            case pair, status
+            case messageID = "message_id"
+            case peerID = "peer_id"
+        }
     }
 
     public struct DirectRoom: Decodable, Identifiable, Sendable {

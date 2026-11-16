@@ -35,7 +35,7 @@ with tempfile.TemporaryDirectory(prefix='chats-scroll-') as tmp:
         '-F', str(frameworks), '-I', str(libraries), '-L', str(libraries),
         '-Xlinker', '-rpath', '-Xlinker', str(frameworks),
         '-Xlinker', '-rpath', '-Xlinker', str(libraries),
-        str(tmp / 'policy.swift'), str(tmp / 'main.swift'),
+        str(tmp / 'policy.swift'), str(root / 'Sources/DesignSystem/Components/AvatarPlaybackPolicy.swift'), str(tmp / 'main.swift'),
         '-o', str(binary),
     ], check=True)
     sys.exit(subprocess.run([str(binary)]).returncode)

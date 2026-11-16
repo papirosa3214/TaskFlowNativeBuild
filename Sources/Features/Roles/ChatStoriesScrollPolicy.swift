@@ -25,6 +25,7 @@ struct ChatStoriesScrollPolicy {
     /// Какая доля ряда должна уйти за верх, чтобы отпущенная лента его
     /// задвинула. Меньше — ряд отбивается назад.
     var expandedReturnFraction: CGFloat = 0.7
+    var searchCommitFraction: CGFloat = 0.88
 
     /// Куда встанет лента, если её отпустить на смещении `y`.
     /// - Parameter wasExpanded: в момент отпускания ряд был виден больше чем
@@ -36,9 +37,9 @@ struct ChatStoriesScrollPolicy {
            start >= rowHeight - 1 {
             let end = rowHeight + searchHeight
             if start < rowHeight + searchHeight / 2 {
-                return release >= rowHeight + searchHeight * 0.75 ? end : rowHeight
+                return release >= rowHeight + searchHeight * searchCommitFraction ? end : rowHeight
             }
-            if release < rowHeight + searchHeight * 0.25 { return rowHeight }
+            if release < rowHeight + searchHeight * (1 - searchCommitFraction) { return rowHeight }
             if release < end || y < end { return end }
         }
         if let limit, y > limit { return limit }
@@ -53,5 +54,29 @@ struct ChatStoriesScrollPolicy {
             return y < rowHeight + searchHeight / 2 ? rowHeight : rowHeight + searchHeight
         }
         return y
+    }
+}
+
+
+/// Геометрия поиска вынесена из SwiftUI, чтобы проверить упор без симулятора.
+struct ChatSearchCompression {
+    let offset: CGFloat
+    let rowHeight: CGFloat
+    let topGap: CGFloat
+    var fieldHeight: CGFloat = 40
+    var collapseDistance: CGFloat = 60
+    private var travel: CGFloat { max(0, offset - rowHeight) }
+    var fraction: CGFloat { min(1, travel / max(1, collapseDistance)) }
+    // Сопротивление в начале, затем явное сплющивание: палец не уносит поле под шапку.
+    var visibleHeight: CGFloat { max(0, fieldHeight * (1 - fraction * fraction)) }
+    var translation: CGFloat { travel }
+    var opacity: Double { Double(min(1, max(0, (1 - fraction) / 0.2))) }
+}
+
+
+/// Порядок только верхнего ряда; статус работы приходит с сервера.
+struct ChatStoriesOrder {
+    static func activeFirst(_ ids: [String], working: Set<String>) -> [String] {
+        ids.filter { working.contains($0) } + ids.filter { !working.contains($0) }
     }
 }

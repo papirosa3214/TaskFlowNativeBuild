@@ -13,27 +13,27 @@ final class ChatStoriesScrollTests: XCTestCase {
         ChatStoriesScrollPolicy(rowHeight: row, searchHeight: search, limit: limit)
     }
 
-    func testSearchFlingCannotHideVisibleField() {
+    @objc func testSearchFlingCannotHideVisibleField() {
         XCTAssertEqual(policy().target(offset: row + search * 3, wasExpanded: false,
                                         searchStart: row, searchRelease: row + search * 0.2), row)
     }
 
-    func testSearchDeliberateDragHidesField() {
+    @objc func testSearchDeliberateDragHidesField() {
         XCTAssertEqual(policy().target(offset: row + search * 3, wasExpanded: false,
-                                        searchStart: row, searchRelease: row + search * 0.8), row + search)
+                                        searchStart: row, searchRelease: row + search * 0.94), row + search)
     }
 
-    func testSearchReverseFlingCannotRevealHiddenField() {
+    @objc func testSearchReverseFlingCannotRevealHiddenField() {
         XCTAssertEqual(policy().target(offset: row, wasExpanded: false,
                                         searchStart: row + search, searchRelease: row + search * 0.8), row + search)
     }
 
-    func testSearchDeliberatePullRevealsField() {
+    @objc func testSearchDeliberatePullRevealsField() {
         XCTAssertEqual(policy().target(offset: row, wasExpanded: false,
-                                        searchStart: row + search, searchRelease: row + search * 0.2), row)
+                                        searchStart: row + search, searchRelease: row + search * 0.06), row)
     }
 
-    func testHiddenSearchAllowsNormalListScrolling() {
+    @objc func testHiddenSearchAllowsNormalListScrolling() {
         XCTAssertEqual(policy().target(offset: row + search + 200, wasExpanded: false,
                                         searchStart: row + search + 100, searchRelease: row + search + 150), row + search + 200)
     }
@@ -80,6 +80,49 @@ final class ChatStoriesScrollTests: XCTestCase {
         XCTAssertEqual(policy().target(offset: row * 0.3, wasExpanded: false), 0)
         XCTAssertEqual(policy().target(offset: row * 0.6, wasExpanded: false), row)
     }
+    @objc func testSearchNeedsMoreThanEightyPercentDragToCollapse() {
+        XCTAssertEqual(policy().target(offset: row + search * 3, wasExpanded: false,
+                                        searchStart: row, searchRelease: row + search * 0.8), row)
+    }
+
+    @objc func testSearchStopsBelowHeaderBeforeCompression() {
+        for travel: CGFloat in [1, 20, 40, 60] {
+            let shape = ChatSearchCompression(offset: row + travel, rowHeight: row, topGap: 16)
+            // Position in the viewport: content origin - actual scrolling + rendered translation.
+            let headerBottom: CGFloat = 112
+            let rawScrollOffset = row + travel - headerBottom
+            let fieldTop = row + 16 - rawScrollOffset + shape.translation
+            XCTAssertGreaterThanOrEqual(fieldTop, headerBottom + 16)
+        }
+    }
+
+    @objc func testSearchCompressionResistsEarlyDrag() {
+        let shape = ChatSearchCompression(offset: row + 40, rowHeight: row, topGap: 16)
+        XCTAssertGreaterThan(shape.visibleHeight, 20)
+        XCTAssertLessThan(shape.visibleHeight, 40)
+    }
+
+    @objc func testWorkingRolesAppearBeforeIdleSecretaryAndOtherRoles() {
+        XCTAssertEqual(ChatStoriesOrder.activeFirst(["secretary", "builder", "qa", "researcher"], working: ["qa", "researcher"]),
+                       ["qa", "researcher", "secretary", "builder"])
+    }
+
+    @objc func testWorkingAndIdleRolesKeepTheirRelativeOrder() {
+        XCTAssertEqual(ChatStoriesOrder.activeFirst(["a", "b", "c", "d"], working: ["b", "d"]), ["b", "d", "a", "c"])
+        XCTAssertEqual(ChatStoriesOrder.activeFirst(["a", "b"], working: []), ["a", "b"])
+    }
+
+    @objc func testSmallListAvatarsNeverPlayEvenWithAnimationAndLiveTurn() {
+        XCTAssertFalse(AvatarPlaybackPolicy.shouldPlay(settingEnabled: true, liveTurn: true, allowed: false, hasLoop: true))
+        XCTAssertFalse(AvatarPlaybackPolicy.shouldPlay(settingEnabled: true, liveTurn: false, allowed: false, hasLoop: true))
+    }
+
+    @objc func testTopRowHonorsAnimationSettingAndAvailableLoop() {
+        XCTAssertTrue(AvatarPlaybackPolicy.shouldPlay(settingEnabled: true, liveTurn: false, allowed: true, hasLoop: true))
+        XCTAssertFalse(AvatarPlaybackPolicy.shouldPlay(settingEnabled: false, liveTurn: false, allowed: true, hasLoop: true))
+        XCTAssertFalse(AvatarPlaybackPolicy.shouldPlay(settingEnabled: true, liveTurn: true, allowed: true, hasLoop: false))
+    }
+
 }
 
 /// Метрики для теста: те же, что в приложении (`ChatStoriesLayout`), но без

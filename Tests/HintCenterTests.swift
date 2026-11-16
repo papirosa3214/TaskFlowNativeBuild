@@ -4,6 +4,20 @@ import XCTest
 /// Движок режима подсказок (LOCK-HINTS-ONBOARDING-20261016).
 @MainActor
 final class HintCenterTests: XCTestCase {
+    @MainActor
+    func testChatSectionsHintCompletes() {
+        let name = "chat-sections-hint-" + UUID().uuidString
+        let defaults = UserDefaults(suiteName: name)!
+        defer { defaults.removePersistentDomain(forName: name) }
+        let center = HintCenter(defaults: defaults)
+        center.start(HintScenarios.chatSections.id)
+        XCTAssertEqual(center.currentStep?.anchor, HintAnchorID.chatSections)
+        center.next()
+        XCTAssertEqual(center.currentStep?.title, "Одна история в нескольких разделах")
+        center.next()
+        XCTAssertNil(center.currentStep)
+    }
+
     func testChildSessionHintCompletes() {
         let defaults = UserDefaults(suiteName: "HintChildSessionTests")!
         defaults.removePersistentDomain(forName: "HintChildSessionTests")

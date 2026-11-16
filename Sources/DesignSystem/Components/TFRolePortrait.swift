@@ -128,6 +128,8 @@ extension EnvironmentValues {
     /// Роль сейчас делает ход в этой комнате (владелец 27.10.2026): кружок
     /// играет ролик, даже если анимация команды выключена.
     @Entry var tfAvatarLiveTurn = false
+    /// Владелец 15.11.2026: маленькие портреты списков всегда статичны.
+    @Entry var tfAvatarAnimationAllowed = true
 }
 
 struct TFRolePortrait: View {
@@ -144,6 +146,7 @@ struct TFRolePortrait: View {
 
     @AppStorage(TeamAvatarAnimation.storageKey) private var avatarsAnimated = false
     @Environment(\.tfAvatarLiveTurn) private var liveTurn
+    @Environment(\.tfAvatarAnimationAllowed) private var avatarAnimationAllowed
     @StateObject private var budget = TFPortraitVideoBudget.shared
     /// Личный пропуск в бюджет: один кружок — один id, снимается при уходе с экрана.
     @State private var budgetID = UUID()
@@ -154,7 +157,7 @@ struct TFRolePortrait: View {
     }
 
     /// Ролик нужен: анимация команды включена или роль сейчас делает ход здесь.
-    private var wantsLoop: Bool { (avatarsAnimated || liveTurn) && allowsAnimation && loopName != nil }
+    private var wantsLoop: Bool { AvatarPlaybackPolicy.shouldPlay(settingEnabled: avatarsAnimated, liveTurn: liveTurn, allowed: allowsAnimation && avatarAnimationAllowed, hasLoop: loopName != nil) }
 
     private var showsLoop: Bool {
         guard wantsLoop, let loopName,

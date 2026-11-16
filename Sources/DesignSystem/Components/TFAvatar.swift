@@ -14,6 +14,7 @@ public struct TFAvatar: View {
     /// комплекта «Ретро-нуар» играют роликом, иначе остаются статичными.
     @AppStorage(TeamAvatarAnimation.storageKey) private var avatarsAnimated = false
     @Environment(\.tfAvatarLiveTurn) private var liveTurn
+    @Environment(\.tfAvatarAnimationAllowed) private var avatarAnimationAllowed
     public enum Size: CGFloat {
         case xs = 18   // строка карточки доски
         case sm = 20   // строка задачи в списке
@@ -167,8 +168,10 @@ public struct TFAvatar: View {
     }
 
     private var roleLoop: String? {
-        guard avatarsAnimated || liveTurn else { return nil }
-        return RoleAvatarAsset.loopName(forUserID: userID, appearance: roleAppearance)
+        let loop = RoleAvatarAsset.loopName(forUserID: userID, appearance: roleAppearance)
+        guard AvatarPlaybackPolicy.shouldPlay(settingEnabled: avatarsAnimated, liveTurn: liveTurn,
+                                              allowed: avatarAnimationAllowed, hasLoop: loop != nil) else { return nil }
+        return loop
     }
 
     /// Пока картинка грузится (или недоступна): вшитый портрет роли, иначе инициалы.

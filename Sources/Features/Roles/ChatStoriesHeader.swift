@@ -35,6 +35,7 @@ struct ChatStory: Identifiable, Equatable {
     let working: Bool
     /// Только режим ролей: наличие личного родителя открывает страницу комнаты и её детей.
     var personalChatID: String? = nil
+    var communicationLinks: [ChatRoomsSnapshot.CommunicationLink] = []
 
     static func == (lhs: ChatStory, rhs: ChatStory) -> Bool {
         lhs.id == rhs.id && lhs.name == rhs.name && lhs.working == rhs.working
@@ -118,6 +119,7 @@ final class ChatStoriesMotion {
 /// края: ряд либо раскрыт целиком, либо спрятан. Дальше ряда не вмешивается.
 struct ChatStoriesSnap: ScrollTargetBehavior {
     var deliberateSearch = false
+    var searchCommitFraction: CGFloat = 0.75
     var rowHeight: CGFloat
     /// Высота поля поиска: оно тоже доводится — либо видно целиком, либо
     /// сжато в ноль (как в Telegram, владелец 12.11.2026).
@@ -135,7 +137,8 @@ struct ChatStoriesSnap: ScrollTargetBehavior {
         let y = target.rect.minY
         let policy = ChatStoriesScrollPolicy(rowHeight: rowHeight,
                                              searchHeight: searchHeight,
-                                             limit: limit)
+                                             limit: limit,
+                                             searchCommitFraction: searchCommitFraction)
         target.rect.origin.y = policy.target(offset: y,
                                              wasExpanded: motion?.releasedExpanded ?? false,
                                              searchStart: deliberateSearch ? context.originalTarget.rect.minY : nil,
@@ -172,6 +175,11 @@ struct ChatStoryAvatar: View {
                 }
         }
         .frame(width: ChatStoriesLayout.box, height: ChatStoriesLayout.box)
+        .overlay(alignment: .topTrailing) {
+            if !story.communicationLinks.isEmpty {
+                ChatStoryCommunicationBadge(pairs: Array(Set(story.communicationLinks.map(\.pair))).sorted())
+            }
+        }
     }
 }
 
@@ -365,6 +373,7 @@ struct ChatsSearchField: View {
     var motion: ChatStoriesMotion? = nil
     /// Сколько ленты над полем (ряд ролей): сжатие начинается после него.
     var rowHeight: CGFloat = 0
+    var protectedCollapse = false
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -373,17 +382,36 @@ struct ChatsSearchField: View {
         // пропадает. Место в ленте прежнее — меняется только рисунок.
         let shrink = min(ChatStoriesLayout.fieldHeight, max(0, (motion?.offset ?? 0) - rowHeight - topGap))
         let visible = ChatStoriesLayout.fieldHeight - shrink
-        field
-            .opacity(Double(max(0, 1 - shrink / (ChatStoriesLayout.fieldHeight * (topGap > 0 ? 1 : 0.5)))))
-            .frame(height: visible, alignment: .bottom)
-            .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
-            .clipShape(Capsule())
-            .frame(height: ChatStoriesLayout.fieldHeight, alignment: .top)
-            .offset(y: shrink)
-            .padding(.horizontal, TFSpacing.screenHorizontal)
-            .padding(.top, topGap)
-            .padding(.bottom, TFSpacing.xs)
-            .zIndex(1)
+        if protectedCollapse {
+            let shape = ChatSearchCompression(offset: motion?.offset ?? 0, rowHeight: rowHeight,
+                                              topGap: topGap, collapseDistance: ChatStoriesLayout.searchHeight + topGap)
+            field
+                .scaleEffect(x: 1, y: focused ? 1 : max(0.001, shape.visibleHeight / ChatStoriesLayout.fieldHeight), anchor: .top)
+                .frame(height: focused ? ChatStoriesLayout.fieldHeight : shape.visibleHeight, alignment: .top)
+                .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+                .clipShape(Capsule())
+                .opacity(focused ? 1 : shape.opacity)
+                .frame(height: ChatStoriesLayout.fieldHeight, alignment: .top)
+                .offset(y: shape.translation)
+                .padding(.horizontal, TFSpacing.screenHorizontal)
+                .padding(.top, topGap)
+                .padding(.bottom, TFSpacing.xs)
+                .allowsHitTesting(focused || shape.fraction < 0.7)
+                .accessibilityHidden(!focused && shape.fraction >= 1)
+                .zIndex(1)
+        } else {
+            field
+                .opacity(Double(max(0, 1 - shrink / (ChatStoriesLayout.fieldHeight * (topGap > 0 ? 1 : 0.5)))))
+                .frame(height: visible, alignment: .bottom)
+                .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+                .clipShape(Capsule())
+                .frame(height: ChatStoriesLayout.fieldHeight, alignment: .top)
+                .offset(y: shrink)
+                .padding(.horizontal, TFSpacing.screenHorizontal)
+                .padding(.top, topGap)
+                .padding(.bottom, TFSpacing.xs)
+                .zIndex(1)
+        }
     }
 
     private var field: some View {
@@ -817,5 +845,99 @@ private final class TracklessSegmentedControl: UISegmentedControl {
         for subview in subviews where subview is UIImageView && subview !== lens {
             subview.alpha = 0
         }
+    }
+}
+
+
+/// Тематические разделы режима ролей. От проектов берётся только рисунок линзы.
+struct ChatSectionsBar: View {
+    let sections: [ChatSection]
+    @Binding var selected: String
+    let edit: (ChatSection) -> Void
+    let create: () -> Void
+    @State private var widths: [String: CGFloat] = [:]
+    private var ids: [String] { [""] + sections.map(\.id) }
+
+    var body: some View {
+        ScrollViewReader { proxy in
+        ScrollView(.horizontal) {
+            HStack(spacing: 2) {
+                chip("Все", id: "")
+                ForEach(sections) { chip($0.name, id: $0.id) }
+            }
+            .background {
+                FolderSystemLens(widths: ids.enumerated().map { index, id in
+                    (widths[id] ?? 0) + (index < ids.count - 1 ? 2 : 0) + (index == 0 ? 3 : 0) + (index == ids.count - 1 ? 3 : 0)
+                }, selectedIndex: ids.firstIndex(of: selected) ?? 0, onSelect: { index in
+                    guard ids.indices.contains(index) else { return }
+                    withAnimation(TFMotion.standard) { selected = ids[index] }
+                }, menu: { index in
+                    var actions: [UIMenuElement] = []
+                    if index > 0, sections.indices.contains(index - 1) {
+                        let section = sections[index - 1]
+                        actions.append(UIAction(title: "Изменить раздел", image: UIImage(systemName: "pencil")) { _ in edit(section) })
+                    }
+                    actions.append(UIAction(title: "Новый раздел", image: UIImage(systemName: "folder.badge.plus")) { _ in create() })
+                    return UIMenu(children: actions)
+                })
+                .padding(-3)
+            }
+            .padding(4)
+        }
+        .scrollIndicators(.hidden)
+        .folderBarSurface()
+        .padding(.horizontal, TFSpacing.screenHorizontal)
+        .padding(.top, TFSpacing.sm)
+        .padding(.bottom, TFSpacing.xs)
+        .onAppear { proxy.scrollTo(selected, anchor: .center) }
+        .onChange(of: selected) { _, id in
+            withAnimation(TFMotion.standard) { proxy.scrollTo(id, anchor: .center) }
+        }
+        .accessibilityRepresentation {
+            HStack {
+                Button("Все") { selected = "" }.accessibilityAddTraits(selected.isEmpty ? .isSelected : [])
+                ForEach(sections) { section in
+                    Button(section.name) { selected = section.id }
+                        .accessibilityAddTraits(selected == section.id ? .isSelected : [])
+                }
+            }
+        }
+        }
+    }
+
+    private func chip(_ title: String, id: String) -> some View {
+        let group = TFTypeGroup.projects
+        return Text(title)
+            .font(TFTypeFace.saved(for: .app, group: group.rawValue).font(size: group.size, weight: .semibold))
+            .foregroundStyle(selected == id ? Color.tfRed : Color.tfText)
+            .lineLimit(1)
+            .padding(.horizontal, TFSpacing.md)
+            .frame(minHeight: 34)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { widths[id] = $0 }
+            .id(id)
+            .allowsHitTesting(false)
+            .accessibilityAddTraits(selected == id ? .isSelected : [])
+    }
+}
+
+/// Same pair color at both ends, as in the former rooms sidebar.
+private struct ChatStoryCommunicationBadge: View {
+    let pairs: [String]
+    private static let colors: [Color] = [.tfBlue, .tfPurple, .tfOrange, .tfPink, .tfTeal, .tfCoral]
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(Array(pairs.prefix(3)), id: \.self) { pair in
+                Rectangle().fill(Self.color(pair))
+            }
+        }
+        .mask { Image(systemName: "bubble.left.fill").resizable().scaledToFit() }
+        .frame(width: ChatStoriesLayout.box * 0.42, height: ChatStoriesLayout.box * 0.42)
+        .shadow(color: Color.tfBackground, radius: 1)
+        .offset(x: ChatStoriesLayout.box * 0.08, y: -ChatStoriesLayout.box * 0.08)
+        .accessibilityHidden(true)
+    }
+    private static func color(_ pair: String) -> Color {
+        let hash = pair.utf8.reduce(UInt64(14695981039346656037)) { ($0 ^ UInt64($1)) &* 1099511628211 }
+        return colors[Int(hash % UInt64(colors.count))]
     }
 }

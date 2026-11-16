@@ -10,6 +10,7 @@ enum HintAnchorID {
     static let projectsAllTasks = "projects.all-tasks"
     static let allTasksFilter = "all-tasks.filter"
     static let chatSession = "chat.session"
+    static let chatSections = "chats.sections"
     static let sessionChildCall = "session.child-call"
     /// Кружок внешнего агента в списке чатов: тап ставит своё фото.
     static let externalAgentAvatar = "chats.external-agent-avatar"
@@ -94,6 +95,13 @@ enum HintScenarios {
         steps: ["background": HintStep(anchor: HintAnchorID.chatLiveActivity,
             title: "Ответ продолжается в фоне",
             text: "Сверните приложение во время работы новой сессии или комнаты роли: островок покажет действие, а экран блокировки — последнее пояснение агента. Для обновления без push используется геопозиция; она выключается после завершения работы. Нажатие карточки возвращает в этот разговор.")])
+
+    static let chatSections = HintScenario(
+        id: "chat-sections", title: "Разделы чата", start: "create",
+        steps: ["create": HintStep(anchor: HintAnchorID.chatSections, title: "Собрать разговоры по теме",
+            text: "Откройте меню «…» → «Разделы чата» → «Новый раздел». Введите название и выберите разговоры любых ролей. Полоска разделов появится после создания первого раздела.", next: "membership"),
+                "membership": HintStep(anchor: HintAnchorID.chatSections, title: "Одна история в нескольких разделах",
+            text: "Один разговор можно добавить в несколько разделов. История не копируется. В меню разговора выберите «Разделы чата», чтобы изменить его привязки. Для изменения названия или списка разговоров удерживайте раздел. Удаление раздела сохраняет разговоры.")])
 
     static let inboxTickets = HintScenario(
         id: "inbox-tickets", title: "Обращения агентов", start: "requests",
@@ -184,7 +192,7 @@ enum HintScenarios {
             title: "Вход без пароля",
             text: "Если приложение просит войти, а пароль набирать не хочется: на сервере выполните npx tsx scripts/pairing-code.ts в папке server — он напечатает QR-код. Нажмите здесь и наведите камеру. Код одноразовый и живёт 5 минут; после привязки телефон входит своим ключом. Внутри приложения та же кнопка есть в «Настройках → Сервер».", next: nil)])
 
-    static let all: [HintScenario] = [chatLiveActivity,sessionChildCall,voiceModes,inboxTickets,allTasks,voiceScreenShare,assistantSession,routineEditing, chatDiscussionDelivery, chatComposerControls, agentPromptSettings, taskCoordination, missionControl, chatItemBudget, chatOwnMessageCopy, unifiedPlanner, taskNumberCopy, aiUsage, roleLoadRows, roleBehavior, voiceConversation, externalApps, changedetection, webhooks, taskPlan, taskLinks, chatMembers, chatWorkPlan, chatDeliveryBadge, roleActions, chatDictation, jev, memoryObserver, systemSummary, chatCoordination, contextObservability, jevUsage, noteMarkdownEditing, chatQuestion, chatComposerStyle, chatRoleStart, roleSession, tasksWorkCards, taskflowMemory, devicePairing, externalAgentAvatar]
+    static let all: [HintScenario] = [chatLiveActivity,chatSections,sessionChildCall,voiceModes,inboxTickets,allTasks,voiceScreenShare,assistantSession,routineEditing, chatDiscussionDelivery, chatComposerControls, agentPromptSettings, taskCoordination, missionControl, chatItemBudget, chatOwnMessageCopy, unifiedPlanner, taskNumberCopy, aiUsage, roleLoadRows, roleBehavior, voiceConversation, externalApps, changedetection, webhooks, taskPlan, taskLinks, chatMembers, chatWorkPlan, chatDeliveryBadge, roleActions, chatDictation, jev, memoryObserver, systemSummary, chatCoordination, contextObservability, jevUsage, noteMarkdownEditing, chatQuestion, chatComposerStyle, chatRoleStart, roleSession, tasksWorkCards, taskflowMemory, devicePairing, externalAgentAvatar]
 
     static let allTasks = HintScenario(
         id: "projects-all-tasks", title: "Задачи и статусы", start: "entry",

@@ -45,6 +45,9 @@ public struct RoleChat: Decodable, Identifiable, Sendable {
     public var turn: RoomTurn? = nil
     /// Занятое окно контекста сессии (05.11.2026). Старый сервер поля не шлёт.
     public var contextUsage: RoleChatContextUsage? = nil
+    public var sessionModel: String? = nil
+    public var workingDirectory: String? = nil
+    public var workspaceLabel: String? = nil
     /// Слоты задачи этого чата с подписями «Разработчик 1», «Разработчик 2».
     public var slots: [RoleChatSlot]? = nil
 
@@ -71,6 +74,9 @@ public struct RoleChat: Decodable, Identifiable, Sendable {
         case archivedAt = "archived_at"
         case turn
         case contextUsage = "context_usage"
+        case sessionModel = "session_model"
+        case workingDirectory = "working_directory"
+        case workspaceLabel = "workspace_label"
         case slots
     }
 

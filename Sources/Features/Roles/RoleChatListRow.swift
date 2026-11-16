@@ -22,6 +22,9 @@ struct ChatListRow: View {
     /// Подпись стадии, если вызывающая сторона передаёт её сама.
     var status: String? = nil
     var projectName: String? = nil
+    var sessionModel: String? = nil
+    var workingDirectory: String? = nil
+    var showsSessionDetails = false
     /// Участник слева. Нет участника — строка без кружка.
     var member: RoleChatMember? = nil
     /// Кружок рисует соседняя кнопка. Строка отдаёт только текст,
@@ -72,20 +75,46 @@ struct ChatListRow: View {
         HStack(alignment: .center, spacing: TFSpacing.xs) {
             if let member, !omitsAvatar {
                 RoleMemberAvatar(member: member)
-                    .environment(\.tfAvatarLiveTurn, turn?.running == true)
+                    .environment(\.tfAvatarAnimationAllowed, false)
                     .accessibilityHidden(true)
             }
             VStack(alignment: .leading, spacing: 2) {
-                Text(displayedTitle)
-                    .tfText(.body)
-                    .fontWeight(unread > 0 ? .semibold : .regular)
-                    .foregroundStyle(Color.tfText)
-                    .lineLimit(1)
+                if showsSessionDetails {
+                    HStack(alignment: .firstTextBaseline, spacing: TFSpacing.xs) {
+                        Text(title).tfText(.body).fontWeight(unread > 0 ? .semibold : .regular)
+                            .foregroundStyle(Color.tfText).lineLimit(1)
+                        if let mark = statusMark {
+                            Text(mark.label).tfText(.micro).foregroundStyle(mark.color).lineLimit(1)
+                        }
+                    }
+                } else {
+                    Text(displayedTitle)
+                        .tfText(.body)
+                        .fontWeight(unread > 0 ? .semibold : .regular)
+                        .foregroundStyle(Color.tfText)
+                        .lineLimit(1)
+                }
                 Text(preview)
                     .tfText(.action)
                     .foregroundStyle(Color.tfSub)
                     .lineLimit(1)
-                if let metaLine {
+                if showsSessionDetails {
+                    HStack(alignment: .firstTextBaseline, spacing: TFSpacing.sm) {
+                        Text(contextLabel ?? "Контекст —")
+                            .tfText(.caption).monospacedDigit().foregroundStyle(Color.tfDim)
+                        if let sessionModel {
+                            Text(sessionModel).tfText(.meta).foregroundStyle(Color.tfSub)
+                                .lineLimit(1).truncationMode(.middle)
+                        }
+                    }
+                    if let projectName {
+                        Text(projectName).tfText(.caption).foregroundStyle(Color.tfDim).lineLimit(1)
+                    }
+                    Label(workingDirectory ?? "Папка не указана", systemImage: "folder")
+                        .tfText(.caption).foregroundStyle(Color.tfDim)
+                        .lineLimit(1).truncationMode(.middle)
+                        .accessibilityLabel("Рабочая папка: " + (workingDirectory ?? "не указана"))
+                } else if let metaLine {
                     Text(metaLine)
                         .tfText(.caption)
                         .foregroundStyle(Color.tfDim)

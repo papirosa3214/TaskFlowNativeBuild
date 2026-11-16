@@ -98,6 +98,10 @@ struct RoleChatsScreen: View {
     @State private var editingProject: ApiProject?
     @State private var sessionsProject: ApiProject?
     @State private var deletingProject: ApiProject?
+    @State private var chatSections: [ChatSection] = []
+    @AppStorage("chats.section") private var selectedChatSection = ""
+    @State private var editingChatSection: ChatSection?
+    @State private var showingChatSectionEditor = false
     /// Чат, у которого меняют название.
     @State private var renameTarget: RoleChat?
     @State private var renameText = ""
@@ -279,6 +283,14 @@ struct RoleChatsScreen: View {
                             Label("Архивные", systemImage: "archivebox")
                         }
                         .accessibilityIdentifier("chats.menu.archive")
+                        if isOwner, !ownerSessionsBeta {
+                            Menu {
+                                Button { editSection(nil) } label: { Label("Новый раздел", systemImage: "folder.badge.plus") }
+                                ForEach(chatSections) { section in
+                                    Button(section.name) { editSection(section) }
+                                }
+                            } label: { Label("Разделы чата", systemImage: "folder") }
+                        }
                         if isOwner {
                             Button { ownerSessionsBeta.toggle() } label: {
                                 Label("Новые сессии (бета)", systemImage: ownerSessionsBeta ? "checkmark" : "sparkles")
@@ -298,6 +310,7 @@ struct RoleChatsScreen: View {
                     } label: { Image(systemName: "ellipsis") }
                         .accessibilityLabel("Меню чатов")
                         .accessibilityIdentifier("chats.menu")
+                        .hintAnchor(isOwner && !ownerSessionsBeta ? HintAnchorID.chatSections : "")
                 }
             }
             .task(id: query) { await runSearch() }
@@ -320,6 +333,7 @@ struct RoleChatsScreen: View {
             .navigationDestination(item: $openedOwnerSession) { route in
                 OwnerSessionScreen(route: route)
             }
+            .tfSheet(isPresented: $showingChatSectionEditor) { chatSectionEditor }
             .tfSheet(item: $editingProject) { project in
                 ScrollView {
                     ProjectEditForm(project: project, apiClient: api, onSaved: {
@@ -445,7 +459,7 @@ struct RoleChatsScreen: View {
     /// в шапке (владелец 11.11.2026: «при переходе из чатов в чаты роли идёт
     /// задержка с появлением списка и поля ввода»). `LazyVStack` строит только
     /// то, что видно, — остальное достраивается по прокрутке.
-    private var sessionSearchGap: CGFloat { ownerSessionsBeta && openedScope == nil ? 12 : 0 }
+    private var sessionSearchGap: CGFloat { openedScope == nil ? (ownerSessionsBeta ? 12 : 16) : 0 }
     private var sessionSearchHeight: CGFloat { ChatStoriesLayout.searchHeight + sessionSearchGap }
 
     private var chatScroll: some View {
@@ -459,7 +473,8 @@ struct RoleChatsScreen: View {
                     ChatStoriesRow(stories: stories, motion: storiesMotion)
                 }
                 ChatsSearchField(topGap: sessionSearchGap, text: $query, motion: storiesMotion,
-                                 rowHeight: storiesActive ? ChatStoriesLayout.rowHeight : 0)
+                                 rowHeight: storiesActive ? ChatStoriesLayout.rowHeight : 0,
+                                 protectedCollapse: !ownerSessionsBeta)
             }
             // Полоска проектов — липкий заголовок списка: едет со списком,
             // а дойдя до шапки, прилипает под ней; поиск над ней схлопывается
@@ -512,6 +527,10 @@ struct RoleChatsScreen: View {
                     ChatsFolderBar(projects: projects, selected: $folderID, actions: folderActions,
                                    editing: $folderEditing)
                 }
+                if openedScope == nil, isOwner, isHome, !ownerSessionsBeta, !chatSections.isEmpty, !isSearchMode {
+                    ChatSectionsBar(sections: chatSections, selected: $selectedChatSection,
+                                    edit: { editSection($0) }, create: { editSection(nil) })
+                }
               }
             }
             .padding(.bottom, TFSpacing.xl)
@@ -545,7 +564,8 @@ struct RoleChatsScreen: View {
         }
         .scrollIndicators(.hidden)
         .scrollPosition($storiesScroll)
-        .scrollTargetBehavior(ChatStoriesSnap(deliberateSearch: ownerSessionsBeta && openedScope == nil, rowHeight: storiesActive ? ChatStoriesLayout.rowHeight : 0,
+        .scrollTargetBehavior(ChatStoriesSnap(deliberateSearch: openedScope == nil,
+                                              searchCommitFraction: ownerSessionsBeta ? 0.75 : 0.88, rowHeight: storiesActive ? ChatStoriesLayout.rowHeight : 0,
                                               searchHeight: sessionSearchHeight,
                                               limit: storiesActive && storiesFiller > 0
                                                   ? ChatStoriesLayout.rowHeight + sessionSearchHeight : nil,
@@ -590,7 +610,8 @@ struct RoleChatsScreen: View {
         openedScope == nil && isOwner && isHome && !stories.isEmpty
     }
 
-    /// Роли ряда: в режиме ролей — Помощник первым, как обычная роль, а затем
+    /// Владелец 15.11.2026: работающие роли — первыми, затем прежний порядок.
+    /// Среди неработающих — Помощник первым, как обычная роль, а затем
     /// свои роли и внешние агенты (прежний порядок до 12.11.2026); в режиме
     /// новых сессий Помощника в ряду нет — он и есть этот чат.
     private var stories: [ChatStory] {
@@ -600,10 +621,15 @@ struct RoleChatsScreen: View {
         let others = visible.filter { $0.id != Self.assistantID }
         let internalRoles = others.filter { !RoleAvatarAsset.isExternalChatRole(roleKey: $0.roleKey, userID: $0.id) }
         let externalRoles = others.filter { RoleAvatarAsset.isExternalChatRole(roleKey: $0.roleKey, userID: $0.id) }
-        return (secretary + internalRoles + externalRoles).map {
+        let arranged = (secretary + internalRoles + externalRoles)
+        let working = Set(arranged.filter { $0.working || $0.personalTurn?.running == true }.map(\.id))
+        let ordered = ownerSessionsBeta ? arranged : ChatStoriesOrder.activeFirst(arranged.map(\.id), working: working)
+            .compactMap { id in arranged.first { $0.id == id } }
+        return ordered.map {
             ChatStory(id: $0.id, name: $0.name, roleKey: $0.roleKey, member: $0.member,
                       working: $0.working || $0.personalTurn?.running == true,
-                      personalChatID: ownerSessionsBeta ? nil : $0.personalChatID)
+                      personalChatID: ownerSessionsBeta ? nil : $0.personalChatID,
+                      communicationLinks: ownerSessionsBeta ? [] : ($0.communicationLinks ?? []))
         }
     }
 
@@ -717,6 +743,8 @@ struct RoleChatsScreen: View {
     private var chatsHome: some View {
         if ownerSessionsBeta {
             ownerSessionsHome
+        } else if let section = chatSections.first(where: { $0.id == selectedChatSection }) {
+            sectionSessions(section)
         } else {
             rolesHome
         }
@@ -869,6 +897,7 @@ struct RoleChatsScreen: View {
         // Переход, а не переключение состояния: нижняя панель прячется сама,
         // а свайп слева направо работает системный — шаг назад, как везде в
         // приложении (владелец 08.11.2026).
+        let personal = chats.first { $0.id == role.personalChatID }
         let running = role.working || role.personalTurn?.running == true
         let turn = role.personalTurn?.status == "blocked"
             ? role.personalTurn
@@ -882,6 +911,10 @@ struct RoleChatsScreen: View {
                                 time: ChatListTime.label(role.lastMessage?.createdAt),
                                 unread: unread,
                                 turn: turn,
+                                contextLabel: personal?.contextUsage?.label ?? "Контекст —",
+                                sessionModel: personal?.sessionModel,
+                                workingDirectory: personal?.workingDirectory ?? personal?.workspaceLabel,
+                                showsSessionDetails: true,
                                 member: nil,
                                 omitsAvatar: true)
                 }
@@ -895,6 +928,10 @@ struct RoleChatsScreen: View {
                             time: ChatListTime.label(role.lastMessage?.createdAt),
                             unread: unread,
                             turn: turn,
+                            contextLabel: personal?.contextUsage?.label ?? "Контекст —",
+                            sessionModel: personal?.sessionModel,
+                            workingDirectory: personal?.workingDirectory ?? personal?.workspaceLabel,
+                            showsSessionDetails: true,
                             member: role.member)
             }
             .buttonStyle(.plain)
@@ -909,6 +946,7 @@ struct RoleChatsScreen: View {
             avatarRoleID = role.id
         } label: {
             RoleMemberAvatar(member: role.member)
+                .environment(\.tfAvatarAnimationAllowed, false)
                 .id("\(role.id)-\(avatarEpoch)")
                 .padding(.leading, TFSpacing.screenHorizontal)
                 .padding(.trailing, TFSpacing.xs)
@@ -1048,7 +1086,18 @@ struct RoleChatsScreen: View {
                       systemImage: pinnedIDs.contains(chat.id) ? "pin.slash" : "pin")
             }
             .accessibilityIdentifier("chats.row.pin")
-            if isOwner, isHome, !projects.isEmpty {
+            if isOwner, !ownerSessionsBeta, !chatSections.isEmpty {
+                Menu {
+                    ForEach(chatSections) { section in
+                        Button {
+                            Task { await toggleChat(chat, in: section) }
+                        } label: {
+                            Label(section.name, systemImage: section.chatIDs.contains(chat.id) ? "checkmark" : "folder")
+                        }
+                    }
+                } label: { Label("Разделы чата", systemImage: "folder") }
+            }
+            if isOwner, isHome, ownerSessionsBeta, !projects.isEmpty {
                 Menu {
                     Button { Task { await moveChat(chat, to: nil) } } label: {
                         Label("Без проекта", systemImage: chat.projectID == nil ? "checkmark" : "tray")
@@ -1224,6 +1273,54 @@ struct RoleChatsScreen: View {
         } catch { errorMessage = error.localizedDescription }
     }
 
+    private func editSection(_ section: ChatSection?) {
+        editingChatSection = section
+        showingChatSectionEditor = true
+    }
+
+    private var chatSectionEditor: some View {
+        ChatSectionEditor(section: editingChatSection,
+                          chats: chats.filter { $0.taskID == nil && $0.roomKind != "task" },
+                          save: { name, ids in
+            let saved = try await api.saveChatSection(id: editingChatSection?.id, name: name, chatIDs: ids)
+            chatSections.removeAll { $0.id == saved.id }
+            chatSections.append(saved)
+            chatSections.sort { $0.position < $1.position }
+            if let fresh = try? await api.chatSections() { chatSections = fresh }
+            selectedChatSection = saved.id
+        }, remove: editingChatSection == nil ? nil : {
+            guard let id = editingChatSection?.id else { return }
+            try await api.deleteChatSection(id: id)
+            chatSections.removeAll { $0.id == id }
+            if let fresh = try? await api.chatSections() { chatSections = fresh }
+            if selectedChatSection == id { selectedChatSection = "" }
+        })
+    }
+
+    @ViewBuilder
+    private func sectionSessions(_ section: ChatSection) -> some View {
+        let included = chats.filter { section.chatIDs.contains($0.id) && $0.taskID == nil && $0.roomKind != "task" }
+        if included.isEmpty {
+            Button("Добавить разговоры") { editSection(section) }
+                .tfText(.action)
+                .padding(TFSpacing.screenHorizontal)
+        } else {
+            ForEach(Array(included.enumerated()), id: \.element.id) { index, chat in
+                sessionLink(chat, isBranch: false)
+                if index < included.count - 1 { rowDivider(afterAvatar: rowMember(chat) != nil) }
+            }
+        }
+    }
+
+    private func toggleChat(_ chat: RoleChat, in section: ChatSection) async {
+        guard let current = chatSections.first(where: { $0.id == section.id }) else { return }
+        do {
+            let saved = try await api.setChatSectionMembership(id: current.id, chatID: chat.id,
+                                                               included: !current.chatIDs.contains(chat.id))
+            if let index = chatSections.firstIndex(where: { $0.id == saved.id }) { chatSections[index] = saved }
+        } catch { errorMessage = error.localizedDescription }
+    }
+
     // MARK: - Строка чата с ролями
 
     private func chatRow(_ chat: RoleChat, isBranch: Bool) -> some View {
@@ -1236,8 +1333,11 @@ struct RoleChatsScreen: View {
             turn: chat.turn,
             // Одна форма у всех сессий (владелец 12.11.2026): контекст есть
             // всегда — без замера «0%», — стадия приходит с сервера.
-            contextLabel: chat.contextUsage?.label ?? "Контекст 0%",
+            contextLabel: chat.contextUsage?.label ?? "Контекст —",
             projectName: chat.projectName == chat.title ? nil : chat.projectName,
+            sessionModel: chat.sessionModel,
+            workingDirectory: chat.workingDirectory ?? chat.workspaceLabel,
+            showsSessionDetails: true,
             member: rowMember(chat)
         )
     }
@@ -1375,6 +1475,7 @@ struct RoleChatsScreen: View {
             etag: etag
         )
         let freshRooms: ChatRoomsSnapshot? = isOwner ? try? await api.chatRooms() : nil
+        let freshSections: [ChatSection]? = isOwner && !ownerSessionsBeta ? try? await api.chatSections() : nil
         let result = try await freshChats
         guard version == listRequestVersion, !Task.isCancelled else { return }
         if result.notModified {
@@ -1392,6 +1493,12 @@ struct RoleChatsScreen: View {
             await storeChats(result.data, keeping: Set(envelope.chats.map(\.id)), etag: result.etag)
         }
         if let freshRooms { rooms = freshRooms }
+        if let freshSections {
+            chatSections = freshSections
+            if !selectedChatSection.isEmpty, !freshSections.contains(where: { $0.id == selectedChatSection }) {
+                selectedChatSection = ""
+            }
+        }
     }
 
     private func reloadSilently() async { try? await refreshList() }
