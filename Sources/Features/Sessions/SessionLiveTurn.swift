@@ -32,6 +32,19 @@ struct SessionLiveTurn: Equatable {
     /// часть (`contentIndex`), и её текст подменял первый (регрессия
     /// `f4f511a3`). На конце сообщения указатель сбрасывается.
     private var textPart: TextPart?
+    /// Части последнего сообщения: `contentIndex` сервера → пункт хода.
+    /// По этой привязке `message_end` обновляет каждую часть на её месте, а
+    /// повтор того же окончания ничего не добавляет. Новое сообщение начинает
+    /// набор частей заново — его `contentIndex` не подменяют прежние.
+    private var textPartItems: [Int: Int] = [:]
+    /// `contentIndex` каждого пункта хода — параллельно `items` (`nil` —
+    /// сервер номера не прислал). По нему часть, все куски которой пропущены
+    /// ограничением частоты, встаёт на своё место, а не в конец ответа.
+    private var itemContentIndex: [Int?] = []
+    /// Последнее сообщение закрыто `message_end`. Следующий кусок текста или
+    /// размышления или шаг начинает новое сообщение: части с теми же
+    /// `contentIndex` не должны подменить уже показанные.
+    private var messageEnded = false
     private(set) var startedAt: Date?
     /// Идентичность хода: выдаётся один раз при его начале и хранится здесь.
     /// Раньше область пересчитывалась из `sessionID` и `startedAt` при каждом
@@ -129,8 +142,93 @@ struct SessionLiveTurn: Equatable {
         replyBlocks = [:]
         items = []
         textPart = nil
+        textPartItems = [:]
+        itemContentIndex = []
+        messageEnded = false
         startedAt = nil
         identity = nil
+    }
+
+    /// Новое сообщение в том же ходе: части второго сообщения начинают
+    /// собственный набор `contentIndex`.
+    private mutating func beginMessage() {
+        textPart = nil
+        textPartItems = [:]
+        itemContentIndex = Array(repeating: nil, count: items.count)
+        messageEnded = false
+    }
+
+    /// Пункт хода и его `contentIndex` добавляются только вместе: длина
+    /// `itemContentIndex` всегда равна длине `items`.
+    private mutating func appendItem(_ item: RoleChatLiveItem, contentIndex: Int?) {
+        items.append(item)
+        itemContentIndex.append(contentIndex)
+    }
+
+    /// Вставка части перед пунктами с большим номером: порядок уже
+    /// показанных пунктов сохраняется, их индексы сдвигаются вместе с
+    /// привязками частей.
+    private mutating func insertItem(_ item: RoleChatLiveItem, contentIndex: Int?, at index: Int) {
+        items.insert(item, at: index)
+        itemContentIndex.insert(contentIndex, at: index)
+        var shifted: [Int: Int] = [:]
+        for (part, itemIndex) in textPartItems {
+            shifted[part] = itemIndex >= index ? itemIndex + 1 : itemIndex
+        }
+        textPartItems = shifted
+    }
+
+    /// Место пропущенной части: перед первым пунктом с большим
+    /// `contentIndex`; среди неизвестных номеров порядок не установить —
+    /// тогда часть встаёт в конец.
+    private func insertionIndex(for contentIndex: Int) -> Int {
+        for index in items.indices where itemContentIndex.indices.contains(index) {
+            guard let known = itemContentIndex[index] else { continue }
+            if known > contentIndex { return index }
+        }
+        return items.count
+    }
+
+    /// Готовые части ответа из `message_end` (сервер 16.11.2026):
+    /// `text_parts` = [{contentIndex, text, blocks}] для каждой непустой
+    /// отображаемой части сообщения в исходном порядке. Пустую часть не
+    /// показываем; поля нет или непустых частей нет — `nil`, и работает
+    /// старый контракт `text`/`blocks` последней части.
+    static func serverTextParts(_ value: SessionJSON?) -> [ServerTextPart]? {
+        guard case .array(let list)? = value else { return nil }
+        var parts: [ServerTextPart] = []
+        for (position, item) in list.enumerated() {
+            guard case .object(let object) = item,
+                  let text = object["text"]?.sessionString, !text.isEmpty else { continue }
+            parts.append(ServerTextPart(contentIndex: object["contentIndex"]?.sessionInt ?? position,
+                                        text: text, blocks: object["blocks"]))
+        }
+        return parts.isEmpty ? nil : parts
+    }
+
+    struct ServerTextPart {
+        var contentIndex: Int
+        var text: String
+        var blocks: SessionJSON?
+    }
+
+    /// Текст и разметка каждой части — в её пункт, от сервера и без разбора
+    /// на телефоне. Часть с известным номером обновляется на месте, повтор
+    /// окончания не плодит пунктов.
+    private mutating func applyTextParts(_ parts: [ServerTextPart], scope: String?) {
+        for part in parts {
+            if let index = textPartItems[part.contentIndex], items.indices.contains(index),
+               case .text = items[index] {
+                items[index] = .text(part.text)
+                if itemContentIndex.indices.contains(index) { itemContentIndex[index] = part.contentIndex }
+                registerLive(part.blocks, for: part.text, scope: scope)
+                continue
+            }
+            let index = insertionIndex(for: part.contentIndex)
+            insertItem(.text(part.text), contentIndex: part.contentIndex, at: index)
+            textPartItems[part.contentIndex] = index
+            registerLive(part.blocks, for: part.text, scope: scope)
+        }
     }
 
     /// Открыта другая сессия: живой ход прежней сессии к этой не относится —
@@ -176,24 +274,33 @@ struct SessionLiveTurn: Equatable {
         let scope = self.scope
         switch type {
         case "message_start":
+            guard case .object(let message)? = payload["message"] else { return }
+            // Конверт может целиком удерживаться сервером до message_end:
+            // граница сообщения существует и без отображаемых дельт.
+            // Иначе его contentIndex заменит части предыдущего сообщения.
+            if message["role"]?.sessionString == "assistant" { beginMessage() }
             // Служебная переделка остаётся в контексте модели; на экране
             // исправленный ответ заменяет только явно названную реплику.
-            guard case .object(let message)? = payload["message"],
-                  message["customType"]?.sessionString == "taskflow.reply_correction",
+            guard message["customType"]?.sessionString == "taskflow.reply_correction",
                   case .object(let details)? = message["details"],
                   let replaced = details["replacesText"]?.sessionString,
                   let index = items.lastIndex(of: .text(replaced)) else { return }
             items.remove(at: index)
+            if itemContentIndex.indices.contains(index) { itemContentIndex.remove(at: index) }
             textPart = nil
+            textPartItems = [:]
+            messageEnded = false
 
         case "agent_start":
             // Ход начат выше: reset(), startedAt и новая идентичность.
             break
         case "assistant_thinking_delta":
             guard let delta = payload["delta"]?.sessionString, !delta.isEmpty else { return }
+            if messageEnded { beginMessage() }
             // Тонкий клиент (владелец 13.11.2026): весь текст части и блоки
             // готовит сервер; кусок `delta` — только если сервер старый.
             let server = payload["text"]?.sessionString
+            let part = payload["contentIndex"]?.sessionInt
             if case .thinking(let thought)? = items.last, thought.isRunning {
                 // Размышление показывается только размеченным сервером: кусок
                 // без разметки не дописываем, иначе текст не совпадёт с
@@ -203,15 +310,20 @@ struct SessionLiveTurn: Equatable {
                 let text = server
                 items[items.count - 1] = .thinking(RoleChatThinking(
                     id: thought.id, text: text, isRunning: true, startedAt: thought.startedAt))
+                if let part, itemContentIndex.indices.contains(items.count - 1) {
+                    itemContentIndex[items.count - 1] = part
+                }
                 registerLive(payload["blocks"], for: text, scope: scope)
             } else {
                 let text = server ?? delta
-                items.append(.thinking(RoleChatThinking(
-                    id: "thinking-\(items.count)", text: text, isRunning: true, startedAt: stamp)))
+                appendItem(.thinking(RoleChatThinking(
+                    id: "thinking-\(items.count)", text: text, isRunning: true, startedAt: stamp)),
+                           contentIndex: part)
                 registerLive(payload["blocks"], for: text, scope: scope)
             }
         case "assistant_text_delta":
             guard let delta = payload["delta"]?.sessionString, !delta.isEmpty else { return }
+            if messageEnded { beginMessage() }
             closeThinking(at: stamp)
             let server = payload["text"]?.sessionString
             // Кусок без разметки сервера не дописываем — текст должен
@@ -226,12 +338,19 @@ struct SessionLiveTurn: Equatable {
                current.index == items.count - 1, case .text = items[current.index],
                part == nil || current.contentIndex == nil || current.contentIndex == part {
                 items[current.index] = .text(server)
-                textPart = TextPart(index: current.index, contentIndex: current.contentIndex ?? part)
+                let content = current.contentIndex ?? part
+                textPart = TextPart(index: current.index, contentIndex: content)
+                if let content, itemContentIndex.indices.contains(current.index) {
+                    itemContentIndex[current.index] = content
+                    textPartItems[content] = current.index
+                }
             } else {
                 // Новое сообщение или новая часть того же сообщения: свой
                 // пункт, а не подмена текста предыдущего.
-                items.append(.text(server))
-                textPart = TextPart(index: items.count - 1, contentIndex: part)
+                appendItem(.text(server), contentIndex: part)
+                let index = items.count - 1
+                textPart = TextPart(index: index, contentIndex: part)
+                if let part { textPartItems[part] = index }
             }
             registerLive(payload["blocks"], for: server, scope: scope)
         case "message_end":
@@ -244,9 +363,21 @@ struct SessionLiveTurn: Equatable {
                                                           startedAt: thought.startedAt))
                 registerLive(thinking["blocks"], for: full, scope: scope)
             }
+            // Расширение контракта (16.11.2026): сервер присылает полный
+            // готовый текст и разметку КАЖДОЙ непустой части сообщения.
+            // Клиент только раскладывает их по своим пунктам — ранние части
+            // больше не остаются с обрезанным хвостом, потому что разметка
+            // приходит не чаще раза в 300 мс.
+            if let parts = Self.serverTextParts(payload["text_parts"]) {
+                textPart = nil
+                applyTextParts(parts, scope: scope)
+                messageEnded = true
+                return
+            }
             // Сообщение кончилось: следующий текст — уже другое сообщение.
             let current = textPart
             textPart = nil
+            messageEnded = true
             guard let full = payload["text"]?.sessionString, !full.isEmpty else { return }
             // Даже без блоков авторитетный хвост показывается обычным текстом.
             // Разбор на телефоне не выполняется: SessionReplyMarkdown имеет
@@ -260,19 +391,25 @@ struct SessionLiveTurn: Equatable {
             if let current, items.indices.contains(current.index), case .text = items[current.index],
                tailPart == nil || current.contentIndex == nil || current.contentIndex == tailPart {
                 items[current.index] = .text(full)
+                if let tailPart, itemContentIndex.indices.contains(current.index) {
+                    itemContentIndex[current.index] = tailPart
+                    textPartItems[tailPart] = current.index
+                }
             } else {
                 // Ни один кусок не принёс серверного текста — ответ целиком
                 // есть только в `message_end`.
-                items.append(.text(full))
+                appendItem(.text(full), contentIndex: tailPart)
+                if let tailPart { textPartItems[tailPart] = items.count - 1 }
             }
         case "tool_start":
+            if messageEnded { beginMessage() }
             closeThinking(at: stamp)
             let id = payload["toolCallId"]?.sessionString ?? "tool-\(items.count)"
             let tool = payload["toolName"]?.sessionString ?? "tool"
             var step = RoleChatLiveStep(id: id, tool: tool, detail: SessionFeed.detail(payload["args"]),
                                         status: .running, startedAt: stamp)
             step.args = SessionFeed.pretty(payload["args"])
-            if let index = stepIndex(id) { items[index] = .step(step) } else { items.append(.step(step)) }
+            if let index = stepIndex(id) { items[index] = .step(step) } else { appendItem(.step(step), contentIndex: nil) }
         case "tool_update":
             guard let id = payload["toolCallId"]?.sessionString, let index = stepIndex(id),
                   case .step(var step) = items[index] else { return }

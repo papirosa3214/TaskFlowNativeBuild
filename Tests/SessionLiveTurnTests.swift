@@ -620,4 +620,185 @@ final class SessionLiveTurnTests: XCTestCase {
                       "годный блок должен остаться, а не пропасть вместе с чужим")
         XCTAssertEqual(ChatLiveBlockRegistry.shared.blocks(for: text, scope: "s2")?.count, 1)
     }
+
+    // MARK: — Полный текст всех частей в `message_end` (16.11.2026)
+    //
+    // Сервер готовит разметку не чаще, чем раз в 300 мс, поэтому хвост ранней
+    // текстовой части не попадал на экран: `message_end` приносил полный текст
+    // только последней части. Расширение контракта `payload.text_parts` — все
+    // непустые отображаемые части ответа со своим `contentIndex`, готовым
+    // серверным текстом и серверными блоками. Клиент привязывает часть к её
+    // пункту; сам текст и разметку не собирает.
+
+    /// Части в формате сервера: порядок и `contentIndex` исходные.
+    private func textPartsPayload(_ parts: [(Int, String)], lastText: String? = nil) -> [String: JSONValue] {
+        var payload: [String: JSONValue] = [
+            "text_parts": .array(parts.map { index, text in
+                obj(["contentIndex": .number(Double(index)), "text": .string(text),
+                     "blocks": replyBlocks(text)])
+            }),
+        ]
+        // Старые поля последней части сервер сохраняет.
+        if let lastText {
+            payload["text"] = .string(lastText)
+            payload["blocks"] = replyBlocks(lastText)
+        }
+        return payload
+    }
+
+    /// Часть с непустым серверным текстом: пустые части не показываем.
+    private func textPart(_ index: Int, _ text: String) -> JSONValue {
+        obj(["contentIndex": .number(Double(index)), "text": .string(text),
+             "blocks": replyBlocks(text)])
+    }
+
+    /// Хвост ранней части: показана «Первая», подготовленного текста для неё
+    /// больше не пришло, вторая часть успела начаться. `message_end` обязан
+    /// вернуть полный текст каждой части в её пункт.
+    @objc func testMessageEndRestoresEveryTextPart() {
+        var turn = SessionLiveTurn()
+        turn.apply(type: "agent_start", payload: [:], sessionID: "review")
+        turn.apply(type: "assistant_text_delta",
+                   payload: ["delta": .string("Первая"), "text": .string("Первая"),
+                             "contentIndex": .number(0)], sessionID: "review")
+        // Окно разметки 300 мс: кусок без подготовленного текста.
+        turn.apply(type: "assistant_text_delta",
+                   payload: ["delta": .string(" часть полностью"), "contentIndex": .number(0)],
+                   sessionID: "review")
+        turn.apply(type: "assistant_text_delta",
+                   payload: ["delta": .string("Вторая"), "text": .string("Вторая"),
+                             "contentIndex": .number(2)], sessionID: "review")
+        turn.apply(type: "message_end",
+                   payload: textPartsPayload([(0, "Первая часть полностью"),
+                                              (2, "Вторая часть полностью")],
+                                             lastText: "Вторая часть полностью"),
+                   sessionID: "review")
+        XCTAssertEqual(textItems(turn), ["Первая часть полностью", "Вторая часть полностью"],
+                       "хвост ранней части потерян")
+        XCTAssertEqual(turn.items.count, 2, "части не дублируются")
+        guard let scope = turn.scope else { return XCTFail("нет области хода") }
+        XCTAssertNotNil(ChatLiveBlockRegistry.shared.blocks(for: "Первая часть полностью", scope: scope),
+                        "разметка ранней части не зарегистрирована")
+        XCTAssertNotNil(ChatLiveBlockRegistry.shared.blocks(for: "Вторая часть полностью", scope: scope),
+                        "разметка последней части не зарегистрирована")
+    }
+
+    /// Все куски ранней части пропущены ограничением частоты: пункта у неё
+    /// нет вовсе. `message_end` создаёт его на своём месте, а не выбрасывает.
+    @objc func testMessageEndAddsEarlierPartWhoseDeltasWereAllThrottled() {
+        var turn = SessionLiveTurn()
+        turn.apply(type: "agent_start", payload: [:], sessionID: "review")
+        turn.apply(type: "assistant_text_delta",
+                   payload: ["delta": .string("Первая часть"), "contentIndex": .number(0)],
+                   sessionID: "review")
+        turn.apply(type: "assistant_text_delta",
+                   payload: ["delta": .string("Вторая часть"), "text": .string("Вторая часть"),
+                             "contentIndex": .number(2)], sessionID: "review")
+        turn.apply(type: "message_end",
+                   payload: textPartsPayload([(0, "Первая часть"), (2, "Вторая часть")],
+                                             lastText: "Вторая часть"),
+                   sessionID: "review")
+        XCTAssertEqual(textItems(turn), ["Первая часть", "Вторая часть"],
+                       "ранняя часть без единого куска потеряна")
+    }
+
+    /// Части встают на свои места вокруг размышления и шага инструмента:
+    /// порядок пунктов хода не переставляется, шаги не теряются.
+    @objc func testTextPartsKeepOrderAroundThinkingAndTool() {
+        var turn = SessionLiveTurn()
+        turn.apply(type: "agent_start", payload: [:], sessionID: "s")
+        turn.apply(type: "assistant_thinking_delta",
+                   payload: ["delta": .string("Мысль"), "text": .string("Мысль"),
+                             "contentIndex": .number(1)], sessionID: "s")
+        turn.apply(type: "tool_start",
+                   payload: ["toolCallId": .string("c1"), "toolName": .string("bash"),
+                             "args": obj(["command": .string("ls")])], sessionID: "s")
+        turn.apply(type: "assistant_text_delta",
+                   payload: ["delta": .string("Вторая"), "text": .string("Вторая"),
+                             "contentIndex": .number(2)], sessionID: "s")
+        turn.apply(type: "message_end",
+                   payload: textPartsPayload([(0, "Первая"), (2, "Вторая")], lastText: "Вторая"),
+                   sessionID: "s")
+        XCTAssertEqual(turn.items.count, 4, "пунктов \(turn.items.count), ждали четыре")
+        guard turn.items.count == 4 else { return }
+        XCTAssertEqual(turn.items[0], .text("Первая"), "ранняя часть встала не на своё место")
+        guard case .thinking = turn.items[1] else { return XCTFail("размышление сдвинулось") }
+        guard case .step = turn.items[2] else { return XCTFail("шаг инструмента потерян") }
+        XCTAssertEqual(turn.items[3], .text("Вторая"))
+    }
+
+    /// Пустой или неполный `text_parts` — старый контракт: хвост последней
+    /// части из `text`/`blocks` работает как прежде.
+    @objc func testEmptyTextPartsFallBackToOldContract() {
+        var turn = SessionLiveTurn()
+        turn.apply(type: "agent_start", payload: [:], sessionID: "s")
+        turn.apply(type: "assistant_text_delta",
+                   payload: ["delta": .string("Начало"), "text": .string("Начало")], sessionID: "s")
+        turn.apply(type: "message_end", payload: [
+            "text_parts": .array([textPart(0, "")]),
+            "text": .string("Начало и хвост"),
+            "blocks": replyBlocks("Начало и хвост"),
+        ], sessionID: "s")
+        XCTAssertEqual(textItems(turn), ["Начало и хвост"], "старый контракт перестал работать")
+    }
+
+    /// Сервер старше расширения: `text_parts` нет вовсе.
+    @objc func testMessageEndWithoutTextPartsKeepsOldContract() {
+        var turn = SessionLiveTurn()
+        turn.apply(type: "agent_start", payload: [:], sessionID: "s")
+        turn.apply(type: "message_end", payload: [
+            "text": .string("Ответ старым контрактом"),
+            "blocks": replyBlocks("Ответ старым контрактом"),
+        ], sessionID: "s")
+        XCTAssertEqual(textItems(turn), ["Ответ старым контрактом"])
+    }
+
+    /// Второе сообщение в том же ходе начинает части с теми же
+    /// `contentIndex` — оно не подменяет уже законченное первое.
+    @objc func testSameContentIndexInAnotherMessageDoesNotOverwritePrevious() {
+        var turn = SessionLiveTurn()
+        turn.apply(type: "agent_start", payload: [:], sessionID: "s")
+        turn.apply(type: "assistant_text_delta",
+                   payload: ["delta": .string("Первый"), "text": .string("Первый"),
+                             "contentIndex": .number(0)], sessionID: "s")
+        turn.apply(type: "message_end",
+                   payload: textPartsPayload([(0, "Первый полностью")], lastText: "Первый полностью"),
+                   sessionID: "s")
+        turn.apply(type: "assistant_text_delta",
+                   payload: ["delta": .string("Второй"), "text": .string("Второй"),
+                             "contentIndex": .number(0)], sessionID: "s")
+        turn.apply(type: "message_end",
+                   payload: textPartsPayload([(0, "Второй полностью")], lastText: "Второй полностью"),
+                   sessionID: "s")
+        XCTAssertEqual(textItems(turn), ["Первый полностью", "Второй полностью"],
+                       "части другого сообщения подменили первое")
+    }
+
+    /// Повторный `message_end` с тем же набором частей ничего не дублирует.
+    @objc func testRepeatedMessageEndDoesNotDuplicateTextParts() {
+        var turn = SessionLiveTurn()
+        turn.apply(type: "agent_start", payload: [:], sessionID: "s")
+        turn.apply(type: "assistant_text_delta",
+                   payload: ["delta": .string("Первая"), "text": .string("Первая"),
+                             "contentIndex": .number(0)], sessionID: "s")
+        let end = textPartsPayload([(0, "Первая часть"), (2, "Вторая часть")],
+                                   lastText: "Вторая часть")
+        turn.apply(type: "message_end", payload: end, sessionID: "s")
+        turn.apply(type: "message_end", payload: end, sessionID: "s")
+        XCTAssertEqual(textItems(turn), ["Первая часть", "Вторая часть"])
+        XCTAssertEqual(turn.items.count, 2, "повтор окончания добавил дубли")
+    }
+    /// Конверт нового сообщения не дал ни одной отображаемой дельты:
+    /// начало сообщения всё равно отделяет его части от предыдущего.
+    @objc func testMessageStartSeparatesFinalOnlyMessages() {
+        var turn = SessionLiveTurn()
+        turn.apply(type: "agent_start", payload: [:], sessionID: "s")
+        let start: [String: JSONValue] = ["message": obj(["role": .string("assistant")])]
+        turn.apply(type: "message_start", payload: start, sessionID: "s")
+        turn.apply(type: "message_end", payload: textPartsPayload([(0, "Первый ответ")]), sessionID: "s")
+        turn.apply(type: "message_start", payload: start, sessionID: "s")
+        turn.apply(type: "message_end", payload: textPartsPayload([(0, "Второй ответ")]), sessionID: "s")
+        XCTAssertEqual(textItems(turn), ["Первый ответ", "Второй ответ"])
+    }
+
 }
