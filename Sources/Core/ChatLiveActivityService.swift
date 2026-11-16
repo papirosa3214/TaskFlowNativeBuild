@@ -152,7 +152,7 @@ enum ChatLiveActivityService {
             }
         } catch {
             entry.failures += 1
-            Diag.log("[ChatActivity] снимок недоступен: %@", entry.key)
+            Diag.log("[ChatActivity] снимок недоступен: \(entry.key)")
             // Сбой сети не выдаём за завершение; фон не остаётся бесконечно.
             if entry.failures >= 3, let activity = entry.activity {
                 var state = activity.content.state
@@ -176,7 +176,7 @@ enum ChatLiveActivityService {
             lifecycle.started(entry.key)
             watch(entry, activity: activity)
             BackgroundKeepAlive.shared.start(owner: entry.owner)
-        } catch { Diag.log("[ChatActivity] не удалось начать: %@", String(describing: error)) }
+        } catch { Diag.log("[ChatActivity] не удалось начать: \(String(describing: error))") }
     }
     private static func watch(_ entry: Entry, activity: Activity<ChatActivityAttributes>) {
         entry.watcher?.cancel()
