@@ -9,6 +9,7 @@ struct TaskFlowWidgetBundle: WidgetBundle {
   var body: some Widget {
     if #available(iOS 16.1, *) {
       TaskActivityWidget()
+      ChatActivityWidget()
     }
   }
 }

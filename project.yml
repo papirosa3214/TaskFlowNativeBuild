@@ -72,6 +72,7 @@ targets:
       # приложение заполняет. Один файл на два таргета — чтобы поля не
       # разъехались молча.
       - path: Widgets/TaskActivityAttributes.swift
+      - path: Widgets/ChatActivityAttributes.swift
     entitlements:
       path: Resources/TaskFlow.entitlements
       properties:
@@ -305,6 +306,8 @@ targets:
       # xcodegen нет, каталог кладётся в sources, иначе аватарки агентов
       # молча не попадут в расширение и в островке будут одни буквы.
       - path: Widgets
+      - path: Resources/Fonts
+        buildPhase: resources
     info:
       path: Widgets/Info.plist
       # ⚠️ xcodegen ГЕНЕРИРУЕТ файл по этому пути из properties, а не берёт
@@ -318,6 +321,31 @@ targets:
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
         NSSupportsLiveActivities: true
+        UIAppFonts:
+          - PT-Sans-Narrow-Bold.ttf
+          - PT-Sans-Narrow-Regular.ttf
+          - Handjet-Metric.ttf
+          - Caveat-Bold.ttf
+          - Caveat-Regular.ttf
+          - Comfortaa-Bold.ttf
+          - Comfortaa-Regular.ttf
+          - CormorantGaramond-Bold.ttf
+          - CormorantGaramond-Regular.ttf
+          - GolosText-Bold.ttf
+          - GolosText-Regular.ttf
+          - JetBrainsMono-Bold.ttf
+          - JetBrainsMono-Regular.ttf
+          - Lora-Bold.ttf
+          - Lora-Regular.ttf
+          - MarckScript.ttf
+          - Nunito-Bold.ttf
+          - Nunito-Regular.ttf
+          - Onest-Bold.ttf
+          - Onest-Regular.ttf
+          - PlayfairDisplay-Bold.ttf
+          - PlayfairDisplay-Regular.ttf
+          - Unbounded-Bold.ttf
+          - Unbounded-Regular.ttf
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.maksim.taskflow.native.widgets

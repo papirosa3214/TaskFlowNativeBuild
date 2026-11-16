@@ -624,6 +624,7 @@ struct RoleChatRoomScreen: View {
                     isWorking: liveStore.hasTurns || !typists.isEmpty,
                     workStartedAt: liveStore.slots.compactMap(\.startDate).min()
                 )
+                .hintAnchor(HintAnchorID.chatLiveActivity)
             }
             discussionStatusBar
             if !mentionCandidates.isEmpty {
@@ -971,8 +972,13 @@ struct RoleChatRoomScreen: View {
     private var composerSession: some View {
         composerNavigation
         .task { await connectRealtime() }
+        .onAppear { if !readingPreview { ChatLiveActivityService.showRoom(id: chat.id) } }
+        .onChange(of: liveStore.hasTurns || !typists.isEmpty) { _, _ in
+            if !readingPreview { ChatLiveActivityService.refresh(source: .room, id: chat.id) }
+        }
         .task { await followLocalStore() }
         .onDisappear {
+            ChatLiveActivityService.hide(source: .room, id: chat.id)
             ClientLog.shared.add("chat=\(chat.id) obs:clear")
             realtimeObserver.clear(remove: realtime.removeObserver)
         }

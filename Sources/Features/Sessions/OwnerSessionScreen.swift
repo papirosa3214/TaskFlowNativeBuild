@@ -207,6 +207,7 @@ struct OwnerSessionScreen: View {
                     // Словечко кубика вместо «Работает» (владелец 13.11.2026).
                     workingWordSeed: model.liveTurnSeed
                 )
+                .hintAnchor(HintAnchorID.chatLiveActivity)
                 composer.padding(.bottom, TFSpacing.sm)
             }
         }
@@ -286,6 +287,9 @@ struct OwnerSessionScreen: View {
             await reloadContext()
             await reloadTodos()
         }
+        .task(id: model.activeSessionID) {
+            if let id = model.activeSessionID { ChatLiveActivityService.showSession(id: id) }
+        }
         // Внутри сессии нижней панели вкладок нет — как в комнате чата
         // (владелец 08.11.2026: панель только на главных экранах).
         .navigationDestination(item: $childRoute) { route in
@@ -294,6 +298,7 @@ struct OwnerSessionScreen: View {
         .onAppear { ChatSectionState.shared.hold(Self.tabBarHoldKey) }
         // Ответ закончен — перечитываем снимок: в нём ответ уже с разметкой.
         .onChange(of: model.isStreaming) { _, streaming in
+            ChatLiveActivityService.refresh(source: .session, id: model.activeSessionID)
             workStartedAt = streaming ? Date() : nil
             if !streaming { Task { await model.refresh(); await reloadContext(); await reloadTodos() } }
         }
@@ -302,7 +307,8 @@ struct OwnerSessionScreen: View {
         // (`message_end` — в т.ч. запись toolResult: `tool_end` бывает раньше
         // записи) и после восстановления/смены сессии.
         .onChange(of: model.state.messages.count) { _, _ in Task { await reloadTodos() } }
-        .onChange(of: model.activeSessionID) { _, _ in
+        .onChange(of: model.activeSessionID) { previous, _ in
+            ChatLiveActivityService.hide(source: .session, id: previous)
             todosRequestGeneration &+= 1
             todos = nil
             Task { await reloadTodos() }
@@ -311,6 +317,7 @@ struct OwnerSessionScreen: View {
             if !active { Task { await model.refresh() } }
         }
         .onDisappear {
+            ChatLiveActivityService.hide(source: .session, id: model.activeSessionID)
             model.disconnect()
             ChatSectionState.shared.release(Self.tabBarHoldKey)
         }

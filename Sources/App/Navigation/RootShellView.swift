@@ -205,6 +205,15 @@ struct RootShellView: View {
             SecretaryVoiceScreen(viewModel: voiceSession, onOpenChat: openVoiceChat)
         }
         .onOpenURL { url in
+            if url.scheme == "taskflow", url.host == "chat-activity",
+               let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
+               let id = parts.queryItems?.first(where: { $0.name == "id" })?.value, !id.isEmpty,
+               let kind = parts.queryItems?.first(where: { $0.name == "kind" })?.value {
+                selectedTab = .chat
+                paths[.chat] = NavigationPath()
+                if kind == "session" { paths[.chat, default: NavigationPath()].append(OwnerSessionRoute(id: id)) }
+                else if kind == "room" { paths[.chat, default: NavigationPath()].append(AppRoute.roleChat(id: id)) }
+            }
             if url.scheme == "taskflow", url.host == "voice", voiceSession.presentation.isActive {
                 voiceSession.expand()
             }
@@ -234,6 +243,7 @@ struct RootShellView: View {
             }
         }
         .task {
+            ChatLiveActivityService.restore()
             // Число на вкладке должно жить без открытых «Входящих».
             while !Task.isCancelled {
                 await inboxStore.load()
@@ -542,6 +552,7 @@ struct RootShellView: View {
                     .overlay(alignment: .bottom) { rootTabControls }
             }
             .navigationDestination(for: AppRoute.self) { routeDestination($0, reservesTabBarSpace: false) }
+            .navigationDestination(for: OwnerSessionRoute.self) { OwnerSessionScreen(route: $0) }
         }
         // Системный таббар скрыт везде, где панели быть не должно: на пуше,
         // при открытой форме создания и внутри раздела «Чат». Раньше условие

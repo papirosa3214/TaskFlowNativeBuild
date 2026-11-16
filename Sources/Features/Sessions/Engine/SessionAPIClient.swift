@@ -183,6 +183,12 @@ final class SessionAPIClient: @unchecked Sendable {
         try await request(method: "GET", path: "/api/sessions/\(sessionID)")
     }
 
+    func liveActivity(sessionID: String) async throws -> ChatActivitySnapshot {
+        struct Envelope: Decodable { let activity: ChatActivitySnapshot }
+        let response: Envelope = try await requestDecoding(method: "GET", path: "/api/sessions/\(sessionID)/live-activity", timeout: 10)
+        return response.activity
+    }
+
     /// Список дел агента Pi в сессии — готовым ответом сервера: пункты, их
     /// статусы и счётчики считает сервер, клиент только показывает.
     func todos(sessionID: String) async throws -> SessionTodosResponse {

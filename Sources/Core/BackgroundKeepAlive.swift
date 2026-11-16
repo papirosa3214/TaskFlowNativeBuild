@@ -40,6 +40,7 @@ final class BackgroundKeepAlive: NSObject, CLLocationManagerDelegate {
 
     private let manager = CLLocationManager()
     private var isRunning = false
+    private var owners = BackgroundKeepAliveOwners()
     private var diagnosticID: UUID?
 
     private override init() {
@@ -52,7 +53,8 @@ final class BackgroundKeepAlive: NSObject, CLLocationManagerDelegate {
         manager.pausesLocationUpdatesAutomatically = false
     }
 
-    func start() {
+    func start(owner: String = "tasks") {
+        _ = owners.acquire(owner)
         guard !isRunning else { return }
         isRunning = true
         diagnosticID = AppDiagnostics.shared.begin(.location)
@@ -68,7 +70,8 @@ final class BackgroundKeepAlive: NSObject, CLLocationManagerDelegate {
         Diag.log("[KeepAlive] фон включён — островок будет живым")
     }
 
-    func stop() {
+    func stop(owner: String = "tasks") {
+        guard owners.release(owner) else { return }
         guard isRunning else { return }
         isRunning = false
         if let diagnosticID { AppDiagnostics.shared.end(diagnosticID) }
