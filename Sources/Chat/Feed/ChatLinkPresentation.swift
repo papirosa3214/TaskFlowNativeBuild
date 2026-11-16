@@ -149,6 +149,10 @@ enum ChatLinkPresentation {
         let trimmed = href.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
         if let file = filePresentation(href: trimmed) { return file }
+        // Похоже на путь, но точный разбор не сработал (диапазон строк,
+        // странное имя): всё равно показываем файликом, серым, а не красной
+        // ссылкой (владелец 15.11.2026: «убери красный, поставь файлик»).
+        if let loose = looseFilePresentation(href: trimmed, text: text) { return loose }
         guard let url = URL(string: trimmed), let scheme = url.scheme?.lowercased() else { return nil }
         if scheme == "taskflow" || scheme == "thread" {
             let label = hasOwnLabel(text, for: trimmed) ? text : "Открыть в TaskFlow"
@@ -214,6 +218,25 @@ enum ChatLinkPresentation {
         let icon = iconName(forFile: name)
         return Presentation(kind: .file(path: cleaned, line: line), label: label,
                             icon: .asset("file-" + icon), tint: tint(forIcon: icon))
+    }
+
+    /// Похоже на путь, но точный разбор не сработал: файл с общим значком
+    /// `file-default` и серым цветом (`.file`). Так длинные пути, которые
+    /// переносятся по строке или содержат диапазон, больше не горят ссылочным
+    /// цветом (владелец 15.11.2026: «серого вообще нету… просто файлик»).
+    static func looseFilePresentation(href: String, text: String = "") -> Presentation? {
+        let trimmed = href.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed.count <= 200, !trimmed.contains(" ") else { return nil }
+        let hasSlash = trimmed.contains("/")
+        let tail = trimmed.split(separator: ":").first.map(String.init) ?? trimmed
+        let ext = (tail as NSString).pathExtension.lowercased()
+        let extOk = (1...8).contains(ext.count) && ext.allSatisfy { $0.isLetter || $0.isNumber }
+        guard hasSlash || extOk else { return nil }
+        let name = (tail as NSString).lastPathComponent
+        let line = splitLine(trimmed).line
+        let label = hasOwnLabel(text, for: trimmed) ? text : (line.map { name + ":" + String($0) } ?? name)
+        return Presentation(kind: .file(path: tail, line: line),
+                            icon: .asset("file-default"), tint: .file)
     }
 
     /// Отделить `:строка` (или `:строка:колонка`) от пути.
