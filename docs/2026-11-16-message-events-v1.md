@@ -108,3 +108,35 @@ JSONValueDecodable: generic-декодирование не компилиров
 `swift test --package-path Packages/NewChatCore --jobs 2 --filter MessageEventV1DecodingTests`
 → 19/19, 0 ошибок; подготовка macOS package 1,54 с, тесты 0,005 с.
 SwiftUI/сокет/история ещё не переключены, визуальная приёмка не заявляется.
+
+
+## T8/T9 — ограничение очереди и правила допуска
+
+MessageEventBufferV1 хранит максимум 32 удержанных события в словарях,
+без массива до номера seq; повтор первого payload не перезаписывает его,
+коллизия seq/event_id сообщает conflict, overflow не меняет содержимое.
+MessageEventGateV1 — отдельное чистое решение по scope, терминальности,
+режиму resync, корректности чисел, окну event_id и порядку seq.
+Проверка границ предшествует lastSequence+1, Int.max не переполняется.
+
+Pi: buffer 12/12, gate 17/17 RED → GREEN. Авторское чтение source +
+`swift test --package-path Packages/NewChatCore --jobs 2 --filter 'MessageEventBufferV1Tests|MessageEventGateV1Tests'`
+→ 29/29 PASS, подготовка package 0,90 с, тесты 0,003 с.
+Оба модуля ещё не подключены к сокету или экрану.
+
+## Уточнение привязки ID после SDK-аудита T7
+
+У ролей preallocated plannedReplyId уже един для live и chat_messages.id.
+У owner-session публичный message_end вызывается ДО синхронного
+SessionManager.appendMessage; в обработчике entry.id ещё отсутствует.
+После завершения текущего синхронного участка queueMicrotask позволяет
+найти запись по тождеству entry.message === raw.message. Это проверено
+по исходнику SDK, не является тестом работающего адаптера.
+
+Для стабильного ID С НАЧАЛА сообщения нужна отдельная сохраняемая связка
+раннего canonical message_id и позднего entry.id. Одной микрозадачи на конце
+для этого недостаточно. В mapping должны сохраняться также финальные
+revision/event_seq и provenance; подмена их единицами при чтении новых
+сообщений недопустима. Старые записи без mapping остаются legacy с их
+исходным entry.id, без угадывания ID по timestamp/тексту и переписывания истории.
+Метаданные — custom entry, а не custom message, чтобы не запускать модель.
