@@ -120,14 +120,52 @@ final class SessionViewModel {
     /// Лента для экрана: история, живые реплики и ещё не подтверждённое
     /// сообщение владельца в конце, пока сервер не прислал его сам.
     var displayRows: [SessionFeedRow] {
+        func userText(_ row: SessionFeedRow) -> String? {
+            if case .user(_, let text) = row { return text }
+            return nil
+        }
+        func userID(_ row: SessionFeedRow) -> String? {
+            if case .user(let id, _) = row { return id }
+            return nil
+        }
         var history = feedRows
+        var live = liveFeedRows
         // Пока на экране напечатанный ход, его же записи из снимка не
         // показываем: хвост после последнего сообщения владельца.
-        if liveTurnPresent,
-           let lastUser = history.lastIndex(where: { if case .user = $0 { return true } else { return false } }) {
+        // Обрезаем снимок только по сообщению владельца, с
+        // которого начался живой ход, а не по последнему пользователю
+        // снимка: новый вопрос мог прийти только событиями, и прежняя
+        // обрезка стирала ответ на прошлый вопрос (ревью 16.11.2026, P1).
+        if liveTurnPresent, let question = live.last(where: { userText($0) != nil }) {
+            let questionID = userID(question)
+            let questionText = userText(question)
+            // Сообщение хода ищем по id записи. Совпадение по тексту
+            // принимаем, только если оно последнее в снимке: под тот же текст
+            // мог попасть другой, уже отвеченный вопрос, и его ответ снова бы
+            // пропал.
+            var saved = questionID.flatMap { id in
+                history.lastIndex { userID($0) == id }
+            }
+            if saved == nil, let last = history.indices.last, userText(history[last]) == questionText {
+                saved = last
+            }
+            if let saved {
+                history = Array(history[...saved])
+                // Это же сообщение уже в снимке — второй раз из событий его
+                // не добавляем: один вопрос, а не два.
+                if let first = live.first, userText(first) != nil, let last = history.last,
+                   (userID(first) != nil && userID(first) == userID(last)) || userText(first) == userText(last) {
+                    live.removeFirst()
+                }
+            }
+        } else if liveTurnPresent,
+                  let lastUser = history.lastIndex(where: { userText($0) != nil }) {
+            // После installSnapshot событийных строк уже нет, но показанный
+            // ход сохраняется. Его ответ в снимке — дубль той же строки;
+            // предыдущие завершённые обмены остаются в истории.
             history = Array(history[...lastUser])
         }
-        let rows = history + liveFeedRows
+        let rows = history + live
         guard let pending = pendingOutgoing else { return rows }
         let lastUser = rows.last { if case .user = $0 { return true } else { return false } }
         if case .user(_, let text)? = lastUser,
@@ -395,10 +433,7 @@ final class SessionViewModel {
                 installSnapshot(response.session)
                 sessions = try await apiClient.listSessions().sessions
             }
-            realtime.connect(
-                onEvent: { [weak self] event in self?.receive(event) },
-                onReconnect: { [weak self] in await self?.recoverAfterReconnect() }
-            )
+            connectRealtime()
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -453,16 +488,25 @@ final class SessionViewModel {
                 try await apiClient.createSession()
             }
             installSnapshot(response.session)
-            if !hasStarted {
-                hasStarted = true
-                realtime.connect(
-                    onEvent: { [weak self] event in self?.receive(event) },
-                    onReconnect: { [weak self] in await self?.recoverAfterReconnect() }
-                )
-            }
+            // Соединение — состояние экрана, а не одноразовая инициализация:
+            // `onDisappear` (в частности, уход в дочернюю сессию) зовёт
+            // `disconnect`, и возврат обязан вернуть сокет. Иначе REST
+            // отправляет, а живого ответа и признаков работы нет
+            // (ревью 16.11.2026, P1).
+            connectRealtime()
         } catch {
             errorMessage = error.localizedDescription
         }
+    }
+
+    /// Поднять живую связь. Повторный вызов безопасен: клиент не открывает
+    /// второй сокет, а после разрыва сам зовёт `recoverAfterReconnect` и
+    /// догоняет пропущенные события.
+    private func connectRealtime() {
+        realtime.connect(
+            onEvent: { [weak self] event in self?.receive(event) },
+            onReconnect: { [weak self] in await self?.recoverAfterReconnect() }
+        )
     }
 
     func disconnect() {
