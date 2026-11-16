@@ -485,12 +485,13 @@ struct SessionReply: Equatable {
 enum SessionFeedRow: Identifiable, Equatable {
     case user(id: String, text: String)
     case work(id: String, items: [RoleChatLiveItem])
+    case roleCall(id: String, step: RoleChatLiveStep)
     /// Реплика Помощника: текст и разметка — от сервера (см. `SessionReply`).
     case reply(id: String, reply: SessionReply)
 
     var id: String {
         switch self {
-        case .user(let id, _), .work(let id, _), .reply(let id, _): id
+        case .user(let id, _), .work(let id, _), .roleCall(let id, _), .reply(let id, _): id
         }
     }
 }
@@ -510,7 +511,21 @@ enum SessionFeed {
         var workID: String?
 
         func flush() {
-            if let workID, !work.isEmpty { rows.append(.work(id: workID, items: work)) }
+            if let workID, !work.isEmpty {
+                var ordinary: [RoleChatLiveItem] = []
+                func flushOrdinary() {
+                    guard !ordinary.isEmpty else { return }
+                    rows.append(.work(id: ordinary.first?.id == work.first?.id ? workID : workID + "-" + ordinary[0].id, items: ordinary))
+                    ordinary = []
+                }
+                for item in work {
+                    if case .step(let step) = item, step.tool == "taskflow_spawn_session" {
+                        flushOrdinary()
+                        rows.append(.roleCall(id: step.id, step: step))
+                    } else { ordinary.append(item) }
+                }
+                flushOrdinary()
+            }
             work = []
             workID = nil
         }
@@ -542,16 +557,27 @@ enum SessionFeed {
                 let id = message["toolCallId"]?.sessionString
                 let failed = message["isError"]?.sessionBool ?? false
                 let output = resultText(.object(message)) ?? ""
-                if let id, let index = work.lastIndex(where: {
-                    if case .step(let step) = $0 { return step.id == id } else { return false }
-                }), case .step(let call) = work[index] {
+                func completed(_ call: RoleChatLiveStep) -> RoleChatLiveStep {
                     var step = RoleChatLiveStep(id: call.id, tool: call.tool, detail: call.detail,
                                                 status: failed ? .error : .done,
                                                 startedAt: call.startedAt, endedAt: object["timestamp"]?.sessionString ?? call.endedAt)
                     step.args = call.args
-                    if call.tool == "taskflow_spawn_session" { step.childSessionID = childSessionID(.object(message)) }
+                    step.hasArgs = call.hasArgs
+                    step.hasOutput = call.hasOutput
+                    if call.tool == "taskflow_spawn_session" { step.childSessionID = childSessionID(.object(message)) ?? call.childSessionID }
                     step.output = output
-                    work[index] = .step(step)
+                    return step
+                }
+                if let id, let index = work.lastIndex(where: {
+                    if case .step(let step) = $0 { return step.id == id } else { return false }
+                }), case .step(let call) = work[index] {
+                    work[index] = .step(completed(call))
+                } else if let id, let index = rows.lastIndex(where: {
+                    if case .roleCall(_, let step) = $0 { return step.id == id } else { return false }
+                }), case .roleCall(_, let call) = rows[index] {
+                    // Текст Помощника уже мог выгрузить карточку из текущей
+                    // полосы. Поздний результат дополняет её на прежнем месте.
+                    rows[index] = .roleCall(id: call.id, step: completed(call))
                 }
             default:
                 // Ответ Помощника: размышления и вызовы — в ход, текст —

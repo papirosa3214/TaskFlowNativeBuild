@@ -343,6 +343,7 @@ final class SessionViewModel {
         var historyItems: [RoleChatLiveItem] = []
         for row in feedRows {
             if case .work(_, let work) = row { historyItems.append(contentsOf: work) }
+            if case .roleCall(_, let step) = row { historyItems.append(.step(step)) }
         }
         var seen = Set<String>()
         return (liveTurnChildLinks + roleSessionLinks(historyItems)).filter { seen.insert($0.chatID).inserted }

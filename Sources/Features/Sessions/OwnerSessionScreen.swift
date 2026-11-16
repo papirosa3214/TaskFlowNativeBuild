@@ -400,8 +400,8 @@ struct OwnerSessionScreen: View {
                 }
             } label: { Label("Модель: \(model.currentModelTitle)", systemImage: "cpu") }
         }
-        if let file = exportFile {
-            ShareLink(item: file) { Label("Экспорт в Markdown", systemImage: "square.and.arrow.up") }
+        Button { shareTranscript() } label: {
+            Label("Экспорт в Markdown", systemImage: "square.and.arrow.up")
         }
         Button(role: .destructive) {
             Task {
@@ -412,7 +412,7 @@ struct OwnerSessionScreen: View {
     }
 
     /// Переписка сессии файлом .md для «Поделиться».
-    private var exportFile: URL? {
+    private func makeExportFile() -> URL? {
         let items = model.timeline.filter { $0.kind == .message && ($0.role == "user" || $0.role == "assistant") }
         guard !items.isEmpty else { return nil }
         let title = headerTitle
@@ -421,6 +421,23 @@ struct OwnerSessionScreen: View {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(title.prefix(60)).md")
         try? markdown.write(to: url, atomically: true, encoding: .utf8)
         return url
+    }
+
+    /// Файл создаётся только по нажатию, а не при каждом обновлении меню.
+    private func shareTranscript() {
+        guard let file = makeExportFile(),
+              let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
+                .first(where: { $0.activationState == .foregroundActive }),
+              let root = scene.keyWindow?.rootViewController else { return }
+        var top = root
+        while let presented = top.presentedViewController { top = presented }
+        let controller = UIActivityViewController(activityItems: [file], applicationActivities: nil)
+        if let popover = controller.popoverPresentationController {
+            popover.sourceView = top.view
+            popover.sourceRect = CGRect(x: top.view.bounds.midX, y: top.view.bounds.midY, width: 0, height: 0)
+            popover.permittedArrowDirections = []
+        }
+        top.present(controller, animated: true)
     }
 
     private func reloadContext() async {
@@ -539,6 +556,8 @@ private struct OwnerSessionRowView: View {
             // 10.11.2026: «как в T3 — работа свёрнута полосой»): раскрытие в
             // ленте растягивало строку и теряло состояние при пересборке.
             WorkActionsBar(items: items, stepDetailLoader: stepDetailLoader)
+        case .roleCall(_, let step):
+            SessionChildSessionCard(step: step)
         case .reply(_, let reply):
             VStack(alignment: .leading, spacing: TFSpacing.sm) {
                 // Прерванный ответ не должен выглядеть завершённым.

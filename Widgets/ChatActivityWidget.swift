@@ -22,6 +22,7 @@ struct ChatActivityWidget: Widget {
                     VStack(alignment: .leading, spacing: 8) {
                         Text(context.state.snapshot.title)
                             .font(chatActivityFont(context.state.typography.heading, bold: true))
+                            .foregroundStyle(.white)
                             .lineLimit(2)
                             .frame(maxWidth: .infinity, alignment: .leading)
                         HStack(spacing: 10) {
@@ -106,6 +107,7 @@ private struct ChatActivityAction: View {
         Label(stale ? "Нет связи" : state.snapshot.actionTitle,
               systemImage: stale ? "wifi.slash" : state.snapshot.actionSymbol)
             .font(chatActivityFont(state.typography.meta))
+            .foregroundStyle(.white)
             .lineLimit(1)
             .minimumScaleFactor(0.8)
     }
@@ -124,7 +126,7 @@ private struct ChatActivityClock: View {
             } else {
                 Text("+")
                 Text(timerInterval: start...max(start.addingTimeInterval(86_400), Date().addingTimeInterval(1)), countsDown: false)
-                    .fixedSize(horizontal: true, vertical: false)
+                    .frame(width: CGFloat(state.typography.meta.size) * 5, alignment: .trailing)
             }
         }
         .font(chatActivityFont(state.typography.meta))

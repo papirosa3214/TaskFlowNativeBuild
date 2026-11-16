@@ -240,15 +240,7 @@ private struct SessionLiveItemsContent: View {
                                                          answers: answers, note: note)
                 }
             case .step(let step) where SessionRoleCall(step) != nil:
-                if let childID = step.childSessionID {
-                    NavigationLink(value: OwnerSessionRoute(id: childID)) {
-                        SessionRoleCallRow(call: SessionRoleCall(step)!, step: step)
-                    }
-                    .buttonStyle(.plain)
-                    .hintAnchor(HintAnchorID.sessionChildCall)
-                } else {
-                    SessionRoleCallRow(call: SessionRoleCall(step)!, step: step)
-                }
+                SessionChildSessionCard(step: step)
             case .step(let step):
                 let hasDetail = !(step.detail ?? "").isEmpty
                 Button { openStep(step) } label: {
@@ -902,7 +894,7 @@ private struct SessionRoleCallRow: View {
         .background(Color.tfCard, in: RoundedRectangle(cornerRadius: TFRadius.md))
         .overlay(RoundedRectangle(cornerRadius: TFRadius.md).stroke(Color.tfStroke, lineWidth: 1))
         .accessibilityElement(children: .combine)
-        .accessibilityHint("Открыть дочернюю сессию")
+        .accessibilityHint(step.childSessionID == nil ? "Сессия создаётся" : "Открыть дочернюю сессию")
     }
 
     private var statusText: String {
@@ -982,5 +974,26 @@ enum SessionOwnerQuestion {
               let data = step.output?.data(using: .utf8) else { return nil }
         struct Wrapper: Decodable { let question: ChatQuestion }
         return try? JSONDecoder().decode(Wrapper.self, from: data).question
+    }
+}
+
+/// Одна и та же карточка в живом ходе и сохранённой истории сессии.
+struct SessionChildSessionCard: View {
+    let step: RoleChatLiveStep
+    var body: some View {
+        if let id = step.childSessionID {
+            NavigationLink(value: OwnerSessionRoute(id: id)) { label }
+                .buttonStyle(.plain)
+                .hintAnchor(HintAnchorID.sessionChildCall)
+        } else { label }
+    }
+    @ViewBuilder private var label: some View {
+        if let call = SessionRoleCall(step) {
+            SessionRoleCallRow(call: call, step: step)
+        } else {
+            Label(step.status == .running ? "Дочерняя сессия работает" : "Ответ дочерней сессии",
+                  systemImage: "arrow.triangle.branch")
+                .tfChatText(.body)
+        }
     }
 }

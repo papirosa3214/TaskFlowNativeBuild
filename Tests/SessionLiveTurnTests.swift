@@ -19,10 +19,35 @@ final class SessionLiveTurnTests: XCTestCase {
                 "content": .array([obj(["type": .string("text"), "text": .string("Готово")])])
             ])])
         ]
-        guard case .work(_, let items)? = SessionFeed.rows(entries: entries).first,
-              case .step(let step)? = items.first else { return XCTFail("Missing saved child call") }
+        XCTAssertEqual(SessionFeed.rows(entries: entries).map(\.id), ["call"],
+                       "Saved role call must keep its own visible card after reopening")
+        guard case .roleCall(_, let step)? = SessionFeed.rows(entries: entries).first else {
+            return XCTFail("Missing saved child card")
+        }
         XCTAssertEqual(step.childSessionID, "child-history")
         XCTAssertEqual(step.durationSeconds, 12)
+    }
+
+    @objc func testChildAddressArrivesAfterAssistantTextFlushedItsCard() {
+        let entries = [
+            obj(["id": .string("call-entry"), "message": obj([
+                "role": .string("assistant"), "content": .array([
+                    obj(["type": .string("text"), "text": .string("Поручаю роли")]),
+                    obj(["type": .string("toolCall"), "id": .string("call"), "name": .string("taskflow_spawn_session"),
+                         "arguments": obj(["role": .string("builder"), "task": .string("Проверь")])])
+                ])
+            ])]),
+            obj(["id": .string("result-entry"), "message": obj([
+                "role": .string("toolResult"), "toolCallId": .string("call"),
+                "details": obj(["sessionId": .string("child-late")]),
+                "content": .array([obj(["type": .string("text"), "text": .string("Ответ роли")])])
+            ])])
+        ]
+        guard case .roleCall(_, let step)? = SessionFeed.rows(entries: entries).first else {
+            return XCTFail("Missing separate child card")
+        }
+        XCTAssertEqual(step.childSessionID, "child-late")
+        XCTAssertEqual(step.output, "Ответ роли")
     }
 
     @objc func testChildSessionAddressSurvivesLiveUpdatesAndCompletion() {
