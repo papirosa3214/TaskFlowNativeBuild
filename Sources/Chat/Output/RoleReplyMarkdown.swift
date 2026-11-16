@@ -40,8 +40,7 @@ struct RoleReplyMarkdown: View, Equatable {
             documentBody(blocks)
         } else if segments.isEmpty {
             if !text.isEmpty {
-                Text("Не удалось получить подготовленное содержимое")
-                    .foregroundStyle(Color.tfSub)
+                fallbackBody
             }
         } else {
             // Таблицы, виджеты и артефакты (владелец 01.10.2026) — своими
@@ -60,6 +59,25 @@ struct RoleReplyMarkdown: View, Equatable {
             .frame(maxWidth: .infinity, alignment: .leading)
             // Готовое сообщение — одна история на всё (печать сверху вниз).
             .roleReveal(fade?.revealsForward == true ? fade : nil)
+        }
+    }
+
+    /// Сервер не прислал блоки — это старое сообщение, ответ без структуры
+    /// или упавший конверт. Рисуем сам текст его markdown-разметкой, а не
+    /// заглушкой: парсер тот же, что у заметок (заголовки, списки, цитаты,
+    /// код, инлайн). Виджеты, таблицы данных и кнопки так не появятся — их
+    /// готовит сервер, для них нужны блоки.
+    ///
+    /// Владелец 14.11.2026: «телефон умеет markdown, почему ты его не
+    /// используешь» — вот здесь он и используется.
+    @ViewBuilder
+    private var fallbackBody: some View {
+        let blocks = MarkdownParser.parse(text)
+        if blocks.isEmpty {
+            Text("Не удалось получить подготовленное содержимое")
+                .foregroundStyle(Color.tfSub)
+        } else {
+            documentBody(blocks)
         }
     }
 
