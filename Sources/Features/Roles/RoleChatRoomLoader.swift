@@ -29,7 +29,9 @@ struct RoleChatRoomLoader: View {
                 // Комната открывается обычным разговором: у комнаты задачи
                 // внутренних топиков нет, а проектного чата не существует
                 // (спецификация 08.11.2026, §3).
-                RoleChatRoomScreen(chat: chat)
+                // С 17.11.2026 чат идёт на ядре v1 (`ChatV1ChatScreen`);
+                // прежний экран остаётся в коде до отдельного шага владельца.
+                ChatV1ChatScreen(chat: chat)
             } else if failed {
                 TFEmptyState(
                     icon: "bubble.left",

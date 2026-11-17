@@ -1,0 +1,161 @@
+import NewChatCore
+import SwiftUI
+
+/// Чат на ядре v1: сохранённая история и живой поток одним списком.
+///
+/// Экран тонкий: историю читает `ChatV1HistoryLoading`, события отдаёт
+/// `ChatV1LiveStore`, реплику рисует `ChatV1MessageRow`. Текста он не
+/// разбирает, разметку не собирает и старый формат `chats:live:*` не
+/// слушает вовсе — тот остаётся другим экранам.
+struct ChatV1ChatScreen: View {
+    let chat: RoleChat
+
+    @Environment(RealtimeClient.self) private var realtime
+    @State private var store: ChatV1LiveStore
+    @State private var draft = ""
+    @State private var isLoadingHistory = true
+    @State private var historyFailed = false
+    @State private var isSending = false
+    @State private var sendError: String?
+    @State private var observer: UUID?
+    private let api = APIClient()
+
+    init(chat: RoleChat) {
+        self.chat = chat
+        _store = State(initialValue: ChatV1LiveStore(conversationID: chat.id))
+    }
+
+    /// Участники-роли: их реплики в истории — ответ роли.
+    private var roleMemberIDs: Set<String> {
+        Set(chat.members.filter { $0.roleKey != nil }.map(\.id))
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            feed
+            composer
+        }
+        .tfScreenBackground()
+        .navigationTitle(chat.title ?? "Чат")
+        .navigationBarTitleDisplayMode(.inline)
+        .task {
+            subscribe()
+            await reloadHistory()
+        }
+        .onDisappear {
+            if let observer { realtime.removeObserver(observer) }
+            observer = nil
+        }
+    }
+
+    // MARK: - Лента
+
+    @ViewBuilder
+    private var feed: some View {
+        if isLoadingHistory, store.messages.isEmpty {
+            TFLoading(.block)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if historyFailed, store.messages.isEmpty {
+            TFEmptyState(
+                icon: "bubble.left",
+                text: "История не загрузилась",
+                description: "Проверьте связь и попробуйте ещё раз.",
+                actionTitle: "Повторить",
+                action: { Task { await reloadHistory() } }
+            )
+        } else {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: TFSpacing.lg) {
+                    ForEach(store.messages, id: \.messageID) { message in
+                        ChatV1MessageRow(message: message)
+                            .equatable()
+                    }
+                }
+                .padding(.horizontal, TFSpacing.screenHorizontal)
+                .padding(.vertical, TFSpacing.lg)
+            }
+            .defaultScrollAnchor(.bottom)
+        }
+    }
+
+    // MARK: - Ввод
+
+    private var composer: some View {
+        VStack(spacing: TFSpacing.sm) {
+            if let sendError {
+                Text(sendError)
+                    .tfText(.meta)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            HStack(alignment: .bottom, spacing: TFSpacing.sm) {
+                TFTextField("Сообщение", text: $draft)
+                TFIconButton("arrow.up.circle.fill", label: "Отправить", action: send)
+                    .opacity(canSend ? 1 : 0.45)
+                    .allowsHitTesting(canSend)
+            }
+        }
+        .padding(.horizontal, TFSpacing.screenHorizontal)
+        .padding(.vertical, TFSpacing.sm)
+    }
+
+    private var canSend: Bool {
+        !isSending && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    // MARK: - Действия
+
+    /// Подписка на поток. Старые `chats:live:*` не разбираются: у нового
+    /// контракта свой конверт, а совместимость форматов владельцем отменена.
+    private func subscribe() {
+        guard observer == nil else { return }
+        observer = realtime.addChatObserver(chatID: chat.id, includeGlobal: true) { event in
+            Task { @MainActor in
+                switch event {
+                case let .roleChatV1Event(_, _, event):
+                    store.apply(event)
+                case .connected:
+                    // Переподключение: сервер не хранит пропущенное, историю
+                    // перечитываем явно.
+                    await reloadHistory()
+                default:
+                    break
+                }
+            }
+        }
+    }
+
+    private func reloadHistory() async {
+        isLoadingHistory = true
+        defer { isLoadingHistory = false }
+        do {
+            let saved = try await ChatV1HistoryLoading.load(
+                chatID: chat.id,
+                roleMemberIDs: roleMemberIDs,
+                api: api
+            )
+            store.apply(saved: saved)
+            historyFailed = false
+        } catch {
+            historyFailed = true
+        }
+    }
+
+    private func send() {
+        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, !isSending else { return }
+        isSending = true
+        sendError = nil
+        Task { @MainActor in
+            defer { isSending = false }
+            do {
+                _ = try await api.sendRoleChatMessage(chatID: chat.id, text: text)
+                draft = ""
+                // Сохранённая строка — та же, что придёт в потоке: историю
+                // перечитываем, чтобы пузырь не разошёлся с записью сервера.
+                await reloadHistory()
+            } catch {
+                sendError = "Сообщение не ушло. Попробуйте ещё раз."
+            }
+        }
+    }
+}

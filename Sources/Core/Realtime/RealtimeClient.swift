@@ -515,6 +515,7 @@ extension RealtimeEvent {
         case .roleChatTyping(let chatId, _, _, _, _): return chatId
         case .roleChatLive(let chatId, _, _, _): return chatId
         case .roleChatLiveInterrupt(let interrupt): return interrupt.chatID
+        case .roleChatV1Event(let chatId, _, _): return chatId
         case .roleChatLiveDelta(let delta):
             switch delta {
             case .start(let state): return state.chatID

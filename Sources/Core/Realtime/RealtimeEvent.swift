@@ -1,4 +1,5 @@
 import Foundation
+import NewChatCore
 
 /// Событие реалтайм-канала — spec/API.md §4/§4.1. Хендшейк `{"type":"connected"}`
 /// подтверждён живым подключением к `ws://192.168.1.110:3001/ws` 31.08.2026
@@ -45,6 +46,12 @@ public enum RealtimeEvent: Sendable {
     case roleChatLiveDelta(RoleChatLiveDelta)
     /// Пауза хода на вопрос владельцу (`chats:live:interrupt/resume`).
     case roleChatLiveInterrupt(RoleChatLiveInterrupt)
+    /// Событие нового контракта чата v1 (`chats:v1:event`, 17.11.2026).
+    /// `event` — готовое событие ядра `NewChatCore`: экран отдаёт его
+    /// редуктору как есть и ничего в нём не разбирает. `messageID` конверта
+    /// равен идентификатору сохранённой строки, поэтому ответ из потока и
+    /// запись истории — одно и то же сообщение.
+    case roleChatV1Event(chatId: String, messageID: String, event: MessageEventV1)
     /// Ход шага карточки дельтами (`tasks:live:start/patch/end`). Клиент
     /// сокета собирает из них `.taskLive`, экраны его не видят.
     case taskLiveDelta(RoleChatLiveDelta)
@@ -86,6 +93,26 @@ public enum RealtimeEvent: Sendable {
         let turn: RoleChatLiveTurn?
         let message_id: String?
     }
+    /// Конверт нового контракта чата v1: `{type, chat_id, message_id, event}`.
+    /// `event` — дерево модели приложения; в ядро его переводит `coreJSONValue`.
+    private struct RoleChatV1Envelope: Decodable {
+        let chat_id: String
+        let message_id: String
+        let event: JSONValue
+    }
+
+    /// Дерево модели приложения → дерево `NewChatCore.JSONValue`.
+    /// Ветви у них одинаковые, модули — разные; ядро принимает только своё.
+    private static func coreJSONValue(_ value: JSONValue) -> NewChatCore.JSONValue {
+        switch value {
+        case .string(let text): return .string(text)
+        case .number(let number): return .number(number)
+        case .bool(let flag): return .bool(flag)
+        case .object(let object): return .object(object.mapValues(coreJSONValue))
+        case .array(let array): return .array(array.map(coreJSONValue))
+        case .null: return .null
+        }
+    }
 
     /// Дешёвое чтение одного поля `type` — без разбора тела события. Нужно,
     /// чтобы в фоне отбросить тяжёлые события ДО полного разбора.
@@ -99,7 +126,7 @@ public enum RealtimeEvent: Sendable {
     /// держится только ради карточки Live Activity (она живёт на `task:*`).
     private static let backgroundIrrelevant: Set<String> = [
         "chats:live", "chats:live:start", "chats:live:patch", "chats:live:end",
-        "chats:live:interrupt", "chats:live:resume",
+        "chats:live:interrupt", "chats:live:resume", "chats:v1:event",
         "tasks:live", "tasks:live:start", "tasks:live:patch", "tasks:live:end",
     ]
 
@@ -197,6 +224,17 @@ public enum RealtimeEvent: Sendable {
                 return .unknown(type: envelope.type, raw: rawValue())
             }
             return .roleChatLiveDelta(delta)
+        case "chats:v1:event":
+            // Конверт нового контракта: `{type, chat_id, message_id, event}`.
+            // Внутренние поля `event` разбирает ядро; здесь только конверт.
+            guard let payload = try? decoder.decode(RoleChatV1Envelope.self, from: data),
+                  !payload.chat_id.isEmpty,
+                  !payload.message_id.isEmpty,
+                  let event = MessageEventV1(json: coreJSONValue(payload.event))
+            else {
+                return .unknown(type: envelope.type, raw: rawValue())
+            }
+            return .roleChatV1Event(chatId: payload.chat_id, messageID: payload.message_id, event: event)
         case "chats:live:interrupt", "chats:live:resume":
             guard let event = try? decoder.decode(RoleChatLiveInterrupt.self, from: data) else {
                 return .unknown(type: envelope.type, raw: rawValue())
