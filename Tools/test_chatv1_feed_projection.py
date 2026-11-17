@@ -11,6 +11,8 @@
   • `Sources/Features/ChatV1/ChatV1MessageAuthor.swift` — автор вида;
   • `Sources/Features/ChatV1/ChatV1OlderPage.swift` — зависимость загрузчика;
   • `Sources/Core/Common/JSONValue.swift` — конфликт имён как в приложении;
+  • `Sources/Core/Models/Attachment.swift` — существующая модель вложения;
+  • `Sources/Features/ChatV1/ChatV1MessageAttachmentMetadata.swift` — метаданные строки;
   • `Tests/ChatV1FeedProjectionTests.swift` — поведение Observation.
 
 Коды выхода: 0 — GREEN (все тесты прошли), 1 — тесты упали,
