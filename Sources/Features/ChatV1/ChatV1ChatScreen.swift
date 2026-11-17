@@ -180,9 +180,16 @@ struct ChatV1ChatScreen: View {
             // Беда догрузки вверх живёт в своём слоте: она мельче, чем
             // «история не прочиталась», и не должна её подменять.
             if let olderPageError {
-                Text(olderPageError)
-                    .tfText(.meta)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                HStack(spacing: TFSpacing.sm) {
+                    Text(olderPageError)
+                        .tfText(.meta)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    // Совет без кнопки — ложная инструкция: своего обновления
+                    // у этой беды нет, лента не тянется вниз.
+                    TFButton("Обновить", icon: "arrow.clockwise", variant: .outline) {
+                        Task { await reloadHistory() }
+                    }
+                }
             }
             HStack(alignment: .bottom, spacing: TFSpacing.sm) {
                 TFTextField("Сообщение", text: $draft)
@@ -329,7 +336,7 @@ struct ChatV1ChatScreen: View {
             // Достижимо, когда сервер строки прислал, а в базе их не видно:
             // молча вешать курсор нельзя, иначе догрузка тихо умрёт.
             stalledOlderCursor = cursor
-            olderPageError = "Сервер отдал страницу старше, но в базе её не видно. Потяните ленту вниз, чтобы обновить."
+            olderPageError = "Сервер отдал страницу старше, но в базе её не видно. Обновите ленту кнопкой."
         case .extend:
             stalledOlderCursor = nil
             olderPageError = nil
