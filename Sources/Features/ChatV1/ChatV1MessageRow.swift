@@ -39,13 +39,13 @@ struct ChatV1ProjectedMessageRow: View {
                     // Расшифровка голосового — тот же сырой текст сохранённой
                     // строки, что уже идёт в копирование и выделение.
                     transcript: row.composerMessage?.text ?? "",
-                    checklist: checklist,
-                    isOwnMessage: author?.isOwn(currentUserID: currentUserID) ?? false,
-                    authorName: author?.name,
                     // Открытый вопрос сервер пишет ещё и текстом — запасной
                     // путь для Telegram и старых клиентов. Пока карточка
                     // действительно показана, этот дубль не рисуется (§4.9).
-                    hidesQuestionText: question != nil
+                    hidesQuestionText: question != nil,
+                    checklist: checklist,
+                    isOwnMessage: author?.isOwn(currentUserID: currentUserID) ?? false,
+                    authorName: author?.name
                 )
                 .equatable()
                 .opacity(outgoing.map { $0.failed ? 1 : 0.6 } ?? 1)
