@@ -50,4 +50,33 @@ enum ChatV1FeedWindow {
     static func olderEndsHistory(serverHasOlder: Bool?) -> Bool {
         serverHasOlder != true
     }
+
+    /// Что делать с результатом догрузки вверх. Решение вынесено из экрана,
+    /// чтобы его можно было проверить стендом: у экрана `body` и `@State`.
+    enum OlderOutcome: Equatable {
+        /// Страница старше прочитана и не пуста — растить окно.
+        case extend
+        /// Курсор отработал, но строк не показалось: историю не закрываем,
+        /// тот же курсор второй раз не просим.
+        case stalled
+        /// Истории больше нет — только по слову сервера.
+        case ended
+        /// Прочитать не удалось: не знаем ничего. Ни окна, ни конца истории,
+        /// ни стоп-курсора — состояние остаётся прежним.
+        case unknown
+    }
+
+    /// Разбор результата страницы старше.
+    ///
+    /// `readFailed` — чтение не удалось (сбой базы или сбой сети): это не
+    /// «страница пустая» и не «истории больше нет», поэтому `.unknown`.
+    static func olderOutcome(
+        readFailed: Bool,
+        locallyEmpty: Bool,
+        serverHasOlder: Bool?
+    ) -> OlderOutcome {
+        if readFailed { return .unknown }
+        if !locallyEmpty { return .extend }
+        return olderEndsHistory(serverHasOlder: serverHasOlder) ? .ended : .stalled
+    }
 }

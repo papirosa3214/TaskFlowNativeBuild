@@ -240,60 +240,70 @@ struct ChatV1ChatScreen: View {
         // Страница истории читается читателем ленты: он отдаёт строки без
         // разбора прежнего формата. Прежний `messages(beforeSequence:)` здесь
         // тоже работает (правило — `ARCHITECTURE-v1.md` §4.1, поправка 17.11.2026).
-        var older = await olderPage(before: cursor)
-        if older.isEmpty, ChatV1FeedWindow.shouldAskServer(serverHasOlder: serverHasOlder) {
+        // Сбой чтения базы — не «страница пустая»: не знаем ничего и
+        // состояние не трогаем (`olderOutcome(readFailed:)`).
+        let local = await olderPage(before: cursor)
+        var older = local ?? []
+        var readFailed = local == nil
+        if !readFailed, older.isEmpty, ChatV1FeedWindow.shouldAskServer(serverHasOlder: serverHasOlder) {
             // Страница пишется в базу тем же путём, что и первая (§4.1), и
             // показывается наблюдением, а не напрямую.
-            let facts: ChatV1OlderPage.Facts
             do {
-                facts = try await ChatV1HistoryLoading.loadOlderAndSave(
+                let facts = try await ChatV1HistoryLoading.loadOlderAndSave(
                     chatID: chat.id,
                     before: cursor,
                     api: api,
                     store: LocalStore.shared
                 )
+                // Признак от сервера может прийти пустым (`nil`) — тогда
+                // прежнее знание не затираем: `nil` не значит «старше нет».
+                serverHasOlder = facts.hasMore ?? serverHasOlder
             } catch {
-                // Сеть отвалилась или тело страницы не разобралось: это НЕ
-                // «истории больше нет». Конец истории объявляет сервер,
-                // а следующая прокрутка спросит снова.
-                return
-            }
-            serverHasOlder = facts.hasMore
-            // Тем же курсором: страница легла в базу, и она уже старше него.
-            older = await olderPage(before: cursor)
-            if older.isEmpty {
-                // Сервер сказал «старше есть», а показать нечего: конец
-                // истории не объявляем, но тот же курсор второй раз не просим.
-                if ChatV1FeedWindow.olderEndsHistory(serverHasOlder: facts.hasMore) {
-                    hasOlderInStore = false
-                } else {
-                    stalledOlderCursor = cursor
+                // Тело страницы не разобралось — это дефект контракта, а не
+                // сеть: оставляем след, иначе он исчезнет бесследно.
+                if error is ChatV1OlderPage.PageError {
+                    refreshError = "Страница истории пришла в негодном виде — догрузим после обновления."
                 }
+                // Сеть отвалилась: это НЕ «истории больше нет», следующая
+                // прокрутка спросит снова.
                 return
             }
+            // Тем же курсором: страница легла в базу и она уже старше него.
+            let reread = await olderPage(before: cursor)
+            older = reread ?? []
+            readFailed = reread == nil
         }
-        guard !older.isEmpty else {
-            // Пусто в базе и спросить больше некого: сервер уже отдал чат
-            // целиком (`nil`) или сказал «старше нет» (`false`) — только
-            // тогда история кончается.
-            if ChatV1FeedWindow.olderEndsHistory(serverHasOlder: serverHasOlder) {
-                hasOlderInStore = false
-            }
+        switch ChatV1FeedWindow.olderOutcome(
+            readFailed: readFailed,
+            locallyEmpty: older.isEmpty,
+            serverHasOlder: serverHasOlder
+        ) {
+        case .unknown:
             return
+        case .ended:
+            hasOlderInStore = false
+        case .stalled:
+            stalledOlderCursor = cursor
+        case .extend:
+            stalledOlderCursor = nil
+            feedWindowLimit = ChatV1FeedWindow.grown(window: feedWindowLimit, by: older.count)
+            watchFeed()
         }
-        stalledOlderCursor = nil
-        feedWindowLimit = ChatV1FeedWindow.grown(window: feedWindowLimit, by: older.count)
-        watchFeed()
     }
 
-    /// Страница базы старше курсора читателем ленты. Ошибка чтения — пустая
-    /// страница: сеть в этом слое не участвует и решать ей нечего.
-    private func olderPage(before cursor: Int) async -> [LocalStore.FeedRow] {
-        (try? await LocalStore.shared.v1OlderMessages(
-            chatID: chat.id,
-            beforeSequence: cursor,
-            limit: ChatV1FeedWindow.pageSize
-        )) ?? []
+    /// Страница базы старше курсора читателем ленты. `nil` — прочитать не
+    /// удалось: это не «страница пустая», и выводить из этого конец истории
+    /// нельзя (границу решает `ChatV1FeedWindow.olderOutcome`).
+    private func olderPage(before cursor: Int) async -> [LocalStore.FeedRow]? {
+        do {
+            return try await LocalStore.shared.v1OlderMessages(
+                chatID: chat.id,
+                beforeSequence: cursor,
+                limit: ChatV1FeedWindow.pageSize
+            )
+        } catch {
+            return nil
+        }
     }
 
     /// Подписка на поток. Старые `chats:live:*` не разбираются: у нового

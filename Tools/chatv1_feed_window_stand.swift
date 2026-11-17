@@ -463,6 +463,34 @@ final class ChatV1FeedWindowStandTests: XCTestCase {
             "сервер сказал «старше есть» — историю не закрываем"
         )
     }
+
+    /// Решение экрана после страницы старше — чистой функцией, чтобы оно было
+    /// проверяемым: у экрана `body` и `@State`, стенд его не собирает.
+    func testOlderOutcome() {
+        XCTAssertEqual(
+            ChatV1FeedWindow.olderOutcome(readFailed: true, locallyEmpty: true, serverHasOlder: true),
+            .unknown,
+            "не прочитали — не знаем ничего: ни окна, ни конца истории, ни стоп-курсора"
+        )
+        XCTAssertEqual(
+            ChatV1FeedWindow.olderOutcome(readFailed: false, locallyEmpty: false, serverHasOlder: true),
+            .extend
+        )
+        XCTAssertEqual(
+            ChatV1FeedWindow.olderOutcome(readFailed: false, locallyEmpty: true, serverHasOlder: true),
+            .stalled,
+            "сервер говорит «старше есть», а показать нечего — историю не закрываем"
+        )
+        XCTAssertEqual(
+            ChatV1FeedWindow.olderOutcome(readFailed: false, locallyEmpty: true, serverHasOlder: false),
+            .ended
+        )
+        XCTAssertEqual(
+            ChatV1FeedWindow.olderOutcome(readFailed: false, locallyEmpty: true, serverHasOlder: nil),
+            .ended,
+            "старый сервер отдал чат целиком — истории больше нет"
+        )
+    }
 }
 
 /// Сбор страниц наблюдения из фоновой задачи без гонки на массиве.
