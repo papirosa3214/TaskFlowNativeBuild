@@ -113,13 +113,14 @@ enum ChatV1HistoryLoading {
     /// Отсутствие `blocks_v1`, `null` вместо него, не массив или невалидный
     /// известный блок — ошибка разбора, а не повод взять `text` строки.
     static func messages(from data: Data, chatID: String, roleMemberIDs: Set<String>) throws -> [ChatMessageV1] {
-        let root = try JSONValue.parse(data)
-        guard let rows = root["messages"]?.arrayValue else {
-            throw StoredRowParseError.notAnEnvelope
+        let envelope: Envelope
+        do {
+            envelope = try JSONDecoder().decode(Envelope.self, from: data)
+        } catch let error as DecodingError {
+            throw StoredRowParseError(error)
         }
-        return try rows.map { row in
-            guard let stored = StoredRow(json: row) else { throw StoredRowParseError.notARow }
-            return try message(from: stored, chatID: chatID, roleMemberIDs: roleMemberIDs)
+        return try envelope.messages.map { row in
+            try message(from: row, chatID: chatID, roleMemberIDs: roleMemberIDs)
         }
     }
 
@@ -135,8 +136,7 @@ enum ChatV1HistoryLoading {
         chatID: String,
         roleMemberIDs: Set<String>
     ) -> ChatMessageV1? {
-        guard let root = try? JSONValue.parse(data),
-              let row = StoredRow(json: root),
+        guard let row = try? JSONDecoder().decode(StoredRow.self, from: data),
               let message = try? message(from: row, chatID: chatID, roleMemberIDs: roleMemberIDs)
         else { return nil }
         return message
@@ -160,9 +160,7 @@ enum ChatV1HistoryLoading {
     /// база. Пусто: у строки нет чек-листа, ключа нет или тело не разобралось
     /// (разбор сообщения об этом скажет сам).
     static func checklistState(fromStoredPayload data: Data) -> [ChecklistItemState] {
-        guard let root = try? JSONValue.parse(data),
-              let row = StoredRow(json: root)
-        else { return [] }
+        guard let row = try? JSONDecoder().decode(StoredRow.self, from: data) else { return [] }
         return row.checklistState ?? []
     }
 
@@ -190,18 +188,51 @@ enum ChatV1HistoryLoading {
         case notAnEnvelope
         /// Элемент `messages` — не строка сообщения (нет `id`).
         case notARow
+        /// Поле строки есть, но неверного типа (`stop_reason: 1`):
+        /// типизированное чтение не выдаёт его за «поля нет».
+        case fieldInvalid(String)
         /// Ключа `blocks_v1` в строке нет.
         case blocksV1Missing
         /// `blocks_v1` — не массив (`null`, объект, строка).
         case blocksV1NotArray
         /// Блок не прошёл декодер ядра: невалидный известный блок.
         case blockRejected(index: Int)
+
+        /// Ошибка `JSONDecoder` → ошибка разбора строки. Путь кодирования сам
+        /// говорит, где сломалось: до `messages` — конверт, элемент массива —
+        /// не строка, поле с именем — неверный тип поля.
+        init(_ error: DecodingError) {
+            let context: DecodingError.Context
+            switch error {
+            case .keyNotFound(_, let value), .typeMismatch(_, let value),
+                 .valueNotFound(_, let value), .dataCorrupted(let value):
+                context = value
+            }
+            let path = context.codingPath
+            guard path.count > 1, path.first?.stringValue == "messages" else {
+                self = .notAnEnvelope
+                return
+            }
+            guard let last = path.last, last.intValue == nil else {
+                self = .notARow
+                return
+            }
+            self = .fieldInvalid(last.stringValue)
+        }
+    }
+
+    private struct Envelope: Decodable {
+        let messages: [StoredRow]
     }
 
     /// Поля сохранённой строки, которые нужны сообщению v1, и сырое значение
     /// `blocks_v1` для декодера ядра. Остальное (вложения, шаги, вопросы)
     /// вернут отдельные шаги работы, не этот файл.
-    private struct StoredRow {
+    ///
+    /// Чтение типизированное (`Decodable`): поле, которое есть в строке, но
+    /// неверного типа, — ошибка разбора, а не «поля нет». Прежние
+    /// optional-поля по-прежнему допускают `null`.
+    private struct StoredRow: Decodable {
         let id: String
         let chatID: String?
         let fromUserID: String?
@@ -222,29 +253,86 @@ enum ChatV1HistoryLoading {
         let checklistState: [ChecklistItemState]?
         /// Серверные блоки v1 как есть (`blocks_v1`). Отсутствие ключа и
         /// `null` различимы: `nil` — ключа нет, `.null` — ключ есть с `null`.
-        let blocksV1: JSONValue?
+        let blocksV1: NewChatCore.JSONValue?
 
-        init?(json: JSONValue) {
-            guard let id = json["id"]?.stringValue, !id.isEmpty else { return nil }
-            self.id = id
-            chatID = json["chat_id"]?.stringValue
-            fromUserID = json["from_user_id"]?.stringValue
-            text = json["text"]?.stringValue
-            kind = json["kind"]?.stringValue
-            eventSeq = json["event_seq"]?.intValue
-            stopReason = json["stop_reason"]?.stringValue
-            partial = json["partial"]?.boolValue
-            checklistState = StoredRow.checklist(json["checklist_state"])
-            blocksV1 = json["blocks_v1"]
+        enum CodingKeys: String, CodingKey {
+            case id
+            case chatID = "chat_id"
+            case fromUserID = "from_user_id"
+            case text
+            case kind
+            case eventSeq = "event_seq"
+            case stopReason = "stop_reason"
+            case partial
+            case checklistState = "checklist_state"
+            case blocksV1 = "blocks_v1"
         }
 
-        /// Чек-листы разбирает та же модель приложения: своего чтения полей
-        /// здесь не появляется.
-        private static func checklist(_ value: JSONValue?) -> [ChecklistItemState]? {
-            guard let value, value.arrayValue != nil else { return nil }
-            return try? JSONDecoder().decode(
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            id = try container.decode(String.self, forKey: .id)
+            // Пустой `id` — не строка сообщения: у неё нет адреса.
+            guard !id.isEmpty else {
+                throw DecodingError.dataCorruptedError(
+                    forKey: .id,
+                    in: container,
+                    debugDescription: "Пустой id строки сообщения"
+                )
+            }
+            chatID = try container.decodeIfPresent(String.self, forKey: .chatID)
+            fromUserID = try container.decodeIfPresent(String.self, forKey: .fromUserID)
+            text = try container.decodeIfPresent(String.self, forKey: .text)
+            kind = try container.decodeIfPresent(String.self, forKey: .kind)
+            eventSeq = try container.decodeIfPresent(Int.self, forKey: .eventSeq)
+            stopReason = try container.decodeIfPresent(String.self, forKey: .stopReason)
+            partial = try container.decodeIfPresent(Bool.self, forKey: .partial)
+            // Чек-листы разбирает та же модель приложения: своего чтения полей
+            // здесь не появляется.
+            checklistState = try container.decodeIfPresent(
                 [ChecklistItemState].self,
-                from: Data(value.textValue.utf8)
+                forKey: .checklistState
+            )
+            // `decodeIfPresent` не различил бы отсутствие ключа и `null`, а
+            // сообщению это различие нужно: `nil` — блока нет, `.null` — ошибка.
+            if container.contains(.blocksV1) {
+                blocksV1 = try container.decode(BlocksV1.self, forKey: .blocksV1).value
+            } else {
+                blocksV1 = nil
+            }
+        }
+    }
+
+    /// Сырое значение `blocks_v1` в типе ядра (`NewChatCore.JSONValue`).
+    ///
+    /// Тип ядра не `Decodable`: у него свой разбор на явном стеке ради
+    /// глубоких сессий (`Packages/NewChatCore/Sources/NewChatCore/JSONValue.swift`).
+    /// Поэтому дерево собирает этот маленький декодер — значения
+    /// `singleValueContainer` переводим в `NewChatCore.JSONValue`; своего
+    /// парсера JSON здесь нет. Тип приложения `JSONValue` не используется: в
+    /// файлах приложения он перекрывает одноимённый тип ядра, и значения молча
+    /// теряют типы.
+    private struct BlocksV1: Decodable {
+        let value: NewChatCore.JSONValue
+
+        init(from decoder: Decoder) throws {
+            value = try BlocksV1.value(from: decoder)
+        }
+
+        private static func value(from decoder: Decoder) throws -> NewChatCore.JSONValue {
+            let container = try decoder.singleValueContainer()
+            if container.decodeNil() { return .null }
+            // `JSONDecoder` различает строку, число и булево строго: `true` не
+            // читается как `1`, а `1` — как `true`.
+            if let text = try? container.decode(String.self) { return .string(text) }
+            if let flag = try? container.decode(Bool.self) { return .bool(flag) }
+            if let object = try? container.decode([String: BlocksV1].self) {
+                return .object(object.mapValues(\.value))
+            }
+            if let array = try? container.decode([BlocksV1].self) { return .array(array.map(\.value)) }
+            if let number = try? container.decode(Double.self) { return .number(number) }
+            throw DecodingError.dataCorruptedError(
+                in: container,
+                debugDescription: "Неподдерживаемый JSON-узел"
             )
         }
     }

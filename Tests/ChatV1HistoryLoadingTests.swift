@@ -198,6 +198,51 @@ final class ChatV1HistoryLoadingTests: XCTestCase {
         XCTAssertEqual(withNull.eventSeq, 0)
     }
 
+    // MARK: - Типы полей строки
+
+    /// Присутствующее поле неверного типа — ошибка разбора, а не «поля нет»:
+    /// типизированное чтение не подменяет число строкой, а строку флагом.
+    /// Молчаливая потеря типа отдала бы экрану выдуманный статус ответа.
+    func testWrongFieldTypesAreParseErrors() throws {
+        let cases: [(field: String, row: String)] = [
+            ("stop_reason", row(extra: "\"stop_reason\":1")),
+            ("partial", row(extra: "\"partial\":\"true\"")),
+            ("event_seq", row(extra: "\"event_seq\":\"17\"")),
+            ("chat_id", "{\"id\":\"msg-1\",\"chat_id\":42,\"text\":\"Ответ\","
+                + "\"kind\":\"assistant\",\"blocks_v1\":[\(textBlock("msg-1", "\"Ответ\""))]}"),
+            ("checklist_state", row(extra: "\"checklist_state\":{\"widget_key\":\"0\"}"))
+        ]
+        for (field, stored) in cases {
+            XCTAssertThrowsError(
+                try decode(stored),
+                "\(field): присутствующее поле неверного типа должно ломать разбор"
+            )
+            XCTAssertNil(
+                ChatV1HistoryLoading.message(
+                    fromStoredPayload: Data(stored.utf8),
+                    chatID: chatID,
+                    roleMemberIDs: [roleID]
+                ),
+                "\(field): неверный тип не даёт сообщения"
+            )
+        }
+    }
+
+    /// Объявленный `null` в прежних optional-полях — не ошибка: ключ есть,
+    /// значения нет. `chat_id` без значения оставляет чат страницы.
+    func testNullOptionalFieldsAreAllowed() throws {
+        let stored = "{\"id\":\"msg-1\",\"text\":\"Ответ\",\"kind\":\"assistant\","
+            + "\"blocks_v1\":[],\"chat_id\":null,\"stop_reason\":null,"
+            + "\"partial\":null,\"event_seq\":null,\"checklist_state\":null}"
+        let message = try XCTUnwrap(decode(stored).first)
+
+        XCTAssertEqual(message.conversationID, chatID)
+        XCTAssertEqual(message.status, .complete)
+        XCTAssertEqual(message.eventSeq, 0)
+        XCTAssertFalse(message.partial)
+        XCTAssertEqual(ChatV1HistoryLoading.checklistState(fromStoredPayload: Data(stored.utf8)), [])
+    }
+
     // MARK: - Статус
 
     /// Без причины остановки сохранённый ответ дописан.

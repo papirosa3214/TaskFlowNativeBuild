@@ -4,6 +4,9 @@
 Собирает НАСТОЯЩИЕ файлы, без копий production-логики в стенде:
   • `Packages/NewChatCore` — реальный модуль `NewChatCore` как в приложении;
   • `Sources/Features/ChatV1/ChatV1HistoryLoading.swift` — проверяемый разбор;
+  • `Sources/Core/Common/JSONValue.swift` — НАСТОЯЩИЙ тип приложения: он
+    перекрывает одноимённый тип ядра, и стенд воспроизводит этот конфликт
+    имён как приложение (без файла конфликт молча не проверялся);
   • `Tests/ChatV1HistoryLoadingTests.swift` — разбор строки без сети и базы;
   • `Tools/chatv1_history_page_stand.swift` — страница истории и курсор
     `before:`: им нужны подмена сетевого клиента и запись в базу;
@@ -27,6 +30,10 @@ root = Path(__file__).resolve().parents[1]
 PACKAGE = 'Packages/NewChatCore/Sources/NewChatCore'
 LOADING = 'Sources/Features/ChatV1/ChatV1HistoryLoading.swift'
 OLDER_PAGE = 'Sources/Features/ChatV1/ChatV1OlderPage.swift'
+# Тип приложения с тем же именем, что у ядра (`JSONValue`). В приложении он
+# перекрывает `NewChatCore.JSONValue` в файлах приложения — стенд обязан это
+# повторять, иначе проверка молча шла бы по типу ядра.
+APP_JSON_VALUE = 'Sources/Core/Common/JSONValue.swift'
 TESTS = 'Tests/ChatV1HistoryLoadingTests.swift'
 # Страница и курсор `before:` — стендовые тесты: им нужен шов сети и записи в
 # базу. В `Tests/` они жить не могут: таргет `TaskFlowTests` собирает каталог
@@ -132,7 +139,7 @@ def run(command: list[str], what: str) -> int:
 
 
 def main() -> int:
-    missing = [path for path in [LOADING, OLDER_PAGE, TESTS, PAGE_TESTS]
+    missing = [path for path in [LOADING, OLDER_PAGE, APP_JSON_VALUE, TESTS, PAGE_TESTS]
                if not (root / path).exists()]
     if missing:
         print('ОШИБКА: нет файлов для стенда: ' + ', '.join(missing))
@@ -152,7 +159,7 @@ def main() -> int:
         if code != 0:
             return 2
 
-        for path in [LOADING, OLDER_PAGE, TESTS, PAGE_TESTS]:
+        for path in [LOADING, OLDER_PAGE, APP_JSON_VALUE, TESTS, PAGE_TESTS]:
             (tmp / Path(path).name).write_text((root / path).read_text())
         (tmp / 'StandAPIClient.swift').write_text(STUB)
 
