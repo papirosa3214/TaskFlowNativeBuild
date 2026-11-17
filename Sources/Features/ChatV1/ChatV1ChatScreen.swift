@@ -84,6 +84,12 @@ struct ChatV1ChatScreen: View {
     /// Отметки чек-листов ленты: состояние из истории, оптимистичные нажатия
     /// и запросы в пути. Одно место на экран — `ChatV1ChecklistStore`.
     @State private var checklist = ChatV1ChecklistStore()
+    /// Автор сохранённой строки — только для вида ленты: своё сообщение
+    /// владельца рисуется прежним видом справа. Источник — те же строки
+    /// наблюдения базы (`from_user_id`/`from_user_name`), а не роль v1: в
+    /// группе `.user` бывает и у другого человека. Состояние вида, не лента:
+    /// порядок и содержимое по-прежнему задаёт база.
+    @State private var messageAuthors: [String: ChatV1MessageAuthor] = [:]
     private let api = APIClient()
 
     init(chat: RoleChat) {
@@ -159,8 +165,15 @@ struct ChatV1ChatScreen: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: TFSpacing.lg) {
                     ForEach(messages, id: \.messageID) { message in
-                        ChatV1MessageRow(message: message, checklist: checklistContext(for: message))
-                            .equatable()
+                        // Своё/чужое решает автор строки, а не роль v1.
+                        let author = messageAuthors[message.messageID]
+                        ChatV1MessageRow(
+                            message: message,
+                            checklist: checklistContext(for: message),
+                            isOwnMessage: author?.isOwn(currentUserID: session.currentUser?.id) ?? false,
+                            authorName: author?.name
+                        )
+                        .equatable()
                     }
                     if !unrecoveredMessageIDs.isEmpty {
                         snapshotFailureFooter
@@ -432,12 +445,22 @@ struct ChatV1ChatScreen: View {
                     // Перечитывание при этом не откатывает только что
                     // поставленную отметку: в `ChatV1ChecklistStore` она важнее
                     // истории, пока сервер не подтвердил.
+                    //
+                    // Там же берём автора строки для вида: это метаданные той
+                    // же сохранённой строки, второго чтения базы не появляется.
+                    // У черновика живого ответа этих полей нет — автора ему не
+                    // выдумываем.
+                    var authors: [String: ChatV1MessageAuthor] = [:]
                     for row in rows where !row.isDraft {
                         checklist.applyHistory(
                             messageID: row.id,
                             states: ChatV1HistoryLoading.checklistState(fromStoredPayload: row.payload)
                         )
+                        if let author = ChatV1MessageAuthor.decode(from: row.payload) {
+                            authors[row.id] = author
+                        }
                     }
+                    messageAuthors = authors
                     // Черновики идут в конце, поэтому первая строка без
                     // черновика — самая старая на экране.
                     oldestSequence = rows.first { !$0.isDraft }?.sequence

@@ -9,19 +9,65 @@ import SwiftUI
 /// одним Markdown-полем `content`, готовой раскладки в сообщении нет, поэтому
 /// путь отрисовки текста один. Блок, которого клиент не знает, строки не даёт
 /// и места в ленте не занимает.
+///
+/// Отличается только сторона строки: сохранённое сообщение владельца — прежним
+/// видом справа, с подписью и подложкой (`isOwnMessage` из автора самой строки).
+/// Блоки в обоих случаях рисуют одни и те же рендереры.
 struct ChatV1MessageRow: View, Equatable {
-    /// Совпадение — по сообщению. Контекст отметок в сравнение не входит:
+    /// Совпадение — по сообщению и метаданным вида (своё/имя): подложка и
+    /// сторона строки зависят от них. Контекст отметок в сравнение не входит:
     /// его собирает экран на каждую перерисовку, а состояние самих отметок
     /// живёт в `ChatV1ChecklistStore` и в виджете, не в строке ленты.
-    static func == (lhs: Self, rhs: Self) -> Bool { lhs.message == rhs.message }
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.message == rhs.message
+            && lhs.isOwnMessage == rhs.isOwnMessage
+            && lhs.authorName == rhs.authorName
+    }
 
     let message: ChatMessageV1
     /// Отметки чек-листа этого сообщения. `nil` — строка их не получала
     /// (нет чата или сообщение без чек-листа).
     var checklist: ChecklistSyncContext? = nil
+    /// Своя сохранённая строка владельца — вид прежнего чата: справа, с
+    /// подписью и подложкой. Признак приходит с экрана из автора самой строки
+    /// (`ChatV1MessageAuthor`), а не выводится из роли v1: `.user` в группе
+    /// бывает и у другого человека.
+    var isOwnMessage: Bool = false
+    /// Имя отправителя из той же сохранённой строки. `nil` — подписи нет.
+    var authorName: String? = nil
 
     var body: some View {
+        if isOwnMessage {
+            // Своё — справа: слева только отступ, пузырь не растягивается.
+            HStack(alignment: .top, spacing: TFSpacing.sm) {
+                Spacer(minLength: 48)
+                content
+                    .padding(TFSpacing.md)
+                    // Подложка прежнего чата: `tfFieldDark`, без рамки.
+                    .background {
+                        RoundedRectangle(cornerRadius: TFRadius.lg, style: .continuous)
+                            .fill(Color.tfFieldDark)
+                    }
+            }
+        } else {
+            // Чужая реплика — прежний вид ленты v1: слева, без своей рамки.
+            content
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    /// Блоки сообщения как есть, по порядку. Своей разметки этот вид не
+    /// добавляет: текст, виджет, HTML и шаг рисуют те же рендереры, что и
+    /// раньше, — меняется только внешняя рамка строки.
+    private var content: some View {
         VStack(alignment: .leading, spacing: TFSpacing.sm) {
+            if isOwnMessage, let authorName, !authorName.isEmpty {
+                // Подпись прежнего чата: имя и больше ничего. Имя уже есть в
+                // сохранённой строке — своего разбора и догадок нет.
+                Text(authorName)
+                    .tfText(.meta)
+                    .foregroundStyle(Color.tfSub)
+            }
             ForEach(ChatMessageV1RenderBridge.rows(for: message), id: \.id) { row in
                 ChatV1BlockView(row: row, message: message, checklist: checklist)
             }
@@ -34,7 +80,6 @@ struct ChatV1MessageRow: View, Equatable {
                 )
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// Признак прерывания берётся из статуса серверной строки: `cancelled` —
