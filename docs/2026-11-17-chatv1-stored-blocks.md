@@ -207,3 +207,19 @@ Tools/test_chatv1_checklist.py` — 19 тестов, 0 падений. Тест 
 
 На iPhone пока установлен код `708ecb1f` с импортом SwiftUI: новые история
 и ключ туда ещё не устанавливались. Сквозная приёмка на устройстве не заявляется.
+
+## Установка опубликованной версии 9786e85a
+
+По прямому поручению владельца `Установи` выполнен `./install-iphone.sh`.
+До запуска проверены чистые исходники, совпадение HEAD и GitHub main
+`9786e85a591e853f4faa188a09b019860cdeed08`, отсутствие активных xcodebuild/xctest.
+Инкрементальная Release-сборка в build_device с `-jobs 2`, без clean:
+`BUILD SUCCEEDED`, 117 секунд. Команда: `xcodebuild -project TaskFlow.xcodeproj -scheme TaskFlow -configuration Release -destination id=00008150-001545400144401C -derivedDataPath build_device -jobs 2 -allowProvisioningUpdates build`.
+Установка подтвердилась `App installed`, запуск — `Launched application`
+для `com.maksim.taskflow.native`. Остаточных сборок и тестовых процессов нет.
+Лог: `build_logs/install-9786e85a-2026-11-17.log` (локальный).
+
+Новая история и ключи теперь установлены на устройство. UI-тесты, визуальная
+и сквозная приёмка чата не выполнялись: установка их не заменяет.
+Предупреждение Swift 5: switch по DecodingError требует @unknown default
+при будущем переходе на Swift 6; текущая сборка успешна.
