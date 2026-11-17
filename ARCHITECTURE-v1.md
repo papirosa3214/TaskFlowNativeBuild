@@ -51,6 +51,7 @@
 | Конверт | `Sources/Core/Realtime/RealtimeEvent.swift` | имя события `chats:v1:event`, поля конверта | правила состояния |
 | Ядро | `Packages/NewChatCore` | типы сообщения/блока/события, допуск, буфер, свёртка | отображение |
 | Хранилище экрана | `Sources/Features/ChatV1/ChatV1LiveStore.swift` | одну коллекцию сообщений на чат | вёрстку |
+| Перевод в строку | `Sources/Core/Models/ChatMessageV1RenderBridge.swift` | канонический блок → строка интерфейса: текст как есть, незнакомый тип — заглушка | сокет, живой поток, решение о содержимом |
 | Строка | `Sources/Features/ChatV1/ChatV1MessageRow.swift` | одну функцию отрисовки на вид блока | сокет |
 | История | `Sources/Features/ChatV1/ChatV1HistoryLoading.swift` | превращение сохранённой записи в `ChatMessageV1` | живой поток |
 | Экран | `Sources/Features/ChatV1/ChatV1ChatScreen.swift` | состав экрана, ввод | разбор данных |
