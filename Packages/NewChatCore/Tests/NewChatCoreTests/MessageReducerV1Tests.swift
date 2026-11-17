@@ -27,7 +27,8 @@ final class MessageReducerV1Tests: XCTestCase {
         status: MessageStatusV1 = .streaming,
         blocks: [MessageBlockV1] = [],
         conversationID: String = "conv-1",
-        messageID: String = "msg-1"
+        messageID: String = "msg-1",
+        partial: Bool = false
     ) -> ChatMessageV1 {
         ChatMessageV1(
             conversationID: conversationID,
@@ -37,7 +38,8 @@ final class MessageReducerV1Tests: XCTestCase {
             role: .assistant,
             status: status,
             origin: MessageOriginV1(kind: .assistant, runID: nil, inputMessageID: nil),
-            blocks: blocks
+            blocks: blocks,
+            partial: partial
         )
     }
 
@@ -1061,6 +1063,25 @@ final class MessageReducerV1Tests: XCTestCase {
         XCTAssertEqual(state.message?.status, .complete)
         XCTAssertEqual(state.message?.blocks.first?.status, .complete)
         XCTAssertFalse(state.requiresSnapshot)
+    }
+
+    /// Прерванный ответ, чья запись сохранена частично, не становится
+    /// дописанным после слияния: признак прерывания — серверный.
+    func testMergeSavedKeepsPartialMarkFromSavedRow() {
+        var state = streamingState(text: "Начало")
+
+        let row = message(
+            revision: 2,
+            eventSeq: 0,
+            status: .cancelled,
+            blocks: [textBlock(revision: 2, content: "Начало и ещё", status: .complete)],
+            partial: true
+        )
+        XCTAssertEqual(MessageReducerV1.mergeSaved(&state, row: row), [])
+
+        XCTAssertEqual(state.message?.partial, true)
+        XCTAssertEqual(state.message?.status, .cancelled)
+        XCTAssertEqual(text(state), "Начало и ещё")
     }
 
     /// Строка закрыта, а восстановление не дало ни одного знака — текста

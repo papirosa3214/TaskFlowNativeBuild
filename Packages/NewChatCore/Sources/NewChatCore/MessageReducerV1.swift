@@ -329,7 +329,10 @@ public enum MessageReducerV1 {
             status: status,
             origin: row.origin,
             blocks: blocks,
-            partial: live.partial
+            // Частично сохранённый ответ: признак прерывания приходит только
+            // из записи сервера (в живом потоке его нет), поэтому запись его
+            // не теряет. Живое сообщение могло уже быть помечено — не снимаем.
+            partial: live.partial || row.partial
         ))
 
         guard wasWaiting else { return [] }
