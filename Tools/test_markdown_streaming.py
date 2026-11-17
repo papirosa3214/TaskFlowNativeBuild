@@ -2,6 +2,8 @@
 """Живой ход MarkdownParser: открытый маркер сразу стиль, закрытый — конец стиля.
 
 Готовый текст без второй пары остаётся буквальным. Хост, без симулятора.
+Проверяются и общие случаи: тройное выделение, буквальные скобки, ограды
+из тильд и inline-код с рядами обратных кавычек.
 """
 import subprocess
 import sys
@@ -34,11 +36,18 @@ func dump(_ source: String, streaming: Bool) -> String {
     }.joined(separator: "\n")
 }
 
+var failures = 0
+
+func fail(_ message: String) {
+    fputs(message, stderr)
+    failures += 1
+}
+
 func check(_ name: String, _ source: String, streaming: Bool, _ want: String) {
     let got = dump(source, streaming: streaming)
     if got != want {
-        fputs("FAIL \(name)\n want \(want)\n got  \(got)\n", stderr)
-        exit(1)
+        fail("FAIL \(name)\n want \(want)\n got  \(got)\n")
+        return
     }
     print("ok \(name)")
 }
@@ -51,8 +60,50 @@ check("stream code", "до `код", streaming: true, "p:[]до |[c]код")
 check("stream link", "до [текст", streaming: true, "p:[]до |[a]текст")
 check("not italic space", "a * b", streaming: true, "p:[]a * b")
 check("stream fence", "```swift\nlet x = 1", streaming: true, "code:[]let x = 1")
-check("finished fence raw", "```swift\nlet x = 1", streaming: false, "p:[c]|[]`swift\nlet x = 1")
-print("PASS")
+check("finished fence raw", "```swift\nlet x = 1", streaming: false, "p:[]```swift\nlet x = 1")
+
+// Тройное выделение: готовый текст совпадает с живым, сырых звёзд нет.
+check("triple closed final", "***очень важно***", streaming: false, "p:[bi]очень важно")
+check("triple closed live", "***очень важно***", streaming: true, "p:[bi]очень важно")
+check("triple open live", "***важ", streaming: true, "p:[bi]важ")
+
+// Закрытые квадратные скобки без адреса буквальны; открытый хвост — живой стиль.
+check("closed bracket final", "Смотри [1] ниже", streaming: false, "p:[]Смотри [1] ниже")
+check("closed bracket live", "Смотри [1] ниже", streaming: true, "p:[]Смотри [1] ниже")
+check("closed note bracket live", "[!NOTE] текст", streaming: true, "p:[][!NOTE] текст")
+check("open bracket tail live", "до [текст", streaming: true, "p:[]до |[a]текст")
+
+// Ограды: тильды, длина закрывающего ряда, символ и текст после ряда.
+func checkCode(_ name: String, _ source: String, streaming: Bool, lang: String?, text: String) {
+    let blocks = MarkdownParser.parse(source, cached: false, streaming: streaming)
+    guard blocks.count == 1, case .codeBlock(let gotLang) = blocks[0].kind,
+          gotLang == lang, blocks[0].runs.count == 1, blocks[0].runs[0].text == text else {
+        fail("FAIL \(name)\n want code(\(lang ?? "-")):\(text)\n got  \(dump(source, streaming: streaming))\n")
+        return
+    }
+    print("ok \(name)")
+}
+
+checkCode("tilde fence final", "~~~swift\nlet x = 1\n~~~", streaming: false, lang: "swift", text: "let x = 1")
+checkCode("tilde fence live closed", "~~~swift\nlet x = 1\n~~~", streaming: true, lang: "swift", text: "let x = 1")
+checkCode("tilde fence open live", "~~~swift\nlet x = 1", streaming: true, lang: "swift", text: "let x = 1")
+checkCode("tilde fence longer close", "~~~~\ncode\n~~~~~", streaming: false, lang: nil, text: "code")
+checkCode("tilde fence short row inside", "~~~~\ncode\n~~~\nmore\n~~~~", streaming: false, lang: nil, text: "code\n~~~\nmore")
+checkCode("tilde fence other char inside", "~~~\ncode\n```\nmore\n~~~", streaming: false, lang: nil, text: "code\n```\nmore")
+checkCode("tilde fence text after row", "~~~\ncode\n~~~ x\nmore\n~~~", streaming: false, lang: nil, text: "code\n~~~ x\nmore")
+check("tilde open final literal", "~~~swift\nlet x = 1", streaming: false, "p:[]~~~swift\nlet x = 1")
+check("double tilde is strike", "~~not~~", streaming: false, "p:[s]not")
+
+// Inline-код: ряд закрытия равной длины, короткие ряды внутри буквальны.
+check("double backtick code", "до ``a`b`` после", streaming: false, "p:[]до |[c]a`b|[] после")
+check("double backtick code live", "до ``a`b`` после", streaming: true, "p:[]до |[c]a`b|[] после")
+check("double backtick inner longer", "до ``a```b`` после", streaming: false, "p:[]до |[c]a```b|[] после")
+check("double backtick unclosed final", "до ``a`b", streaming: false, "p:[]до ``a`b")
+check("single backtick unclosed final", "до `код", streaming: false, "p:[]до `код")
+check("code keeps literal marks", "`a * b`", streaming: false, "p:[c]a * b")
+check("escaped marks stay literal", "\\*не курсив\\*", streaming: false, "p:[]*не курсив*")
+print(failures == 0 ? "PASS" : "FAILURES \(failures)")
+exit(failures == 0 ? 0 : 1)
 '''
 
 
@@ -68,6 +119,7 @@ def main() -> int:
                 str(ROOT / "Sources/Core/Common/LastValueCache.swift"),
                 str(ROOT / "Sources/Core/Text/MarkdownParseCache.swift"),
                 str(ROOT / "Sources/Core/Models/NoteDocument.swift"),
+                str(ROOT / "Sources/Core/Text/MarkdownCodeSyntax.swift"),
                 str(ROOT / "Sources/Core/Text/MarkdownParser.swift"),
                 str(path / "main.swift"),
                 "-o",

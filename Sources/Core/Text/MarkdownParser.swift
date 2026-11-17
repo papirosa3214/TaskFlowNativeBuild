@@ -129,13 +129,11 @@ enum MarkdownParser {
         return tailStart..<source.endIndex
     }
 
-    /// Открытое ограждение в тексте: строки ``` должны идти парами.
+    /// Открытое ограждение в тексте: строка открытия без парной строки
+    /// закрытия. Символ и длина ряда учитываются общим хелпером.
     private static func hasOpenFence(_ text: String) -> Bool {
-        var fences = 0
-        for line in text.split(separator: "\n", omittingEmptySubsequences: false) {
-            if line.trimmingCharacters(in: .whitespaces).hasPrefix("```") { fences += 1 }
-        }
-        return fences % 2 == 1
+        let lines = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        return MarkdownCodeSyntax.openFence(in: lines) != nil
     }
 
     /// Разбор без кэша — точка сверки для теста: результат кэша обязан
@@ -198,27 +196,26 @@ enum MarkdownParser {
     // MARK: - Блочные элементы
 
     private static func parseCodeBlock(_ lines: [String], at i: Int, streaming: Bool = false) -> (NoteBlock, Int)? {
-        let open = lines[i].trimmingCharacters(in: .whitespaces)
-        guard open.hasPrefix("```") else { return nil }
-        let lang = String(open.dropFirst(3)).trimmingCharacters(in: .whitespaces)
+        guard let fence = MarkdownCodeSyntax.openingFence(lines[i]) else { return nil }
         var collected: [String] = []
         var j = i + 1
         while j < lines.count {
-            if lines[j].trimmingCharacters(in: .whitespaces).hasPrefix("```") { break }
+            if MarkdownCodeSyntax.closesFence(lines[j], fence: fence) { break }
             collected.append(lines[j])
             j += 1
         }
+        let language = fence.language
         guard j < lines.count else {
             // Готовый текст без закрытия остаётся абзацем: так маркер не
             // проглатывает чужое. Живой ход рисует уже открытый блок кода.
             guard streaming else { return nil }
             let openText = collected.joined(separator: "\n")
-            let openBlock = NoteBlock(kind: .codeBlock(language: lang.isEmpty ? nil : lang),
+            let openBlock = NoteBlock(kind: .codeBlock(language: language),
                                       runs: [RichRun(text: openText)])
             return (openBlock, lines.count)
         }
         let text = collected.joined(separator: "\n")
-        let block = NoteBlock(kind: .codeBlock(language: lang.isEmpty ? nil : lang),
+        let block = NoteBlock(kind: .codeBlock(language: language),
                               runs: [RichRun(text: text)])
         return (block, j + 1)
     }
@@ -343,7 +340,7 @@ enum MarkdownParser {
 
     private static func isBlockStart(_ line: String) -> Bool {
         let trimmed = line.trimmingCharacters(in: .whitespaces)
-        if trimmed.hasPrefix("#") || trimmed.hasPrefix(">") || trimmed.hasPrefix("```") {
+        if trimmed.hasPrefix("#") || trimmed.hasPrefix(">") || MarkdownCodeSyntax.openingFence(trimmed) != nil {
             return true
         }
         if trimmed == "---" || trimmed == "***" || trimmed == "___" { return true }
@@ -430,20 +427,48 @@ enum MarkdownParser {
                     continue
                 }
             }
-            // `code` — non-greedy до следующего backtick. Внутри — сырой
-            // текст без дальнейшей разметки (CommonMark).
+            // `code` — ряд обратных кавычек и закрывающий ряд той же длины.
+            // Внутри — сырой текст без дальнейшей разметки (CommonMark).
+            // Незакрытый готовый текст остаётся буквальным целиком.
             if ch == "`" {
-                if let close = source.range(of: "`", range: source.index(after: i)..<source.endIndex) {
+                let runLength = MarkdownCodeSyntax.backtickRunLength(source, at: i)
+                let contentStart = source.index(i, offsetBy: runLength)
+                if let close = MarkdownCodeSyntax.closingBacktickRun(source, from: contentStart, length: runLength) {
                     flush()
-                    let inner = String(source[source.index(after: i)..<close.lowerBound])
+                    let inner = String(source[contentStart..<close.lowerBound])
                     runs.append(RichRun(text: inner, code: true))
                     i = close.upperBound
                     continue
                 }
                 if streaming {
                     flush()
-                    let inner = String(source[source.index(after: i)...])
+                    let inner = String(source[contentStart...])
                     if !inner.isEmpty { runs.append(RichRun(text: inner, code: true)) }
+                    break
+                }
+                text.append(contentsOf: source[i..<contentStart])
+                i = contentStart
+                continue
+            }
+            // ***[bold+italic]*** — полный ряд из трёх *; обрабатывается до
+            // пары `**`, иначе закрывающая тройка распадалась на bold и `*`.
+            if ch == "*" {
+                let runLength = delimiterRunLength(source, at: i, delim: "*")
+                if runLength == 3,
+                   let close = matchDelimited(source, at: i, delim: "*", length: 3, allowItalicInside: false) {
+                    flush()
+                    let contentStart = source.index(close.lowerBound, offsetBy: 3, limitedBy: source.endIndex) ?? close.upperBound
+                    let contentEnd = source.index(close.upperBound, offsetBy: -3, limitedBy: close.lowerBound) ?? close.upperBound
+                    let inner = String(source[contentStart..<contentEnd])
+                    runs.append(contentsOf: parseInline(inner, streaming: streaming)
+                        .map { var r = $0; r.bold = true; r.italic = true; return r })
+                    i = close.upperBound
+                    continue
+                }
+                if streaming, runLength == 3,
+                   let contentStart = streamingOpen(source, at: i, delim: "*", length: 3) {
+                    flush()
+                    appendStyled(String(source[contentStart...]), streaming: true) { $0.bold = true; $0.italic = true }
                     break
                 }
             }
@@ -530,6 +555,13 @@ enum MarkdownParser {
         return runs
     }
 
+    /// Длина ряда одинаковых символов в позиции (для тройного выделения).
+    private static func delimiterRunLength(_ source: String, at start: String.Index, delim: Character) -> Int {
+        var end = start
+        while end < source.endIndex, source[end] == delim { end = source.index(after: end) }
+        return source.distance(from: start, to: end)
+    }
+
     /// Живой ход: открывающая пара без второй. Возвращает начало текста после
     /// маркера. Пробел после маркера и более длинный ряд — не открытие.
     private static func streamingOpen(_ source: String, at start: String.Index, delim: Character, length: Int) -> String.Index? {
@@ -553,7 +585,9 @@ enum MarkdownParser {
         let label = String(source[labelStart..<mid])
         let afterBracket = source.index(after: mid)
         guard afterBracket < source.endIndex, source[afterBracket] == "(" else {
-            return (label, "tf-stream:", afterBracket)
+            // Закрытая скобка без адреса — буквальный текст, а не ссылка.
+            // Живое оформление остаётся только у открытого хвоста без `]`.
+            return nil
         }
         let urlStart = source.index(after: afterBracket)
         let paren = source[urlStart...].firstIndex(of: ")") ?? source.endIndex
