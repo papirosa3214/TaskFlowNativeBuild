@@ -49,15 +49,19 @@ public struct MessageHtmlV1: Equatable, Sendable {
     }
 }
 
-/// Виджет: `component` и `props`. Белый список компонентов — на стороне
-/// отрисовки, разбор его не знает.
+/// Виджет: `component`, `props` и серверный `widget_index` (0-based номер
+/// ограды ```widget). Номер необязателен: старые тела и фикстуры его не несут,
+/// а выбор ключа чек-листа — отдельный шаг. Белый список компонентов — на
+/// стороне отрисовки, разбор его не знает.
 public struct MessageWidgetV1: Equatable, Sendable {
     public let component: String
     public let props: JSONValue
+    public let widgetIndex: Int?
 
-    public init(component: String, props: JSONValue) {
+    public init(component: String, props: JSONValue, widgetIndex: Int? = nil) {
         self.component = component
         self.props = props
+        self.widgetIndex = widgetIndex
     }
 }
 
@@ -149,7 +153,17 @@ extension MessageBlockKindV1 {
                   let props = object["props"], props.objectValue != nil,
                   MessageV1JSONPayload.isValid(props)
             else { return nil }
-            self = .widget(MessageWidgetV1(component: component, props: props))
+            // Присутствующий номер обязан быть целым ≥ 0: `null`, строка, дробь
+            // или отрицательное делают блок невалидным, а не «номера нет».
+            // Отсутствие ключа допускается — старые тела читаются как раньше.
+            var widgetIndex: Int?
+            if let rawIndex = object["widget_index"] {
+                guard let parsed = MessageV1Validation.safeInteger(rawIndex, minimum: 0) else { return nil }
+                widgetIndex = parsed
+            }
+            self = .widget(
+                MessageWidgetV1(component: component, props: props, widgetIndex: widgetIndex)
+            )
 
         case "interactive":
             guard let actions = object["allowed_actions"], actions.arrayValue != nil,

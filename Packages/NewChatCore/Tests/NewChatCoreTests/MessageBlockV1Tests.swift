@@ -113,6 +113,50 @@ final class MessageBlockV1Tests: XCTestCase {
         """#))
     }
 
+    func testWidgetIndexSurvivesRoundTrip() throws {
+        // Сервер кладёт 0-based номер ограды ```widget и в живой блок, и в
+        // `blocks_v1` (`ARCHITECTURE-v1.md` §3). Номер обязан пережить
+        // decode → запись черновика → decode: иначе после перезапуска отметка
+        // чек-листа уйдёт чужому виджету.
+        let decoded = try parsed(#"""
+        {"block_id": "b-1", "type": "widget", "revision": 1, "status": "complete",
+         "component": "checklist", "props": {"items": []}, "widget_index": 7}
+        """#)
+        guard case let .widget(widget) = decoded.kind else {
+            return XCTFail("ожидался виджет, получено \(decoded.kind)")
+        }
+        XCTAssertEqual(widget.widgetIndex, 7)
+        XCTAssertEqual(decoded.jsonValue.objectValue?["widget_index"], .number(7))
+
+        let stored = try parsed(try XCTUnwrap(decoded.jsonValue.jsonText))
+        XCTAssertEqual(stored.jsonValue.objectValue?["widget_index"], .number(7))
+        guard case let .widget(storedWidget) = stored.kind else {
+            return XCTFail("ожидался виджет после записи, получено \(stored.kind)")
+        }
+        XCTAssertEqual(storedWidget.widgetIndex, 7)
+        XCTAssertEqual(storedWidget, widget)
+
+        // Присутствующее значение, которое не является целым ≥ 0, — невалидный
+        // блок, а не «номера нет».
+        for broken in ["null", "\"7\"", "7.5", "-1", "true"] {
+            XCTAssertNil(try block(#"""
+            {"block_id": "b-1", "type": "widget", "revision": 1, "status": "complete",
+             "component": "checklist", "props": {}, "widget_index": \#(broken)}
+            """#), "widget_index: \(broken) должен отклоняться")
+        }
+
+        // Отсутствие ключа допускается: старые тела не перестают читаться.
+        let withoutIndex = try parsed(#"""
+        {"block_id": "b-2", "type": "widget", "revision": 1, "status": "complete",
+         "component": "checklist", "props": {}}
+        """#)
+        guard case let .widget(noIndexWidget) = withoutIndex.kind else {
+            return XCTFail("ожидался виджет, получено \(withoutIndex.kind)")
+        }
+        XCTAssertNil(noIndexWidget.widgetIndex)
+        XCTAssertNil(withoutIndex.jsonValue.objectValue?["widget_index"])
+    }
+
     // MARK: - interactive
 
     func testInteractiveKeepsAllowedActionsAndCaption() throws {

@@ -65,6 +65,9 @@ public extension MessageBlockV1 {
         case let .widget(widget):
             object["component"] = .string(widget.component)
             object["props"] = widget.props
+            if let widgetIndex = widget.widgetIndex {
+                object["widget_index"] = .number(Double(widgetIndex))
+            }
 
         case let .interactive(interactive):
             object["allowed_actions"] = interactive.allowedActions
