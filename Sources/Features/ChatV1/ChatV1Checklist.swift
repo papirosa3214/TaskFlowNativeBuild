@@ -5,7 +5,12 @@ import NewChatCore
 /// (`server/src/lib/chatChecklist.ts:51-75`): 0-based номер блока-забора
 /// ```widget по тексту сообщения, а не по числу отрисованных строк.
 ///
-/// Почему по сырому тексту, а не по блокам. Сервер идёт по оградам текста
+/// Считать его на телефоне не нужно: сервер кладёт номер в блок
+/// (`widget_index`), и строка ленты берёт готовый номер своего блока
+/// (`LOCK-CHATV1-SERVER-WIDGET-KEY-20261117`). Счёт по восстановленному тексту
+/// остаётся запасом для блока без номера — старые тела и фикстуры.
+///
+/// Запас устроен так. Сервер идёт по оградам текста
 /// (`checklistWidgetsOf`): битый JSON занимает номер, ограда без `type`
 /// занимает номер, композит старого формата занимает столько номеров, сколько
 /// у него частей. Блок v1 — уже проекция этого текста
@@ -71,11 +76,21 @@ enum ChatV1ChecklistKey {
     }
 
     /// То же по `block_id` — так строку ленты связывают с её блоком.
+    ///
+    /// Номер сервера основной: он уже посчитан по оградам исходного текста и
+    /// сохранён в блоке, поэтому ничего не пересчитывается. Счёт по
+    /// восстановленному тексту — только когда номера в блоке нет.
     static func widgetKey(in message: ChatMessageV1, blockID: String) -> String? {
         var ordinal = 0
         for block in message.blocks {
-            guard case .widget = block.kind else { continue }
+            guard case let .widget(widget) = block.kind else { continue }
             if block.blockID == blockID {
+                if let index = widget.widgetIndex {
+                    return ChecklistKeyRule.widget(
+                        { field(widget.props[$0]) },
+                        position: String(index)
+                    )
+                }
                 return widgetKey(inText: messageText(of: message), widgetOrdinal: ordinal)
             }
             ordinal += 1

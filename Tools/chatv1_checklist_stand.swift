@@ -92,14 +92,14 @@ private func block(_ id: String, text: String) -> MessageBlockV1 {
     MessageBlockV1(blockID: id, revision: 1, status: .complete, text: text)
 }
 
-private func widget(_ id: String, component: String = "checklist") -> MessageBlockV1 {
+private func widget(_ id: String, component: String = "checklist", index: Int? = nil) -> MessageBlockV1 {
     let props = (try? JSONValue.parse("{\"type\":\"\(component)\"}")) ?? .null
     return MessageBlockV1(
         blockID: id,
         type: "widget",
         revision: 1,
         status: .complete,
-        kind: .widget(MessageWidgetV1(component: component, props: props))
+        kind: .widget(MessageWidgetV1(component: component, props: props, widgetIndex: index))
     )
 }
 
@@ -268,6 +268,50 @@ final class ChatV1ChecklistStandTests: XCTestCase {
         XCTAssertEqual(ChatV1ChecklistKey.widgetKey(in: built, blockID: "w1"), "0")
         XCTAssertEqual(ChatV1ChecklistKey.widgetKey(in: built, blockID: "w2"), "1")
         XCTAssertEqual(ChatV1ChecklistKey.widgetKey(in: built, blockID: "w3"), "2")
+    }
+
+    /// Серверный номер основной: блок с `widget_index` 7 отдаёт «7», хотя
+    /// восстановленный текст дал бы 0 (одна ограда от начала). Номер
+    /// переживает `jsonData` → `JSONValue.parse` → `ChatMessageV1`. Явный `id`
+    /// в `props` сильнее номера, а блок без номера считается как прежде.
+    func testStoredWidgetIndexWinsOverRestoredText() throws {
+        let numbered = MessageBlockV1(
+            blockID: "w7",
+            type: "widget",
+            revision: 1,
+            status: .complete,
+            kind: .widget(MessageWidgetV1(
+                component: "checklist",
+                props: try JSONValue.parse(keylessChecklist),
+                widgetIndex: 7
+            ))
+        )
+        let built = message([numbered])
+        XCTAssertEqual(ChatV1ChecklistKey.widgetKey(in: built, blockID: "w7"), "7",
+                       "номер сервера основной, текст не пересчитывается")
+
+        let stored = try JSONValue.parse(built.jsonData)
+        let decoded = try XCTUnwrap(ChatMessageV1(json: stored))
+        XCTAssertEqual(ChatV1ChecklistKey.widgetKey(in: decoded, blockID: "w7"), "7",
+                       "номер сохраняется и читается ядром")
+
+        let withId = MessageBlockV1(
+            blockID: "w7id",
+            type: "widget",
+            revision: 1,
+            status: .complete,
+            kind: .widget(MessageWidgetV1(
+                component: "checklist",
+                props: try JSONValue.parse(#"{"type":"checklist","id":"real","items":[]}"#),
+                widgetIndex: 7
+            ))
+        )
+        XCTAssertEqual(ChatV1ChecklistKey.widgetKey(in: message([withId]), blockID: "w7id"), "real",
+                       "явный `id` сильнее серверного номера")
+
+        let unnumbered = message([widget("plain")])
+        XCTAssertEqual(ChatV1ChecklistKey.widgetKey(in: unnumbered, blockID: "plain"), "0",
+                       "без номера — прежний счёт по тексту")
     }
 
     /// История — источник семени; отметок, которых в истории нет, тоже.

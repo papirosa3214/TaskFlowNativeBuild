@@ -163,3 +163,29 @@ Xcode-сборка, симулятор и установка в этой пра�
 Проверки: `swift test --package-path Packages/NewChatCore --jobs 2
 --filter MessageBlockV1Tests.testWidgetIndexSurvivesRoundTrip` — RED на старом
 коде (см. строку реестра), GREEN после правки; `git diff --check` — чисто.
+
+## Правка 17.11.2026: ключ чек-листа по серверному `widget_index` (строка `LOCK-CHATV1-SERVER-WIDGET-KEY-20261117`)
+
+Номер уже сохранён ядром предыдущей правкой — теперь им пользуется ключ.
+`ChatV1ChecklistKey.widgetKey(in:blockID:)` находит блок по `block_id` и, если
+у виджета есть `widgetIndex`, отдаёт его строкой через общее правило
+`ChecklistKeyRule.widget` (`id`/`key`/`widget_id` сильнее номера). Реконструкции
+текста и пересчёта в этом пути нет: второго счёта на телефоне быть не должно.
+
+Счёт по восстановленному тексту (`messageText` → 0-based номер ограды ```widget)
+остаётся только запасом для блока без номера — старые тела и фикстуры. Это
+прямо предусмотрено: отсутствие `widget_index` допустимо, и там поведение
+прежнее. Своего правила ключей не добавлено — `ChecklistKeyRule` не менялся.
+
+Проверки: новый тест `testStoredWidgetIndexWinsOverRestoredText` в
+`Tools/chatv1_checklist_stand.swift` — RED на production до правки
+(`Widget 7` давал `Optional("0")` и после `jsonData` → `JSONValue.parse` →
+`ChatMessageV1` тоже `0`), GREEN после правки: `python3
+Tools/test_chatv1_checklist.py` — 19 тестов, 0 падений. Тест закрепляет и два
+соседних случая: явный `id` в `props` побеждает номер 7, блок без номера
+по-прежнему получает `0` по тексту. `git diff --check` чисто; сторож
+дизайн-системы `--paths Sources/Features/ChatV1/ChatV1Checklist.swift` — чисто.
+Сборок, симулятора, установки, сервера и агентов в этой правке нет.
+
+Правило переписано в `ARCHITECTURE-v1.md` §3 до кода: номер сервера основной,
+существующее восстановление — лишь при отсутствии номера.
