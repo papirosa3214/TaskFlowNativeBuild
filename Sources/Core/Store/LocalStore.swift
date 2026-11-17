@@ -205,6 +205,22 @@ final class LocalStore: @unchecked Sendable {
         if written == 0 { throw LocalStoreError.unexpectedPayload }
     }
 
+    /// Подтверждение исходящей строки: общий upsert и снятие local-id
+    /// одной транзакцией. При queued сервер хранит строку вне ленты.
+    func completeV1Outgoing(chatID: String, localID: String, payload: Data, queued: Bool) throws {
+        let elements = Self.array(in: payload, key: "messages") ?? Self.messageElements(in: payload)
+        try queue.write { db in
+            if !queued {
+                var written = 0
+                for element in elements {
+                    if try Self.commitSavedRow(db, chatID: chatID, element: element) != nil { written += 1 }
+                }
+                guard written > 0 else { throw LocalStoreError.unexpectedPayload }
+            }
+            try db.execute(sql: "DELETE FROM chat_v1_draft WHERE id = ?", arguments: [localID])
+        }
+    }
+
     /// Сколько строк реально записано — для отчёта о записи страницы.
     @discardableResult
     private static func commitSavedRow(_ db: Database, chatID: String, element: Any) throws -> String? {
@@ -234,6 +250,14 @@ final class LocalStore: @unchecked Sendable {
         // лентой. Та же транзакция — чтобы окно между двумя записями не
         // показало и черновик, и сохранённую строку сразу.
         try db.execute(sql: "DELETE FROM chat_v1_draft WHERE id = ?", arguments: [id])
+        // Сокет может опередить POST-ответ: закрываем свою строку здесь же,
+        // иначе наблюдение успело бы показать два пузыря до HTTP ack.
+        let payload = Self.data(element)
+        if let draft = try Self.fetchDrafts(db, chatID: chatID).first(where: {
+            ChatV1Outgoing.decode($0.payload)?.matchesSaved(payload) == true
+        }) {
+            try db.execute(sql: "DELETE FROM chat_v1_draft WHERE id = ?", arguments: [draft.messageID])
+        }
         return id
     }
 

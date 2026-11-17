@@ -51,7 +51,7 @@ TESTS = 'Tests/ChatV1FeedProjectionTests.swift'
 SCREEN = 'Sources/Features/ChatV1/ChatV1ChatScreen.swift'
 ROW = 'Sources/Features/ChatV1/ChatV1MessageRow.swift'
 
-SOURCES = [PROJECTION, FEED, LOADING, AUTHOR, OLDER_PAGE, APP_JSON_VALUE, TESTS]
+SOURCES = ['Sources/Features/ChatV1/ChatV1ComposerMessage.swift', 'Sources/Features/ChatV1/ChatV1Outgoing.swift', 'Sources/Core/Models/ChatQuickReplyPolicy.swift', PROJECTION, FEED, LOADING, AUTHOR, OLDER_PAGE, APP_JSON_VALUE, TESTS]
 
 NAIVE_APPLY = '''
         let decoded = decoding.messages(snapshot, chatID, roleMemberIDs)

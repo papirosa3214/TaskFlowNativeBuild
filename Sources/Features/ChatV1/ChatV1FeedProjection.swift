@@ -12,6 +12,8 @@ import Observation
 final class ChatV1FeedRowState: Identifiable {
     nonisolated let messageID: String
     var message: ChatMessageV1
+    var composerMessage: ChatV1ComposerMessage?
+    var outgoing: ChatV1Outgoing?
     var author: ChatV1MessageAuthor?
 
     nonisolated var id: String { messageID }
@@ -110,7 +112,7 @@ final class ChatV1FeedProjection {
             }
             let author: ChatV1MessageAuthor?
             if row.isDraft {
-                author = nil
+                author = ChatV1Outgoing.decode(row.payload) == nil ? nil : decoding.author(row.payload)
             } else {
                 author = decoding.author(row.payload)
                 applyChecklist?(row.id, decoding.checklistState(row.payload))
@@ -128,6 +130,10 @@ final class ChatV1FeedProjection {
                 )
                 lookup[row.id] = object
             }
+            let metadata = ChatV1ComposerMessage.decode(row.payload)
+            if object.composerMessage != metadata { object.composerMessage = metadata }
+            let outgoing = ChatV1Outgoing.decode(row.payload)
+            if object.outgoing != outgoing { object.outgoing = outgoing }
             fingerprints[row.id] = stamp
             next.append(object)
         }

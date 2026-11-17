@@ -92,4 +92,20 @@ enum ChatV1ComposerPolicy {
     static func acceptedSendIsQueued(_ queued: Bool?) -> Bool {
         queued == true
     }
+    /// Прежнее правило mentionQuery: @ в начале или после пробела,
+    /// затем только непробельный хвост (адрес почты не упоминание).
+    static func mentionQuery(in draft: String) -> String? {
+        guard let at = draft.lastIndex(of: "@") else { return nil }
+        if at > draft.startIndex {
+            guard draft[draft.index(before: at)].isWhitespace else { return nil }
+        }
+        let query = draft[draft.index(after: at)...]
+        guard !query.contains(where: { $0.isWhitespace }) else { return nil }
+        return String(query)
+    }
+
+    static func insertingMention(_ name: String, into draft: String) -> String {
+        guard mentionQuery(in: draft) != nil, let at = draft.lastIndex(of: "@") else { return draft }
+        return String(draft[..<at]) + "@\(name) "
+    }
 }

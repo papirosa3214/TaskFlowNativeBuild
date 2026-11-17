@@ -10,15 +10,70 @@ struct ChatV1ProjectedMessageRow: View {
     var checklist: ChecklistSyncContext? = nil
     var currentUserID: String? = nil
 
+    let feed: ChatV1FeedProjection
+    var isReadOnly = false
+    var isSending = false
+    var onReply: (ChatOwnerReply.Target) -> Void
+    var onQuickReply: (String) -> Void
+    var onRetry: (ChatV1Outgoing) -> Void
+
     var body: some View {
         let author = row.author
-        ChatV1MessageRow(
-            message: row.message,
-            checklist: checklist,
-            isOwnMessage: author?.isOwn(currentUserID: currentUserID) ?? false,
-            authorName: author?.name
-        )
-        .equatable()
+        let outgoing = row.outgoing
+        VStack(alignment: .leading, spacing: TFSpacing.xs) {
+            ChatV1MessageRow(
+                message: row.message,
+                checklist: checklist,
+                isOwnMessage: author?.isOwn(currentUserID: currentUserID) ?? false,
+                authorName: author?.name
+            )
+            .equatable()
+            .opacity(outgoing.map { $0.failed ? 1 : 0.6 } ?? 1)
+            .contextMenu {
+                if outgoing == nil, !isReadOnly, let metadata = row.composerMessage,
+                   let reply = ChatOwnerReply.target(id: metadata.id, text: metadata.text ?? "",
+                                                     isSessionMarker: metadata.isSessionMarker ?? false) {
+                    Button { onReply(reply) } label: {
+                        Label("Ответить", systemImage: "arrowshape.turn.up.left")
+                    }
+                    .accessibilityIdentifier("chat.replyAction")
+                }
+            }
+            if let outgoing, outgoing.failed {
+                HStack(spacing: TFSpacing.sm) {
+                    Label("Не отправлено", systemImage: "exclamationmark.circle")
+                        .foregroundStyle(Color.tfRed)
+                    Button("Повторить") { onRetry(outgoing) }.disabled(isSending)
+                }
+                .tfText(.meta)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+            }
+            if !isReadOnly, let metadata = row.composerMessage,
+               let replies = ChatQuickReplyPolicy.replies(
+                for: metadata, in: feed.rows.compactMap(\.composerMessage), ownerID: currentUserID) {
+                quickReplyRow(replies)
+            }
+        }
+    }
+
+    /// Копия прежних плашек: тот же FlowLayout, кнопки и оформление.
+    private func quickReplyRow(_ replies: [String]) -> some View {
+        FlowLayout(spacing: TFSpacing.sm) {
+            ForEach(replies, id: \.self) { reply in
+                Button { onQuickReply(reply) } label: { // design-system-guard: ignore — прежняя quickReplyRow, вид скопирован без изменений
+                    Text(reply)
+                        .font(.body) // design-system-guard: ignore — копия quickReplyPillStyle старой комнаты, без смены вида
+                        .foregroundStyle(Color.tfText)
+                        .padding(.horizontal, TFSpacing.md)
+                        .padding(.vertical, TFSpacing.sm)
+                        .background(Color.tfRed.opacity(0.18), in: Capsule())
+                        .overlay { Capsule().strokeBorder(Color.tfButtonEdge, lineWidth: TFBorder.width) }
+                }
+                .buttonStyle(.plain)
+                .disabled(isSending)
+            }
+        }
+        .padding(.vertical, TFSpacing.xs)
     }
 }
 

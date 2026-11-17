@@ -27,6 +27,8 @@ struct ChatV1ChatScreen: View {
     @Environment(SessionStore.self) private var session
     @State private var store: ChatV1LiveStore
     @State private var draft = ""
+    @State private var replyTarget: ChatOwnerReply.Target?
+    @State private var discussionStatus: RoleChatDiscussion?
     /// Режим работы — тот же выбор, что у прежнего экрана: ключ хранения
     /// общий (`ChatV1ComposerPolicy.modeStorageKey`).
     @State private var workMode: RoleChatWorkMode
@@ -54,6 +56,7 @@ struct ChatV1ChatScreen: View {
     /// Низ ленты в кадре — кружка «вниз» нет.
     @State private var isNearBottom = true
     @State private var scrollDownTick = 0
+    @State private var outgoingScrollID: String?
     /// «Стоп» уже ушёл: второй тап не шлёт второй запрос.
     @State private var isStopping = false
     @State private var showsComposerCommands = false
@@ -159,6 +162,9 @@ struct ChatV1ChatScreen: View {
         .task(id: chat.members.map(\.id)) {
             await composerSession.load(chat: chat)
         }
+        .task(id: String(workPlanRevision)) {
+            await loadDiscussionStatus()
+        }
         .onDisappear {
             if let observer { realtime.removeObserver(observer) }
             observer = nil
@@ -215,7 +221,17 @@ struct ChatV1ChatScreen: View {
                         ChatV1ProjectedMessageRow(
                             row: row,
                             checklist: checklistContext(messageID: row.messageID),
-                            currentUserID: session.currentUser?.id
+                            currentUserID: session.currentUser?.id,
+                            feed: feedProjection,
+                            isReadOnly: isReadOnlyDirectRoom,
+                            isSending: isSending,
+                            onReply: { replyTarget = $0; composerFocused = true },
+                            onQuickReply: { draft = $0; send() },
+                            onRetry: { pending in
+                                guard !isSending else { return }
+                                isSending = true
+                                Task { await deliver(pending) }
+                            }
                         )
                     }
                     if !unrecoveredMessageIDs.isEmpty {
@@ -287,12 +303,31 @@ struct ChatV1ChatScreen: View {
                 )
                 .hintAnchor(HintAnchorID.chatLiveActivity)
             }
+            discussionStatusBar
+            if !isReadOnlyDirectRoom, !typedMentionCandidates.isEmpty {
+                mentionSuggestions
+            }
             let slashCommands = ChatSlashCommand.suggestions(for: draft, from: composerSession.controls.commands)
             if !slashCommands.isEmpty {
                 ChatSlashSuggestions(commands: slashCommands) { command in
                     draft = command.inserting(into: draft)
                     composerFocused = true
                 }
+            }
+            if let reply = replyTarget, !isReadOnlyDirectRoom {
+                HStack(alignment: .top, spacing: TFSpacing.sm) {
+                    VStack(alignment: .leading, spacing: TFSpacing.xs) {
+                        Text("В ответ на").tfText(.meta).foregroundStyle(Color.tfSub)
+                        Text(reply.excerpt).tfText(.action).foregroundStyle(Color.tfText).lineLimit(2)
+                    }
+                    Spacer(minLength: 0)
+                    Button { replyTarget = nil } label: {
+                        Image(systemName: "xmark").frame(width: TFHitTarget.min, height: TFHitTarget.min)
+                    }
+                    .accessibilityLabel("Не отвечать")
+                }
+                .padding(.horizontal, TFSpacing.lg)
+                .accessibilityIdentifier("chat.replyDraft")
             }
             composer
         }
@@ -478,6 +513,67 @@ struct ChatV1ChatScreen: View {
         chat.members.count > 2 ? chat.mentionMembers(excluding: session.currentUser?.id) : []
     }
 
+    private var typedMentionCandidates: [RoleChatMember] {
+        guard let query = ChatV1ComposerPolicy.mentionQuery(in: draft)?.lowercased() else { return [] }
+        guard !query.isEmpty else { return mentionCandidates }
+        let matching = mentionCandidates.filter { $0.name.lowercased().contains(query) }
+        return matching.filter { $0.name.lowercased().hasPrefix(query) }
+            + matching.filter { !$0.name.lowercased().hasPrefix(query) }
+    }
+
+    private var mentionSuggestions: some View {
+        TFCard(padding: 0, surface: .card, radius: nil) {
+            VStack(spacing: 0) {
+                ForEach(typedMentionCandidates) { member in
+                    Button {
+                        draft = ChatV1ComposerPolicy.insertingMention(member.name, into: draft)
+                        composerFocused = true
+                    } label: {
+                        HStack(spacing: TFSpacing.md) {
+                            RoleMemberAvatar(member: member, size: .md)
+                            Text(member.name).tfText(.body).foregroundStyle(Color.tfText)
+                            Spacer()
+                        }
+                        .padding(.horizontal, TFSpacing.lg)
+                        .padding(.vertical, TFSpacing.sm)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+    }
+
+    private var discussionStatusBar: some View {
+        Group {
+            if let discussion = discussionStatus {
+                VStack(alignment: .leading, spacing: TFSpacing.xs) {
+                    Text(discussion.statusTitle).tfText(.action)
+                    if let detail = discussion.statusDetail {
+                        Text(detail).tfText(.meta).foregroundStyle(Color.tfDim)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, TFSpacing.lg)
+                .padding(.vertical, TFSpacing.xs)
+                .hintAnchor(HintAnchorID.chatDiscussionDelivery)
+                .accessibilityIdentifier("chat.discussionStatus")
+            }
+        }
+    }
+
+    private func loadDiscussionStatus() async {
+        guard let taskID = chat.taskID else { discussionStatus = nil; return }
+        do {
+            let all = try await api.taskDiscussions(taskID: taskID)
+            guard !Task.isCancelled else { return }
+            discussionStatus = all.first { $0.chatID == chat.id }
+        } catch {
+            guard !Task.isCancelled else { return }
+            discussionStatus = nil
+        }
+    }
+
     // MARK: - Вложения
 
     private func presentAttachmentSource(_ source: ChatAttachmentSource) {
@@ -536,6 +632,10 @@ struct ChatV1ChatScreen: View {
                     // Черновики идут в конце, поэтому первая строка без
                     // черновика — самая старая на экране.
                     oldestSequence = rows.first { !$0.isDraft }?.sequence
+                    if let id = outgoingScrollID, rows.contains(where: { $0.id == id }) {
+                        outgoingScrollID = nil
+                        scrollDownTick += 1
+                    }
                 }
             } catch {
                 // Упавшее наблюдение — не сеть и не история: пустую ленту уже
@@ -785,57 +885,82 @@ struct ChatV1ChatScreen: View {
 
     private func send() {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard ChatV1ComposerPolicy.canSend(
-            text: text,
-            attachmentCount: attachments.count,
-            isSending: isSending,
-            isUploading: attachments.isUploading), !isSending else { return }
+        guard !isReadOnlyDirectRoom, ChatV1ComposerPolicy.canSend(
+            text: text, attachmentCount: attachments.count,
+            isSending: isSending, isUploading: attachments.isUploading) else { return }
         guard composerSession.modelIsReadyToSend(in: chat) else {
             sendError = composerSession.modelChoice.errorText ?? "Дождитесь сохранения настроек сессии."
             return
         }
-        // `id` на момент нажатия: догруженное, пока идёт запрос, — новое
-        // вложение, а не часть этого сообщения.
-        let attachmentIDs = attachments.idsForSend()
-        isSending = true
-        sendError = nil
+        let pending = ChatV1Outgoing(
+            id: "local-\(UUID().uuidString)", chatID: chat.id, text: text,
+            attachmentIDs: attachments.idsForSend(), mode: workMode.rawValue,
+            executionMode: chat.composerExecutionMode.rawValue,
+            model: chat.isAssistantOnly ? nil : composerSession.modelChoice.selected,
+            replyToMessageID: replyTarget?.messageID,
+            userID: session.currentUser?.id, userName: session.currentUser?.name)
+        do {
+            // До очистки поля и до первого await: только наблюдение базы
+            // показывает собственную строку, включая ошибку и повтор.
+            try LocalStore.shared.upsertV1Draft(chatID: chat.id, messageID: pending.id, payload: try pending.payload())
+        } catch {
+            sendError = "Не удалось сохранить сообщение для отправки. Текст остался в поле."
+            return
+        }
+        draft = ""
+        replyTarget = nil
+        attachments.removeSent(pending.attachmentIDs)
         attachments.clearError()
-        Task { @MainActor in
-            defer { isSending = false }
-            do {
-                // Прежний вызов прежнего экрана: режим работы и вложения уходят
-                // тем же телом, что у `RoleChatRoomScreen.send()`.
+        sendError = nil
+        isSending = true
+        outgoingScrollID = pending.id
+        Task { await deliver(pending) }
+    }
+
+    private func deliver(_ initial: ChatV1Outgoing) async {
+        var pending = initial
+        defer { isSending = false }
+        pending.failed = false
+        do {
+            try LocalStore.shared.upsertV1Draft(chatID: chat.id, messageID: pending.id, payload: try pending.payload())
+            if pending.acceptedPayload == nil {
+                var raw: Data?
                 let message = try await api.sendRoleChatMessage(
-                    chatID: chat.id,
-                    text: text,
-                    attachmentIDs: attachmentIDs,
-                    mode: workMode,
-                    executionMode: chat.composerExecutionMode,
-                    // Прежний экран (`RoleChatRoomScreen.swift:2987`): выбранная
-                    // сервером модель уходит только у личного чата.
-                    model: chat.isAssistantOnly ? nil : composerSession.modelChoice.selected)
-                if ChatV1ComposerPolicy.acceptedSendIsQueued(message.queued) {
-                    draft = ""
-                    attachments.removeSent(attachmentIDs)
-                    await reloadComposerStatus()
-                    return
+                    chatID: chat.id, text: pending.text, attachmentIDs: pending.attachmentIDs,
+                    mode: RoleChatWorkMode(rawValue: pending.mode) ?? .work,
+                    executionMode: pending.executionMode.flatMap(ChatExecutionMode.init(rawValue:)),
+                    model: pending.model, replyToMessageID: pending.replyToMessageID,
+                    receiveSaved: { raw = $0 })
+                pending.acceptedPayload = raw
+                pending.queued = message.queued == true
+                if outgoingScrollID == pending.id {
+                    outgoingScrollID = pending.queued ? nil : message.id
+                    if feedProjection.rows.contains(where: { $0.messageID == message.id }) {
+                        outgoingScrollID = nil
+                        scrollDownTick += 1
+                    }
                 }
-            } catch {
-                sendError = "Сообщение не ушло. Попробуйте ещё раз."
-                // Черновик и вложения остаются: без них повторять нечего.
-                return
+                // Сокет мог уже заменить local-id. Не возвращаем его в
+                // базу после подтверждённой строки, даже на один кадр.
+                if try LocalStore.shared.v1Drafts(chatID: chat.id).contains(where: { $0.messageID == pending.id }) {
+                    try LocalStore.shared.upsertV1Draft(chatID: chat.id, messageID: pending.id, payload: try pending.payload())
+                }
             }
-            draft = ""
-            scrollDownTick += 1
-            // Уходит ровно отправленное: догруженное за время запроса остаётся
-            // в ожидании и не стирается вместе с ним (ревью `da2685a1`).
-            attachments.removeSent(attachmentIDs)
-            // Сохранённая строка — та же, что придёт в потоке: историю
-            // перечитываем, чтобы пузырь не разошёлся с записью сервера.
-            // Сбой этого чтения — не «сообщение не ушло»: отправка уже
-            // прошла, поэтому у перечитывания своя ошибка.
-            if !(await reloadHistory()) {
-                refreshError = "Сообщение ушло, но лента не обновилась. Попробуйте ещё раз."
+            guard let payload = pending.acceptedPayload else { throw LocalStoreError.unexpectedPayload }
+            try LocalStore.shared.completeV1Outgoing(
+                chatID: chat.id, localID: pending.id, payload: payload, queued: pending.queued)
+            if pending.queued { await reloadComposerStatus() }
+            await loadDiscussionStatus()
+        } catch {
+            // Строка уже пришла сокетом: сетевой timeout не превращает
+            // подтверждённую доставку обратно в ошибку с повторным POST.
+            if let drafts = try? LocalStore.shared.v1Drafts(chatID: chat.id),
+               !drafts.contains(where: { $0.messageID == pending.id }) { return }
+            pending.failed = true
+            do {
+                try LocalStore.shared.upsertV1Draft(chatID: chat.id, messageID: pending.id, payload: try pending.payload())
+            } catch {
+                sendError = "Не удалось обновить состояние отправки. Сообщение сохранено в ленте."
             }
         }
     }

@@ -252,12 +252,18 @@ public extension APIClient {
     /// `recipientSubtaskID` — шаг плана, которому адресовано сообщение: сервер
     /// доставляет его роли этого шага, а не всем участникам чата.
     func sendRoleChatMessage(chatID: String, text: String, attachmentIDs: [String] = [], mode: RoleChatWorkMode = .work, executionMode: ChatExecutionMode? = nil,
-                             model: String? = nil, recipientSubtaskID: String? = nil, replyToMessageID: String? = nil) async throws -> RoleChatMessage {
+                             model: String? = nil, recipientSubtaskID: String? = nil, replyToMessageID: String? = nil, receiveSaved: ((Data) -> Void)? = nil) async throws -> RoleChatMessage {
         struct Body: Encodable { let text: String; let attachment_ids: [String]; let work_mode: RoleChatWorkMode; let execution_mode: ChatExecutionMode?; let model: String?; let recipient_subtask_id: String?; let reply_to_message_id: String? }
-        let response: RoleChatMessageEnvelope = try await request(
-            .post, "/chats/\(chatID)/messages",
-            body: Body(text: text, attachment_ids: attachmentIDs, work_mode: mode, execution_mode: executionMode, model: model, recipient_subtask_id: recipientSubtaskID, reply_to_message_id: replyToMessageID)
-        )
+        let body = Body(text: text, attachment_ids: attachmentIDs, work_mode: mode, execution_mode: executionMode, model: model, recipient_subtask_id: recipientSubtaskID, reply_to_message_id: replyToMessageID)
+        // v1 сохраняет исходный ответ целиком, включая blocks_v1. Остальные
+        // вызывающие остаются на прежнем request и прежнем декодере ошибок.
+        if let receiveSaved {
+            let (data, _) = try await requestRaw(.post, "/chats/\(chatID)/messages", body: body)
+            let response = try decode(RoleChatMessageEnvelope.self, from: data)
+            receiveSaved(data)
+            return response.message
+        }
+        let response: RoleChatMessageEnvelope = try await request(.post, "/chats/\(chatID)/messages", body: body)
         return response.message
     }
 
