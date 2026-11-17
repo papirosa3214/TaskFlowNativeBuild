@@ -30,12 +30,15 @@ public struct ChatMessageV1RenderRow: Equatable, Sendable {
     /// `widget` — `props` ровно как JSON-текст, который читает существующий
     /// `ChatWidgetView(json:)` (имя компонента уже проверено белым списком и
     /// отдельно не хранится); `html` — готовый HTML в ту же песочницу, что и
-    /// на прежнем пути. Второго вида текста, виджета и HTML нет, поэтому нет
-    /// и запасного пути отрисовки.
+    /// на прежнем пути; `step`/`thinking` — каноническая нагрузка блока,
+    /// которую рисуют прежние виды комнаты роли. Второго вида текста, виджета,
+    /// HTML, шага и размышления нет, поэтому нет и запасного пути отрисовки.
     public enum Payload: Equatable, Sendable {
         case text(content: String, isStreaming: Bool)
         case widget(propsJSON: String)
         case html(html: String)
+        case step(title: String, state: String, detail: String?)
+        case thinking(content: String, collapsed: Bool)
     }
 
     public let id: Identity
@@ -51,11 +54,11 @@ public struct ChatMessageV1RenderRow: Equatable, Sendable {
 
 /// Чистый мост канонических сообщений v1 к экрану.
 ///
-/// Строки есть только у тех блоков, которые экран умеет показать (`text`, `html`,
-/// а из виджетов — компоненты белого списка); порядок блоков сохраняется, текст
-/// блоков не склеивается. Текст приходит одним Markdown-полем `content`:
-/// готовой раскладки сервера в блоке нет, поэтому второго пути отрисовки
-/// здесь не появляется. Незнакомый тип
+/// Строки есть только у тех блоков, которые экран умеет показать (`text`,
+/// `html`, `step`, `thinking`, а из виджетов — компоненты белого списка);
+/// порядок блоков сохраняется, текст блоков не склеивается. Текст приходит
+/// одним Markdown-полем `content`: готовой раскладки сервера в блоке нет,
+/// поэтому второго пути отрисовки здесь не появляется. Незнакомый тип
 /// строки не даёт и не занимает места в ленте: владельцу внутренности сервера
 /// не показываются, в отладочной сборке остаётся одна запись в журнал.
 /// Никакого реестра по тексту, кэша, SwiftUI, сети или записи на диск здесь нет.
@@ -112,7 +115,11 @@ public enum ChatMessageV1RenderBridge {
                 return nil
             }
             return .widget(propsJSON: propsJSON)
-        case .table, .interactive, .attachment, .step, .thinking, .unknown:
+        case let .step(step):
+            return .step(title: step.title, state: step.state, detail: step.detail)
+        case let .thinking(thinking):
+            return .thinking(content: thinking.content, collapsed: thinking.collapsed)
+        case .table, .interactive, .attachment, .unknown:
             logSkippedBlock(block)
             return nil
         }

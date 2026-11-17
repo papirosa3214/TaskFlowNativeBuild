@@ -227,6 +227,36 @@ final class ChatMessageV1RenderBridgeTests: XCTestCase {
         XCTAssertTrue(ChatMessageV1RenderBridge.rows(for: message).isEmpty)
     }
 
+    // MARK: - Шаг и размышление
+
+    func testStepAndThinkingRowsKeepOrderBeforeText() throws {
+        let message = try Self.message(blocks: [
+            #"""
+            {"block_id": "b-step", "type": "step", "revision": 2, "status": "complete",
+             "title": "read", "state": "done", "detail": "Sources/Foo.swift"}
+            """#,
+            #"""
+            {"block_id": "b-think", "type": "thinking", "revision": 1, "status": "complete",
+             "content": "Сверяю файлы", "collapsed": true}
+            """#,
+            Self.textBlock(json: #"""
+            {"block_id": "b-text", "type": "text", "revision": 1, "status": "complete",
+             "format": "markdown", "content": "готово"}
+            """#),
+        ])
+
+        let rows = ChatMessageV1RenderBridge.rows(for: message)
+        // Типизированные step/thinking не пропадают и не переставляются:
+        // порядок блоков сообщения сохраняется, текст остаётся третьим.
+        XCTAssertEqual(rows.map(\.id.blockID), ["b-step", "b-think", "b-text"])
+        XCTAssertEqual(rows.map(\.blockType), ["step", "thinking", "text"])
+        XCTAssertEqual(rows.map(\.status), [.complete, .complete, .complete])
+        XCTAssertEqual(rows[0].revision, 2)
+        XCTAssertEqual(rows[0].payload, .step(title: "read", state: "done", detail: "Sources/Foo.swift"))
+        XCTAssertEqual(rows[1].payload, .thinking(content: "Сверяю файлы", collapsed: true))
+        XCTAssertEqual(rows[2].payload, .text(content: "готово", isStreaming: false))
+    }
+
     // MARK: - Границы и порядок блоков
 
     func testRowsKeepBlockBoundaryAndOrder() throws {
