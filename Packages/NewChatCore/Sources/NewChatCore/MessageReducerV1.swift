@@ -5,8 +5,8 @@ import Foundation
 /// Порядок и допуск решает существующий `MessageEventGateV1`; здесь только
 /// применение, удержание событий до закрытия дыры, ограниченное окно
 /// `event_id` и решение о восстановлении. Ни сети, ни таймеров, ни диска,
-/// ни локального разбора Markdown: `content` и `render_blocks` сервера
-/// сохраняются дословно.
+/// ни локального разбора Markdown: `content` сервера сохраняется дословно,
+/// готовой раскладки текста в событиях нет.
 public enum MessageReducerV1 {
     /// Применяет одно событие к состоянию и возвращает запрошенные эффекты.
     /// Эффекты не выполняются внутри: их исполняет адаптер.
@@ -131,7 +131,6 @@ public enum MessageReducerV1 {
                     status: block.status,
                     format: block.format,
                     content: (block.content ?? "") + delta.appendText,
-                    renderBlocks: delta.renderBlocks ?? block.renderBlocks,
                     data: block.data
                 )
             }

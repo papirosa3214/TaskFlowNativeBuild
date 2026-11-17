@@ -62,7 +62,6 @@ final class MessageEventV1DecodingTests: XCTestCase {
         XCTAssertEqual(deltaPayload.blockID, "msg-1:text:0")
         XCTAssertEqual(deltaPayload.revision, 3)
         XCTAssertEqual(deltaPayload.appendText, " раз")
-        XCTAssertEqual(deltaPayload.renderBlocks?.count, 1)
 
         let blockComplete = try decode(Self.event(
             type: "\"block.complete\"",
@@ -129,32 +128,29 @@ final class MessageEventV1DecodingTests: XCTestCase {
 
     // MARK: - block.delta
 
-    func testBlockDeltaRenderOmittedVersusNull() throws {
+    func testBlockDeltaIgnoresRemovedRenderKey() throws {
+        // Снятый `render_blocks` больше не часть block.delta: любое значение
+        // лишнего ключа принимается и отбрасывается, дельта остаётся
+        // приращением текста.
         let omitted = try decode(Self.event(payload: """
         {"block_id": "b-1", "revision": 1, "append_text": "x"}
         """))
         guard case let .blockDelta(withoutRender) = omitted.payload else {
             return XCTFail("ожидался block.delta")
         }
-        XCTAssertNil(withoutRender.renderBlocks)
+        XCTAssertEqual(withoutRender.appendText, "x")
 
-        let empty = try decode(Self.event(payload: """
-        {"block_id": "b-1", "revision": 1, "append_text": "x", "render_blocks": []}
-        """))
-        guard case let .blockDelta(emptyRender) = empty.payload else {
-            return XCTFail("ожидался block.delta")
+        for render in ["[]", "null", "{}", "\"doc\"", "[1]", "[\"doc\"]", "[null]", "[true]",
+                       "[{\"bad\": 1e400}]", "[{\"nested\": [{\"bad\": -1e400}]}]"] {
+            let event = try decode(Self.event(payload: """
+            {"block_id": "b-1", "revision": 1, "append_text": "x", "render_blocks": \(render)}
+            """))
+            guard case let .blockDelta(delta) = event.payload else {
+                return XCTFail("ожидался block.delta: \(render)")
+            }
+            XCTAssertEqual(delta.appendText, "x")
+            XCTAssertEqual(delta.revision, 1)
         }
-        XCTAssertEqual(emptyRender.renderBlocks, [])
-
-        try decodeNil(Self.event(payload: #"{"block_id": "b-1", "revision": 1, "append_text": "x", "render_blocks": null}"#))
-        try decodeNil(Self.event(payload: #"{"block_id": "b-1", "revision": 1, "append_text": "x", "render_blocks": {}}"#))
-        try decodeNil(Self.event(payload: #"{"block_id": "b-1", "revision": 1, "append_text": "x", "render_blocks": "doc"}"#))
-        try decodeNil(Self.event(payload: #"{"block_id": "b-1", "revision": 1, "append_text": "x", "render_blocks": [1]}"#))
-        try decodeNil(Self.event(payload: #"{"block_id": "b-1", "revision": 1, "append_text": "x", "render_blocks": ["doc"]}"#))
-        try decodeNil(Self.event(payload: #"{"block_id": "b-1", "revision": 1, "append_text": "x", "render_blocks": [null]}"#))
-        try decodeNil(Self.event(payload: #"{"block_id": "b-1", "revision": 1, "append_text": "x", "render_blocks": [true]}"#))
-        try decodeNil(Self.event(payload: #"{"block_id": "b-1", "revision": 1, "append_text": "x", "render_blocks": [{"bad": 1e400}]}"#))
-        try decodeNil(Self.event(payload: #"{"block_id": "b-1", "revision": 1, "append_text": "x", "render_blocks": [{"nested": [{"bad": -1e400}]}]}"#))
     }
 
     func testBlockDeltaUnicodeAndEmptyAppend() throws {
@@ -173,7 +169,9 @@ final class MessageEventV1DecodingTests: XCTestCase {
         XCTAssertEqual(emptyText.appendText, "")
     }
 
-    func testBlockDeltaPreservesDuplicateAndUnknownRenderBlocks() throws {
+    func testBlockDeltaAcceptsDuplicateAndUnknownRenderKeys() throws {
+        // Даже дубли и незнакомые элементы снятого ключа больше не влияют
+        // на дельту: клиент хранит только приращение текста.
         let wire = """
         {"block_id": "b-1", "revision": 2, "append_text": "x", "render_blocks": [
           {"type": "doc", "chars": 1},
@@ -185,11 +183,7 @@ final class MessageEventV1DecodingTests: XCTestCase {
         guard case let .blockDelta(delta) = event.payload else {
             return XCTFail("ожидался block.delta")
         }
-        let expected = try JSONValue.parse(#"""
-        [{"type": "doc", "chars": 1}, {"type": "doc", "chars": 1},
-         {"type": "future_v9", "payload": {"list": [1, {"y": null}, true]}}]
-        """#)
-        XCTAssertEqual(delta.renderBlocks, expected.arrayValue)
+        XCTAssertEqual(delta, MessageBlockDeltaV1(blockID: "b-1", revision: 2, appendText: "x"))
 
         // Неизвестные поля самого block.delta не ломают разбор.
         let extra = try decode(Self.event(payload: """
@@ -199,6 +193,19 @@ final class MessageEventV1DecodingTests: XCTestCase {
             return XCTFail("ожидался block.delta")
         }
         XCTAssertEqual(withExtra.appendText, "x")
+    }
+
+    // MARK: - Единственная форма дельты
+
+    func testBlockDeltaCarriesOnlyTextIncrement() throws {
+        let payload = #"{"block_id": "b-1", "revision": 4, "append_text": "хвост", "render_blocks": [{"type": "doc"}]}"#
+        let event = try decode(Self.event(payload: payload))
+        guard case let .blockDelta(delta) = event.payload else {
+            return XCTFail("ожидался block.delta")
+        }
+        // Равенство значению из ровно своих полей: готовой раскладки в
+        // модели дельты нет, лишний ключ отброшен.
+        XCTAssertEqual(delta, MessageBlockDeltaV1(blockID: "b-1", revision: 4, appendText: "хвост"))
     }
 
     // MARK: - Сверка полного payload.message с конвертом
@@ -544,11 +551,12 @@ final class MessageEventV1DecodingTests: XCTestCase {
     private static func textBlock(
         status: String,
         content: String = "\"Привет\"",
-        renderBlocks: String = "[]"
+        renderBlocks: String? = nil
     ) -> String {
-        """
+        let render = renderBlocks.map { ", \"render_blocks\": \($0)" } ?? ""
+        return """
         {"block_id": "msg-1:text:0", "type": "text", "revision": 1, "status": "\(status)",
-         "format": "markdown", "content": \(content), "render_blocks": \(renderBlocks)}
+         "format": "markdown", "content": \(content)\(render)}
         """
     }
     func testEventSupportsExistingJSONValueDecodableContract() throws {
@@ -912,8 +920,10 @@ final class MessageEventV1DecodingTests: XCTestCase {
               case .blockComplete(let unknown) = decoded[9].payload else {
             return XCTFail("typed server payloads must retain their kinds")
         }
-        XCTAssertNotNil(withRender.renderBlocks)
-        XCTAssertNil(withoutRender.renderBlocks)
+        // Дельты с серверной разметкой и без неё читаются одинаково:
+        // хранится только приращение текста.
+        XCTAssertEqual(withRender.blockID, withoutRender.blockID)
+        XCTAssertEqual(withoutRender.appendText, "!")
         XCTAssertEqual(final.blocks[0].content, "## Заголовок\n\nПроверка 👋!")
         XCTAssertEqual(cancelled.status, .cancelled)
         XCTAssertFalse(retryable)

@@ -67,14 +67,13 @@ final class ChatMessageV1DecodingTests: XCTestCase {
         XCTAssertEqual(text.status, .streaming)
         XCTAssertEqual(text.format, "markdown")
         XCTAssertEqual(text.content, "Готово.\nВторая строка.")
-        XCTAssertEqual(text.renderBlocks?.count, 1)
-        XCTAssertEqual(text.renderBlocks?[0]["type"]?.stringValue, "doc")
+        // `render_blocks` из того же блока не сохраняется: готовой раскладки
+        // у клиента нет, остаётся один Markdown.
 
         let unknown = message.blocks[1]
         XCTAssertEqual(unknown.type, "chart_v7")
         XCTAssertNil(unknown.format)
         XCTAssertNil(unknown.content)
-        XCTAssertNil(unknown.renderBlocks)
         XCTAssertEqual(unknown.data?["label"]?.stringValue, "продажи")
         XCTAssertEqual(unknown.data?["series"]?.arrayValue?.count, 3)
     }
@@ -103,7 +102,7 @@ final class ChatMessageV1DecodingTests: XCTestCase {
         XCTAssertEqual(message.conversationID, "  spaced conv  ")
         XCTAssertEqual(message.messageID, "msg with spaces")
         XCTAssertEqual(message.blocks[0].content, "")
-        XCTAssertEqual(message.blocks[0].renderBlocks, [])
+        XCTAssertEqual(message.blocks[0].format, "markdown")
     }
 
     func testAcceptsEveryRoleAndOriginPairing() throws {
@@ -200,12 +199,13 @@ final class ChatMessageV1DecodingTests: XCTestCase {
         try decodeNil(Self.textBlockMessage(content: "null"))
         try decodeNil(Self.textBlockMessage(content: "42"))
         try decodeNil(Self.textBlockMessage(content: nil))
-        // render_blocks обязателен массивом объектов.
-        try decodeNil(Self.textBlockMessage(renderBlocks: "{}"))
-        try decodeNil(Self.textBlockMessage(renderBlocks: "[1]"))
-        try decodeNil(Self.textBlockMessage(renderBlocks: "[\"doc\"]"))
-        try decodeNil(Self.textBlockMessage(renderBlocks: "[null]"))
-        try decodeNil(Self.textBlockMessage(renderBlocks: nil))
+        // Снятый `render_blocks` не проверяется и не валит разбор: ключа
+        // больше нет в контракте, любое его значение лишнее.
+        _ = try decode(Self.textBlockMessage(renderBlocks: "{}"))
+        _ = try decode(Self.textBlockMessage(renderBlocks: "[1]"))
+        _ = try decode(Self.textBlockMessage(renderBlocks: "[\"doc\"]"))
+        _ = try decode(Self.textBlockMessage(renderBlocks: "[null]"))
+        _ = try decode(Self.textBlockMessage(renderBlocks: nil))
         // Неизвестный тип требует data-объект.
         try decodeNil(Self.unknownBlockMessage(data: nil))
         try decodeNil(Self.unknownBlockMessage(data: "null"))
@@ -219,7 +219,7 @@ final class ChatMessageV1DecodingTests: XCTestCase {
 
     // MARK: - Сохранение payload
 
-    func testPreservesUnknownDataAndRenderBlocksVerbatim() throws {
+    func testPreservesUnknownDataAndIgnoresRemovedRenderBlocks() throws {
         let message = try decode(#"""
         {
           "schema_version": 1, "conversation_id": "c", "message_id": "m", "revision": 1,
@@ -238,10 +238,10 @@ final class ChatMessageV1DecodingTests: XCTestCase {
         }
         """#)
 
-        let expectedRender = try JSONValue.parse(#"""
-        [{"type": "doc", "doc": {"type": "doc", "content": [{"type": "paragraph"}]}, "chars": 4, "extra": null}]
-        """#)
-        XCTAssertEqual(message.blocks[0].renderBlocks, expectedRender.arrayValue)
+        // Снятая разметка принимается, но в модель не попадает: текст
+        // остаётся единственным Markdown-полем блока.
+        XCTAssertEqual(message.blocks[0].content, "text")
+        XCTAssertEqual(message.blocks[0].format, "markdown")
 
         let expectedData = try JSONValue.parse(#"""
         {"html": "<b>x</b>", "nested": {"list": [{"n": 1.5}, true, null, "s"]}, "n": -7}
@@ -252,13 +252,23 @@ final class ChatMessageV1DecodingTests: XCTestCase {
     }
 
     func testSameTextWithDifferentIdentitiesStaysDistinct() throws {
-        let first = try decode(Self.message(messageID: "\"m-1\"", blockID: "\"b-1\"", content: "\"одинаковый текст\"", renderBlocks: "[{\"type\":\"doc\",\"chars\":16}]"))
-        let second = try decode(Self.message(messageID: "\"m-2\"", blockID: "\"b-2\"", content: "\"одинаковый текст\"", renderBlocks: "[{\"type\":\"doc\",\"chars\":16}]"))
+        let first = try decode(Self.message(messageID: "\"m-1\"", blockID: "\"b-1\"", content: "\"одинаковый текст\""))
+        let second = try decode(Self.message(messageID: "\"m-2\"", blockID: "\"b-2\"", content: "\"одинаковый текст\""))
 
         XCTAssertNotEqual(first, second)
         XCTAssertEqual(first.blocks[0].content, second.blocks[0].content)
         XCTAssertNotEqual(first.blocks[0].blockID, second.blocks[0].blockID)
-        XCTAssertEqual(first.blocks[0].renderBlocks, second.blocks[0].renderBlocks)
+        XCTAssertEqual(first.blocks[0].format, second.blocks[0].format)
+    }
+
+    /// Текстовый блок несёт ровно Markdown и статус: лишнего поля с готовой
+    /// раскладкой в модели нет, поэтому блок равен значению из своих полей.
+    func testTextBlockCarriesOnlyMarkdownAndStatus() throws {
+        let message = try decode(Self.textBlockMessage())
+        XCTAssertEqual(message.blocks[0], MessageBlockV1(
+            blockID: "b-1", type: "text", revision: 1, status: .complete,
+            format: "markdown", content: "hi"
+        ))
     }
 
     // MARK: - Числовые границы JS
@@ -294,7 +304,6 @@ final class ChatMessageV1DecodingTests: XCTestCase {
         let decoded = try XCTUnwrap(ChatMessageV1(json: .object(message)))
         XCTAssertNil(decoded.blocks[0].format)
         XCTAssertNil(decoded.blocks[0].content)
-        XCTAssertNil(decoded.blocks[0].renderBlocks)
         XCTAssertEqual(decoded.blocks[0].data, .object([:]))
     }
 
@@ -302,8 +311,12 @@ final class ChatMessageV1DecodingTests: XCTestCase {
         try decodeNil(Self.unknownBlockMessage(data: "{\"nested\":{\"bad\":1e400}}"))
     }
 
-    func testRejectsNonFiniteNumbersInsideRenderPayloadLikeServer() throws {
-        try decodeNil(Self.textBlockMessage(renderBlocks: "[{\"nested\":{\"bad\":1e400}}]"))
+    func testRemovedRenderPayloadIsNotParsedAtAll() throws {
+        // Снятый payload не разбирается и не проверяется: даже бесконечное
+        // число внутри него не влияет на разбор текста.
+        let message = try decode(Self.textBlockMessage(renderBlocks: "[{\"nested\":{\"bad\":1e400}}]"))
+        XCTAssertEqual(message.blocks[0].content, "hi")
+        XCTAssertEqual(message.blocks[0].format, "markdown")
     }
 
     // MARK: - Фикстуры
@@ -321,7 +334,7 @@ final class ChatMessageV1DecodingTests: XCTestCase {
         originInputID: String = "null",
         blocks: String = """
         [{"block_id": "b-1", "type": "text", "revision": 1, "status": "complete",
-          "format": "markdown", "content": "hi", "render_blocks": []}]
+          "format": "markdown", "content": "hi"}]
         """
     ) -> String {
         """
@@ -342,8 +355,7 @@ final class ChatMessageV1DecodingTests: XCTestCase {
     private static func message(
         messageID: String,
         blockID: String,
-        content: String,
-        renderBlocks: String
+        content: String
     ) -> String {
         """
         {
@@ -352,7 +364,7 @@ final class ChatMessageV1DecodingTests: XCTestCase {
           "origin": {"kind": "assistant", "run_id": null, "input_message_id": null},
           "blocks": [
             {"block_id": \(blockID), "type": "text", "revision": 1, "status": "complete",
-             "format": "markdown", "content": \(content), "render_blocks": \(renderBlocks)}
+             "format": "markdown", "content": \(content)}
           ]
         }
         """
@@ -362,7 +374,9 @@ final class ChatMessageV1DecodingTests: XCTestCase {
         blockRevision: String = "1",
         format: String? = "\"markdown\"",
         content: String? = "\"hi\"",
-        renderBlocks: String? = "[]"
+        // Значение снятого ключа передаётся только затем, чтобы доказать:
+        // клиент его не читает. `nil` — ключ вовсе отсутствует.
+        renderBlocks: String? = nil
     ) -> String {
         var fields = [
             "\"block_id\": \"b-1\"",

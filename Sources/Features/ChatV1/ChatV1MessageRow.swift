@@ -4,9 +4,9 @@ import SwiftUI
 /// Одна реплика чата на ядре v1: блоки сообщения как есть, по порядку.
 ///
 /// Своей разметки вид не добавляет — ни фона, ни рамки, ни оттенка, ни
-/// масштаба: текст рисует существующий `RoleReplyMarkdown` (серверная
-/// разметка), незнакомый блок — нейтральная строка. Текст не разбирается:
-/// `content` и `render_blocks` приходят готовыми.
+/// масштаба: текст рисует существующий `RoleReplyMarkdown`, незнакомый блок —
+/// нейтральная строка. Текст приходит одним Markdown-полем `content`, готовой
+/// раскладки в сообщении нет, поэтому путь отрисовки текста один.
 struct ChatV1MessageRow: View, Equatable {
     static func == (lhs: Self, rhs: Self) -> Bool { lhs.message == rhs.message }
 
@@ -28,13 +28,13 @@ private struct ChatV1BlockView: View {
 
     var body: some View {
         switch row.payload {
-        case let .text(content, serverBlocks, isStreaming):
-            if content.isEmpty, serverBlocks.isEmpty, isStreaming {
+        case let .text(content, isStreaming):
+            if content.isEmpty, isStreaming {
                 // Живой ответ начался, текст ещё не пришёл: пустая строка
                 // ничего не рисует, приход дельты сам обновит список.
                 EmptyView()
             } else {
-                ChatV1TextBlockView(content: content, serverBlocks: serverBlocks, isStreaming: isStreaming)
+                ChatV1TextBlockView(content: content, isStreaming: isStreaming)
             }
         case let .unsupported(type, _):
             ChatV1UnknownBlockView(type: type)
@@ -42,14 +42,13 @@ private struct ChatV1BlockView: View {
     }
 }
 
-/// Текстовый блок: готовый Markdown сервера и его готовая разметка.
+/// Текстовый блок: Markdown сервера, разложенный единственным рендерером.
 private struct ChatV1TextBlockView: View {
     let content: String
-    let serverBlocks: [ChatServerBlock]
     let isStreaming: Bool
 
     var body: some View {
-        RoleReplyMarkdown(text: content, isStreaming: isStreaming, serverBlocks: serverBlocks)
+        RoleReplyMarkdown(text: content, isStreaming: isStreaming)
     }
 }
 

@@ -3,9 +3,11 @@ import NewChatCore
 
 /// Загрузка сохранённой истории чата в канонический вид v1.
 ///
-/// Сервер отдаёт историю в прежней форме (`id`, `text`, `blocks`, …). Это
-/// ЧТЕНИЕ уже сохранённых строк: адаптер один раз переводит их в
-/// `ChatMessageV1`, чтобы экран имел один формат сообщения — v1. Обратно на
+/// Сервер отдаёт историю в прежней форме (`id`, `text`, …). Это ЧТЕНИЕ уже
+/// сохранённых строк: адаптер один раз переводит их в `ChatMessageV1`, чтобы
+/// экран имел один формат сообщения — v1. Текст берётся только из `text`
+/// строки как Markdown; прежние серверные `blocks` — данные других
+/// потребителей, а не повод строить на телефоне вторую раскладку. Обратно на
 /// сервер ничего не уходит, второго формата на запись нет.
 enum ChatV1HistoryLoading {
     /// Сколько сохранённых сообщений просим за один раз.
@@ -46,7 +48,6 @@ enum ChatV1HistoryLoading {
         let text: String?
         let kind: String?
         let sequence: Int?
-        let blocks: [JSONValue]?
 
         enum CodingKeys: String, CodingKey {
             case id
@@ -55,7 +56,6 @@ enum ChatV1HistoryLoading {
             case text
             case kind
             case sequence
-            case blocks
         }
     }
 
@@ -74,7 +74,7 @@ enum ChatV1HistoryLoading {
             role: role,
             status: .complete,
             origin: origin(for: role),
-            blocks: blocks(of: row, role: role)
+            blocks: blocks(of: row)
         )
     }
 
@@ -95,12 +95,12 @@ enum ChatV1HistoryLoading {
         }
     }
 
-    /// Блоки сохранённой строки: готовый текст сервера одним текстовым блоком
-    /// и его готовая разметка как есть, без разбора на клиенте.
-    private static func blocks(of row: StoredRow, role: MessageRoleV1) -> [MessageBlockV1] {
+    /// Блоки сохранённой строки: её текст одним Markdown-блоком. Готовой
+    /// раскладки здесь не появляется — `blocks` прежней строки остаются
+    /// серверными данными других потребителей.
+    private static func blocks(of row: StoredRow) -> [MessageBlockV1] {
         let content = row.text ?? ""
-        let renderBlocks = (row.blocks ?? []).map(coreJSONValue)
-        guard !content.isEmpty || !renderBlocks.isEmpty else { return [] }
+        guard !content.isEmpty else { return [] }
         return [
             MessageBlockV1(
                 blockID: "\(row.id):text:0",
@@ -108,23 +108,8 @@ enum ChatV1HistoryLoading {
                 revision: 1,
                 status: .complete,
                 format: "markdown",
-                content: content,
-                renderBlocks: renderBlocks.isEmpty ? nil : renderBlocks,
-                data: nil
+                content: content
             )
         ]
-    }
-
-    /// Дерево модели приложения → дерево `NewChatCore.JSONValue`: ядро
-    /// принимает только своё, ветви у них одинаковые.
-    private static func coreJSONValue(_ value: JSONValue) -> NewChatCore.JSONValue {
-        switch value {
-        case .string(let text): return .string(text)
-        case .number(let number): return .number(number)
-        case .bool(let flag): return .bool(flag)
-        case .object(let object): return .object(object.mapValues(coreJSONValue))
-        case .array(let array): return .array(array.map(coreJSONValue))
-        case .null: return .null
-        }
     }
 }

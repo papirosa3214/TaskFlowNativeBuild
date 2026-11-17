@@ -8,10 +8,11 @@ public enum MessageBlockStatusV1: String, Equatable, Sendable {
     case complete
 }
 
-/// Блок сообщения v1. `text` — канонический Markdown сервера плюс готовая
-/// серверная разметка `render_blocks`; клиент её не разбирает и не подменяет
-/// своим парсером. Любой другой тип сохраняется целиком в `data` без
-/// исполнения.
+/// Блок сообщения v1. `text` — единственная форма текста на проводе:
+/// канонический Markdown сервера, который телефон раскладывает своим
+/// единственным рендерером. Готовой раскладки в блоке нет. Любой другой тип
+/// сохраняется целиком в `data` без исполнения; лишние ключи, в том числе
+/// снятый `render_blocks`, принимаются и отбрасываются.
 public struct MessageBlockV1: Equatable, Sendable, JSONValueDecodable {
     public let blockID: String
     public let type: String
@@ -19,7 +20,6 @@ public struct MessageBlockV1: Equatable, Sendable, JSONValueDecodable {
     public let status: MessageBlockStatusV1
     public let format: String?
     public let content: String?
-    public let renderBlocks: [JSONValue]?
     public let data: JSONValue?
 
     public init(
@@ -29,7 +29,6 @@ public struct MessageBlockV1: Equatable, Sendable, JSONValueDecodable {
         status: MessageBlockStatusV1,
         format: String? = nil,
         content: String? = nil,
-        renderBlocks: [JSONValue]? = nil,
         data: JSONValue? = nil
     ) {
         self.blockID = blockID
@@ -38,7 +37,6 @@ public struct MessageBlockV1: Equatable, Sendable, JSONValueDecodable {
         self.status = status
         self.format = format
         self.content = content
-        self.renderBlocks = renderBlocks
         self.data = data
     }
 
@@ -52,11 +50,10 @@ public struct MessageBlockV1: Equatable, Sendable, JSONValueDecodable {
         else { return nil }
 
         if type == "text" {
+            // Текст: только Markdown-содержимое. Снятый `render_blocks`
+            // не читается и не влияет на допуск блока.
             guard object["format"]?.stringValue == "markdown",
-                  let content = object["content"]?.stringValue,
-                  let renderBlocks = object["render_blocks"]?.arrayValue,
-                  renderBlocks.allSatisfy({ $0.objectValue != nil }),
-                  MessageV1JSONPayload.isValid(.array(renderBlocks))
+                  let content = object["content"]?.stringValue
             else { return nil }
 
             self.init(
@@ -65,8 +62,7 @@ public struct MessageBlockV1: Equatable, Sendable, JSONValueDecodable {
                 revision: revision,
                 status: status,
                 format: "markdown",
-                content: content,
-                renderBlocks: renderBlocks
+                content: content
             )
             return
         }

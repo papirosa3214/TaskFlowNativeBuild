@@ -7,16 +7,11 @@ import XCTest
 final class MessageReducerV1Tests: XCTestCase {
     // MARK: - Сборка событий
 
-    private func renderBlocks(_ markers: [String]) -> [JSONValue] {
-        markers.map { .object(["kind": .string($0)]) }
-    }
-
     private func textBlock(
         id: String = "msg-1:text:0",
         revision: Int = 1,
         content: String = "",
-        status: MessageBlockStatusV1 = .streaming,
-        renderBlocks: [JSONValue] = []
+        status: MessageBlockStatusV1 = .streaming
     ) -> MessageBlockV1 {
         MessageBlockV1(
             blockID: id,
@@ -24,8 +19,7 @@ final class MessageReducerV1Tests: XCTestCase {
             revision: revision,
             status: status,
             format: "markdown",
-            content: content,
-            renderBlocks: renderBlocks
+            content: content
         )
     }
 
@@ -108,7 +102,6 @@ final class MessageReducerV1Tests: XCTestCase {
         blockID: String = "msg-1:text:0",
         blockRevision: Int,
         appendText: String,
-        renderBlocks: [JSONValue]? = nil,
         eventID: String? = nil
     ) -> MessageEventV1 {
         event(
@@ -118,8 +111,7 @@ final class MessageReducerV1Tests: XCTestCase {
             payload: .blockDelta(MessageBlockDeltaV1(
                 blockID: blockID,
                 revision: blockRevision,
-                appendText: appendText,
-                renderBlocks: renderBlocks
+                appendText: appendText
             )),
             eventID: eventID
         )
@@ -260,30 +252,23 @@ final class MessageReducerV1Tests: XCTestCase {
 
     // MARK: - Markdown сохраняется дословно
 
-    func testMarkdownIsKeptVerbatimAndRenderBlocksPreserved() {
+    func testMarkdownIsKeptVerbatim() {
         let original = "**bold** и `code`, строка\n| a | b |\n| - | - |"
-        let firstRender = renderBlocks(["paragraph", "table"])
         var state = makeState()
         reduce(&state, [
             startEvent(),
-            blockStartEvent(seq: 2, revision: 2, block: textBlock(renderBlocks: firstRender)),
-            deltaEvent(seq: 3, revision: 3, blockRevision: 2, appendText: original,
-                       renderBlocks: firstRender),
+            blockStartEvent(seq: 2, revision: 2, block: textBlock()),
+            deltaEvent(seq: 3, revision: 3, blockRevision: 2, appendText: original),
         ])
 
         // Текст сервера не переразбирается и не нормализуется.
         XCTAssertEqual(text(state), original)
-        XCTAssertEqual(state.message?.blocks.first?.renderBlocks, firstRender)
 
-        // Дельта без render_blocks сохраняет прежнюю серверную разметку.
-        let secondRender = renderBlocks(["paragraph"])
         reduce(&state, [
             deltaEvent(seq: 4, revision: 4, blockRevision: 3, appendText: " !"),
-            deltaEvent(seq: 5, revision: 5, blockRevision: 4, appendText: " ?",
-                       renderBlocks: secondRender),
+            deltaEvent(seq: 5, revision: 5, blockRevision: 4, appendText: " ?"),
         ])
         XCTAssertEqual(text(state), original + " ! ?")
-        XCTAssertEqual(state.message?.blocks.first?.renderBlocks, secondRender)
         XCTAssertEqual(state.message?.blocks.first?.format, "markdown")
         XCTAssertEqual(state.message?.blocks.first?.type, "text")
     }

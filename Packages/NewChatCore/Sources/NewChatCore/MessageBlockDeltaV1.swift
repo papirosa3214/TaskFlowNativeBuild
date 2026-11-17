@@ -1,25 +1,23 @@
 import Foundation
 
-/// Дельта текстового блока v1: только приращение текста и, если сервер
-/// прислал, готовая разметка. Клиент не собирает и не разбирает Markdown:
-/// поле `render_blocks` сохраняется как есть. Отсутствие поля означает
-/// «разметка не изменилась», null не допускается.
+/// Дельта текстового блока v1: только приращение текста. Разметки в событии
+/// нет — текст на проводе существует в одном виде, Markdown (`content`
+/// блока), и раскладывает его по строкам единственный рендерер телефона.
+/// Лишние ключи, в том числе снятый `render_blocks`, принимаются и
+/// отбрасываются: они не делают дельту недопустимой.
 public struct MessageBlockDeltaV1: Equatable, Sendable, JSONValueDecodable {
     public let blockID: String
     public let revision: Int
     public let appendText: String
-    public let renderBlocks: [JSONValue]?
 
     public init(
         blockID: String,
         revision: Int,
-        appendText: String,
-        renderBlocks: [JSONValue]? = nil
+        appendText: String
     ) {
         self.blockID = blockID
         self.revision = revision
         self.appendText = appendText
-        self.renderBlocks = renderBlocks
     }
 
     public init?(json: JSONValue) {
@@ -29,24 +27,6 @@ public struct MessageBlockDeltaV1: Equatable, Sendable, JSONValueDecodable {
               let appendText = object["append_text"]?.stringValue
         else { return nil }
 
-        // Поле необязательное: отсутствие сохраняет прежнюю разметку.
-        guard let renderValue = object["render_blocks"] else {
-            self.init(blockID: blockID, revision: revision, appendText: appendText)
-            return
-        }
-
-        // null, скаляры и массивы не-объектов запрещены; конечность чисел
-        // проверяется итеративно, без рекурсии и без копии общих правил.
-        guard let renderBlocks = renderValue.arrayValue,
-              renderBlocks.allSatisfy({ $0.objectValue != nil }),
-              MessageV1JSONPayload.isValid(.array(renderBlocks))
-        else { return nil }
-
-        self.init(
-            blockID: blockID,
-            revision: revision,
-            appendText: appendText,
-            renderBlocks: renderBlocks
-        )
+        self.init(blockID: blockID, revision: revision, appendText: appendText)
     }
 }
