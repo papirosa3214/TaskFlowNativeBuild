@@ -33,6 +33,10 @@ struct ChatV1ChatScreen: View {
     /// признака не отдаёт и прислал чат целиком (`RoleChatMessagesPage.hasMore`).
     @State private var serverHasOlder: Bool?
     @State private var isLoadingOlder = false
+    /// Курсор, по которому сервер уже отдал страницу, а строк старше не
+    /// показалось: повторять тот же запрос бессмысленно. Это НЕ конец истории
+    /// — повод для него даёт только `ChatV1FeedWindow.olderEndsHistory`.
+    @State private var stalledOlderCursor: Int?
     @State private var isLoadingHistory = true
     @State private var historyFailed = false
     @State private var isSending = false
@@ -228,6 +232,9 @@ struct ChatV1ChatScreen: View {
     private func loadOlderPage() async {
         guard ChatV1FeedWindow.shouldRequestOlder(hasOlder: hasOlderInStore, isLoading: isLoadingOlder),
               let cursor = oldestSequence else { return }
+        // Этот курсор уже дал пустую страницу: второй раз не просим, но
+        // историю не закрываем — её закрывает только слово сервера.
+        guard stalledOlderCursor != cursor else { return }
         isLoadingOlder = true
         defer { isLoadingOlder = false }
         // Страница истории читается читателем ленты: он отдаёт строки без
@@ -237,30 +244,44 @@ struct ChatV1ChatScreen: View {
         if older.isEmpty, ChatV1FeedWindow.shouldAskServer(serverHasOlder: serverHasOlder) {
             // Страница пишется в базу тем же путём, что и первая (§4.1), и
             // показывается наблюдением, а не напрямую.
-            guard let facts = try? await ChatV1HistoryLoading.loadOlderAndSave(
-                chatID: chat.id,
-                before: cursor,
-                api: api,
-                store: LocalStore.shared
-            ) else {
-                // Сеть отвалилась — «истории больше нет» не объявляем:
-                // следующая прокрутка спросит снова.
+            let facts: ChatV1OlderPage.Facts
+            do {
+                facts = try await ChatV1HistoryLoading.loadOlderAndSave(
+                    chatID: chat.id,
+                    before: cursor,
+                    api: api,
+                    store: LocalStore.shared
+                )
+            } catch {
+                // Сеть отвалилась или тело страницы не разобралось: это НЕ
+                // «истории больше нет». Конец истории объявляет сервер,
+                // а следующая прокрутка спросит снова.
                 return
             }
             serverHasOlder = facts.hasMore
-            // Сервер вернул то, что уже есть, или ничего не вернул: повторять
-            // запрос тем же курсором нечего.
-            guard facts.advanced(before: cursor) else {
-                hasOlderInStore = false
-                return
-            }
             // Тем же курсором: страница легла в базу, и она уже старше него.
             older = await olderPage(before: cursor)
+            if older.isEmpty {
+                // Сервер сказал «старше есть», а показать нечего: конец
+                // истории не объявляем, но тот же курсор второй раз не просим.
+                if ChatV1FeedWindow.olderEndsHistory(serverHasOlder: facts.hasMore) {
+                    hasOlderInStore = false
+                } else {
+                    stalledOlderCursor = cursor
+                }
+                return
+            }
         }
         guard !older.isEmpty else {
-            hasOlderInStore = false
+            // Пусто в базе и спросить больше некого: сервер уже отдал чат
+            // целиком (`nil`) или сказал «старше нет» (`false`) — только
+            // тогда история кончается.
+            if ChatV1FeedWindow.olderEndsHistory(serverHasOlder: serverHasOlder) {
+                hasOlderInStore = false
+            }
             return
         }
+        stalledOlderCursor = nil
         feedWindowLimit = ChatV1FeedWindow.grown(window: feedWindowLimit, by: older.count)
         watchFeed()
     }
@@ -323,6 +344,7 @@ struct ChatV1ChatScreen: View {
             // закончившимся на 200 строках.
             serverHasOlder = hasMore
             hasOlderInStore = true
+            stalledOlderCursor = nil
             historyFailed = false
             refreshError = nil
             return true

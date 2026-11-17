@@ -40,4 +40,14 @@ enum ChatV1FeedWindow {
     static func shouldAskServer(serverHasOlder: Bool?) -> Bool {
         serverHasOlder == true
     }
+
+    /// Можно ли после страницы старше объявить конец истории.
+    ///
+    /// Конец истории — прямой ответ сервера, а не наше наблюдение над базой:
+    /// `false` — сервер сказал «старше нет», `nil` — признака не отдал и
+    /// прислал чат целиком. Пока сервер говорит `true`, пустая или
+    /// неразобранная страница концом истории не является.
+    static func olderEndsHistory(serverHasOlder: Bool?) -> Bool {
+        serverHasOlder != true
+    }
 }

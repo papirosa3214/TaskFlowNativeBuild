@@ -4,7 +4,9 @@
 Собирает НАСТОЯЩИЕ файлы, без копий production-логики в стенде:
   • `Packages/NewChatCore` — реальный модуль `NewChatCore` как в приложении;
   • `Sources/Features/ChatV1/ChatV1HistoryLoading.swift` — проверяемый разбор;
-  • `Tests/ChatV1HistoryLoadingTests.swift` — целевые тесты;
+  • `Tests/ChatV1HistoryLoadingTests.swift` — разбор строки без сети и базы;
+  • `Tools/chatv1_history_page_stand.swift` — страница истории и курсор
+    `before:`: им нужны подмена сетевого клиента и запись в базу;
   • заглушки сетевого клиента и записи в базу: проверяемый файл ссылается на `APIClient`
     приложения, а сеть в этом слое не проверяется. Заглушка объявляет только
     тот вызов, который файл делает, и всегда отвечает ошибкой — тесты её не
@@ -26,6 +28,11 @@ PACKAGE = 'Packages/NewChatCore/Sources/NewChatCore'
 LOADING = 'Sources/Features/ChatV1/ChatV1HistoryLoading.swift'
 OLDER_PAGE = 'Sources/Features/ChatV1/ChatV1OlderPage.swift'
 TESTS = 'Tests/ChatV1HistoryLoadingTests.swift'
+# Страница и курсор `before:` — стендовые тесты: им нужен шов сети и записи в
+# базу. В `Tests/` они жить не могут: таргет `TaskFlowTests` собирает каталог
+# целиком, а символов стенда (`APIClient.standPage`, `LocalStore()`) в
+# приложении нет — сборка тестового бандла падала на чужом файле.
+PAGE_TESTS = 'Tools/chatv1_history_page_stand.swift'
 
 STUB = '''import Foundation
 
@@ -110,7 +117,8 @@ def run(command: list[str], what: str) -> int:
 
 
 def main() -> int:
-    missing = [path for path in [LOADING, OLDER_PAGE, TESTS] if not (root / path).exists()]
+    missing = [path for path in [LOADING, OLDER_PAGE, TESTS, PAGE_TESTS]
+               if not (root / path).exists()]
     if missing:
         print('ОШИБКА: нет файлов для стенда: ' + ', '.join(missing))
         return 2
@@ -129,15 +137,23 @@ def main() -> int:
         if code != 0:
             return 2
 
-        for path in [LOADING, OLDER_PAGE, TESTS]:
+        for path in [LOADING, OLDER_PAGE, TESTS, PAGE_TESTS]:
             (tmp / Path(path).name).write_text((root / path).read_text())
         (tmp / 'StandAPIClient.swift').write_text(STUB)
 
         (tmp / 'main.swift').write_text(
             'import Foundation\n'
-            'let suite = ChatV1HistoryLoadingTests.defaultTestSuite\n'
-            'suite.run()\n'
-            'exit(suite.testRun!.hasSucceeded ? 0 : 1)\n'
+            'import XCTest\n'
+            'let suites: [XCTestSuite] = [\n'
+            '    ChatV1HistoryLoadingTests.defaultTestSuite,\n'
+            '    ChatV1HistoryPageStandTests.defaultTestSuite,\n'
+            ']\n'
+            'var passed = true\n'
+            'for suite in suites {\n'
+            '    suite.run()\n'
+            '    passed = passed && (suite.testRun?.hasSucceeded ?? false)\n'
+            '}\n'
+            'exit(passed ? 0 : 1)\n'
         )
 
         binary = tmp / 'tests'

@@ -12,6 +12,16 @@ import Foundation
 /// истории — это `hasMore == false`, то есть сервер прямо сказал, что строк
 /// старше окна нет.
 enum ChatV1OlderPage {
+    /// Тело страницы не разобрано.
+    ///
+    /// Отдельный случай от «строк нет»: пустая страница — это `messages: []`,
+    /// а вот оборванный JSON, не тот тип корня или строка-не-объект — дефект
+    /// ответа. Раньше `try?` превращал его в пустой список строк, экран
+    /// получал «страница пустая» и объявлял конец истории при живом
+    /// `has_more = true`.
+    enum PageError: Error, Equatable {
+        case unreadableBody
+    }
     /// Факты страницы, нужные экрану. `oldestSequence` — курсор следующей
     /// страницы: `sequence` сервера и есть `rowid`, по которому сервер считает
     /// `before` (`server/src/routes/chats.ts:1096-1105`), а база кладёт его в
@@ -38,13 +48,16 @@ enum ChatV1OlderPage {
     /// Пустое тело не пишется вовсе: `upsertMessages` на нём ничего не делает,
     /// а возвращать «страницу записали» было бы неправдой. Дубликатов не
     /// появляется: ключ строки — `id`, запись идёт тем же upsert'ом.
+    ///
+    /// Неразобранное тело — ошибка `PageError.unreadableBody`: фактов у такой
+    /// страницы нет, и «истории больше нет» из неё не выводится.
     static func save(
         page data: Data,
         hasMore: Bool?,
         chatID: String,
         store: LocalStore
     ) throws -> Facts {
-        let rows = rows(in: data)
+        let rows = try rows(in: data)
         guard !rows.isEmpty else {
             return Facts(rows: 0, oldestSequence: nil, hasMore: hasMore)
         }
@@ -59,11 +72,28 @@ enum ChatV1OlderPage {
     /// Строки тела `GET /chats/:id/messages` как есть. Разбор не переводит их
     /// в сообщения: страница идёт в базу телом сервера, а в ленту попадает
     /// уже оттуда.
-    private static func rows(in data: Data) -> [[String: Any]] {
-        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let rows = root["messages"] as? [Any]
-        else { return [] }
-        return rows.compactMap { $0 as? [String: Any] }
+    ///
+    /// Пустой `messages` — пустая страница; всё остальное, что не разобралось
+    /// (включая строку, которая не объект), — `PageError.unreadableBody`.
+    private static func rows(in data: Data) throws -> [[String: Any]] {
+        let root: Any
+        do {
+            root = try JSONSerialization.jsonObject(with: data)
+        } catch {
+            throw PageError.unreadableBody
+        }
+        guard let object = root as? [String: Any],
+              let rows = object["messages"] as? [Any]
+        else { throw PageError.unreadableBody }
+        var parsed: [[String: Any]] = []
+        parsed.reserveCapacity(rows.count)
+        for element in rows {
+            guard let row = element as? [String: Any] else {
+                throw PageError.unreadableBody
+            }
+            parsed.append(row)
+        }
+        return parsed
     }
 
     /// `sequence` строки: сервер отдаёт её числом, JSON-число приходит как

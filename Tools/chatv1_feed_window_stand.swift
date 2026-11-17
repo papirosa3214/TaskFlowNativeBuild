@@ -317,6 +317,52 @@ final class ChatV1FeedWindowStandTests: XCTestCase {
         XCTAssertTrue(try LocalStore.shared.v1FeedNow(chatID: chat).isEmpty)
     }
 
+    // MARK: - Неразобранная страница
+
+    /// Неразобранное тело — не «пустая страница»: фактов, по которым экран
+    /// объявляет конец истории, не появляется.
+    ///
+    /// До правки разбор возвращал `[]` на любом сбое (`try?`), и экран
+    /// получал факты «строк 0» при живом `has_more = true` — история молча
+    /// обрывалась.
+    func testUnreadableBodyIsNotAnEmptyPage() throws {
+        let cases: [(String, Data)] = [
+            ("оборванный JSON", Data("{\"messages\":".utf8)),
+            ("не объект", Data("[1,2,3]".utf8)),
+            ("нет ключа messages", Data("{\"rows\":[]}".utf8)),
+            ("messages не массив", Data("{\"messages\":42}".utf8)),
+            ("строка — не объект", Data("{\"messages\":[\"строка\"]}".utf8)),
+        ]
+        for (name, body) in cases {
+            XCTAssertThrowsError(
+                try ChatV1OlderPage.save(
+                    page: body,
+                    hasMore: true,
+                    chatID: chat,
+                    store: LocalStore.shared
+                ),
+                "\(name): страница не разобрана — это ошибка, а не пустота"
+            ) { error in
+                XCTAssertEqual(error as? ChatV1OlderPage.PageError, .unreadableBody, name)
+            }
+        }
+        XCTAssertTrue(try LocalStore.shared.v1FeedNow(chatID: chat).isEmpty)
+    }
+
+    /// Настоящая пустая страница остаётся пустой страницей: `messages: []`
+    /// — не ошибка разбора, её факты говорят «строк нет».
+    func testReallyEmptyBodyIsAnEmptyPage() throws {
+        let facts = try ChatV1OlderPage.save(
+            page: Data("{\"messages\":[]}".utf8),
+            hasMore: true,
+            chatID: chat,
+            store: LocalStore.shared
+        )
+        XCTAssertEqual(facts.rows, 0)
+        XCTAssertNil(facts.oldestSequence)
+        XCTAssertEqual(facts.hasMore, true)
+    }
+
     // MARK: - Пейджинг
 
     /// Страницы вверх стыкуются без пропусков и повторов; черновик остаётся в
@@ -402,6 +448,19 @@ final class ChatV1FeedWindowStandTests: XCTestCase {
         XCTAssertFalse(
             ChatV1FeedWindow.shouldAskServer(serverHasOlder: nil),
             "старый сервер отдал чат целиком — догружать нечего"
+        )
+    }
+
+    /// Конец истории объявляется только по прямому слову сервера: «старше
+    /// нет» (`false`) или «признака нет, чат пришёл целиком» (`nil`). Пока
+    /// сервер говорит `has_more = true`, пустая или неразобранная страница
+    /// концом истории не является.
+    func testHistoryEndsOnlyWhenServerSaysNoMore() {
+        XCTAssertTrue(ChatV1FeedWindow.olderEndsHistory(serverHasOlder: false))
+        XCTAssertTrue(ChatV1FeedWindow.olderEndsHistory(serverHasOlder: nil))
+        XCTAssertFalse(
+            ChatV1FeedWindow.olderEndsHistory(serverHasOlder: true),
+            "сервер сказал «старше есть» — историю не закрываем"
         )
     }
 }
