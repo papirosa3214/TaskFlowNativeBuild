@@ -9,7 +9,7 @@ import Foundation
 /// выглядит «потерявшим историю».
 ///
 /// Рост окна — прибавление уже прочитанной страницы: старые строки читаются
-/// курсором (`LocalStore.messages(chatID:beforeSequence:limit:)`, курсор —
+/// курсором (`LocalStore.v1OlderMessages(chatID:beforeSequence:limit:)`, курсор —
 /// `sequence` самой старой показанной строки), а показываются они тем же
 /// наблюдением базы. Своей копии ленты в памяти у экрана по-прежнему нет.
 enum ChatV1FeedWindow {

@@ -53,7 +53,7 @@
 | `Tests/ChatV1LiveStoreTests.swift` | переписан под новую проводку: двойник `FakeDraftStore`, проверка редуктора по телам в базе, окно записи, переход, перезапуск |
 | `Tests/LocalDbSyncTests.swift` | `testV1BodyThroughUpsertDoesNotBreakTheOldFeed`: v1-тело через `upsertMessages` не ломает прежнюю ленту |
 | `ARCHITECTURE-v1.md` §4.1 | решение в документе: лента только из базы, черновик отдельной строкой, переход одной транзакцией, `event_seq` не порядок |
-| `Tools/test_chatv1_local_db.py` | стенд исходника (77 проверок): миграция, порядок SQL, транзакция, окно, наблюдение, отсутствие `mergeSaved` |
+| `Tools/test_chatv1_local_db.py` | стенд исходника: миграция, порядок SQL, транзакция, окно, наблюдение, отсутствие `mergeSaved` — с 17.11.2026 обходит `Sources` **и** `Packages` (в пакете `mergeSaved` тогда ещё жил) |
 | `Tools/test_chat_v1_live_store.py` | стенд поведения хранилища на macOS (12 тестов) + `--root` для прогона против копии кода |
 | `Tools/test_chat_v1_history_loading.py` | заглушки сетевого клиента и записи в базу для нового `loadAndSave` |
 

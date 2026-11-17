@@ -178,13 +178,20 @@ check('sort' not in feed_file, 'порядок не пересчитываетс
 
 # ── 6. Второго представления и слияния не осталось ────────────────────────
 print('Одно представление')
+# Оба дерева: `Sources` приложения И `Packages` (ядро живёт отдельным
+# пакетом — до 17.11.2026 обход был только по `Sources`, и `mergeSaved`
+# спокойно жил в `Packages/NewChatCore`, хотя отчёт говорил «механизм убран»).
 sources = ''
-for path in (root / 'Sources').rglob('*.swift'):
-    try:
-        sources += path.read_text()
-    except (UnicodeDecodeError, OSError):
-        continue
-check('mergeSaved' not in sources, 'слияние сохранённых и живого убрано из Sources')
+scanned = 0
+for tree in ('Sources', 'Packages'):
+    for path in (root / tree).rglob('*.swift'):
+        try:
+            sources += path.read_text()
+        except (UnicodeDecodeError, OSError):
+            continue
+        scanned += 1
+check('mergeSaved' not in sources,
+      f'слияние сохранённых и живого убрано из Sources и Packages ({scanned} файлов)')
 
 # ── 7. Тесты и документ ───────────────────────────────────────────────────
 print('Тесты и документ')

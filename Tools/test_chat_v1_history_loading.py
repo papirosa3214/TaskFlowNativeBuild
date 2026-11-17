@@ -47,6 +47,11 @@ struct APIClient {
 final class LocalStore {
     static let shared = LocalStore()
 
+    /// Окно ленты v1 — источник правды для страницы истории: тест проверяет,
+    /// что страница не больше окна (иначе экран снова показывал бы обрезанную
+    /// историю). Значение совпадает с настоящим `LocalStore.v1MessageWindow`.
+    static let v1MessageWindow = 200
+
     struct Write: Equatable {
         let chatID: String
         let payload: Data
