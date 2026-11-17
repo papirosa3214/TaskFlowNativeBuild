@@ -1,5 +1,8 @@
 import NewChatCore
+import PhotosUI
 import SwiftUI
+import UIKit
+import UniformTypeIdentifiers
 
 /// Чат на ядре v1: сохранённая история и живой поток одним списком.
 ///
@@ -14,8 +17,26 @@ struct ChatV1ChatScreen: View {
     let chat: RoleChat
 
     @Environment(RealtimeClient.self) private var realtime
+    /// Нужен для двух правил ввода: чья это личная переписка (чужую нельзя
+    /// писать) и кого показывать в подсказке «@» — владельца в списке нет.
+    @Environment(SessionStore.self) private var session
     @State private var store: ChatV1LiveStore
     @State private var draft = ""
+    /// Режим работы — тот же выбор, что у прежнего экрана: ключ хранения
+    /// общий (`ChatV1ComposerPolicy.modeStorageKey`).
+    @State private var workMode: RoleChatWorkMode
+    /// Запись, волна, расшифровка: тот же мост, что у прежнего экрана.
+    @State private var voice = RoleChatVoiceController()
+    /// Вложения, догруженные и ещё не отправленные.
+    @State private var pendingAttachments: [ApiChatAttachment] = []
+    @State private var isUploadingAttachment = false
+    /// Вложение не догрузилось: своя беда, отдельно от «сообщение не ушло».
+    @State private var attachmentError: String?
+    @State private var isPhotoPickerPresented = false
+    @State private var photoPickerItem: PhotosPickerItem?
+    @State private var isFileImporterPresented = false
+    @State private var isCameraPresented = false
+    @FocusState private var composerFocused: Bool
     /// Строки базы, уже переведённые в сообщения ленты. Источник — наблюдение
     /// базы, а не сеть и не хранилище живого хода.
     @State private var messages: [ChatMessageV1] = []
@@ -65,6 +86,14 @@ struct ChatV1ChatScreen: View {
     init(chat: RoleChat) {
         self.chat = chat
         _store = State(initialValue: ChatV1LiveStore(conversationID: chat.id))
+        // Режим — из того же ключа, что у прежнего экрана: переключение
+        // маршрута на v1 не стирает выбранный режим работы.
+        let saved = UserDefaults.standard.string(
+            forKey: ChatV1ComposerPolicy.modeStorageKey(createdBy: chat.createdBy, chatID: chat.id))
+        _workMode = State(initialValue: ChatV1ComposerPolicy.initialMode(
+            savedRawValue: saved,
+            hasOwnSettings: chat.hasOwnSettings,
+            available: RoleChatWorkMode.available(in: chat)))
     }
 
     /// Участники-роли: их реплики в истории — ответ роли.
@@ -167,6 +196,11 @@ struct ChatV1ChatScreen: View {
                     .tfText(.meta)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
+            if let attachmentError {
+                Text(attachmentError)
+                    .tfText(.meta)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
             if let refreshError {
                 HStack(spacing: TFSpacing.sm) {
                     Text(refreshError)
@@ -191,19 +225,164 @@ struct ChatV1ChatScreen: View {
                     }
                 }
             }
-            HStack(alignment: .bottom, spacing: TFSpacing.sm) {
-                TFTextField("Сообщение", text: $draft)
-                TFIconButton("arrow.up.circle.fill", label: "Отправить", action: send)
-                    .opacity(canSend ? 1 : 0.45)
-                    .allowsHitTesting(canSend)
+            // Вложения ждут отправки — те же плашки, что у прежнего экрана
+            // (`RoleChatRoomScreen.swift:663-677`).
+            if !pendingAttachments.isEmpty {
+                HStack {
+                    ForEach(pendingAttachments) { attachment in
+                        Label(attachment.fileName, systemImage: "paperclip")
+                            .lineLimit(1)
+                        Button { pendingAttachments.removeAll { $0.id == attachment.id } } label: {
+                            Image(systemName: "xmark")
+                        }
+                        .accessibilityLabel("Убрать вложение")
+                    }
+                }
+            }
+            if isReadOnlyDirectRoom {
+                // Личка двух ролей: владелец читает, пишет — в личной комнате роли.
+                Text("Личная переписка ролей — только чтение")
+                    .tfText(.action)
+                    .foregroundStyle(Color.tfDim)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, TFSpacing.md)
+                    .accessibilityIdentifier("chat.readOnlyDirect")
+            } else {
+                // Панель ввода — тот же вид, что у прежнего экрана: рост поля,
+                // отправка по Enter, голос с расшифровкой в черновик, меню
+                // вложений и режим работы. Своего поля у v1 нет.
+                ChatVoiceComposer(
+                    text: $draft,
+                    placeholder: "Сообщение",
+                    canSendText: canSend,
+                    voice: voice,
+                    onAttachmentSource: presentAttachmentSource,
+                    onSendText: send,
+                    // Запись голосом отдельным сообщением не уходит: расшифровка
+                    // кладётся в черновик, отправит её владелец текстом.
+                    onSendVoice: { _ in false },
+                    onDiscardVoice: { _ in },
+                    workMode: chat.hasOwnSettings ? $workMode : nil,
+                    availableModes: RoleChatWorkMode.available(in: chat),
+                    mentionCandidates: mentionCandidates,
+                    focus: $composerFocused
+                )
             }
         }
         .padding(.horizontal, TFSpacing.screenHorizontal)
         .padding(.vertical, TFSpacing.sm)
+        .fileImporter(isPresented: $isFileImporterPresented, allowedContentTypes: [.item]) { result in
+            handleFileImport(result)
+        }
+        .photosPicker(isPresented: $isPhotoPickerPresented, selection: $photoPickerItem, matching: .images)
+        .onChange(of: photoPickerItem) { _, item in
+            guard let item else { return }
+            photoPickerItem = nil
+            Task { await uploadPickedPhoto(item) }
+        }
+        .fullScreenCover(isPresented: $isCameraPresented) {
+            CameraCaptureView(
+                onCapture: { image in
+                    isCameraPresented = false
+                    Task { await uploadCameraPhoto(image) }
+                },
+                onCancel: { isCameraPresented = false }
+            )
+            .ignoresSafeArea()
+        }
+        .onChange(of: voice.errorMessage) { _, reason in
+            if let reason { attachmentError = reason }
+        }
+        .onChange(of: workMode) { _, mode in
+            UserDefaults.standard.set(
+                mode.rawValue,
+                forKey: ChatV1ComposerPolicy.modeStorageKey(createdBy: chat.createdBy, chatID: chat.id))
+        }
+        .onChange(of: chat.members.map(\.id)) { _, _ in
+            workMode = ChatV1ComposerPolicy.clampedMode(
+                workMode,
+                hasOwnSettings: chat.hasOwnSettings,
+                available: RoleChatWorkMode.available(in: chat))
+        }
     }
 
+    /// Годен ли ввод к отправке: правило экрана — `ChatV1ComposerPolicy`,
+    /// второе такое же не пишется.
     private var canSend: Bool {
-        !isSending && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        ChatV1ComposerPolicy.canSend(
+            text: draft,
+            attachmentCount: pendingAttachments.count,
+            isSending: isSending,
+            isUploading: isUploadingAttachment)
+    }
+
+    /// Личка двух ролей без владельца — только чтение (как у прежнего экрана).
+    private var isReadOnlyDirectRoom: Bool {
+        ChatV1ComposerPolicy.isReadOnly(
+            roomKind: chat.roomKind,
+            memberIDs: chat.members.map(\.id),
+            currentUserID: session.currentUser?.id)
+    }
+
+    /// «@» предлагает только участников: в чате из двух человек подсказка не
+    /// нужна, владельца в списке нет.
+    private var mentionCandidates: [RoleChatMember] {
+        chat.members.count > 2 ? chat.mentionMembers(excluding: session.currentUser?.id) : []
+    }
+
+    // MARK: - Вложения
+
+    private func presentAttachmentSource(_ source: ChatAttachmentSource) {
+        switch source {
+        case .photo: isPhotoPickerPresented = true
+        case .file: isFileImporterPresented = true
+        case .camera: isCameraPresented = true
+        }
+    }
+
+    /// Файл из «Файлов»: грузится прежним путём, своим типом.
+    private func handleFileImport(_ result: Result<URL, Error>) {
+        guard case .success(let url) = result else { return }
+        Task {
+            let access = url.startAccessingSecurityScopedResource()
+            defer { if access { url.stopAccessingSecurityScopedResource() } }
+            isUploadingAttachment = true
+            defer { isUploadingAttachment = false }
+            do {
+                let data = try Data(contentsOf: url)
+                let mime = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType
+                    ?? "application/octet-stream"
+                let attachment = try await api.uploadRoleChatAttachment(
+                    fileName: url.lastPathComponent, data: data, mime: mime)
+                pendingAttachments.append(attachment)
+            } catch { attachmentError = error.localizedDescription }
+        }
+    }
+
+    /// Фото из галереи: JPEG 0.9 — как у прежнего экрана.
+    private func uploadPickedPhoto(_ item: PhotosPickerItem) async {
+        isUploadingAttachment = true
+        defer { isUploadingAttachment = false }
+        do {
+            guard let data = try await item.loadTransferable(type: Data.self),
+                  let image = UIImage(data: data),
+                  let jpeg = image.jpegData(compressionQuality: 0.9) else { return }
+            let attachment = try await api.uploadRoleChatAttachment(
+                fileName: "photo.jpg", data: jpeg, mime: "image/jpeg")
+            pendingAttachments.append(attachment)
+        } catch { attachmentError = error.localizedDescription }
+    }
+
+    /// Снимок камерой: JPEG 0.9 — как у прежнего экрана.
+    private func uploadCameraPhoto(_ image: UIImage) async {
+        isUploadingAttachment = true
+        defer { isUploadingAttachment = false }
+        guard let jpeg = image.jpegData(compressionQuality: 0.9) else { return }
+        do {
+            let attachment = try await api.uploadRoleChatAttachment(
+                fileName: "camera.jpg", data: jpeg, mime: "image/jpeg")
+            pendingAttachments.append(attachment)
+        } catch { attachmentError = error.localizedDescription }
     }
 
     // MARK: - Действия
@@ -457,18 +636,33 @@ struct ChatV1ChatScreen: View {
 
     private func send() {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, !isSending else { return }
+        guard ChatV1ComposerPolicy.canSend(
+            text: text,
+            attachmentCount: pendingAttachments.count,
+            isSending: isSending,
+            isUploading: isUploadingAttachment), !isSending else { return }
+        let attachmentIDs = pendingAttachments.map(\.id)
         isSending = true
         sendError = nil
+        attachmentError = nil
         Task { @MainActor in
             defer { isSending = false }
             do {
-                _ = try await api.sendRoleChatMessage(chatID: chat.id, text: text)
+                // Прежний вызов прежнего экрана: режим работы и вложения уходят
+                // тем же телом, что у `RoleChatRoomScreen.send()`.
+                _ = try await api.sendRoleChatMessage(
+                    chatID: chat.id,
+                    text: text,
+                    attachmentIDs: attachmentIDs,
+                    mode: workMode,
+                    executionMode: chat.composerExecutionMode)
             } catch {
                 sendError = "Сообщение не ушло. Попробуйте ещё раз."
+                // Черновик и вложения остаются: без них повторять нечего.
                 return
             }
             draft = ""
+            pendingAttachments = []
             // Сохранённая строка — та же, что придёт в потоке: историю
             // перечитываем, чтобы пузырь не разошёлся с записью сервера.
             // Сбой этого чтения — не «сообщение не ушло»: отправка уже
