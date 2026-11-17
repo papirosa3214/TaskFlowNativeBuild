@@ -7,6 +7,8 @@ import Foundation
 /// (`RoleChatRoomScreen.swift:257-258`, `:400-402`, `:2953-2999`) — ключ
 /// сохранения режима работы, восстановление режима из `UserDefaults`,
 /// годен ли ввод к отправке и когда личная переписка ролей только на чтение.
+/// Пилюля над полем — тот же вид, что у прежней комнаты; здесь только какое
+/// событие её обновляет и когда принятое сообщение остаётся отложенным.
 /// Второго ключа, второго правила и второй отправки быть не должно
 /// (`ARCHITECTURE-v1.md` §4.2).
 enum ChatV1ComposerPolicy {
@@ -59,5 +61,35 @@ enum ChatV1ComposerPolicy {
         guard roomKind == "dm" else { return false }
         guard let currentUserID else { return true }
         return !memberIDs.contains(currentUserID)
+    }
+
+    /// Что сделать пилюле над полем по событию сокета. Имена — те же, что
+    /// разбирает прежняя комната (`RoleChatRoomScreen.swift:1120-1123`).
+    enum ChromeSignal: Equatable {
+        /// Перечитать `GET /chats/{id}/composer-status`.
+        case reloadStatus
+        /// Отдать тело полосе плана (`ChatWorkPlan.applyingEvent`).
+        case workPlan
+    }
+
+    /// `chat.composer_status` чужого чата пилюлю не трогает. `chat:work_plan`
+    /// отдаётся полосе: чужой чат она отбрасывает сама. Остальные события
+    /// пилюле не принадлежат.
+    static func chromeSignal(eventType: String, payloadChatID: String?, chatID: String) -> ChromeSignal? {
+        switch eventType {
+        case "chat.composer_status":
+            guard payloadChatID == chatID else { return nil }
+            return .reloadStatus
+        case "chat:work_plan":
+            return .workPlan
+        default:
+            return nil
+        }
+    }
+
+    /// Сервер принял сообщение, но держит его, пока роль отвечает: в ленте
+    /// его нет, оно в пилюле. `nil` и `false` — обычная отправка.
+    static func acceptedSendIsQueued(_ queued: Bool?) -> Bool {
+        queued == true
     }
 }

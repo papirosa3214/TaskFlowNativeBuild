@@ -135,4 +135,38 @@ final class ChatV1ComposerPolicyTests: XCTestCase {
             ChatV1ComposerPolicy.isReadOnly(roomKind: "", memberIDs: [], currentUserID: "u-owner")
         )
     }
+
+    // MARK: - Пилюля над полем
+
+    func testComposerStatusEventReloadsOnlyThisChat() {
+        XCTAssertEqual(
+            ChatV1ComposerPolicy.chromeSignal(eventType: "chat.composer_status", payloadChatID: "chat-1", chatID: "chat-1"),
+            .reloadStatus
+        )
+        XCTAssertNil(
+            ChatV1ComposerPolicy.chromeSignal(eventType: "chat.composer_status", payloadChatID: "chat-2", chatID: "chat-1")
+        )
+        XCTAssertNil(
+            ChatV1ComposerPolicy.chromeSignal(eventType: "chat.composer_status", payloadChatID: nil, chatID: "chat-1")
+        )
+    }
+
+    func testWorkPlanEventIsForTheStrip() {
+        XCTAssertEqual(
+            ChatV1ComposerPolicy.chromeSignal(eventType: "chat:work_plan", payloadChatID: "chat-9", chatID: "chat-1"),
+            .workPlan
+        )
+    }
+
+    func testOtherEventsDoNotTouchThePill() {
+        XCTAssertNil(
+            ChatV1ComposerPolicy.chromeSignal(eventType: "chats:v1:event", payloadChatID: "chat-1", chatID: "chat-1")
+        )
+    }
+
+    func testQueuedSendStaysOutOfTheFeed() {
+        XCTAssertTrue(ChatV1ComposerPolicy.acceptedSendIsQueued(true))
+        XCTAssertFalse(ChatV1ComposerPolicy.acceptedSendIsQueued(false))
+        XCTAssertFalse(ChatV1ComposerPolicy.acceptedSendIsQueued(nil))
+    }
 }

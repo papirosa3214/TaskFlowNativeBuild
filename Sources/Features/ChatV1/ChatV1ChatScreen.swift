@@ -19,6 +19,9 @@ struct ChatV1ChatScreen: View {
     let chat: RoleChat
 
     @Environment(RealtimeClient.self) private var realtime
+    /// Пилюля открывает чат работающей роли тем же маршрутом, что прежняя
+    /// комната (`RoleChatRoomScreen` → `openRoute(.roleChat)`).
+    @Environment(\.openRoute) private var openRoute
     /// Нужен для двух правил ввода: чья это личная переписка (чужую нельзя
     /// писать) и кого показывать в подсказке «@» — владельца в списке нет.
     @Environment(SessionStore.self) private var session
@@ -42,6 +45,20 @@ struct ChatV1ChatScreen: View {
     @State private var isFileImporterPresented = false
     @State private var isCameraPresented = false
     @FocusState private var composerFocused: Bool
+    /// Пилюля над полем: отложенные и работающие роли. Хранит сервер.
+    @State private var composerStatus = ChatComposerStatus.empty
+    /// План ролей: ревизия растит перечитывание, событие кладётся в полосу
+    /// без повторного запроса (как у прежней комнаты).
+    @State private var workPlanRevision = 0
+    @State private var workPlanEvent: JSONValue?
+    /// Низ ленты в кадре — кружка «вниз» нет.
+    @State private var isNearBottom = true
+    @State private var scrollDownTick = 0
+    /// «Стоп» уже ушёл: второй тап не шлёт второй запрос.
+    @State private var isStopping = false
+    @State private var showsComposerCommands = false
+    @State private var keyboardUp = false
+    private static let bottomID = "chat-v1-bottom"
     /// Устойчивые строки окна базы. Источник — наблюдение базы; проекция
     /// не пересобирает список на каждый снимок (`ARCHITECTURE-v1.md` §4.5).
     /// Автор сохранённой строки — только для вида ленты: своё сообщение
@@ -113,9 +130,20 @@ struct ChatV1ChatScreen: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
+        ScrollViewReader { proxy in
             feed
-            composer
+                .keyboardDismissShield(isActive: composerFocused || keyboardUp) {
+                    dismissComposerKeyboard()
+                }
+                // Панель ввода — та же нижняя панель, что у прежней комнаты:
+                // лента уходит под неё, стекло только на пилюле и поле.
+                .chatComposerBar { composerChrome }
+                .hideComposerScrollEdgeEffect()
+                .onChange(of: scrollDownTick) { _, _ in
+                    withAnimation(TFMotion.standard) {
+                        proxy.scrollTo(Self.bottomID, anchor: .bottom)
+                    }
+                }
         }
         .tfScreenBackground()
         .navigationTitle(chat.title ?? "Чат")
@@ -124,6 +152,7 @@ struct ChatV1ChatScreen: View {
             subscribe()
             watchFeed()
             await reloadHistory()
+            await reloadComposerStatus()
         }
         // Окно сессии грузится тем же путём, что у прежнего экрана: выбор
         // только читается с сервера, программно ничего не выбирается.
@@ -138,6 +167,22 @@ struct ChatV1ChatScreen: View {
             // Уход из чата не должен оставлять недописанный черновик в окне
             // записи: хвост ответа пишется сразу.
             store.flushDrafts()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+            keyboardUp = true
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+            keyboardUp = false
+        }
+        .tfSheet(isPresented: $showsComposerCommands) {
+            ChatCommandPicker(
+                commands: composerSession.controls.commands,
+                errorText: composerSession.controls.errorText,
+                onRefresh: { Task { await composerSession.controls.load(chat: chat) } }
+            ) { command in
+                draft = command.inserting(into: draft)
+                composerFocused = true
+            }
         }
     }
 
@@ -176,6 +221,12 @@ struct ChatV1ChatScreen: View {
                     if !unrecoveredMessageIDs.isEmpty {
                         snapshotFailureFooter
                     }
+                    Color.clear
+                        .frame(height: 1)
+                        .id(Self.bottomID)
+                        .onScrollVisibilityChange(threshold: 0.01) { visible in
+                            isNearBottom = visible
+                        }
                 }
                 .padding(.horizontal, TFSpacing.screenHorizontal)
                 .padding(.vertical, TFSpacing.lg)
@@ -207,6 +258,46 @@ struct ChatV1ChatScreen: View {
     }
 
     // MARK: - Ввод
+
+    /// Низ экрана: пилюля прежней комнаты и то же поле. Своего вида нет.
+    private var composerChrome: some View {
+        VStack(spacing: 0) {
+            ChatWorkPlanStrip(
+                chatID: chat.id,
+                members: chat.members,
+                revision: workPlanRevision,
+                event: workPlanEvent
+            ) { plans, deletePlan in
+                ChatComposerPill(
+                    plans: plans,
+                    members: chat.members,
+                    status: composerStatus,
+                    onDeletePlan: deletePlan,
+                    onOpenChat: { openRoute?(.roleChat(id: $0)) },
+                    onSendNow: { item in
+                        Task { await reloadComposerStatus { try await api.sendQueuedNow(chatID: chat.id, messageID: item.messageID) } }
+                    },
+                    onRemove: { item in
+                        Task { await reloadComposerStatus { try await api.removeQueued(chatID: chat.id, messageID: item.messageID) } }
+                    },
+                    onStop: feedProjection.isWorking ? { Task { await stopTurn() } } : nil,
+                    showsScrollDown: !isNearBottom,
+                    onScrollDown: { scrollDownTick += 1 },
+                    isWorking: feedProjection.isWorking
+                )
+                .hintAnchor(HintAnchorID.chatLiveActivity)
+            }
+            let slashCommands = ChatSlashCommand.suggestions(for: draft, from: composerSession.controls.commands)
+            if !slashCommands.isEmpty {
+                ChatSlashSuggestions(commands: slashCommands) { command in
+                    draft = command.inserting(into: draft)
+                    composerFocused = true
+                }
+            }
+            composer
+        }
+        .padding(.bottom, composerFocused ? TFSpacing.sm : 0)
+    }
 
     private var composer: some View {
         VStack(spacing: TFSpacing.sm) {
@@ -296,6 +387,7 @@ struct ChatV1ChatScreen: View {
                     onOpenSession: chat.hasOwnSettings ? { composerSession.showsPanel = true } : nil,
                     sessionWorkMode: $workMode,
                     sessionAvailableWorkModes: ChatSessionWorkModePolicy.allModes,
+                    onShowCommands: chat.hasOwnSettings ? { showsComposerCommands = true } : nil,
                     mentionCandidates: mentionCandidates,
                     focus: $composerFocused,
                     sessionPopoverPresented: $composerSession.showsPanel,
@@ -564,9 +656,27 @@ struct ChatV1ChatScreen: View {
                     // не должен замереть недописанным.
                     if !store.recoveryMessageIDs.isEmpty { await recoverSnapshots() }
                 case .roleChatMessage:
-                    // Сохранение строки уже обслуживает SyncEngine. Здесь
-                    // обновляется только прежнее окно контекста модели.
+                    // Новая строка могла сдвинуть план. Сохранение строки
+                    // обслуживает SyncEngine; здесь — прежнее окно контекста.
+                    workPlanRevision += 1
                     if chat.hasOwnSettings { await composerSession.controls.load(chat: chat) }
+                case .unknown(let type, let raw):
+                    let payloadChatID: String?
+                    if case .object(let fields) = raw {
+                        payloadChatID = fields["chat_id"]?.stringValue
+                    } else {
+                        payloadChatID = nil
+                    }
+                    switch ChatV1ComposerPolicy.chromeSignal(
+                        eventType: type, payloadChatID: payloadChatID, chatID: chat.id
+                    ) {
+                    case .reloadStatus:
+                        await reloadComposerStatus()
+                    case .workPlan:
+                        workPlanEvent = raw
+                    case nil:
+                        break
+                    }
                 case .connected:
                     // Переподключение: сервер не хранит пропущенное, историю
                     // перечитываем явно. Первое подключение идёт сразу за
@@ -648,6 +758,31 @@ struct ChatV1ChatScreen: View {
         }
     }
 
+    /// Пилюля над полем: ошибка или 404 — частей «отложено» и «работают» нет.
+    private func reloadComposerStatus() async {
+        await reloadComposerStatus { try await api.chatComposerStatus(chatID: chat.id) }
+    }
+
+    private func reloadComposerStatus(_ fetch: () async throws -> ChatComposerStatus) async {
+        let next = (try? await fetch()) ?? .empty
+        if next != composerStatus { composerStatus = next }
+    }
+
+    /// Остановить идущий ход. Написанное до остановки сервер кладёт обычным ответом.
+    private func stopTurn() async {
+        guard !isStopping else { return }
+        isStopping = true
+        defer { isStopping = false }
+        do { try await api.stopRoleChat(chatID: chat.id) }
+        catch { sendError = error.localizedDescription }
+    }
+
+    private func dismissComposerKeyboard() {
+        composerFocused = false
+        UIApplication.shared.sendAction(
+            #selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+    }
+
     private func send() {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard ChatV1ComposerPolicy.canSend(
@@ -670,7 +805,7 @@ struct ChatV1ChatScreen: View {
             do {
                 // Прежний вызов прежнего экрана: режим работы и вложения уходят
                 // тем же телом, что у `RoleChatRoomScreen.send()`.
-                _ = try await api.sendRoleChatMessage(
+                let message = try await api.sendRoleChatMessage(
                     chatID: chat.id,
                     text: text,
                     attachmentIDs: attachmentIDs,
@@ -679,12 +814,19 @@ struct ChatV1ChatScreen: View {
                     // Прежний экран (`RoleChatRoomScreen.swift:2987`): выбранная
                     // сервером модель уходит только у личного чата.
                     model: chat.isAssistantOnly ? nil : composerSession.modelChoice.selected)
+                if ChatV1ComposerPolicy.acceptedSendIsQueued(message.queued) {
+                    draft = ""
+                    attachments.removeSent(attachmentIDs)
+                    await reloadComposerStatus()
+                    return
+                }
             } catch {
                 sendError = "Сообщение не ушло. Попробуйте ещё раз."
                 // Черновик и вложения остаются: без них повторять нечего.
                 return
             }
             draft = ""
+            scrollDownTick += 1
             // Уходит ровно отправленное: догруженное за время запроса остаётся
             // в ожидании и не стирается вместе с ним (ревью `da2685a1`).
             attachments.removeSent(attachmentIDs)
