@@ -24,6 +24,12 @@
 
 `swiftc -parse` восьми затронутых Swift-файлов, `python3 Tools/design-system-guard.py --diff HEAD`, `git diff --check` — пройдены. Оформление плашек скопировано из прежней комнаты; исключения сторожа подписаны именно этим основанием.
 
-Компиляция SwiftUI: результат одной разрешённой инкрементальной сборки будет добавлен после её завершения.
+Одна инкрементальная сборка из основного дерева после локального fast-forward main:
+
+```sh
+~/bin/xcodebuild -project TaskFlow.xcodeproj -scheme TaskFlow -destination 'generic/platform=iOS' -derivedDataPath build_check CODE_SIGNING_ALLOWED=NO -jobs 2 build
+```
+
+`BUILD SUCCEEDED`, код 0, 30,8 секунды; без clean. Перед сборкой и после неё активных сборок и тестовых раннеров нет: широкое `pgrep -fl 'xcodebuild|xctest|XCTRunner'` показывает только три постоянно работающих Node MCP-сервера `xcodebuildmcp`, не процессы сборки. В логе остаются прежние предупреждения проекта; ошибок компиляции нет. `xcodegen generate` выполнен для включения двух новых файлов.
 
 Симулятор, UI-тесты, установка и запуск на iPhone не выполнялись. Внешний вид владельцем не принят.
