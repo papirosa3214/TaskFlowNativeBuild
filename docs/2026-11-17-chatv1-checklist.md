@@ -16,7 +16,7 @@
 
 | Файл | Что делает |
 | --- | --- |
-| `Sources/Features/ChatV1/ChatV1Checklist.swift` (новый) | `ChatV1ChecklistKey` (`:16`) — номер виджета в сообщении; `ChatV1ChecklistStore` (`:57`) — состояние из истории, оптимистичные отметки, запросы в пути, отправка |
+| `Sources/Features/ChatV1/ChatV1Checklist.swift` (новый) | `ChatV1ChecklistKey` (`:25`) — номер виджета по серверному правилу из сырого текста (`:74` — по `block_id`, `:89` — сборка текста из блоков); `ChatV1ChecklistStore` (`:163`) — состояние из истории, оптимистичные отметки, запросы в пути, отправка |
 | `Sources/Core/Models/ChecklistKeyRule.swift` (новый, 17.11.2026) | одно правило ключа на весь клиент: поля `id`/`key`/`widget_id`, обрезка до 80, пустой `id` не переходит к `key`, номер 0-based |
 | `Sources/Features/ChatV1/ChatV1HistoryLoading.swift:148` | `checklistState(fromStoredPayload:)` — отметки сохранённой строки; `:193` — поле `checklist_state` в разборе строки |
 | `Sources/Features/ChatV1/ChatV1ChatScreen.swift:62` | набор отметок экрана; `:243` — история кладёт `checklist_state` в набор; `:208` — контекст отметок строки на прежнем вызове `APIClient.setRoleChatChecklistItem`; `:125` — контекст уходит в строку |
