@@ -27,11 +27,11 @@ struct ChatV1ChatScreen: View {
     @State private var workMode: RoleChatWorkMode
     /// Запись, волна, расшифровка: тот же мост, что у прежнего экрана.
     @State private var voice = RoleChatVoiceController()
-    /// Вложения, догруженные и ещё не отправленные.
-    @State private var pendingAttachments: [ApiChatAttachment] = []
-    @State private var isUploadingAttachment = false
-    /// Вложение не догрузилось: своя беда, отдельно от «сообщение не ушло».
-    @State private var attachmentError: String?
+    /// Вложения композера: что догружено, сколько загрузок в пути и что не
+    /// догрузилось — своё состояние и своя загрузка (`ChatV1Attachments`,
+    /// `ARCHITECTURE-v1.md` §4.2). Экран только читает его и передаёт `id`
+    /// отправке.
+    @State private var attachments = ChatV1Attachments()
     @State private var isPhotoPickerPresented = false
     @State private var photoPickerItem: PhotosPickerItem?
     @State private var isFileImporterPresented = false
@@ -196,7 +196,7 @@ struct ChatV1ChatScreen: View {
                     .tfText(.meta)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            if let attachmentError {
+            if let attachmentError = attachments.error {
                 Text(attachmentError)
                     .tfText(.meta)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -227,12 +227,12 @@ struct ChatV1ChatScreen: View {
             }
             // Вложения ждут отправки — те же плашки, что у прежнего экрана
             // (`RoleChatRoomScreen.swift:663-677`).
-            if !pendingAttachments.isEmpty {
+            if !attachments.pending.isEmpty {
                 HStack {
-                    ForEach(pendingAttachments) { attachment in
+                    ForEach(attachments.pending) { attachment in
                         Label(attachment.fileName, systemImage: "paperclip")
                             .lineLimit(1)
-                        Button { pendingAttachments.removeAll { $0.id == attachment.id } } label: {
+                        Button { attachments.remove(id: attachment.id) } label: {
                             Image(systemName: "xmark")
                         }
                         .accessibilityLabel("Убрать вложение")
@@ -278,20 +278,20 @@ struct ChatV1ChatScreen: View {
         .onChange(of: photoPickerItem) { _, item in
             guard let item else { return }
             photoPickerItem = nil
-            Task { await uploadPickedPhoto(item) }
+            Task { @MainActor in await attachments.uploadPhoto(item, api: api) }
         }
         .fullScreenCover(isPresented: $isCameraPresented) {
             CameraCaptureView(
                 onCapture: { image in
                     isCameraPresented = false
-                    Task { await uploadCameraPhoto(image) }
+                    Task { @MainActor in await attachments.uploadCameraImage(image, api: api) }
                 },
                 onCancel: { isCameraPresented = false }
             )
             .ignoresSafeArea()
         }
         .onChange(of: voice.errorMessage) { _, reason in
-            if let reason { attachmentError = reason }
+            if let reason { attachments.fail(reason) }
         }
         .onChange(of: workMode) { _, mode in
             UserDefaults.standard.set(
@@ -311,9 +311,9 @@ struct ChatV1ChatScreen: View {
     private var canSend: Bool {
         ChatV1ComposerPolicy.canSend(
             text: draft,
-            attachmentCount: pendingAttachments.count,
+            attachmentCount: attachments.count,
             isSending: isSending,
-            isUploading: isUploadingAttachment)
+            isUploading: attachments.isUploading)
     }
 
     /// Личка двух ролей без владельца — только чтение (как у прежнего экрана).
@@ -340,49 +340,11 @@ struct ChatV1ChatScreen: View {
         }
     }
 
-    /// Файл из «Файлов»: грузится прежним путём, своим типом.
+    /// Файл из «Файлов»: загрузка живёт со своим состоянием в
+    /// `ChatV1Attachments` — экран только передаёт выбранный файл.
     private func handleFileImport(_ result: Result<URL, Error>) {
         guard case .success(let url) = result else { return }
-        Task {
-            let access = url.startAccessingSecurityScopedResource()
-            defer { if access { url.stopAccessingSecurityScopedResource() } }
-            isUploadingAttachment = true
-            defer { isUploadingAttachment = false }
-            do {
-                let data = try Data(contentsOf: url)
-                let mime = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType
-                    ?? "application/octet-stream"
-                let attachment = try await api.uploadRoleChatAttachment(
-                    fileName: url.lastPathComponent, data: data, mime: mime)
-                pendingAttachments.append(attachment)
-            } catch { attachmentError = error.localizedDescription }
-        }
-    }
-
-    /// Фото из галереи: JPEG 0.9 — как у прежнего экрана.
-    private func uploadPickedPhoto(_ item: PhotosPickerItem) async {
-        isUploadingAttachment = true
-        defer { isUploadingAttachment = false }
-        do {
-            guard let data = try await item.loadTransferable(type: Data.self),
-                  let image = UIImage(data: data),
-                  let jpeg = image.jpegData(compressionQuality: 0.9) else { return }
-            let attachment = try await api.uploadRoleChatAttachment(
-                fileName: "photo.jpg", data: jpeg, mime: "image/jpeg")
-            pendingAttachments.append(attachment)
-        } catch { attachmentError = error.localizedDescription }
-    }
-
-    /// Снимок камерой: JPEG 0.9 — как у прежнего экрана.
-    private func uploadCameraPhoto(_ image: UIImage) async {
-        isUploadingAttachment = true
-        defer { isUploadingAttachment = false }
-        guard let jpeg = image.jpegData(compressionQuality: 0.9) else { return }
-        do {
-            let attachment = try await api.uploadRoleChatAttachment(
-                fileName: "camera.jpg", data: jpeg, mime: "image/jpeg")
-            pendingAttachments.append(attachment)
-        } catch { attachmentError = error.localizedDescription }
+        Task { @MainActor in await attachments.uploadFile(at: url, api: api) }
     }
 
     // MARK: - Действия
@@ -638,13 +600,15 @@ struct ChatV1ChatScreen: View {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard ChatV1ComposerPolicy.canSend(
             text: text,
-            attachmentCount: pendingAttachments.count,
+            attachmentCount: attachments.count,
             isSending: isSending,
-            isUploading: isUploadingAttachment), !isSending else { return }
-        let attachmentIDs = pendingAttachments.map(\.id)
+            isUploading: attachments.isUploading), !isSending else { return }
+        // `id` на момент нажатия: догруженное, пока идёт запрос, — новое
+        // вложение, а не часть этого сообщения.
+        let attachmentIDs = attachments.idsForSend()
         isSending = true
         sendError = nil
-        attachmentError = nil
+        attachments.clearError()
         Task { @MainActor in
             defer { isSending = false }
             do {
@@ -662,7 +626,9 @@ struct ChatV1ChatScreen: View {
                 return
             }
             draft = ""
-            pendingAttachments = []
+            // Уходит ровно отправленное: догруженное за время запроса остаётся
+            // в ожидании и не стирается вместе с ним (ревью `da2685a1`).
+            attachments.removeSent(attachmentIDs)
             // Сохранённая строка — та же, что придёт в потоке: историю
             // перечитываем, чтобы пузырь не разошёлся с записью сервера.
             // Сбой этого чтения — не «сообщение не ушло»: отправка уже
