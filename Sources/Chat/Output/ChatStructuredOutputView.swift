@@ -11,8 +11,9 @@ struct ChatStructuredOutputView: View {
     var checklist: ChecklistSyncContext? = nil
     /// Кнопка «Запустить» у блока `command` — только владельцу и не в режиме выбора.
     var allowsCommands = false
-    /// Опция сессии: общий компонент таблицы с закреплённой палитрой.
-    var usesChatTables = false
+    /// Таблица блока — тёмная `ChatTableView`, как таблица в тексте ответа
+    /// (владелец 17.11.2026).
+    var usesChatTables = true
 
     /// Разобранный конверт кэшируется по строке JSON: `document` читается на
     /// каждом проходе `body`, а `JSONDecoder` на каждый вызов — это работа,
