@@ -217,9 +217,9 @@ struct ChatV1ChatScreen: View {
               let cursor = oldestSequence else { return }
         isLoadingOlder = true
         defer { isLoadingOlder = false }
-        // Страница истории читается v1-читателем: строки в базе — `ChatMessageV1`,
-        // старый `messages(beforeSequence:)` декодирует `RoleChatMessage` и на
-        // вих отдаёт пусто (нашёл стенд 17.11.2026).
+        // Страница истории читается читателем ленты: он отдаёт строки без
+        // разбора прежнего формата. Прежний `messages(beforeSequence:)` здесь
+        // тоже работает (правило — `ARCHITECTURE-v1.md` §4.1, поправка 17.11.2026).
         let older = (try? await LocalStore.shared.v1OlderMessages(
             chatID: chat.id,
             beforeSequence: cursor,
