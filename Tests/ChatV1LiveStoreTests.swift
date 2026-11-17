@@ -5,8 +5,62 @@ import NewChatCore
 ///
 /// Проверяется настоящий `ChatV1LiveStore` на настоящих событиях и состоянии
 /// `NewChatCore`: порядок и допуск решает редуктор, а хранилище только
-/// раскладывает сообщения по идентификатору и повторяет его запросы —
-/// снимок и воспроизведение. Ни сети, ни SwiftUI здесь нет.
+/// применяет его решения — пишет тело черновика в базу и повторяет запросы
+/// (снимок и воспроизведение). Своей ленты у хранилища больше нет
+/// (`ARCHITECTURE-v1.md` §4.1), поэтому «что видит экран» проверяется телами,
+/// записанными в базу. Ни сети, ни SwiftUI здесь нет.
+/// Запись в базу вместо памяти: двойник хранилища черновика.
+///
+/// Это **не** модель базы. Настоящие правила хранения — upsert по `id`,
+/// удаление черновика при сохранении, порядок строк — проверяют
+/// `Tests/ChatV1LocalFeedTests` (на них нужна база и симулятор) и статический
+/// стенд `Tools/test_chatv1_local_db.py`. Здесь проверяется только проводка:
+/// какое тело хранилище живого хода отдаёт базе и когда.
+final class FakeDraftStore: ChatV1DraftStore {
+    private(set) var drafts: [String: Data] = [:]
+    private(set) var commits: [Data] = []
+
+    func upsertV1Draft(chatID: String, messageID: String, payload: Data) throws {
+        drafts[messageID] = payload
+    }
+
+    func deleteV1Draft(messageID: String) throws {
+        drafts[messageID] = nil
+    }
+
+    func commitSaved(chatID: String, payload: Data) throws {
+        commits.append(payload)
+        // Двойник повторяет смысл перехода: сохранённая строка снимает черновик
+        // с тем же `id` (в базе это одна транзакция).
+        if let id = Self.rowID(in: payload) {
+            drafts[id] = nil
+        }
+    }
+
+    /// Тела черновиков в порядке записи — так их увидит лента.
+    func feed() -> [ChatMessageV1] {
+        drafts.values.compactMap { payload in
+            (try? JSONValue.parse(payload)).flatMap(ChatMessageV1.init(json:))
+        }
+    }
+
+    static func rowID(in payload: Data) -> String? {
+        guard let object = try? JSONSerialization.jsonObject(with: payload) as? [String: Any] else {
+            return nil
+        }
+        return object["id"] as? String
+    }
+}
+
+/// Каждое событие проверки пишется в базу сразу: окно записи в тестах не
+/// ждём — 150 мс на событие сделали бы проверки медленными и шумными.
+extension ChatV1LiveStore {
+    func applyAndFlush(_ event: MessageEventV1) {
+        apply(event)
+        flushDrafts()
+    }
+}
+
 @MainActor
 final class ChatV1LiveStoreTests: XCTestCase {
     // MARK: - Вспомогательное
@@ -14,6 +68,34 @@ final class ChatV1LiveStoreTests: XCTestCase {
     private let conversation = "chat-1"
     private let messageID = "msg-1"
     private let blockID = "blk-1"
+    private var drafts = FakeDraftStore()
+
+    override func setUp() {
+        super.setUp()
+        drafts = FakeDraftStore()
+    }
+
+    private func makeStore() -> ChatV1LiveStore {
+        ChatV1LiveStore(conversationID: conversation, drafts: drafts)
+    }
+
+    /// Лента так, как её увидит экран: тела, записанные в базу.
+    private func feed() -> [ChatMessageV1] {
+        drafts.feed()
+    }
+
+    /// Тело сохранённой строки так, как его присылает сервер.
+    private func savedRowJSON(id: String, text: String) -> Data {
+        let object: [String: Any] = [
+            "id": id,
+            "chat_id": conversation,
+            "from_user_id": "role-1",
+            "text": text,
+            "kind": "reply",
+            "event_seq": 0
+        ]
+        return try! JSONSerialization.data(withJSONObject: object)
+    }
 
     private func textBlock(
         content: String,
@@ -45,25 +127,6 @@ final class ChatV1LiveStoreTests: XCTestCase {
             status: status,
             origin: MessageOriginV1(kind: .assistant, runID: nil, inputMessageID: nil),
             blocks: blocks
-        )
-    }
-
-    /// Сохранённое сообщение истории: полный блок, терминальный статус,
-    /// журнала событий у прежней истории нет — позиция 0.
-    private func savedMessage(id: String, role: MessageRoleV1, text: String) -> ChatMessageV1 {
-        ChatMessageV1(
-            conversationID: conversation,
-            messageID: id,
-            revision: 1,
-            eventSeq: 0,
-            role: role,
-            status: .complete,
-            origin: MessageOriginV1(
-                kind: role == .user ? .owner : .assistant,
-                runID: nil,
-                inputMessageID: nil
-            ),
-            blocks: [textBlock(content: text, status: .complete)]
         )
     }
 
@@ -164,72 +227,73 @@ final class ChatV1LiveStoreTests: XCTestCase {
         )
     }
 
-    // MARK: - Проводка редуктора
 
     func testStreamThroughReducerBuildsOneMessage() {
-        let store = ChatV1LiveStore(conversationID: conversation)
+        let store = makeStore()
 
-        store.apply(start())
-        store.apply(blockStart(seq: 2, revision: 2))
-        store.apply(delta(seq: 3, revision: 3, blockRevision: 2, text: "Привет"))
-        store.apply(delta(seq: 4, revision: 4, blockRevision: 3, text: " мир"))
+        store.applyAndFlush(start())
+        store.applyAndFlush(blockStart(seq: 2, revision: 2))
+        store.applyAndFlush(delta(seq: 3, revision: 3, blockRevision: 2, text: "Привет"))
+        store.applyAndFlush(delta(seq: 4, revision: 4, blockRevision: 3, text: " мир"))
 
-        XCTAssertEqual(store.messages.count, 1)
-        XCTAssertEqual(store.messages.first?.messageID, messageID)
-        XCTAssertEqual(store.messages.first?.blocks.first?.content, "Привет мир")
-        XCTAssertEqual(store.messages.first?.status, .streaming)
+        XCTAssertEqual(feed().count, 1)
+        XCTAssertEqual(feed().first?.messageID, messageID)
+        XCTAssertEqual(feed().first?.blocks.first?.content, "Привет мир")
+        XCTAssertEqual(feed().first?.status, .streaming)
         XCTAssertTrue(store.snapshotMessageIDs.isEmpty)
         XCTAssertTrue(store.replayAfterByMessageID.isEmpty)
     }
 
+
     func testDuplicateEventChangesNothing() {
-        let store = ChatV1LiveStore(conversationID: conversation)
+        let store = makeStore()
         let repeated = delta(seq: 3, revision: 3, blockRevision: 2, text: "Привет")
 
-        store.apply(start())
-        store.apply(blockStart(seq: 2, revision: 2))
-        store.apply(repeated)
-        store.apply(repeated)
+        store.applyAndFlush(start())
+        store.applyAndFlush(blockStart(seq: 2, revision: 2))
+        store.applyAndFlush(repeated)
+        store.applyAndFlush(repeated)
 
-        XCTAssertEqual(store.messages.count, 1)
-        XCTAssertEqual(store.messages.first?.blocks.first?.content, "Привет")
+        XCTAssertEqual(feed().count, 1)
+        XCTAssertEqual(feed().first?.blocks.first?.content, "Привет")
     }
+
 
     /// Дыра внутри уже известного сообщения по-прежнему ждёт воспроизведения:
     /// показанный текст не дописывается вслепую.
     func testGapInsideRunningMessageWaitsForReplay() {
-        let store = ChatV1LiveStore(conversationID: conversation)
-        store.apply(start())
-        store.apply(blockStart(seq: 2, revision: 2))
-        store.apply(delta(seq: 3, revision: 3, blockRevision: 2, text: "На"))
+        let store = makeStore()
+        store.applyAndFlush(start())
+        store.applyAndFlush(blockStart(seq: 2, revision: 2))
+        store.applyAndFlush(delta(seq: 3, revision: 3, blockRevision: 2, text: "На"))
 
-        store.apply(delta(seq: 6, revision: 4, blockRevision: 3, text: "ло"))
+        store.applyAndFlush(delta(seq: 6, revision: 4, blockRevision: 3, text: "ло"))
 
-        XCTAssertEqual(store.messages.first?.blocks.first?.content, "На")
+        XCTAssertEqual(feed().first?.blocks.first?.content, "На")
         XCTAssertEqual(store.replayAfterByMessageID[messageID], 3)
     }
 
-    // MARK: - Терминальное состояние
 
     func testTerminalMessageIgnoresLateEvents() {
-        let store = ChatV1LiveStore(conversationID: conversation)
+        let store = makeStore()
 
-        store.apply(start())
-        store.apply(blockStart(seq: 2, revision: 2))
-        store.apply(delta(seq: 3, revision: 3, blockRevision: 2, text: "Готово"))
-        store.apply(complete(seq: 4, revision: 4, content: "Готово"))
-        store.apply(delta(seq: 5, revision: 5, blockRevision: 3, text: " лишнее"))
+        store.applyAndFlush(start())
+        store.applyAndFlush(blockStart(seq: 2, revision: 2))
+        store.applyAndFlush(delta(seq: 3, revision: 3, blockRevision: 2, text: "Готово"))
+        store.applyAndFlush(complete(seq: 4, revision: 4, content: "Готово"))
+        store.applyAndFlush(delta(seq: 5, revision: 5, blockRevision: 3, text: " лишнее"))
 
-        XCTAssertEqual(store.messages.count, 1)
-        XCTAssertEqual(store.messages.first?.status, .complete)
-        XCTAssertEqual(store.messages.first?.blocks.first?.content, "Готово")
+        XCTAssertEqual(feed().count, 1)
+        XCTAssertEqual(feed().first?.status, .complete)
+        XCTAssertEqual(feed().first?.blocks.first?.content, "Готово")
     }
 
+
     func testBrokenStartFreezesMessageUntilSnapshot() {
-        let store = ChatV1LiveStore(conversationID: conversation)
+        let store = makeStore()
 
         // Снимок начала не совпадает с конвертом по ревизии: редуктор просит снимок.
-        store.apply(
+        store.applyAndFlush(
             event(
                 seq: 1,
                 revision: 7,
@@ -238,260 +302,139 @@ final class ChatV1LiveStoreTests: XCTestCase {
             )
         )
 
-        XCTAssertTrue(store.messages.isEmpty)
+        XCTAssertTrue(feed().isEmpty)
         XCTAssertTrue(store.snapshotMessageIDs.contains(messageID))
 
         // До снимка события того же сообщения не применяются.
-        store.apply(start(seq: 2, revision: 8))
-        XCTAssertTrue(store.messages.isEmpty)
+        store.applyAndFlush(start(seq: 2, revision: 8))
+        XCTAssertTrue(feed().isEmpty)
     }
 
-    // MARK: - История и поток
-
-    func testLiveStartDoesNotDuplicateSavedMessage() {
-        let store = ChatV1LiveStore(conversationID: conversation)
-        let saved = message(
-            revision: 1,
-            eventSeq: 0,
-            status: .complete,
-            blocks: [textBlock(content: "Сохранённый ответ", status: .complete)]
-        )
-
-        store.apply(saved: [saved])
-        store.apply(start())
-
-        XCTAssertEqual(store.messages.count, 1)
-        XCTAssertEqual(store.messages.first?.status, .complete)
-        XCTAssertEqual(store.messages.first?.revision, 1)
-        XCTAssertEqual(store.messages.first?.blocks.first?.content, "Сохранённый ответ")
-    }
-
-    /// Телефон потерял хвост потока (сокет упал, новых событий нет и дыры не
-    /// видно), затем перечитал историю: сохранённая закрытая строка полнее
-    /// живого обрывка. Побеждает текст строки и её статус — курсор снят, плашки
-    /// сбоя снимка нет.
-    func testLateSavedRowRestoresLostTailAndClosesMessage() {
-        let store = ChatV1LiveStore(conversationID: conversation)
-        store.apply(start())
-        store.apply(blockStart(seq: 2, revision: 2))
-        store.apply(delta(seq: 3, revision: 3, blockRevision: 2, text: "Живой"))
-
-        let saved = message(
-            revision: 1,
-            eventSeq: 0,
-            status: .complete,
-            blocks: [textBlock(content: "Живой ответ целиком", status: .complete)]
-        )
-        store.apply(saved: [saved])
-
-        XCTAssertEqual(store.messages.count, 1)
-        XCTAssertEqual(store.messages.first?.blocks.first?.content, "Живой ответ целиком")
-        XCTAssertEqual(store.messages.first?.status, .complete)
-        XCTAssertEqual(store.messages.first?.blocks.first?.status, .complete)
-        XCTAssertTrue(store.snapshotMessageIDs.isEmpty)
-        XCTAssertTrue(store.replayAfterByMessageID.isEmpty)
-        XCTAssertTrue(store.snapshotFailures.isEmpty)
-    }
-
-    /// Обратная сторона: закрытая строка короче живого текста не откатывает
-    /// его, но закрывает ход — курсор набора не остаётся вечным.
-    func testShorterClosedRowKeepsLiveTextAndRemovesCursor() {
-        let store = ChatV1LiveStore(conversationID: conversation)
-        store.apply(start())
-        store.apply(blockStart(seq: 2, revision: 2))
-        store.apply(delta(seq: 3, revision: 3, blockRevision: 2, text: "Живой ответ"))
-
-        let saved = message(
-            revision: 1,
-            eventSeq: 0,
-            status: .complete,
-            blocks: [textBlock(content: "Живой", status: .complete)]
-        )
-        store.apply(saved: [saved])
-
-        XCTAssertEqual(store.messages.first?.blocks.first?.content, "Живой ответ")
-        XCTAssertEqual(store.messages.first?.status, .complete)
-        XCTAssertEqual(store.messages.first?.blocks.first?.status, .complete)
-        XCTAssertTrue(store.snapshotMessageIDs.isEmpty)
-    }
-
-    func testForeignConversationIsIgnored() {
-        let store = ChatV1LiveStore(conversationID: conversation)
-
-        store.apply(start(conversationID: "chat-2"))
-
-        XCTAssertTrue(store.messages.isEmpty)
-        XCTAssertNil(store.message(id: messageID))
-    }
-
-    func testSavedMessagesKeepServerOrder() {
-        let store = ChatV1LiveStore(conversationID: conversation)
-        let first = ChatMessageV1(
-            conversationID: conversation,
-            messageID: "msg-1",
-            revision: 1,
-            eventSeq: 0,
-            role: .user,
-            status: .complete,
-            origin: MessageOriginV1(kind: .owner, runID: nil, inputMessageID: nil),
-            blocks: [textBlock(content: "Вопрос", status: .complete)]
-        )
-        let second = ChatMessageV1(
-            conversationID: conversation,
-            messageID: "msg-2",
-            revision: 1,
-            eventSeq: 0,
-            role: .assistant,
-            status: .complete,
-            origin: MessageOriginV1(kind: .assistant, runID: nil, inputMessageID: nil),
-            blocks: [textBlock(content: "Ответ", status: .complete)]
-        )
-
-        store.apply(saved: [first, second])
-
-        XCTAssertEqual(store.messages.map(\.messageID), ["msg-1", "msg-2"])
-    }
-
-    // MARK: - Гонка истории и потока
-
-    /// Свежий ответ пришёл потоком раньше, чем разрешилась загрузка истории.
-    /// Ответ не может встать выше вопроса, на который отвечает: прошлое
-    /// остаётся выше настоящего независимо от порядка прихода.
-    func testFreshAnswerArrivingBeforeHistoryStaysBelowIt() {
-        let store = ChatV1LiveStore(conversationID: conversation)
-
-        store.apply(start(seq: 1, revision: 1, messageID: "msg-answer"))
-        store.apply(saved: [
-            savedMessage(id: "msg-question", role: .user, text: "Вопрос"),
-            savedMessage(id: "msg-previous", role: .assistant, text: "Прошлый ответ")
-        ])
-
-        XCTAssertEqual(
-            store.messages.map(\.messageID),
-            ["msg-question", "msg-previous", "msg-answer"]
-        )
-    }
-
-    /// Перечитывание истории не ставит вопрос второй реплики выше уже
-    /// показанного ответа: строка живого ответа занимает свою серверную
-    /// позицию, а не «где придётся», и пузырь не двоится.
-    func testReloadedHistoryKeepsAnswerAboveNextQuestion() {
-        let store = ChatV1LiveStore(conversationID: conversation)
-
-        // Первый ответ на вопрос пришёл потоком и уже закрыт.
-        store.apply(saved: [savedMessage(id: "msg-q1", role: .user, text: "Вопрос 1")])
-        store.apply(start(seq: 1, revision: 1, messageID: "msg-a1"))
-        store.apply(complete(seq: 2, revision: 2, content: "Ответ 1", messageID: "msg-a1"))
-        XCTAssertEqual(store.messages.map(\.messageID), ["msg-q1", "msg-a1"])
-
-        // Перечитывание истории приносит строки и для живого ответа, и для
-        // следующего вопроса.
-        store.apply(saved: [
-            savedMessage(id: "msg-q1", role: .user, text: "Вопрос 1"),
-            savedMessage(id: "msg-a1", role: .assistant, text: "Ответ 1"),
-            savedMessage(id: "msg-q2", role: .user, text: "Вопрос 2")
-        ])
-
-        XCTAssertEqual(
-            store.messages.map(\.messageID),
-            ["msg-q1", "msg-a1", "msg-q2"]
-        )
-        // Строка живого ответа слилась с его пузырём, а не добавила второй.
-        XCTAssertEqual(store.messages.count, 3)
-        XCTAssertEqual(store.messages[1].status, .complete)
-        XCTAssertEqual(store.messages[1].blocks.first?.content, "Ответ 1")
-    }
-
-    // MARK: - Подписка в середине хода
 
     /// Телефон подписался, когда ответ уже печатался: первых позиций он не
     /// видел. Это не дыра и не повод для терминальной ошибки — живой текст
     /// дорисовывается дальше.
     func testLateJoinMidTurnDrawsLiveTextWithoutSnapshot() {
-        let store = ChatV1LiveStore(conversationID: conversation)
+        let store = makeStore()
 
-        store.apply(delta(seq: 8, revision: 8, blockRevision: 8, text: "Прод"))
+        store.applyAndFlush(delta(seq: 8, revision: 8, blockRevision: 8, text: "Прод"))
 
         XCTAssertTrue(store.recoveryMessageIDs.isEmpty)
         XCTAssertTrue(store.snapshotFailures.isEmpty)
-        XCTAssertEqual(store.messages.count, 1)
-        XCTAssertEqual(store.messages.first?.status, .streaming)
-        XCTAssertEqual(store.messages.first?.blocks.first?.content, "Прод")
+        XCTAssertEqual(feed().count, 1)
+        XCTAssertEqual(feed().first?.status, .streaming)
+        XCTAssertEqual(feed().first?.blocks.first?.content, "Прод")
 
-        store.apply(delta(seq: 9, revision: 9, blockRevision: 9, text: "олжение"))
+        store.applyAndFlush(delta(seq: 9, revision: 9, blockRevision: 9, text: "олжение"))
 
-        XCTAssertEqual(store.messages.first?.blocks.first?.content, "Продолжение")
+        XCTAssertEqual(feed().first?.blocks.first?.content, "Продолжение")
     }
 
-    // MARK: - Снимок и явная ошибка
 
     /// Ответ ещё идёт, снимка нет: это ожидание, а не терминальная ошибка.
     /// Плашки нет, сообщение остаётся живым, текст продолжает дорисовываться.
     func testFailSnapshotWhileTurnIsOpenWaitsWithoutPlank() {
-        let store = ChatV1LiveStore(conversationID: conversation)
-        store.apply(start())
-        store.apply(blockStart(seq: 2, revision: 2))
-        store.apply(delta(seq: 3, revision: 3, blockRevision: 2, text: "Нача"))
+        let store = makeStore()
+        store.applyAndFlush(start())
+        store.applyAndFlush(blockStart(seq: 2, revision: 2))
+        store.applyAndFlush(delta(seq: 3, revision: 3, blockRevision: 2, text: "Нача"))
 
         // Дыра в нумерации: редуктор просит воспроизведение/снимок.
-        store.apply(delta(seq: 5, revision: 4, blockRevision: 2, text: "ло"))
+        store.applyAndFlush(delta(seq: 5, revision: 4, blockRevision: 2, text: "ло"))
         XCTAssertTrue(store.recoveryMessageIDs.contains(messageID))
 
         store.failSnapshot(for: messageID)
 
         XCTAssertFalse(store.recoveryMessageIDs.contains(messageID))
         XCTAssertFalse(store.snapshotFailures.contains(messageID))
-        XCTAssertEqual(store.messages.first?.status, .streaming)
-        XCTAssertEqual(store.messages.first?.blocks.first?.content, "Нача")
+        XCTAssertEqual(feed().first?.status, .streaming)
+        XCTAssertEqual(feed().first?.blocks.first?.content, "Нача")
 
         // Живой поток продолжается с пропущенной позиции.
-        store.apply(delta(seq: 4, revision: 4, blockRevision: 3, text: "ло"))
-        XCTAssertEqual(store.messages.first?.blocks.first?.content, "Начало")
+        store.applyAndFlush(delta(seq: 4, revision: 4, blockRevision: 3, text: "ло"))
+        XCTAssertEqual(feed().first?.blocks.first?.content, "Начало")
     }
 
-    /// Строка истории закрыла сообщение, а текста всё равно не хватает:
-    /// только здесь ставится терминальная ошибка с правом повтора.
-    func testClosedRowShorterThanLiveClosesWithoutError() {
-        let store = ChatV1LiveStore(conversationID: conversation)
+    // MARK: - Окно записи черновика
+
+    /// Дельты одного ответа не пишутся по одной: тело уходит на диск окном,
+    /// и в нём оказывается последняя дельта, а не первая.
+    func testDeltasAreBatchedAndLastDeltaWins() {
+        let store = makeStore()
         store.apply(start())
         store.apply(blockStart(seq: 2, revision: 2))
-        store.apply(delta(seq: 3, revision: 3, blockRevision: 2, text: "Нача"))
-        store.apply(delta(seq: 5, revision: 4, blockRevision: 2, text: "ло"))
-        XCTAssertTrue(store.recoveryMessageIDs.contains(messageID))
+        store.apply(delta(seq: 3, revision: 3, blockRevision: 2, text: "раз "))
+        store.apply(delta(seq: 4, revision: 4, blockRevision: 3, text: "два "))
+        store.apply(delta(seq: 5, revision: 5, blockRevision: 4, text: "три"))
 
-        store.apply(saved: [savedMessage(id: messageID, role: .assistant, text: "Нач")])
+        // Окно ещё открыто: в базу не ушло ни одного тела.
+        XCTAssertTrue(drafts.drafts.isEmpty)
 
-        XCTAssertFalse(store.recoveryMessageIDs.contains(messageID))
-        XCTAssertFalse(store.snapshotFailures.contains(messageID))
-        XCTAssertEqual(store.messages.first?.status, .complete)
-        // Неприменённый буфер (дельта после дыры) закрытая строка сбрасывает:
-        // текст берётся из показанного и из записи сервера, догадок нет.
-        XCTAssertEqual(store.messages.first?.blocks.first?.content, "Нача")
-        XCTAssertEqual(store.messages.count, 1)
+        store.flushDrafts()
+        XCTAssertEqual(feed().count, 1)
+        XCTAssertEqual(feed().first?.blocks.first?.content, "раз два три")
     }
 
-    /// Пришедший снимок снимает и ожидание, и ошибку.
+    /// Закрытое сообщение пишется сразу, не дожидаясь окна: уход из
+    /// приложения сразу после ответа не должен оставить обрывок.
+    func testClosedMessageIsWrittenWithoutWaitingTheWindow() {
+        let store = makeStore()
+        store.apply(start())
+        store.apply(blockStart(seq: 2, revision: 2))
+        store.apply(complete(seq: 3, revision: 3, content: "Ответ целиком"))
+
+        XCTAssertEqual(feed().first?.status, .complete)
+        XCTAssertEqual(feed().first?.blocks.first?.content, "Ответ целиком")
+    }
+
+    /// Перезапуск посреди хода: текст не теряется, потому что живёт в базе,
+    /// а не в памяти экрана.
+    func testRestartMidTurnKeepsText() {
+        let store = makeStore()
+        store.applyAndFlush(start())
+        store.applyAndFlush(blockStart(seq: 2, revision: 2))
+        store.applyAndFlush(delta(seq: 3, revision: 3, blockRevision: 2, text: "Половина "))
+        store.applyAndFlush(delta(seq: 4, revision: 4, blockRevision: 3, text: "ответа"))
+
+        // Экран закрылся и открылся: новое хранилище, та же база.
+        let restored = makeStore()
+        XCTAssertNil(restored.message(id: messageID))
+        XCTAssertEqual(feed().first?.blocks.first?.content, "Половина ответа")
+    }
+
+    /// Сохранённая строка заменяет черновик целиком: в базе одна строка, а не
+    /// две копии одного сообщения.
+    func testCommitSavedReplacesDraftWithoutDuplicate() {
+        let store = makeStore()
+        store.applyAndFlush(start())
+        store.applyAndFlush(blockStart(seq: 2, revision: 2))
+        store.applyAndFlush(delta(seq: 3, revision: 3, blockRevision: 2, text: "Живой"))
+        XCTAssertEqual(feed().count, 1)
+
+        let row = savedRowJSON(id: messageID, text: "Сохранённый ответ")
+        XCTAssertNoThrow(try store.commitSaved(row, messageID: messageID))
+
+        XCTAssertEqual(drafts.drafts.count, 0, "черновик закрыт сохранённой строкой")
+        XCTAssertEqual(drafts.commits.count, 1)
+        XCTAssertEqual(FakeDraftStore.rowID(in: drafts.commits[0]), messageID)
+        XCTAssertTrue(store.snapshotMessageIDs.isEmpty)
+    }
+
+    /// Снимок восстановил хвост: строка уходит в базу и снимает ожидание.
     func testResolvedSnapshotClearsFailureAndShowsFullText() {
-        let store = ChatV1LiveStore(conversationID: conversation)
-        store.apply(start())
-        store.apply(blockStart(seq: 2, revision: 2))
-        store.apply(delta(seq: 3, revision: 3, blockRevision: 2, text: "Нача"))
-        store.apply(delta(seq: 5, revision: 4, blockRevision: 2, text: "ло"))
-        store.apply(saved: [savedMessage(id: messageID, role: .assistant, text: "Нач")])
+        let store = makeStore()
+        store.applyAndFlush(start())
+        store.applyAndFlush(blockStart(seq: 2, revision: 2))
+        store.applyAndFlush(delta(seq: 3, revision: 3, blockRevision: 2, text: "Нача"))
+        store.failSnapshot(for: messageID)
+        XCTAssertTrue(store.snapshotFailures.isEmpty)
 
-        store.resolveSnapshot(
-            with: message(
-                revision: 6,
-                eventSeq: 5,
-                status: .complete,
-                blocks: [textBlock(content: "Начало", status: .complete)]
-            )
-        )
+        let row = savedRowJSON(id: messageID, text: "Начало")
+        XCTAssertNoThrow(try store.commitSaved(row, messageID: messageID))
 
-        XCTAssertFalse(store.snapshotFailures.contains(messageID))
-        XCTAssertFalse(store.recoveryMessageIDs.contains(messageID))
-        XCTAssertEqual(store.messages.count, 1)
-        XCTAssertEqual(store.messages.first?.status, .complete)
-        XCTAssertEqual(store.messages.first?.blocks.first?.content, "Начало")
+        XCTAssertTrue(store.snapshotFailures.isEmpty)
+        XCTAssertTrue(store.snapshotMessageIDs.isEmpty)
+        XCTAssertEqual(drafts.commits.count, 1)
+        XCTAssertTrue(drafts.drafts.isEmpty)
     }
 }

@@ -3,16 +3,23 @@ import SwiftUI
 
 /// Чат на ядре v1: сохранённая история и живой поток одним списком.
 ///
-/// Экран тонкий: историю читает `ChatV1HistoryLoading`, события отдаёт
-/// `ChatV1LiveStore`, реплику рисует `ChatV1MessageRow`. Текста он не
-/// разбирает, разметку не собирает и старый формат `chats:live:*` не
-/// слушает вовсе — тот остаётся другим экранам.
+/// Экран тонкий: ленту он **читает из базы** одним наблюдением
+/// (`ARCHITECTURE-v1.md` §4.1), а сеть только наполняет её — история через
+/// `ChatV1HistoryLoading.loadAndSave`, живой ход через `ChatV1LiveStore`.
+/// Своей ленты в памяти, склейки двух представлений и `historyIDs` здесь нет:
+/// порядок строк задаёт база (сохранённые по `sequence`, черновики в конце).
+/// Текста он не разбирает, разметку не собирает и старый формат
+/// `chats:live:*` не слушает вовсе — тот остаётся другим экранам.
 struct ChatV1ChatScreen: View {
     let chat: RoleChat
 
     @Environment(RealtimeClient.self) private var realtime
     @State private var store: ChatV1LiveStore
     @State private var draft = ""
+    /// Строки базы, уже переведённые в сообщения ленты. Источник — наблюдение
+    /// базы, а не сеть и не хранилище живого хода.
+    @State private var messages: [ChatMessageV1] = []
+    @State private var feedTask: Task<Void, Never>?
     @State private var isLoadingHistory = true
     @State private var historyFailed = false
     @State private var isSending = false
@@ -48,11 +55,17 @@ struct ChatV1ChatScreen: View {
         .navigationBarTitleDisplayMode(.inline)
         .task {
             subscribe()
+            watchFeed()
             await reloadHistory()
         }
         .onDisappear {
             if let observer { realtime.removeObserver(observer) }
             observer = nil
+            feedTask?.cancel()
+            feedTask = nil
+            // Уход из чата не должен оставлять недописанный черновик в окне
+            // записи: хвост ответа пишется сразу.
+            store.flushDrafts()
         }
     }
 
@@ -61,16 +74,16 @@ struct ChatV1ChatScreen: View {
     /// Плашка сбоя снимка — только для сообщения, у которого есть строка в
     /// ленте: иначе она всплывала бы над пустым экраном.
     private var unrecoveredMessageIDs: Set<String> {
-        let shown = Set(store.messages.map(\.messageID))
+        let shown = Set(messages.map(\.messageID))
         return store.snapshotFailures.intersection(shown)
     }
 
     @ViewBuilder
     private var feed: some View {
-        if isLoadingHistory, store.messages.isEmpty {
+        if isLoadingHistory, messages.isEmpty {
             TFLoading(.block)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else if historyFailed, store.messages.isEmpty {
+        } else if historyFailed, messages.isEmpty {
             TFEmptyState(
                 icon: "bubble.left",
                 text: "История не загрузилась",
@@ -81,7 +94,7 @@ struct ChatV1ChatScreen: View {
         } else {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: TFSpacing.lg) {
-                    ForEach(store.messages, id: \.messageID) { message in
+                    ForEach(messages, id: \.messageID) { message in
                         ChatV1MessageRow(message: message)
                             .equatable()
                     }
@@ -146,6 +159,30 @@ struct ChatV1ChatScreen: View {
 
     // MARK: - Действия
 
+    /// Одно наблюдение базы на всю ленту: сохранённые строки и черновики
+    /// приходят вместе, в порядке строк. Своего слияния у экрана нет — иначе
+    /// порядок снова решался бы правилами на телефоне.
+    private func watchFeed() {
+        guard feedTask == nil else { return }
+        let observation = LocalStore.shared.v1FeedUpdates(chatID: chat.id)
+        let chatID = chat.id
+        let roleMemberIDs = roleMemberIDs
+        feedTask = Task { @MainActor in
+            do {
+                for try await rows in observation {
+                    messages = ChatV1Feed.messages(
+                        from: rows,
+                        chatID: chatID,
+                        roleMemberIDs: roleMemberIDs
+                    )
+                }
+            } catch {
+                // Упавшее наблюдение — не сеть и не история: пустую ленту уже
+                // видно, а следующее изменение базы снова разбудит экран.
+            }
+        }
+    }
+
     /// Подписка на поток. Старые `chats:live:*` не разбираются: у нового
     /// контракта свой конверт, а совместимость форматов владельцем отменена.
     private func subscribe() {
@@ -154,6 +191,8 @@ struct ChatV1ChatScreen: View {
             Task { @MainActor in
                 switch event {
                 case let .roleChatV1Event(_, _, event):
+                    // Событие уходит в хранилище и в базу; экран увидит текст
+                    // из наблюдения базы, а не из памяти.
                     store.apply(event)
                     // Требование снимка не оставляем без ответа: живой ответ
                     // не должен замереть недописанным.
@@ -180,12 +219,13 @@ struct ChatV1ChatScreen: View {
         isLoadingHistory = true
         defer { isLoadingHistory = false }
         do {
-            let saved = try await ChatV1HistoryLoading.load(
+            // Страница истории пишется в базу, а не отдаётся ленте напрямую:
+            // у ленты один источник (§4.1).
+            try await ChatV1HistoryLoading.loadAndSave(
                 chatID: chat.id,
-                roleMemberIDs: roleMemberIDs,
-                api: api
+                api: api,
+                store: LocalStore.shared
             )
-            store.apply(saved: saved)
             historyFailed = false
             refreshError = nil
             return true
@@ -199,7 +239,7 @@ struct ChatV1ChatScreen: View {
     }
 
     /// Снимки, которых ждёт хранилище. Сеть — дело экрана, разбор — ядра:
-    /// здесь только чтение истории и передача результата в хранилище.
+    /// здесь только чтение сохранённой строки и запись её в базу.
     /// Не нашли или не прочитали — хранилище получит факт, а не догадку.
     private func recoverSnapshots() async {
         let ids = store.recoveryMessageIDs.union(unrecoveredMessageIDs)
@@ -212,14 +252,17 @@ struct ChatV1ChatScreen: View {
         recovering.insert(messageID)
         defer { recovering.remove(messageID) }
         do {
-            if let snapshot = try await ChatV1HistoryLoading.snapshot(
+            if let row = try await ChatV1HistoryLoading.savedRow(
                 messageID: messageID,
                 chatID: chat.id,
-                roleMemberIDs: roleMemberIDs,
                 api: api
             ) {
-                store.resolveSnapshot(with: snapshot)
+                // Восстановленная строка обязана попасть в базу: иначе
+                // перезапуск вернул бы обрывок черновика.
+                try store.commitSaved(row, messageID: messageID)
             } else {
+                // Сообщения нет в истории: строка не появится никогда,
+                // поэтому это отказ, а не ожидание.
                 store.failSnapshot(for: messageID)
             }
         } catch {

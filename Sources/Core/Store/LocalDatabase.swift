@@ -120,6 +120,35 @@ final class LocalDatabase {
             }
         }
 
+        // v2 — черновик живого ответа нового чата (v1).
+        //
+        // Отдельная таблица, а не строки `message`, по трём причинам:
+        // 1) тело разное: в `message` лежит прежний формат сервера (`id`,
+        //    `text`, `is_session_marker`) — его читают старый экран и
+        //    `SyncEngine`; тело черновика — `ChatMessageV1` целиком;
+        // 2) `message.sequence` объявлен `NOT NULL`, а у живого ответа
+        //    серверного номера ещё нет — снять NOT NULL в GRDB можно только
+        //    пересборкой таблицы, то есть чужим глазом на старую ленту;
+        // 3) черновик временный: сохранённая строка удаляет его в одной
+        //    транзакции, и в `message` не остаётся мусорных строк.
+        // Ключ черновика — `message_id` живого ответа: сервер выдаёт его
+        // заранее, и он же становится `id` сохранённой строки.
+        migrator.registerMigration("v2_chat_v1_draft") { db in
+            try db.create(table: "chat_v1_draft") { t in
+                t.column("id", .text).primaryKey()
+                t.column("chat_id", .text).notNull()
+                // Тело `ChatMessageV1` целиком: лента разбирает его тем же
+                // декодером, что и содержимое жилого потока.
+                t.column("payload_json", .blob).notNull()
+                t.column("updated_at", .text).notNull()
+            }
+            try db.create(
+                index: "chat_v1_draft_on_chat_updated",
+                on: "chat_v1_draft",
+                columns: ["chat_id", "updated_at"]
+            )
+        }
+
         return migrator
     }
 }

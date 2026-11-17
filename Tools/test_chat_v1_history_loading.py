@@ -5,7 +5,7 @@
   • `Packages/NewChatCore` — реальный модуль `NewChatCore` как в приложении;
   • `Sources/Features/ChatV1/ChatV1HistoryLoading.swift` — проверяемый разбор;
   • `Tests/ChatV1HistoryLoadingTests.swift` — целевые тесты;
-  • заглушку сетевого клиента: проверяемый файл ссылается на `APIClient`
+  • заглушки сетевого клиента и записи в базу: проверяемый файл ссылается на `APIClient`
     приложения, а сеть в этом слое не проверяется. Заглушка объявляет только
     тот вызов, который файл делает, и всегда отвечает ошибкой — тесты её не
     вызывают (`pageData`-вариант снимка работает без сети).
@@ -38,6 +38,24 @@ struct APIClient {
 
     func roleChatMessagesPage(id: String, limit: Int?) async throws -> Page {
         throw URLError(.unsupportedURL)
+    }
+}
+
+/// Стенд: запись страницы истории в базу (`loadAndSave`) в проверяемый слой
+/// науки не входит — правила upsert проверяют `Tests/ChatV1LocalFeedTests` и
+/// `Tools/test_chatv1_local_db.py`. Заглушка только запоминает записанное.
+final class LocalStore {
+    static let shared = LocalStore()
+
+    struct Write: Equatable {
+        let chatID: String
+        let payload: Data
+    }
+
+    private(set) var writes: [Write] = []
+
+    func upsertMessages(chatID: String, payload: Data) throws {
+        writes.append(Write(chatID: chatID, payload: payload))
     }
 }
 '''

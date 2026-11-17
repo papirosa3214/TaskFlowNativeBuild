@@ -5,6 +5,11 @@
   • `Packages/NewChatCore` — реальный модуль `NewChatCore` (ChatMessageV1,
     MessageEventV1, MessageReducerV1, …) как в приложении;
   • `Sources/Features/ChatV1/ChatV1LiveStore.swift` — проверяемое хранилище;
+  • `Sources/Core/Store/ChatV1DraftStore.swift` — узкий протокол записи в базу:
+    хранилище живого хода пишет черновик через него, поэтому GRDB в стенде не
+    нужен. Двойник базы объявлен в самих тестах (`FakeDraftStore`) и правил
+    хранения не моделирует: их проверяют `Tests/ChatV1LocalFeedTests` и
+    `Tools/test_chatv1_local_db.py`;
   • `Tests/ChatV1LiveStoreTests.swift` — целевые тесты.
 
 Коды выхода: 0 — GREEN (все тесты прошли), 1 — тесты упали,
@@ -17,11 +22,47 @@ import subprocess
 import sys
 import tempfile
 
-root = Path(__file__).resolve().parents[1]
+# --root позволяет прогнать стенд против копии кода (например, против HEAD или
+# против намеренно испорченной копии) — так проверка получает настоящий RED.
+if '--root' in sys.argv:
+    root = Path(sys.argv[sys.argv.index('--root') + 1]).resolve()
+else:
+    root = Path(__file__).resolve().parents[1]
 
 PACKAGE = 'Packages/NewChatCore/Sources/NewChatCore'
 STORE = 'Sources/Features/ChatV1/ChatV1LiveStore.swift'
+# Узкий протокол записи черновика: хранилище больше не держит GRDB внутри,
+# поэтому проверяется на маке без базы и без симулятора.
+DRAFT_STORE = 'Sources/Core/Store/ChatV1DraftStore.swift'
+# Окно записи дельт — чистый Swift без GRDB, поэтому собирается в стенде как есть.
+BATCH = 'Sources/Core/Store/DraftWriteBatch.swift'
 TESTS = 'Tests/ChatV1LiveStoreTests.swift'
+
+
+STUB = '''import Foundation
+
+/// Стенд: у хранилища есть база приложения по умолчанию. Настоящей базы в
+/// стенде нет — правила хранения проверяют `Tests/ChatV1LocalFeedTests` и
+/// `Tools/test_chatv1_local_db.py`. Заглушка нужна только чтобы собрать
+/// значение по умолчанию; тесты подставляют двойника явно.
+enum LocalStore {
+    static let shared: any ChatV1DraftStore = MissingDraftStore()
+}
+
+final class MissingDraftStore: ChatV1DraftStore {
+    func upsertV1Draft(chatID: String, messageID: String, payload: Data) throws {
+        throw CocoaError(.featureUnsupported)
+    }
+
+    func deleteV1Draft(messageID: String) throws {
+        throw CocoaError(.featureUnsupported)
+    }
+
+    func commitSaved(chatID: String, payload: Data) throws {
+        throw CocoaError(.featureUnsupported)
+    }
+}
+'''
 
 
 def dev_frameworks() -> tuple[Path, Path]:
@@ -40,7 +81,7 @@ def run(command: list[str], what: str) -> int:
 
 
 def main() -> int:
-    missing = [path for path in [STORE, TESTS] if not (root / path).exists()]
+    missing = [path for path in [STORE, DRAFT_STORE, BATCH, TESTS] if not (root / path).exists()]
     if missing:
         print('ОШИБКА: нет файлов для стенда: ' + ', '.join(missing))
         return 2
@@ -59,9 +100,10 @@ def main() -> int:
         if code != 0:
             return 2
 
-        for path in [STORE, TESTS]:
+        for path in [STORE, DRAFT_STORE, BATCH, TESTS]:
             (tmp / Path(path).name).write_text((root / path).read_text())
 
+        (tmp / 'StandLocalStore.swift').write_text(STUB)
         (tmp / 'main.swift').write_text(
             'import Foundation\n'
             'let suite = ChatV1LiveStoreTests.defaultTestSuite\n'

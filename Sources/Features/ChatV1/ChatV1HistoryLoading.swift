@@ -24,6 +24,23 @@ enum ChatV1HistoryLoading {
         return try messages(from: page.data, chatID: chatID, roleMemberIDs: roleMemberIDs)
     }
 
+    /// Загрузить историю и ЗАПИСАТЬ её в базу — один шаг для экрана.
+    ///
+    /// Экран больше не получает строк из сети (17.11.2026, `ARCHITECTURE-v1.md`
+    /// §4.1): лента читается только из базы. Поэтому история пишется тем же
+    /// путём, что и синхронизация — `LocalStore.upsertMessages`, — а не вторым
+    /// upsert'ом и не своим разбором тела. Побочный и нужный эффект: строка
+    /// истории закрывает черновик живого ответа с тем же `id` в той же
+    /// транзакции.
+    static func loadAndSave(
+        chatID: String,
+        api: APIClient,
+        store: LocalStore
+    ) async throws {
+        let page = try await api.roleChatMessagesPage(id: chatID, limit: pageSize)
+        try store.upsertMessages(chatID: chatID, payload: page.data)
+    }
+
     /// Снимок одного сообщения из истории — для восстановления живого ответа,
     /// у которого сломалась нумерация (`ARCHITECTURE-v1.md` §4). Отдельного
     /// запроса «сообщение по ID» у сервера нет: читаем ту же страницу истории
@@ -62,6 +79,49 @@ enum ChatV1HistoryLoading {
         return envelope.messages.map { row in
             message(from: row, chatID: chatID, roleMemberIDs: roleMemberIDs)
         }
+    }
+
+    /// Одна сохранённая строка из базы → сообщение v1.
+    ///
+    /// Это вход ленты: в таблице `message` лежит тело строки ровно в том виде,
+    /// в каком его отдал сервер (`LocalStore`), — поэтому разбор идёт тем же
+    /// адаптером, что и страница истории, а не вторым чтением формата.
+    /// `nil` — тело не строка сообщения (дефект записи, а не штатный случай).
+    static func message(
+        fromStoredPayload data: Data,
+        chatID: String,
+        roleMemberIDs: Set<String>
+    ) -> ChatMessageV1? {
+        guard let row = try? JSONDecoder().decode(StoredRow.self, from: data) else { return nil }
+        return message(from: row, chatID: chatID, roleMemberIDs: roleMemberIDs)
+    }
+
+    /// Сырая сохранённая строка по `message_id` — тем же телом, каким её пишет
+    /// база (`LocalStore.commitSaved`). Так выглядит снимок для перехода
+    /// черновика в сохранённую строку: экран отдаёт в базу ровно то, что
+    /// пришло с сервера.
+    static func savedRow(
+        messageID: String,
+        chatID: String,
+        api: APIClient,
+        pageData: (() async throws -> Data)? = nil
+    ) async throws -> Data? {
+        let data = try await (pageData ?? { try await api.roleChatMessagesPage(id: chatID, limit: pageSize).data })()
+        return rawRow(messageID: messageID, pageData: data)
+    }
+
+    /// Найти строку в теле страницы истории без разбора в `ChatMessageV1`.
+    static func rawRow(messageID: String, pageData: Data) -> Data? {
+        guard let root = try? JSONSerialization.jsonObject(with: pageData) as? [String: Any],
+              let rows = root["messages"] as? [Any]
+        else { return nil }
+        for element in rows {
+            guard let object = element as? [String: Any],
+                  object["id"] as? String == messageID
+            else { continue }
+            return try? JSONSerialization.data(withJSONObject: object)
+        }
+        return nil
     }
 
     // MARK: - Прежняя форма строки

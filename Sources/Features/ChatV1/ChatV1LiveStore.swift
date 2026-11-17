@@ -4,20 +4,22 @@ import Observation
 
 /// Живое состояние одного чата на ядре v1.
 ///
-/// Своей логики разбора или порядка здесь нет: каждое событие уходит в
-/// `MessageReducerV1`, а экран получает уже собранные сообщения. Хранилище
-/// только раскладывает сообщения по идентификатору и запоминает эффекты,
-/// которые редуктор попросил выполнить (снимок или воспроизведение). Сети,
-/// таймеров и записи на диск здесь нет — их делает экран.
+/// **Ленты здесь нет.** Экран показывает базу (`LocalStore.v1FeedUpdates`), а
+/// хранилище только применяет события редуктором и пишет тело черновика в базу
+/// (`chat_v1_draft`). Своей логики разбора или порядка здесь нет: порядок
+/// задаёт база, а слияние двух представлений в памяти убрано
+/// (17.11.2026, `ARCHITECTURE-v1.md` §4.1) — сохранённая строка закрывает
+/// черновик одной транзакцией в слое хранения.
+///
+/// Сети и таймеров экрана тут нет. Есть одно окно записи — батчирование дельт
+/// (`DraftWriteBatch`): текст ответа растёт десятками дельт в секунду, и писать
+/// тело на каждую из них значит десятки транзакций в секунду. Закрывающее
+/// событие пишется сразу: перезапуск посреди хода не должен терять хвост.
 @MainActor
 @Observable
 public final class ChatV1LiveStore {
     /// Чат, историю и поток которого держит хранилище.
     public let conversationID: String
-
-    /// Сообщения по времени: сначала история (прошлое), затем живой поток
-    /// (настоящее) — независимо от того, что пришло раньше.
-    public private(set) var messages: [ChatMessageV1] = []
 
     /// Сообщения, для которых редуктор попросил полный снимок: дальше их
     /// события не применяются, пока снимок не придёт.
@@ -38,49 +40,39 @@ public final class ChatV1LiveStore {
         snapshotMessageIDs.union(replayAfterByMessageID.keys)
     }
 
+    /// Последняя ошибка записи черновика. Экран её не показывает: лента всё
+    /// равно читается из базы, а беду видно по пустому после перезапуска
+    /// ответу. Поле нужно проверкам и отчёту.
+    public private(set) var lastWriteError: String?
+
+    /// Состояния сообщений: кэш редуктора, а НЕ лента. Живёт, чтобы применять
+    /// дельты (`lastSequence`, буфер, запрет событий после закрытия), и
+    /// переживать не обязан: пропавшее состояние восстанавливается снимком из
+    /// истории (базы), как и раньше.
     private var states: [String: MessageStateV1] = [:]
-    private var indexByMessageID: [String: Int] = [:]
-    /// Порядок строк истории в том виде, в каком его отдал сервер: позиция
-    /// сообщения — серверный порядок, другого ключа у записи нет.
-    private var historyIDs: [String] = []
+
+    private let drafts: ChatV1DraftStore
+    /// Окно батчирования записи черновика.
+    private let writeDelay: Duration
+    private var batch = DraftWriteBatch()
+    private var flushTask: Task<Void, Never>?
 
     public init(conversationID: String) {
         self.conversationID = conversationID
+        self.drafts = LocalStore.shared
+        self.writeDelay = .milliseconds(150)
     }
 
-    /// Разложить сохранённую историю.
-    ///
-    /// Строка занимает свою серверную позицию: порядок в ответе сервера и есть
-    /// порядок ленты. Если для живого сообщения строка уже есть, состояние с
-    /// ней сливается — позиция и метаданные серверные, текст — более полный
-    /// (§4 `ARCHITECTURE-v1.md`). Поэтому перечитывание истории не вставляет
-    /// новую строку перед уже показанным живым ответом.
-    public func apply(saved savedMessages: [ChatMessageV1]) {
-        let rows = savedMessages.filter { $0.conversationID == conversationID }
-        guard !rows.isEmpty else { return }
-
-        // Страница истории читается целиком (`ChatV1HistoryLoading.pageSize`
-        // = 200, пагинации нет): её строки заменяются, а чужие идентификаторы
-        // просто остаются на своих местах.
-        let pageIDs = rows.map(\.messageID)
-        let pageSet = Set(pageIDs)
-        historyIDs = historyIDs.filter { !pageSet.contains($0) } + pageIDs
-
-        for row in rows {
-            guard var state = states[row.messageID] else {
-                states[row.messageID] = MessageStateV1(snapshot: row)
-                continue
-            }
-            _ = MessageReducerV1.mergeSaved(&state, row: row)
-            states[row.messageID] = state
-            syncRequests(for: row.messageID, state: state)
-            recordSnapshotOutcome(for: row.messageID, state: state)
-        }
-
-        reorder()
+    init(conversationID: String, drafts: ChatV1DraftStore, writeDelay: Duration = .milliseconds(150)) {
+        self.conversationID = conversationID
+        self.drafts = drafts
+        self.writeDelay = writeDelay
     }
 
     /// Применить одно событие потока к своему сообщению.
+    ///
+    /// Результат применения — не лента, а тело черновика в базе: экран увидит
+    /// выросший текст потому, что наблюдение базы его перечитает.
     public func apply(_ event: MessageEventV1) {
         guard event.conversationID == conversationID else { return }
 
@@ -90,54 +82,134 @@ public final class ChatV1LiveStore {
         states[messageID] = state
         register(effects, for: messageID)
         syncRequests(for: messageID, state: state)
-        if let message = state.message {
-            update(message)
+
+        guard let message = state.message else { return }
+        if message.status == .streaming {
+            scheduleWrite(message)
+        } else {
             // Любое закрытое состояние снимает плашку сбоя снимка: сервер
             // закрыл сообщение сам — восстанавливать нечего.
-            if message.status != .streaming { snapshotFailures.remove(messageID) }
+            snapshotFailures.remove(messageID)
+            // Закрытое тело пишется сразу, а не через окно: иначе уход из
+            // приложения сразу после ответа оставил бы на телефоне обрывок.
+            writeNow(message)
         }
     }
 
-    /// Снимок применён: сообщение пересобрано из полной истории, запрос
-    /// закрыт. Следующие события снова идут через редуктор.
-    public func resolveSnapshot(with message: ChatMessageV1) {
-        let state = MessageStateV1(snapshot: message)
-        states[message.messageID] = state
-        snapshotMessageIDs.remove(message.messageID)
-        replayAfterByMessageID[message.messageID] = nil
-        snapshotFailures.remove(message.messageID)
-        update(message)
+    /// Снимок применён: ожидание закрыто, следующие события снова идут через
+    /// редуктор. Сама восстановленная строка уже записана в базу
+    /// (`commitSaved(_:messageID:)`) — ленты в памяти у хранилища нет.
+    public func resolveSnapshot(messageID: String) {
+        states[messageID] = states[messageID] ?? MessageStateV1(
+            conversationID: conversationID,
+            messageID: messageID
+        )
+        snapshotMessageIDs.remove(messageID)
+        replayAfterByMessageID[messageID] = nil
+        snapshotFailures.remove(messageID)
     }
 
     /// Снимок не пришёл (сеть, ошибка разбора, сообщения нет в истории).
     /// Разбирает ядро, а хранилище только передаёт факт: пока ход идёт, это
-    /// ожидание, а не ошибка; плашка ставится лишь для закрытого сообщения,
-    /// у которого есть строка в ленте.
+    /// ожидание, а не ошибка; плашка ставится лишь для закрытого сообщения
+    /// (`snapshot_unavailable`), у которого есть строка в ленте — наличие
+    /// строки проверяет экран, потому что лента теперь его.
     public func failSnapshot(for messageID: String, code: String = "snapshot_unavailable") {
         guard var state = states[messageID] else { return }
         _ = MessageReducerV1.snapshotFailed(&state, code: code)
         states[messageID] = state
         syncRequests(for: messageID, state: state)
         recordSnapshotOutcome(for: messageID, state: state)
-        if let message = state.message { update(message) }
     }
 
-    /// Плашка сбоя снимка — только терминальная ошибка и только для
-    /// сообщения, которое реально есть в ленте.
-    private func recordSnapshotOutcome(for messageID: String, state: MessageStateV1) {
-        if state.message?.status == .error, state.lastErrorCode == "snapshot_unavailable" {
-            if indexByMessageID[messageID] != nil { snapshotFailures.insert(messageID) }
-        } else {
-            snapshotFailures.remove(messageID)
-        }
+    /// Записать сохранённую строку в базу: upsert `message` и удаление
+    /// черновика с тем же `id` — одна транзакция (`LocalStore.commitSaved`).
+    ///
+    /// Так закрывается снимок: восстановленный текст обязан попасть в базу, а
+    /// не только в память, иначе перезапуск вернул бы обрывок черновика.
+    public func commitSaved(_ payload: Data, messageID: String) throws {
+        // Отложенная запись черновика отменяется: иначе она вернула бы в ленту
+        // строку, которую только что закрыла сохранённая.
+        batch.discard(messageID: messageID)
+        try drafts.commitSaved(chatID: conversationID, payload: payload)
+        resolveSnapshot(messageID: messageID)
     }
 
-    /// Сообщение по идентификатору — для проверок и точечного обновления.
+    /// Записать всё отложенное немедленно: уход экрана с чата, конец хода,
+    /// проверка. Дальше события снова копятся в окне.
+    public func flushDrafts() {
+        flushTask?.cancel()
+        flushTask = nil
+        flushPendingWrites()
+    }
+
+    /// Сообщение из кэша редуктора — для проверок и точечных решений экрана.
+    /// Это НЕ лента: показывать нужно строки базы.
     public func message(id: String) -> ChatMessageV1? {
         states[id]?.message
     }
 
-    // MARK: - Раскладка
+    // MARK: - Запись черновика
+
+    /// Поставить тело в окно записи. Дельты одного ответа склеиваются: на диск
+    /// уйдёт последнее тело, а не каждое.
+    private func scheduleWrite(_ message: ChatMessageV1) {
+        batch.enqueue(messageID: message.messageID, payload: message.jsonData)
+        guard flushTask == nil else { return }
+        let delay = writeDelay
+        flushTask = Task { [weak self] in
+            try? await Task.sleep(for: delay)
+            guard !Task.isCancelled else { return }
+            self?.flushPendingWrites()
+        }
+    }
+
+    /// Записать закрытое сообщение сразу и убрать его из окна.
+    private func writeNow(_ message: ChatMessageV1) {
+        batch.discard(messageID: message.messageID)
+        write(message)
+    }
+
+    private func flushPendingWrites() {
+        flushTask = nil
+        for item in batch.drain() {
+            write(DraftWrite(messageID: item.messageID, payload: item.payload))
+        }
+    }
+
+    private func write(_ message: ChatMessageV1) {
+        write(DraftWrite(messageID: message.messageID, payload: message.jsonData))
+    }
+
+    private func write(_ draft: DraftWrite) {
+        do {
+            try drafts.upsertV1Draft(
+                chatID: conversationID,
+                messageID: draft.messageID,
+                payload: draft.payload
+            )
+            lastWriteError = nil
+        } catch {
+            lastWriteError = "\(error)"
+        }
+    }
+
+    /// Тело черновика, готовое к записи.
+    private struct DraftWrite {
+        let messageID: String
+        let payload: Data
+    }
+
+    // MARK: - Решения ядра
+
+    /// Плашка сбоя снимка — только терминальная ошибка `snapshot_unavailable`.
+    private func recordSnapshotOutcome(for messageID: String, state: MessageStateV1) {
+        if state.message?.status == .error, state.lastErrorCode == "snapshot_unavailable" {
+            snapshotFailures.insert(messageID)
+        } else {
+            snapshotFailures.remove(messageID)
+        }
+    }
 
     /// Эффект редуктора не выбрасывается: он сразу становится запросом
     /// экрана. Повторный такой же эффект ничего не добавляет.
@@ -164,48 +236,5 @@ public final class ChatV1LiveStore {
             snapshotMessageIDs.remove(messageID)
         }
         replayAfterByMessageID[messageID] = state.replayRequestedAfter
-    }
-
-    private func insert(_ message: ChatMessageV1) {
-        guard indexByMessageID[message.messageID] == nil else {
-            update(message)
-            return
-        }
-        messages.append(message)
-        indexByMessageID[message.messageID] = messages.count - 1
-    }
-
-    private func update(_ message: ChatMessageV1) {
-        guard let index = indexByMessageID[message.messageID] else {
-            insert(message)
-            return
-        }
-        messages[index] = message
-    }
-
-    /// Расставить ленту по серверному порядку строк: сначала история в том
-    /// порядке, в каком её отдал сервер, затем живое, для которого строки ещё
-    /// нет. Позиция сообщения не зависит от того, что пришло первым.
-    private func reorder() {
-        guard !historyIDs.isEmpty else { return }
-        let historySet = Set(historyIDs)
-        var arranged: [ChatMessageV1] = []
-        arranged.reserveCapacity(messages.count)
-        for id in historyIDs {
-            if let message = states[id]?.message { arranged.append(message) }
-        }
-        for message in messages where !historySet.contains(message.messageID) {
-            arranged.append(message)
-        }
-        messages = arranged
-        indexByMessageID.removeAll(keepingCapacity: true)
-        reindex(from: 0)
-    }
-
-    private func reindex(from index: Int) {
-        guard index < messages.count else { return }
-        for position in index..<messages.count {
-            indexByMessageID[messages[position].messageID] = position
-        }
     }
 }

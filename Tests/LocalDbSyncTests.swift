@@ -112,6 +112,28 @@ final class LocalDbSyncTests: XCTestCase {
         XCTAssertEqual(try store.messages(chatID: "c2").count, 0)
     }
 
+    /// Тело v1 в общей таблице `message` не ломает старую ленту.
+    ///
+    /// Базу читают и новый экран, и старый. Строка v1 приходит через тот же
+    /// `upsertMessages` (страница истории v1 — это страница, а не второй
+    /// путь), поэтому старая лента обязана её молча пропустить, а не упасть
+    /// и не потерять свои строки.
+    func testV1BodyThroughUpsertDoesNotBreakTheOldFeed() throws {
+        let v1Body = Data(#"{"messages":[{"schema_version":1,"id":"v1-1","conversation_id":"c1","message_id":"v1-1","revision":1,"event_seq":3,"role":"assistant","status":"complete","origin":{"kind":"assistant","run_id":null,"input_message_id":null},"blocks":[{"block_id":"b1","revision":1,"status":"complete","kind":"text","text":"Новый формат"}],"sequence":2}]}"#.utf8)
+        let oldBody = Data(#"{"messages":[{"id":"m1","text":"Старое","sequence":1,"is_session_marker":false}]}"#.utf8)
+
+        try store.upsertMessages(chatID: "c1", payload: oldBody)
+        try store.upsertMessages(chatID: "c1", payload: v1Body)
+
+        let messages = try store.messages(chatID: "c1")
+        XCTAssertEqual(messages.map(\.id), ["m1"], "старая лента не должна получить строку v1")
+        XCTAssertEqual(try store.maxSequence(chatID: "c1"), 2, "курсор видит и новую строку")
+        // Черновика с таким id нет, поэтому лента v1 показывает строку как сохранённую.
+        let feed = try store.v1FeedNow(chatID: "c1")
+        XCTAssertEqual(feed.map(\.id), ["m1", "v1-1"])
+        XCTAssertEqual(feed.filter(\.isDraft).count, 0)
+    }
+
     // MARK: - Задачи и уведомления
 
     func testTasksAreReadInTheServerOrder() throws {

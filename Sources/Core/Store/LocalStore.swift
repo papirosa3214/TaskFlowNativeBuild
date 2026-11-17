@@ -171,35 +171,70 @@ final class LocalStore: @unchecked Sendable {
     /// `sequence` — монотонный номер сообщения, по нему догружаем новые.
     /// Сообщения без `sequence` (старый сервер) пишем с `-1`: они попадут
     /// в историю, но курсор по ним не поедет — догрузка возьмёт их целиком.
+    ///
+    /// Каждая строка идёт через `commitSavedRow`, поэтому пришедшая из истории
+    /// строка закрывает черновик живого ответа с тем же `id` в той же
+    /// транзакции. Иначе одно сообщение стояло бы в ленте дважды: черновиком и
+    /// сохранённой записью (`ARCHITECTURE-v1.md` §4.1).
     func upsertMessages(chatID: String, payload: Data) throws {
-        guard let messages = Self.array(in: payload, key: "messages") else { return }
+        guard let messages = Self.array(in: payload, key: "messages"), !messages.isEmpty else { return }
         try queue.write { db in
             for element in messages {
-                guard let message = element as? [String: Any],
-                      let id = Self.string(message, "id"), !id.isEmpty
-                else { continue }
-                let raw = Self.data(element)
-                let arguments: StatementArguments = [
-                    "id": id,
-                    "chat_id": chatID,
-                    "sequence": Self.int(message, "sequence") ?? -1,
-                    "created_at": Self.string(message, "created_at"),
-                    "payload_json": raw,
-                ]
-                try db.execute(
-                    sql: """
-                    INSERT INTO message (id, chat_id, sequence, created_at, payload_json)
-                    VALUES (:id, :chat_id, :sequence, :created_at, :payload_json)
-                    ON CONFLICT(id) DO UPDATE SET
-                      chat_id = excluded.chat_id,
-                      sequence = excluded.sequence,
-                      created_at = excluded.created_at,
-                      payload_json = excluded.payload_json
-                    """,
-                    arguments: arguments
-                )
+                _ = try Self.commitSavedRow(db, chatID: chatID, element: element)
             }
         }
+    }
+
+    /// Одна сохранённая строка: запись `message` и удаление черновика с тем же
+    /// `id` — одной транзакцией (переход §4.1 `ARCHITECTURE-v1.md`).
+    ///
+    /// `payload` — тело строки в формате сервера: объект сообщения, конверт
+    /// `{"message": …}` или страница `{"messages": […]}`. Пустое тело или
+    /// строка без `id` — `LocalStoreError.unexpectedPayload`: молча "записали"
+    /// здесь означало бы повторить прежнюю потерю данных.
+    func commitSaved(chatID: String, payload: Data) throws {
+        let elements = Self.array(in: payload, key: "messages") ?? Self.messageElements(in: payload)
+        var written = 0
+        try queue.write { db in
+            for element in elements {
+                if try Self.commitSavedRow(db, chatID: chatID, element: element) != nil {
+                    written += 1
+                }
+            }
+        }
+        if written == 0 { throw LocalStoreError.unexpectedPayload }
+    }
+
+    /// Сколько строк реально записано — для отчёта о записи страницы.
+    @discardableResult
+    private static func commitSavedRow(_ db: Database, chatID: String, element: Any) throws -> String? {
+        guard let message = element as? [String: Any],
+              let id = Self.string(message, "id"), !id.isEmpty
+        else { return nil }
+        let arguments: StatementArguments = [
+            "id": id,
+            "chat_id": chatID,
+            "sequence": Self.int(message, "sequence") ?? -1,
+            "created_at": Self.string(message, "created_at"),
+            "payload_json": Self.data(element),
+        ]
+        try db.execute(
+            sql: """
+            INSERT INTO message (id, chat_id, sequence, created_at, payload_json)
+            VALUES (:id, :chat_id, :sequence, :created_at, :payload_json)
+            ON CONFLICT(id) DO UPDATE SET
+              chat_id = excluded.chat_id,
+              sequence = excluded.sequence,
+              created_at = excluded.created_at,
+              payload_json = excluded.payload_json
+            """,
+            arguments: arguments
+        )
+        // Черновик закрыт: ровно здесь и только здесь он перестаёт быть
+        // лентой. Та же транзакция — чтобы окно между двумя записями не
+        // показало и черновик, и сохранённую строку сразу.
+        try db.execute(sql: "DELETE FROM chat_v1_draft WHERE id = ?", arguments: [id])
+        return id
     }
 
     /// История чата из базы, по возрастанию номера сообщения.
@@ -332,11 +367,15 @@ final class LocalStore: @unchecked Sendable {
 
     /// Удалить сообщения чата: отозванные и удалённые владельцем. Иначе
     /// лента из базы вернула бы их на экран.
+    ///
+    /// Черновик удаляется вместе с сохранённой строкой: если владелец отозвал
+    /// ход, его показанный обрывок в ленте остаться не должен.
     func deleteMessages(chatID: String, ids: [String]) throws {
         guard !ids.isEmpty else { return }
         try queue.write { db in
             for id in ids {
                 try db.execute(sql: "DELETE FROM message WHERE chat_id = ? AND id = ?", arguments: [chatID, id])
+                try db.execute(sql: "DELETE FROM chat_v1_draft WHERE chat_id = ? AND id = ?", arguments: [chatID, id])
             }
         }
     }
@@ -345,8 +384,138 @@ final class LocalStore: @unchecked Sendable {
     func deleteAllMessages(chatID: String) throws {
         try queue.write { db in
             try db.execute(sql: "DELETE FROM message WHERE chat_id = ?", arguments: [chatID])
+            try db.execute(sql: "DELETE FROM chat_v1_draft WHERE chat_id = ?", arguments: [chatID])
         }
     }
+
+    // MARK: - Черновик живого ответа (chat_v1_draft)
+
+    /// Строка черновика: тело целиком, без разбора на этом слое.
+    struct DraftRow: Equatable, Sendable {
+        let messageID: String
+        let payload: Data
+    }
+
+    /// Строка ленты из базы. Лента собирается из двух таблиц ОДНИМ чтением,
+    /// поэтому строка помнит, откуда она: черновик разбирается декодером v1,
+    /// сохранённая запись — адаптером прежнего формата.
+    struct FeedRow: Equatable, Sendable {
+        let id: String
+        let sequence: Int
+        let payload: Data
+        let isDraft: Bool
+    }
+
+    /// Записать черновик живого ответа (upsert по `message_id` — ключ тот же,
+    /// что у сохранённой строки, поэтому переход к ней — удаление по `id`).
+    func upsertV1Draft(chatID: String, messageID: String, payload: Data) throws {
+        try queue.write { db in
+            try Self.writeV1Draft(
+                db,
+                chatID: chatID,
+                messageID: messageID,
+                payload: payload,
+                updatedAt: Date()
+            )
+        }
+    }
+
+    /// Убрать черновик: сообщение отозвано, ход отменён владельцем или
+    /// сохранённая строка уже записана (`commitSaved`).
+    func deleteV1Draft(messageID: String) throws {
+        try queue.write { db in
+            try db.execute(sql: "DELETE FROM chat_v1_draft WHERE id = ?", arguments: [messageID])
+        }
+    }
+
+    /// Черновики чата — от старых к новым. Хранятся единицы: их всего столько,
+    /// сколько ответов идёт одновременно.
+    func v1Drafts(chatID: String) throws -> [DraftRow] {
+        try queue.read { db in try Self.fetchDrafts(db, chatID: chatID) }
+    }
+
+    /// Лента чата из базы прямо сейчас: окно сохранённых строк по `sequence`,
+    /// затем черновики.
+    func v1FeedNow(chatID: String, limit: Int = LocalStore.defaultMessageWindow) throws -> [FeedRow] {
+        try queue.read { db in try Self.fetchFeedWindow(db, chatID: chatID, limit: limit) }
+    }
+
+    /// Лента чата с подпиской: первое значение — что лежит в базе сейчас,
+    /// дальше — после каждой записи в сообщения ИЛИ черновики этого чата.
+    ///
+    /// Это единственный путь, которым экран получает ленту (17.11.2026):
+    /// сеть пишет в базу (история — `upsertMessages`, живой поток —
+    /// `upsertV1Draft`), экран показывает только её. Своей копии ленты в
+    /// памяти у экрана больше нет, поэтому перезапуск посреди хода не теряет
+    /// текст, а порядок не зависит от того, что пришло первым.
+    func v1FeedUpdates(
+        chatID: String,
+        limit: Int = LocalStore.defaultMessageWindow
+    ) -> AsyncValueObservation<[FeedRow]> {
+        ValueObservation
+            .tracking { db in try Self.fetchFeedWindow(db, chatID: chatID, limit: limit) }
+            .removeDuplicates()
+            .values(in: queue, scheduling: .async(onQueue: Self.observationQueue))
+    }
+
+    private static func writeV1Draft(
+        _ db: Database,
+        chatID: String,
+        messageID: String,
+        payload: Data,
+        updatedAt: Date
+    ) throws {
+        try db.execute(
+            sql: """
+            INSERT INTO chat_v1_draft (id, chat_id, payload_json, updated_at)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+              chat_id = excluded.chat_id,
+              payload_json = excluded.payload_json,
+              updated_at = excluded.updated_at
+            """,
+            arguments: [messageID, chatID, payload, draftTimestampFormatter.string(from: updatedAt)]
+        )
+    }
+
+    private static func fetchDrafts(_ db: Database, chatID: String) throws -> [DraftRow] {
+        let rows = try Row.fetchAll(
+            db,
+            sql: """
+            SELECT id, payload_json FROM chat_v1_draft
+            WHERE chat_id = ?
+            ORDER BY updated_at ASC, id ASC
+            """,
+            arguments: [chatID]
+        )
+        return rows.compactMap { row in
+            guard let id: String = row["id"], let raw: Data = row["payload_json"] else { return nil }
+            return DraftRow(messageID: id, payload: raw)
+        }
+    }
+
+    /// Лента из базы: сохранённые строки окна по возрастанию `sequence`, затем
+    /// черновики. Сохранённая строка с тем же `id`, что у черновика, появиться
+    /// здесь не может: `commitSavedRow` удаляет черновик в той же транзакции.
+    private static func fetchFeedWindow(_ db: Database, chatID: String, limit: Int) throws -> [FeedRow] {
+        let saved = try fetchRawWindow(db, chatID: chatID, limit: limit, beforeSequence: nil)
+        let drafts = try fetchDrafts(db, chatID: chatID)
+        let savedIDs = Set(saved.map(\.id))
+        var feed = saved.map { row in
+            FeedRow(id: row.id, sequence: row.sequence, payload: row.payload, isDraft: false)
+        }
+        for draft in drafts where !savedIDs.contains(draft.messageID) {
+            // У черновика серверного номера нет: он всегда в конце ленты.
+            feed.append(FeedRow(id: draft.messageID, sequence: Int.max, payload: draft.payload, isDraft: true))
+        }
+        return feed
+    }
+
+    private static let draftTimestampFormatter: ISO8601DateFormatter = {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return formatter
+    }()
 
     private static func fetchMessages(_ db: Database, chatID: String) throws -> [RoleChatMessage] {
         let rows = try Row.fetchAll(
@@ -543,6 +712,7 @@ final class LocalStore: @unchecked Sendable {
         try queue.write { db in
             try db.execute(sql: "DELETE FROM chat")
             try db.execute(sql: "DELETE FROM message")
+            try db.execute(sql: "DELETE FROM chat_v1_draft")
             try db.execute(sql: "DELETE FROM task")
             try db.execute(sql: "DELETE FROM notification")
             try db.execute(sql: "DELETE FROM sync_state")
@@ -624,6 +794,16 @@ final class LocalStore: @unchecked Sendable {
     // MARK: - Разбор JSON
 
     /// Массив из тела ответа: либо сам ответ массив, либо поле-конверт.
+    private static func messageElements(in payload: Data) -> [Any] {
+        guard let root = try? JSONSerialization.jsonObject(with: payload) else { return [] }
+        if let object = root as? [String: Any] {
+            if let message = object["message"] { return [message] }
+            return [object]
+        }
+        if let list = root as? [Any] { return list }
+        return []
+    }
+
     private static func array(in payload: Data, key: String? = nil) -> [Any]? {
         guard let root = try? JSONSerialization.jsonObject(with: payload) else { return nil }
         if let key {
@@ -681,3 +861,7 @@ enum SyncStateKeys {
     /// Курсор сообщений по чату: `messages.cursor.<chatID>`.
     static func messagesCursor(chatID: String) -> String { "messages.cursor.\(chatID)" }
 }
+
+/// Хранилище живого хода пишет черновик через свой узкий протокол
+/// (`ChatV1DraftStore`), а не через весь `LocalStore`.
+extension LocalStore: ChatV1DraftStore {}
