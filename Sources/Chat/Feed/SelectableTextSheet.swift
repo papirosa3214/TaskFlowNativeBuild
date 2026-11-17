@@ -7,6 +7,10 @@ import UIKit
 /// открывается здесь, в системном текстовом поле.
 struct SelectableTextSheet: View {
     let text: String
+    /// Показывать «Готово» в шапке. `true` — прежние вызовы (комната роли,
+    /// сессии) без изменения вида. `false` — шторка закрывается свайпом;
+    /// так её открывает меню сообщения v1 (`ChatV1MessageTextActions`).
+    var showsDoneButton: Bool = true
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -17,7 +21,9 @@ struct SelectableTextSheet: View {
                 .navigationTitle("Выделить текст")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
-                    ToolbarItem(placement: .topBarTrailing) { Button("Готово") { dismiss() } }
+                    if showsDoneButton {
+                        ToolbarItem(placement: .topBarTrailing) { Button("Готово") { dismiss() } }
+                    }
                 }
         }
         .presentationDragIndicator(.visible)

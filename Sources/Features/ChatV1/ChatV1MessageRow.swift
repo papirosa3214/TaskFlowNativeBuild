@@ -30,16 +30,14 @@ struct ChatV1ProjectedMessageRow: View {
             )
             .equatable()
             .opacity(outgoing.map { $0.failed ? 1 : 0.6 } ?? 1)
-            .contextMenu {
-                if outgoing == nil, !isReadOnly, let metadata = row.composerMessage,
-                   let reply = ChatOwnerReply.target(id: metadata.id, text: metadata.text ?? "",
-                                                     isSessionMarker: metadata.isSessionMarker ?? false) {
-                    Button { onReply(reply) } label: {
-                        Label("Ответить", systemImage: "arrowshape.turn.up.left")
-                    }
-                    .accessibilityIdentifier("chat.replyAction")
-                }
-            }
+            // Меню сохранённого сообщения: «Ответить», «Скопировать текст»,
+            // «Выделить текст». Своё состояние и шторка — в
+            // `ChatV1MessageTextActions`, экран о них не знает.
+            .chatV1MessageTextActions(
+                text: savedText,
+                reply: savedReply,
+                onReply: onReply
+            )
             if let outgoing, outgoing.failed {
                 HStack(spacing: TFSpacing.sm) {
                     Label("Не отправлено", systemImage: "exclamationmark.circle")
@@ -55,6 +53,24 @@ struct ChatV1ProjectedMessageRow: View {
                 quickReplyRow(replies)
             }
         }
+    }
+
+    /// Сырой текст сохранённой строки для копирования и выделения:
+    /// `composerMessage.text` как есть, без разбора и очистки. У черновика
+    /// (pending/failed) сохранённых метаданных нет — действий текста нет: он
+    /// не выдаётся за сохранённое сообщение.
+    private var savedText: String? {
+        guard row.outgoing == nil else { return nil }
+        return row.composerMessage?.text
+    }
+
+    /// Прежнее «Ответить»: та же цель `ChatOwnerReply.target`, только у
+    /// сохранённой строки и не в read-only личном чате. Копирование и
+    /// выделение от read-only не зависят — это чтение.
+    private var savedReply: ChatOwnerReply.Target? {
+        guard row.outgoing == nil, !isReadOnly, let metadata = row.composerMessage else { return nil }
+        return ChatOwnerReply.target(id: metadata.id, text: metadata.text ?? "",
+                                     isSessionMarker: metadata.isSessionMarker ?? false)
     }
 
     /// Копия прежних плашек: тот же FlowLayout, кнопки и оформление.
