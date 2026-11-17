@@ -19,7 +19,7 @@ struct ChatV1ActivityBlockView: View {
                     id: row.id.blockID,
                     tool: title,
                     detail: detail,
-                    status: RoleChatLiveStep.Status(rawValue: state) ?? .running
+                    status: ChatV1StepPresentation.resolve(state: state, blockStatus: row.status).legacyStatus
                 ),
                 showsDetail: true
             )
@@ -40,9 +40,7 @@ struct ChatV1ActivityBlockView: View {
         let hasText = !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let expanded = thinkingExpanded ?? !collapsed
         if thinking.isRunning {
-            if hasText {
-                RoleThinkingLiveRow(thinking: thinking, startsExpanded: !collapsed)
-            }
+            RoleThinkingLiveRow(thinking: thinking, startsExpanded: !collapsed)
         } else {
             VStack(alignment: .leading, spacing: TFSpacing.sm) {
                 Button {
@@ -59,6 +57,16 @@ struct ChatV1ActivityBlockView: View {
                     RoleThinkingWindow(text: content)
                 }
             }
+        }
+    }
+}
+
+private extension ChatV1StepPresentation {
+    var legacyStatus: RoleChatLiveStep.Status {
+        switch self {
+        case .running: .running
+        case .done: .done
+        case .error: .error
         }
     }
 }

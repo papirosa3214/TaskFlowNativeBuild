@@ -53,7 +53,7 @@ def main() -> int:
         print('ОШИБКА: нет файлов для стенда: ' + ', '.join(missing))
         return 2
     # Мост может ещё не существовать — это честный RED: тесты не компилируются.
-    sources = [BRIDGE, *SUPPORT, TESTS] if (root / BRIDGE).exists() else [*SUPPORT, TESTS]
+    sources = [BRIDGE, 'Sources/Features/ChatV1/ChatV1StepPresentation.swift', *SUPPORT, TESTS] if (root / BRIDGE).exists() else [*SUPPORT, TESTS]
 
     frameworks, libraries = dev_frameworks()
     with tempfile.TemporaryDirectory(prefix='message-v1-bridge-') as tmp_dir:
@@ -93,8 +93,9 @@ def main() -> int:
         if code != 0:
             return 2
 
-        print('== GREEN — мост v1 к существующим серверным блокам')
-        return subprocess.run([str(binary)]).returncode
+        code = subprocess.run([str(binary)]).returncode
+        print('== GREEN — мост v1' if code == 0 else '== RED — мост v1')
+        return code
 
 
 if __name__ == '__main__':

@@ -1,5 +1,8 @@
 import XCTest
 import NewChatCore
+#if canImport(TaskFlow)
+@testable import TaskFlow
+#endif
 
 /// Мост канонического сообщения v1 к экрану: один блок — одна строка.
 ///
@@ -228,6 +231,15 @@ final class ChatMessageV1RenderBridgeTests: XCTestCase {
     }
 
     // MARK: - Шаг и размышление
+
+    func testClosedStepNeverFallsBackToRunning() {
+        for state in ["complete", "completed", "ok", "running", "future"] {
+            XCTAssertEqual(ChatV1StepPresentation.resolve(state: state, blockStatus: .complete), .done)
+        }
+        XCTAssertEqual(ChatV1StepPresentation.resolve(state: "error", blockStatus: .complete), .error)
+        XCTAssertEqual(ChatV1StepPresentation.resolve(state: "future", blockStatus: .streaming), .running)
+        XCTAssertEqual(ChatV1StepPresentation.resolve(state: "done", blockStatus: .streaming), .done)
+    }
 
     func testStepAndThinkingRowsKeepOrderBeforeText() throws {
         let message = try Self.message(blocks: [
