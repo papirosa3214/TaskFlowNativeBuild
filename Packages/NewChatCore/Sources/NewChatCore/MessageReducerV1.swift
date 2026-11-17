@@ -129,11 +129,15 @@ public enum MessageReducerV1 {
             else { return enterSnapshotRecovery(&state) }
 
             let block = current.blocks[index]
-            // Дельта приращивает только текст: у нетекстового блока
-            // дописывать некуда, и это уже расхождение с сервером.
-            guard case let .text(format, text) = block.kind, block.status == .streaming else {
-                return enterSnapshotRecovery(&state)
-            }
+            // Дельта приращивает ровно строку своего вида: `text` и `thinking`
+            // дописываются, остальным дописывать некуда — это расхождение с
+            // сервером.
+            guard block.status == .streaming,
+                  let appendedKind = MessageBlockAppendingV1.appending(
+                      delta.appendText,
+                      to: block.kind
+                  )
+            else { return enterSnapshotRecovery(&state) }
 
             var blocks = current.blocks
             if delta.revision > block.revision {
@@ -147,7 +151,7 @@ public enum MessageReducerV1 {
                     type: block.type,
                     revision: delta.revision,
                     status: block.status,
-                    kind: .text(format: format, content: text + delta.appendText)
+                    kind: appendedKind
                 )
             }
             // Ревизия не выше текущей: содержимое не откатывается.

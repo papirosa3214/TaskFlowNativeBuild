@@ -965,6 +965,38 @@ final class MessageReducerV1Tests: XCTestCase {
         XCTAssertNil(state.retryable)
     }
 
+    /// Дельта типизированного размышления дописывает только его `content` и
+    /// сохраняет `collapsed`. Схема дельты та же, что у текста, поэтому
+    /// `thinking` не превращается в `text` и не уводит за снимком.
+    func testThinkingDeltaAppendsWithoutRecovery() {
+        let blockID = "msg-1:thinking:0"
+        let thinking = MessageBlockV1(
+            blockID: blockID,
+            type: "thinking",
+            revision: 2,
+            status: .streaming,
+            kind: .thinking(MessageThinkingV1(content: "", collapsed: true))
+        )
+
+        var state = makeState()
+        var effects: [MessageEffectV1] = []
+        effects += reduce(&state, [startEvent()])
+        effects += reduce(&state, [blockStartEvent(seq: 2, revision: 2, block: thinking)])
+        effects += reduce(&state, [
+            deltaEvent(seq: 3, revision: 3, blockID: blockID, blockRevision: 3, appendText: "Сверяю "),
+            deltaEvent(seq: 4, revision: 4, blockID: blockID, blockRevision: 4, appendText: "файлы"),
+        ])
+
+        XCTAssertEqual(effects, [])
+        XCTAssertFalse(state.requiresSnapshot)
+        XCTAssertEqual(state.lastSequence, 4)
+
+        let block = state.message?.blocks.first(where: { $0.blockID == blockID })
+        XCTAssertEqual(block?.kind, .thinking(MessageThinkingV1(content: "Сверяю файлы", collapsed: true)))
+        XCTAssertEqual(block?.type, "thinking")
+        XCTAssertEqual(block?.revision, 4)
+    }
+
     /// Терминальная ошибка снимка не снимает признак «сохранён частично»:
     /// прерванный ответ не становится ни дописанным, ни целым.
     func testSnapshotFailedKeepsPartialMark() {
