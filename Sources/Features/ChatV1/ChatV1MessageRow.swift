@@ -4,9 +4,10 @@ import SwiftUI
 /// Одна реплика чата на ядре v1: блоки сообщения как есть, по порядку.
 ///
 /// Своей разметки вид не добавляет — ни фона, ни рамки, ни оттенка, ни
-/// масштаба: текст рисует существующий `RoleReplyMarkdown`, незнакомый блок —
-/// нейтральная строка. Текст приходит одним Markdown-полем `content`, готовой
-/// раскладки в сообщении нет, поэтому путь отрисовки текста один.
+/// масштаба: текст рисует существующий `RoleReplyMarkdown`. Текст приходит
+/// одним Markdown-полем `content`, готовой раскладки в сообщении нет, поэтому
+/// путь отрисовки текста один. Блок, которого клиент не знает, строки не даёт
+/// и места в ленте не занимает.
 struct ChatV1MessageRow: View, Equatable {
     static func == (lhs: Self, rhs: Self) -> Bool { lhs.message == rhs.message }
 
@@ -36,8 +37,6 @@ private struct ChatV1BlockView: View {
             } else {
                 ChatV1TextBlockView(content: content, isStreaming: isStreaming)
             }
-        case let .unsupported(type, _):
-            ChatV1UnknownBlockView(type: type)
         }
     }
 }
@@ -49,16 +48,5 @@ private struct ChatV1TextBlockView: View {
 
     var body: some View {
         RoleReplyMarkdown(text: content, isStreaming: isStreaming)
-    }
-}
-
-/// Блок, которого этот клиент пока не знает: нейтральная строка вместо
-/// пустоты и вместо попытки разобрать данные как текст.
-private struct ChatV1UnknownBlockView: View {
-    let type: String
-
-    var body: some View {
-        Text("Блок «\(type)» этот клиент пока не показывает")
-            .tfText(.meta)
     }
 }

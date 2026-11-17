@@ -94,25 +94,26 @@ final class ChatMessageV1RenderBridgeTests: XCTestCase {
 
     // MARK: - Незнакомый блок
 
-    func testUnknownCanonicalBlockRetainsDataWithoutHTMLFallback() throws {
+    func testUnknownCanonicalBlockProducesNoRow() throws {
         let message = try Self.message(blocks: [#"""
         {"block_id": "u-1", "type": "future-chart", "revision": 2, "status": "complete",
          "data": {"series": [1, 2, 3], "meta": {"keep": true}, "html": "<b>x</b>"}}
         """#])
 
-        let row = try XCTUnwrap(ChatMessageV1RenderBridge.rows(for: message).first)
-        XCTAssertEqual(row.blockType, "future-chart")
-        XCTAssertNil(row.format)
-        guard case let .unsupported(type, data) = row.payload else {
-            return XCTFail("незнакомый блок обязан остаться данными")
-        }
-        XCTAssertEqual(type, "future-chart")
-        XCTAssertEqual(data?["series"]?.arrayValue?.count, 3)
-        XCTAssertEqual(data?["meta"]?["keep"]?.boolValue, true)
-        XCTAssertEqual(data?["html"]?.stringValue, "<b>x</b>")
+        // Незнакомое не выдумываем: ни строки, ни заглушки, ни промежутка.
+        XCTAssertTrue(ChatMessageV1RenderBridge.rows(for: message).isEmpty)
     }
 
-    func testDeepUnknownPayloadRemainsDataWithoutCrashing() throws {
+    func testMessageOfUnknownBlocksOnlyHasNoRows() throws {
+        let message = try Self.message(blocks: [
+            #"{"block_id": "u-1", "type": "future-chart", "revision": 1, "status": "complete", "data": {}}"#,
+            #"{"block_id": "u-2", "type": "chart_v7", "revision": 1, "status": "streaming", "data": {"html": "<b>x</b>"}}"#,
+        ])
+
+        XCTAssertTrue(ChatMessageV1RenderBridge.rows(for: message).isEmpty)
+    }
+
+    func testDeepUnknownPayloadProducesNoRowWithoutCrashing() throws {
         var payload = #"{"leaf": true}"#
         for _ in 0..<1500 { payload = "{\"n\":\(payload)}" }
         let block = """
@@ -120,11 +121,7 @@ final class ChatMessageV1RenderBridgeTests: XCTestCase {
         """
         let message = try Self.message(blocks: [block])
 
-        let row = try XCTUnwrap(ChatMessageV1RenderBridge.rows(for: message).first)
-        guard case let .unsupported(_, data) = row.payload else {
-            return XCTFail("глубокий блок обязан остаться данными")
-        }
-        XCTAssertNotNil(data)
+        XCTAssertTrue(ChatMessageV1RenderBridge.rows(for: message).isEmpty)
     }
 
     // MARK: - Границы и порядок блоков
@@ -143,11 +140,12 @@ final class ChatMessageV1RenderBridgeTests: XCTestCase {
         ])
 
         let rows = ChatMessageV1RenderBridge.rows(for: message)
-        XCTAssertEqual(rows.map(\.id.blockID), ["b-1", "b-2", "b-3"])
-        XCTAssertEqual(rows.map(\.blockType), ["text", "future", "text"])
+        // Незнакомый блок между текстами места в ленте не занимает.
+        XCTAssertEqual(rows.map(\.id.blockID), ["b-1", "b-3"])
+        XCTAssertEqual(rows.map(\.blockType), ["text", "text"])
         // Текст блоков не склеивается и не редактируется мостом.
         XCTAssertEqual(rows[0].payload, .text(content: "первый", isStreaming: false))
-        XCTAssertEqual(rows[2].payload, .text(content: "второй", isStreaming: false))
+        XCTAssertEqual(rows[1].payload, .text(content: "второй", isStreaming: false))
     }
 
     // MARK: - Фикстуры
