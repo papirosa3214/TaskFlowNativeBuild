@@ -43,8 +43,9 @@ class ComposerGap(unittest.TestCase):
     def test_mentions_and_discussion(self):
         self.assertIn('ChatV1ComposerPolicy.mentionQuery', SCREEN)
         self.assertIn('RoleMemberAvatar(member:', SCREEN)
-        self.assertIn('chat.discussionStatus', SCREEN)
-        self.assertIn('api.taskDiscussions(taskID:', SCREEN)
+        self.assertNotIn('chat.discussionStatus', SCREEN)
+        self.assertNotIn('api.taskDiscussions(taskID:', SCREEN)
+        self.assertNotIn('loadDiscussionStatus', SCREEN)
         self.assertNotIn('onStop:', SCREEN.split('ChatVoiceComposer(',1)[1].split('\n            )',1)[0])
     def test_executable_rules(self):
         path = ROOT / 'Sources/Features/ChatV1/ChatV1Outgoing.swift'

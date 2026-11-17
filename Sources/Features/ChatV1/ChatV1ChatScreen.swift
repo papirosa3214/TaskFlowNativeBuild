@@ -28,7 +28,6 @@ struct ChatV1ChatScreen: View {
     @State private var store: ChatV1LiveStore
     @State private var draft = ""
     @State private var replyTarget: ChatOwnerReply.Target?
-    @State private var discussionStatus: RoleChatDiscussion?
     /// Режим работы — тот же выбор, что у прежнего экрана: ключ хранения
     /// общий (`ChatV1ComposerPolicy.modeStorageKey`).
     @State private var workMode: RoleChatWorkMode
@@ -161,9 +160,6 @@ struct ChatV1ChatScreen: View {
         // только читается с сервера, программно ничего не выбирается.
         .task(id: chat.members.map(\.id)) {
             await composerSession.load(chat: chat)
-        }
-        .task(id: String(workPlanRevision)) {
-            await loadDiscussionStatus()
         }
         .onDisappear {
             if let observer { realtime.removeObserver(observer) }
@@ -303,7 +299,6 @@ struct ChatV1ChatScreen: View {
                 )
                 .hintAnchor(HintAnchorID.chatLiveActivity)
             }
-            discussionStatusBar
             if !isReadOnlyDirectRoom, !typedMentionCandidates.isEmpty {
                 mentionSuggestions
             }
@@ -541,36 +536,6 @@ struct ChatV1ChatScreen: View {
                     .buttonStyle(.plain)
                 }
             }
-        }
-    }
-
-    private var discussionStatusBar: some View {
-        Group {
-            if let discussion = discussionStatus {
-                VStack(alignment: .leading, spacing: TFSpacing.xs) {
-                    Text(discussion.statusTitle).tfText(.action)
-                    if let detail = discussion.statusDetail {
-                        Text(detail).tfText(.meta).foregroundStyle(Color.tfDim)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, TFSpacing.lg)
-                .padding(.vertical, TFSpacing.xs)
-                .hintAnchor(HintAnchorID.chatDiscussionDelivery)
-                .accessibilityIdentifier("chat.discussionStatus")
-            }
-        }
-    }
-
-    private func loadDiscussionStatus() async {
-        guard let taskID = chat.taskID else { discussionStatus = nil; return }
-        do {
-            let all = try await api.taskDiscussions(taskID: taskID)
-            guard !Task.isCancelled else { return }
-            discussionStatus = all.first { $0.chatID == chat.id }
-        } catch {
-            guard !Task.isCancelled else { return }
-            discussionStatus = nil
         }
     }
 
@@ -950,7 +915,6 @@ struct ChatV1ChatScreen: View {
             try LocalStore.shared.completeV1Outgoing(
                 chatID: chat.id, localID: pending.id, payload: payload, queued: pending.queued)
             if pending.queued { await reloadComposerStatus() }
-            await loadDiscussionStatus()
         } catch {
             // Строка уже пришла сокетом: сетевой timeout не превращает
             // подтверждённую доставку обратно в ошибку с повторным POST.
