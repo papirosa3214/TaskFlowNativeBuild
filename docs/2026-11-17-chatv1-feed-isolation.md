@@ -56,3 +56,20 @@ GREEN на стабильной: `python3 Tools/test_chatv1_feed_projection.py` 
   блока) этой работой не закрывается.
 - Raw SQL и механизм `ValueObservation` не оптимизировались.
 - Коммит без push — по поручению этой задачи.
+
+## Ревью и установка на iPhone
+
+Независимое ревью bdff8da9: существенных дефектов нет. Проверена реальная
+проводка projection → ForEach → обёртка строки; parent не читает payload
+строк. --naive доказывает чувствительность теста к мутации apply, а не запуск
+старого UI. SQL и изоляция блоков внутри активного сообщения остаются за границей.
+
+По поручению владельца собрана и установлена версия
+`3fc04a5abd811b9872dfdb5ba9c928ea98be7f2a`: прежнее окно композера,
+различимый вид собственных сообщений, стабильные строки и приращение thinking.
+Инкрементальная Release build_device, -jobs 2, без clean: BUILD SUCCEEDED,
+127 секунд. Полная команда штатного установщика: `xcodebuild -project TaskFlow.xcodeproj -scheme TaskFlow -configuration Release -destination id=00008150-001545400144401C -derivedDataPath build_device -jobs 2 -allowProvisioningUpdates build`.
+`devicectl device install app` подтвердил App installed для com.maksim.taskflow.native.
+Лог сборки: build_logs/install-3fc04a5a-2026-11-17.log.
+Серверный новый producer действий ещё не выложен; наличие вида не означает
+живые действия. UI-тесты/симулятор/визуальная приёмка не выполнялись.
