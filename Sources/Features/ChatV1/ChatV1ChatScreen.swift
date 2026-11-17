@@ -50,6 +50,9 @@ struct ChatV1ChatScreen: View {
     @State private var refreshError: String?
     /// Сообщения, по которым уже идёт перечитывание снимка.
     @State private var recovering: Set<String> = []
+    /// Отметки чек-листов ленты: состояние из истории, оптимистичные нажатия
+    /// и запросы в пути. Одно место на экран — `ChatV1ChecklistStore`.
+    @State private var checklist = ChatV1ChecklistStore()
     private let api = APIClient()
 
     init(chat: RoleChat) {
@@ -112,7 +115,7 @@ struct ChatV1ChatScreen: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: TFSpacing.lg) {
                     ForEach(messages, id: \.messageID) { message in
-                        ChatV1MessageRow(message: message)
+                        ChatV1MessageRow(message: message, checklist: checklistContext(for: message))
                             .equatable()
                     }
                     if !unrecoveredMessageIDs.isEmpty {
@@ -184,6 +187,19 @@ struct ChatV1ChatScreen: View {
 
     // MARK: - Действия
 
+    /// Контекст отметок одного сообщения: семя из истории и прежний вызов
+    /// отметки (`APIClient.setRoleChatChecklistItem`) как отправка. Ничего
+    /// нового на сервере: тот же ключ виджета, тот же ответ `checklist_state`.
+    /// Отметку ставит любой участник чата — отдельного ограничения нет.
+    private func checklistContext(for message: ChatMessageV1) -> ChecklistSyncContext? {
+        let chatID = message.conversationID.isEmpty ? chat.id : message.conversationID
+        let messageID = message.messageID
+        guard !chatID.isEmpty, !messageID.isEmpty else { return nil }
+        return checklist.context(chatID: chatID, messageID: messageID) { item in
+            try await api.setRoleChatChecklistItem(chatID: chatID, messageID: messageID, item: item)
+        }
+    }
+
     /// Одно наблюдение базы на всю ленту: сохранённые строки и черновики
     /// приходят вместе, в порядке строк. Своего слияния у экрана нет — иначе
     /// порядок снова решался бы правилами на телефоне.
@@ -204,6 +220,17 @@ struct ChatV1ChatScreen: View {
                         chatID: chatID,
                         roleMemberIDs: roleMemberIDs
                     )
+                    // Отметки чек-листов приходят в каждой сохранённой строке
+                    // (`checklist_state`) — кладём их в общий набор экрана.
+                    // Перечитывание при этом не откатывает только что
+                    // поставленную отметку: в `ChatV1ChecklistStore` она важнее
+                    // истории, пока сервер не подтвердил.
+                    for row in rows where !row.isDraft {
+                        checklist.applyHistory(
+                            messageID: row.id,
+                            states: ChatV1HistoryLoading.checklistState(fromStoredPayload: row.payload)
+                        )
+                    }
                     // Черновики идут в конце, поэтому первая строка без
                     // черновика — самая старая на экране.
                     oldestSequence = rows.first { !$0.isDraft }?.sequence

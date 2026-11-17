@@ -9,14 +9,20 @@ import SwiftUI
 /// путь отрисовки текста один. Блок, которого клиент не знает, строки не даёт
 /// и места в ленте не занимает.
 struct ChatV1MessageRow: View, Equatable {
+    /// Совпадение — по сообщению. Контекст отметок в сравнение не входит:
+    /// его собирает экран на каждую перерисовку, а состояние самих отметок
+    /// живёт в `ChatV1ChecklistStore` и в виджете, не в строке ленты.
     static func == (lhs: Self, rhs: Self) -> Bool { lhs.message == rhs.message }
 
     let message: ChatMessageV1
+    /// Отметки чек-листа этого сообщения. `nil` — строка их не получала
+    /// (нет чата или сообщение без чек-листа).
+    var checklist: ChecklistSyncContext? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: TFSpacing.sm) {
             ForEach(ChatMessageV1RenderBridge.rows(for: message), id: \.id) { row in
-                ChatV1BlockView(row: row)
+                ChatV1BlockView(row: row, message: message, checklist: checklist)
             }
             if let interruption = interruption {
                 // Тот же вид, что и у прежнего пути: своего оттенка, фона и
@@ -46,6 +52,8 @@ struct ChatV1MessageRow: View, Equatable {
 /// Один блок сообщения: тип решает, каким небольшим видом его показать.
 private struct ChatV1BlockView: View {
     let row: ChatMessageV1RenderRow
+    let message: ChatMessageV1
+    let checklist: ChecklistSyncContext?
 
     var body: some View {
         switch row.payload {
@@ -55,13 +63,27 @@ private struct ChatV1BlockView: View {
                 // ничего не рисует, приход дельты сам обновит список.
                 EmptyView()
             } else {
-                ChatV1TextBlockView(content: content, isStreaming: isStreaming)
+                ChatV1TextBlockView(
+                    content: content,
+                    isStreaming: isStreaming,
+                    checklist: checklist
+                )
             }
         case let .widget(propsJSON):
             // Вид виджета не свой: тот же `ChatWidgetView`, что и в прежнем
             // пути, и с тем же JSON. Своего оттенка, фона и рамки у него
             // тоже нет — вид системный.
-            ChatWidgetView(json: propsJSON)
+            //
+            // `widgetKey` — номер забора ```widget в сообщении: по нему сервер
+            // находит виджет, когда у него нет `id`/`key` в JSON
+            // (`server/src/lib/chatChecklist.ts:69-94`). Номер считается по
+            // блокам сообщения, а не по нарисованным строкам: виджет вне
+            // белого списка строки не даёт, но у сервера занимает номер.
+            ChatWidgetView(
+                json: propsJSON,
+                widgetKey: ChatV1ChecklistKey.widgetKey(in: message.blocks, blockID: row.id.blockID),
+                checklist: checklist
+            )
         case let .html(html):
             // Та же песочница, что и на прежнем пути, без своих настроек.
             ChatHTMLView(html: html)
@@ -73,8 +95,13 @@ private struct ChatV1BlockView: View {
 private struct ChatV1TextBlockView: View {
     let content: String
     let isStreaming: Bool
+    /// Контекст чек-листа сообщения. Сейчас в тексте виджетов нет: текст v1
+    /// приходит одним Markdown-полем и раскладывается `MarkdownParser`, а
+    /// виджеты приходят отдельными блоками. Передаётся на случай, когда текст
+    /// и виджет окажутся в одном блоке, — второго пути отрисовки он не заводит.
+    let checklist: ChecklistSyncContext?
 
     var body: some View {
-        RoleReplyMarkdown(text: content, isStreaming: isStreaming)
+        RoleReplyMarkdown(text: content, isStreaming: isStreaming, checklist: checklist)
     }
 }

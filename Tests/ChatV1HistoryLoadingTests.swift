@@ -195,4 +195,26 @@ final class ChatV1HistoryLoadingTests: XCTestCase {
         )
         XCTAssertNil(missing)
     }
+
+    // MARK: - Отметки чек-листа
+
+    /// Отметки приходят в каждой строке истории (`checklist_state`) и читаются
+    /// без разбора сообщения: это состояние сервера, а не текст ответа.
+    func testChecklistStateIsReadFromStoredRow() {
+        let marked = row(
+            extra: "\"checklist_state\":[{\"widget_key\":\"0\",\"item_key\":\"a\",\"done\":true},"
+                + "{\"widget_key\":\"1\",\"item_key\":\"2\",\"done\":false}]"
+        )
+        XCTAssertEqual(
+            ChatV1HistoryLoading.checklistState(fromStoredPayload: Data(marked.utf8)),
+            [
+                ChecklistItemState(widgetKey: "0", itemKey: "a", done: true),
+                ChecklistItemState(widgetKey: "1", itemKey: "2", done: false)
+            ]
+        )
+        XCTAssertEqual(
+            ChatV1HistoryLoading.checklistState(fromStoredPayload: Data(row().utf8)), [],
+            "у строки без отметок чек-листа пусто"
+        )
+    }
 }

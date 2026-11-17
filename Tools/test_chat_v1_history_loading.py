@@ -98,6 +98,21 @@ final class LocalStore {
         writes.append(Write(chatID: chatID, payload: payload))
     }
 }
+
+/// Стенд: отметка пункта чек-листа — модель приложения
+/// (`Sources/Core/Models/RoleChat.swift:341`). Поля и ключи один в один:
+/// проверяется разбор `checklist_state` сохранённой строки.
+struct ChecklistItemState: Decodable, Equatable {
+    let widgetKey: String
+    let itemKey: String
+    let done: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case widgetKey = "widget_key"
+        case itemKey = "item_key"
+        case done
+    }
+}
 '''
 
 

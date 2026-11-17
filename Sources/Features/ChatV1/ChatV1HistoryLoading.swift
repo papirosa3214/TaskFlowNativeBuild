@@ -142,6 +142,14 @@ enum ChatV1HistoryLoading {
         return rawRow(messageID: messageID, pageData: data)
     }
 
+    /// Отметки чек-листов сохранённой строки — тем же телом, каким её пишет
+    /// база. Пусто: у строки нет чек-листа, ключа нет или тело не разобралось
+    /// (разбор сообщения об этом скажет сам).
+    static func checklistState(fromStoredPayload data: Data) -> [ChecklistItemState] {
+        guard let row = try? JSONDecoder().decode(StoredRow.self, from: data) else { return [] }
+        return row.checklistState ?? []
+    }
+
     /// Найти строку в теле страницы истории без разбора в `ChatMessageV1`.
     static func rawRow(messageID: String, pageData: Data) -> Data? {
         guard let root = try? JSONSerialization.jsonObject(with: pageData) as? [String: Any],
@@ -179,6 +187,10 @@ enum ChatV1HistoryLoading {
         /// Ответ сохранён частично: строка оборвана, даже если причины
         /// остановки в ней нет.
         let partial: Bool?
+        /// Отметки чек-листов этого сообщения (`checklist_state`): сервер
+        /// кладёт их в каждую строку истории (`server/src/lib/chatMessages.ts`).
+        /// Нет ключа — виджетов-чек-листов у сообщения нет.
+        let checklistState: [ChecklistItemState]?
 
         enum CodingKeys: String, CodingKey {
             case id
@@ -189,6 +201,7 @@ enum ChatV1HistoryLoading {
             case eventSeq = "event_seq"
             case stopReason = "stop_reason"
             case partial
+            case checklistState = "checklist_state"
         }
     }
 
