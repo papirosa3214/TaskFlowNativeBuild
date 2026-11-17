@@ -10,6 +10,8 @@ public enum MessageBlockKindV1: Equatable, Sendable {
     case text(format: String, content: String)
     /// Таблица инструмента.
     case table(MessageTableV1)
+    /// Готовая HTML-страница: показывается в песочнице, а не разбирается.
+    case html(MessageHtmlV1)
     /// Виджет: что поднять и с какими свойствами.
     case widget(MessageWidgetV1)
     /// Интерактивный блок: разрешённые действия и подпись.
@@ -34,6 +36,16 @@ public struct MessageTableV1: Equatable, Sendable {
         self.header = header
         self.align = align
         self.rows = rows
+    }
+}
+
+/// HTML-артефакт: готовая страница строкой. Разметку и скрипты телефон не
+/// разбирает и не переписывает — их исполняет `WKWebView` в песочнице.
+public struct MessageHtmlV1: Equatable, Sendable {
+    public let html: String
+
+    public init(html: String) {
+        self.html = html
     }
 }
 
@@ -125,6 +137,12 @@ extension MessageBlockKindV1 {
                 align = parsed
             }
             self = .table(MessageTableV1(header: header, align: align, rows: rows))
+
+        case "html":
+            // Пустой HTML блоком не становится: страница без содержимого
+            // ничего не показывает (§3 документа).
+            guard let html = MessageV1Validation.nonBlankString(object["html"]) else { return nil }
+            self = .html(MessageHtmlV1(html: html))
 
         case "widget":
             guard let component = MessageV1Validation.nonBlankString(object["component"]),

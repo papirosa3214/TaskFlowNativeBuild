@@ -29,11 +29,13 @@ public struct ChatMessageV1RenderRow: Equatable, Sendable {
     /// Содержимое строки. `text` — канонический Markdown сервера как есть;
     /// `widget` — `props` ровно как JSON-текст, который читает существующий
     /// `ChatWidgetView(json:)` (имя компонента уже проверено белым списком и
-    /// отдельно не хранится). Второго вида текста и виджета нет, поэтому нет
+    /// отдельно не хранится); `html` — готовый HTML в ту же песочницу, что и
+    /// на прежнем пути. Второго вида текста, виджета и HTML нет, поэтому нет
     /// и запасного пути отрисовки.
     public enum Payload: Equatable, Sendable {
         case text(content: String, isStreaming: Bool)
         case widget(propsJSON: String)
+        case html(html: String)
     }
 
     public let id: Identity
@@ -84,6 +86,10 @@ public enum ChatMessageV1RenderBridge {
         case let .text(_, content):
             return .text(content: content,
                          isStreaming: block.status == .streaming)
+        case let .html(page):
+            // `html` уходит строкой в тот же `ChatHTMLView`, что и на прежнем
+            // пути: своего вида и своей имитации у v1 нет (§3 документа).
+            return .html(html: page.html)
         case let .widget(widget):
             // Белый список (§3 документа): только подтипы, которые
             // `ChatWidgetView` действительно рисует. Список один и тот же —

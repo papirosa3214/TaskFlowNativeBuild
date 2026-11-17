@@ -122,6 +122,38 @@ final class ChatMessageV1RenderBridgeTests: XCTestCase {
         }
     }
 
+    // MARK: - HTML
+
+    func testHtmlBlockBecomesRowForExistingHTMLView() throws {
+        let message = try Self.message(blocks: [#"""
+        {"block_id": "b-1", "type": "html", "revision": 2, "status": "complete",
+         "html": "<h1>Привет</h1>"}
+        """#])
+
+        let rows = ChatMessageV1RenderBridge.rows(for: message)
+        XCTAssertEqual(rows.count, 1)
+        let row = try XCTUnwrap(rows.first)
+        XCTAssertEqual(row.blockType, "html")
+        XCTAssertNil(row.format)
+        XCTAssertEqual(row.revision, 2)
+        // Тот же `ChatHTMLView` (песочница), что и на прежнем пути: страница
+        // идёт строкой как есть, мост её не переписывает.
+        XCTAssertEqual(row.payload, .html(html: "<h1>Привет</h1>"))
+    }
+
+    func testHtmlWithoutContentIsNotAccepted() throws {
+        // Пустой html блоком не становится (§3 документа): сообщение не
+        // принимается целиком, а не превращается в пустую строку ленты.
+        XCTAssertNil(try Self.decode(blocks: [#"""
+        {"block_id": "b-1", "type": "html", "revision": 1, "status": "complete",
+         "html": "  \n "}
+        """#]))
+        XCTAssertNil(try Self.decode(blocks: [#"""
+        {"block_id": "b-1", "type": "html", "revision": 1, "status": "complete",
+         "data": {"html": "<b>x</b>"}}
+        """#]))
+    }
+
     func testWidgetComponentOutsideWhitelistGivesNoRow() throws {
         let message = try Self.message(blocks: [#"""
         {"block_id": "b-1", "type": "widget", "revision": 1, "status": "complete",
@@ -249,6 +281,18 @@ final class ChatMessageV1RenderBridgeTests: XCTestCase {
     }
 
     private static func textBlock(json: String) -> String { json }
+
+    /// Разбор без XCTUnwrap: отказ сообщения — это ожидаемый результат, а не
+    /// провал самого теста.
+    private static func decode(blocks: [String]) throws -> ChatMessageV1? {
+        let json = """
+        {"schema_version": 1, "conversation_id": "conv", "message_id": "msg",
+         "revision": 1, "event_seq": 0, "role": "assistant", "status": "complete",
+         "origin": {"kind": "assistant", "run_id": null, "input_message_id": null},
+         "blocks": [\(blocks.joined(separator: ","))]}
+        """
+        return ChatMessageV1(json: try NewChatCore.JSONValue.parse(json))
+    }
 
     private static func message(
         conversation: String = "conv",

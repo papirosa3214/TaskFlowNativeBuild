@@ -62,6 +62,9 @@ private struct ChatV1BlockView: View {
             // пути, и с тем же JSON. Своего оттенка, фона и рамки у него
             // тоже нет — вид системный.
             ChatWidgetView(json: propsJSON)
+        case let .html(html):
+            // Та же песочница, что и на прежнем пути, без своих настроек.
+            ChatHTMLView(html: html)
         }
     }
 }

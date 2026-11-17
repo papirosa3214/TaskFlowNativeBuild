@@ -57,7 +57,7 @@ public struct MessageBlockV1: Equatable, Sendable, JSONValueDecodable {
         switch kind {
         case let .text(_, content): content
         case let .thinking(thinking): thinking.content
-        case .table, .widget, .interactive, .attachment, .step, .unknown: ""
+        case .table, .html, .widget, .interactive, .attachment, .step, .unknown: ""
         }
     }
 
