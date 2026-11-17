@@ -92,6 +92,7 @@ macOS без Xcode и симулятора.
 | `text` | `format:"markdown"`, `content` | `RoleReplyMarkdown` — единственный рендерер текста |
 | `table` | `header[]`, `align[]`, `rows[][]` | нативная таблица; широкое — горизонтальный скролл |
 | `widget` | `component`, `props` (JSON) | только компоненты из белого списка (§3.1); вне списка — строки нет |
+| `html` | `html` (разметка строкой) | `ChatHTMLView` — существующая песочница `WKWebView`, что и на прежнем пути |
 | `interactive` | `allowed_actions[]` (JSON), подпись | кнопки только по белому списку; неизвестное действие не показывается и не отправляется |
 | `attachment` | `kind`, `url`, `mime`, `size`, подпись | системный просмотрщик по виду |
 | `step` | `title`, `state`, `detail` | строка хода инструмента |
