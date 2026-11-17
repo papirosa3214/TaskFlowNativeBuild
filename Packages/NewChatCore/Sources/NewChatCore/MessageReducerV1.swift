@@ -277,7 +277,8 @@ public enum MessageReducerV1 {
             role: current.role,
             status: .error,
             origin: current.origin,
-            blocks: current.blocks.map(closed)
+            blocks: current.blocks.map(closed),
+            partial: current.partial
         )
         return []
     }
@@ -341,15 +342,24 @@ public enum MessageReducerV1 {
             state.requiresSnapshot = true
             return [.requestSnapshot]
         }
-        // Строка закрыта и принесла больше текста — восстановление удалось.
-        guard rowLength <= liveLength else { return [] }
-        return snapshotFailed(&state, code: "snapshot_incomplete")
+        // Строка закрыта — ход закончен: ожидание снимается, ошибки снимка
+        // здесь не бывает. Закрытая строка и есть серверный текст целиком,
+        // а живой не короче или короче — недостатка текста не остаётся (§4).
+        state.requiresSnapshot = false
+        state.replayRequestedAfter = nil
+        return []
     }
 
     /// Длина показанного текста: текст только растёт, поэтому более длинный
     /// вариант и есть более новый.
+    /// Длина текста ответа. Считаются только текстовые блоки: у блока
+    /// размышлений своя нагрузка, и она не делает живой обрывок полнее
+    /// сохранённой записи — иначе потерянный хвост не восстановится.
     private static func textLength(_ blocks: [MessageBlockV1]) -> Int {
-        blocks.reduce(0) { $0 + $1.content.count }
+        blocks.reduce(0) { total, block in
+            if case let .text(_, content) = block.kind { return total + content.count }
+            return total
+        }
     }
 
     /// Событие, которое само задаёт сообщение целиком или закрывает его:

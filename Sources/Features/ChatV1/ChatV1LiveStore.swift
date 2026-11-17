@@ -125,8 +125,7 @@ public final class ChatV1LiveStore {
     /// Плашка сбоя снимка — только терминальная ошибка и только для
     /// сообщения, которое реально есть в ленте.
     private func recordSnapshotOutcome(for messageID: String, state: MessageStateV1) {
-        if state.message?.status == .error,
-            (state.lastErrorCode == "snapshot_unavailable" || state.lastErrorCode == "snapshot_incomplete") {
+        if state.message?.status == .error, state.lastErrorCode == "snapshot_unavailable" {
             if indexByMessageID[messageID] != nil { snapshotFailures.insert(messageID) }
         } else {
             snapshotFailures.remove(messageID)

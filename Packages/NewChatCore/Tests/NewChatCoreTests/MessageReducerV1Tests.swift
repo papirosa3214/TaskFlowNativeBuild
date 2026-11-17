@@ -1084,9 +1084,9 @@ final class MessageReducerV1Tests: XCTestCase {
         XCTAssertEqual(text(state), "Начало и ещё")
     }
 
-    /// Строка закрыта, а восстановление не дало ни одного знака — текста
-    /// всё равно не хватает: ядро ставит явную ошибку, а не молчит.
-    func testMergeSavedClosedRowWithoutNewTextMarksIncomplete() {
+    /// Закрытая строка закрывает и ожидание снимка: серверного текста хватает
+    /// по определению, ошибки снимка здесь не бывает (§4).
+    func testMergeSavedClosedRowClosesWaitingWithoutError() {
         var state = streamingState(text: "")
         state.requiresSnapshot = true
 
@@ -1096,11 +1096,70 @@ final class MessageReducerV1Tests: XCTestCase {
             status: .complete,
             blocks: [textBlock(revision: 1, content: "Fir", status: .complete)]
         )
-        MessageReducerV1.mergeSaved(&state, row: row)
+        XCTAssertEqual(MessageReducerV1.mergeSaved(&state, row: row), [])
+
+        XCTAssertEqual(state.message?.status, .complete)
+        XCTAssertNil(state.lastErrorCode)
+        XCTAssertNil(state.retryable)
+        XCTAssertFalse(state.requiresSnapshot)
+        XCTAssertEqual(text(state), "First")
+    }
+
+    /// Блок размышлений — не текст ответа: его длина не делает живой обрывок
+    /// «полнее» сохранённой записи, иначе потерянный хвост не восстановится.
+    func testMergeSavedThinkingBlockDoesNotBeatFullerSavedText() {
+        var state = MessageStateV1(snapshot: ChatMessageV1(
+            conversationID: "conv-1",
+            messageID: "msg-1",
+            revision: 6,
+            eventSeq: 6,
+            role: .assistant,
+            status: .streaming,
+            origin: MessageOriginV1(kind: .assistant, runID: nil, inputMessageID: nil),
+            blocks: [
+                MessageBlockV1(
+                    blockID: "msg-1:thinking:0",
+                    type: "thinking",
+                    revision: 1,
+                    status: .complete,
+                    kind: .thinking(MessageThinkingV1(content: String(repeating: "рассуждение ", count: 40), collapsed: false))
+                ),
+                textBlock(revision: 2, content: "Нач", status: .streaming),
+            ]
+        ))
+
+        let row = message(
+            revision: 1,
+            eventSeq: 0,
+            status: .complete,
+            blocks: [textBlock(revision: 1, content: "Начало и конец", status: .complete)]
+        )
+        XCTAssertEqual(MessageReducerV1.mergeSaved(&state, row: row), [])
+
+        XCTAssertEqual(text(state), "Начало и конец")
+        let status: MessageStatusV1? = state.message?.status
+        XCTAssertEqual(status, .complete)
+    }
+
+    /// Терминальная ошибка снимка не снимает признак «сохранён частично»:
+    /// прерванный ответ не становится ни дописанным, ни целым.
+    func testSnapshotFailedKeepsPartialMark() {
+        var state = MessageStateV1(snapshot: ChatMessageV1(
+            conversationID: "conv-1",
+            messageID: "msg-1",
+            revision: 3,
+            eventSeq: 3,
+            role: .assistant,
+            status: .cancelled,
+            origin: MessageOriginV1(kind: .assistant, runID: nil, inputMessageID: nil),
+            blocks: [textBlock(revision: 1, content: "Обрыв", status: .complete)],
+            partial: true
+        ))
+
+        _ = MessageReducerV1.snapshotFailed(&state)
 
         XCTAssertEqual(state.message?.status, .error)
-        XCTAssertEqual(state.lastErrorCode, "snapshot_incomplete")
-        XCTAssertEqual(state.retryable, true)
+        XCTAssertEqual(state.message?.partial, true)
     }
 
     /// Строка ещё идёт: ожидание не снимается, снимок запрашивается снова.

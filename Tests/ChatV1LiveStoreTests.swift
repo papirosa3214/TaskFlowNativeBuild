@@ -451,7 +451,7 @@ final class ChatV1LiveStoreTests: XCTestCase {
 
     /// Строка истории закрыла сообщение, а текста всё равно не хватает:
     /// только здесь ставится терминальная ошибка с правом повтора.
-    func testClosedRowWithoutNewTextMarksExplicitError() {
+    func testClosedRowShorterThanLiveClosesWithoutError() {
         let store = ChatV1LiveStore(conversationID: conversation)
         store.apply(start())
         store.apply(blockStart(seq: 2, revision: 2))
@@ -462,8 +462,10 @@ final class ChatV1LiveStoreTests: XCTestCase {
         store.apply(saved: [savedMessage(id: messageID, role: .assistant, text: "Нач")])
 
         XCTAssertFalse(store.recoveryMessageIDs.contains(messageID))
-        XCTAssertTrue(store.snapshotFailures.contains(messageID))
-        XCTAssertEqual(store.messages.first?.status, .error)
+        XCTAssertFalse(store.snapshotFailures.contains(messageID))
+        XCTAssertEqual(store.messages.first?.status, .complete)
+        // Неприменённый буфер (дельта после дыры) закрытая строка сбрасывает:
+        // текст берётся из показанного и из записи сервера, догадок нет.
         XCTAssertEqual(store.messages.first?.blocks.first?.content, "Нача")
         XCTAssertEqual(store.messages.count, 1)
     }

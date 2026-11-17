@@ -191,6 +191,9 @@ struct ChatV1ChatScreen: View {
             return true
         } catch {
             historyFailed = true
+            // Новый факт важнее прежнего: повторно упавшее «Обновить» не
+            // должно оставлять старый текст ошибки.
+            refreshError = "Лента не обновилась: история не прочиталась. Нажмите «Обновить»."
             return false
         }
     }
