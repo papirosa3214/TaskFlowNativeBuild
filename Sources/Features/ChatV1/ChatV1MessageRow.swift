@@ -16,10 +16,18 @@ struct ChatV1ProjectedMessageRow: View {
     var onReply: (ChatOwnerReply.Target) -> Void
     var onQuickReply: (String) -> Void
     var onRetry: (ChatV1Outgoing) -> Void
+    /// Владелец может ответить на вопрос роли: роль берётся с экрана
+    /// (`SessionStore.currentUser?.role == .owner`). Строка решает только,
+    /// есть ли у неё открытый вопрос и не read-only ли это.
+    var canAnswerQuestions = false
+    /// Перечитка истории после ответа. Своего сетевого вызова карточка не
+    /// держит: она использует существующий `APIClient` (§4.9).
+    var onQuestionAnswered: () async -> Void = {}
 
     var body: some View {
         let author = row.author
         let outgoing = row.outgoing
+        let question = visibleQuestion
         VStack(alignment: .leading, spacing: TFSpacing.xs) {
             if isSessionMarkerRow {
                 // Метка «Новая сессия» — прежняя плашка вместо пузыря.
@@ -33,7 +41,11 @@ struct ChatV1ProjectedMessageRow: View {
                     transcript: row.composerMessage?.text ?? "",
                     checklist: checklist,
                     isOwnMessage: author?.isOwn(currentUserID: currentUserID) ?? false,
-                    authorName: author?.name
+                    authorName: author?.name,
+                    // Открытый вопрос сервер пишет ещё и текстом — запасной
+                    // путь для Telegram и старых клиентов. Пока карточка
+                    // действительно показана, этот дубль не рисуется (§4.9).
+                    hidesQuestionText: question != nil
                 )
                 .equatable()
                 .opacity(outgoing.map { $0.failed ? 1 : 0.6 } ?? 1)
@@ -45,6 +57,16 @@ struct ChatV1ProjectedMessageRow: View {
                     reply: savedReply,
                     onReply: onReply
                 )
+                if let question {
+                    // Прежняя карточка как есть, без своей раскладки. Только
+                    // владельцу, только сохранённой строке и только открытому
+                    // вопросу — у остальных остаётся имеющийся текст.
+                    ChatV1QuestionCardView(
+                        chatID: row.message.conversationID,
+                        question: question,
+                        onAnswered: onQuestionAnswered
+                    )
+                }
                 if let outgoing, outgoing.failed {
                     HStack(spacing: TFSpacing.sm) {
                         Label("Не отправлено", systemImage: "exclamationmark.circle")
@@ -61,6 +83,19 @@ struct ChatV1ProjectedMessageRow: View {
                 }
             }
         }
+    }
+
+    /// Вопрос, который рисуется карточкой. Только доступному владельцу
+    /// (`canAnswerQuestions`), не в read-only, не у исходящей строки
+    /// (`outgoing == nil`) и только у открытого вопроса с пригодной
+    /// структурой (есть `id` и вопросы). У всех остальных — обычный текст.
+    private var visibleQuestion: ChatQuestion? {
+        guard canAnswerQuestions, !isReadOnly, row.outgoing == nil,
+              let question = row.question,
+              ChatV1MessageQuestionMetadata(question: question).isOpenAnswerable else {
+            return nil
+        }
+        return question
     }
 
     /// Строка метки «Новая сессия»: только серверный флаг
@@ -131,6 +166,7 @@ struct ChatV1MessageRow: View, Equatable {
         lhs.message == rhs.message
             && lhs.attachments == rhs.attachments
             && lhs.transcript == rhs.transcript
+            && lhs.hidesQuestionText == rhs.hidesQuestionText
             && lhs.isOwnMessage == rhs.isOwnMessage
             && lhs.authorName == rhs.authorName
     }
@@ -146,6 +182,12 @@ struct ChatV1MessageRow: View, Equatable {
     /// Пусто у строки без сохранённых метаданных. В сравнение строки входит:
     /// приход текста к голосовому обновляет только свой пузырь.
     var transcript: String = ""
+    /// Карточка вопроса действительно показана под этой строкой (§4.9):
+    /// серверный текст вопроса — запасной дубль и не рисуется. Скроются
+    /// только `.text` блоки; виджет, таблица, HTML, голос и шаг остаются.
+    /// В сравнение входит: появление/исчезновение карточки перерисовывает
+    /// свою строку.
+    var hidesQuestionText: Bool = false
     /// Отметки чек-листа этого сообщения. `nil` — строка их не получала
     /// (нет чата или сообщение без чек-листа).
     var checklist: ChecklistSyncContext? = nil
@@ -226,12 +268,13 @@ struct ChatV1MessageRow: View, Equatable {
         attachments.contains { $0.isVoiceRecording }
     }
 
-    /// Блоки строки без повторения расшифровки: у голосового текст уже
-    /// стоит внутри пузыря, и обычный `.text` блок той же строки его не
-    /// дублирует. Виджет, таблица, HTML, шаг и размышление остаются.
+    /// Блоки строки без повторения расшифровки и без дубля вопроса: у
+    /// голосового текст уже стоит внутри пузыря, у открытого вопроса — в
+    /// карточке под строкой. Остальные блоки (виджет, таблица, HTML, шаг и
+    /// размышление) остаются в обоих случаях.
     private var renderRows: [ChatMessageV1RenderRow] {
         let rows = ChatMessageV1RenderBridge.rows(for: message)
-        guard hasAudio else { return rows }
+        guard hasAudio || hidesQuestionText else { return rows }
         return rows.filter {
             if case .text(_, _) = $0.payload { return false }
             return true

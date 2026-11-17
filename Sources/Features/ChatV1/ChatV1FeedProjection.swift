@@ -18,6 +18,9 @@ final class ChatV1FeedRowState: Identifiable {
     /// Вложения сохранённой строки — метаданные вида (§4.6), а не сообщение.
     /// Меняются на месте вместе с `message`; у черновика пусто.
     var attachments: [ApiChatAttachment] = []
+    /// Вопрос роли из той же сохранённой строки — метаданные вида (§4.9),
+    /// а не часть сообщения. `nil` у строки без вопроса и у черновика.
+    var question: ChatQuestion?
 
     nonisolated var id: String { messageID }
 
@@ -126,12 +129,19 @@ final class ChatV1FeedProjection {
             let attachments = row.isDraft
                 ? []
                 : ChatV1MessageAttachmentMetadata.decode(from: row.payload).attachments
+            // Вопрос роли — тоже метаданные вида от того же `payload` (§4.9).
+            // Нет ключа, `null`, чужой тип — вопроса нет; строку это не
+            // отбрасывает, канонический текст остаётся на месте.
+            let question = row.isDraft
+                ? nil
+                : ChatV1MessageQuestionMetadata.decode(from: row.payload).question
             let object: ChatV1FeedRowState
             if let existing = lookup[row.id] {
                 object = existing
                 if existing.message != message { existing.message = message }
                 if existing.author != author { existing.author = author }
                 if existing.attachments != attachments { existing.attachments = attachments }
+                if existing.question != question { existing.question = question }
             } else {
                 object = ChatV1FeedRowState(
                     messageID: row.id,
@@ -139,6 +149,7 @@ final class ChatV1FeedProjection {
                     author: author
                 )
                 object.attachments = attachments
+                object.question = question
                 lookup[row.id] = object
             }
             let metadata = ChatV1ComposerMessage.decode(row.payload)

@@ -1,0 +1,60 @@
+import Foundation
+
+/// Вопрос роли из сохранённой строки чата v1 — метаданные ВИДА, а не сообщения
+/// (`ARCHITECTURE-v1.md` §4.9).
+///
+/// Сервер уже отдаёт вопрос полем строки истории `question: {id, status,
+/// questions, answer, created_at}`. В `blocks_v1` его нет: блоки собираются из
+/// текста ответа. Данные целиком лежат в `payload` строки базы, поэтому второй
+/// источник и второй запрос не нужны.
+///
+/// Поле в контракт `NewChatCore.ChatMessageV1` не добавляется: wire-контракт,
+/// `ChatV1HistoryLoading` и сервер не меняются. Для черновика до подтверждения
+/// сервером вопроса нет.
+///
+/// Формат читается типизированно в существующую модель `ChatQuestion`
+/// (`Sources/Core/Models/ChatQuestion.swift`), у неё уже есть терпимый
+/// `Decodable`. Отсутствие ключа, `null` и поле другого типа — вопроса нет;
+/// строку это не отбрасывает (в отличие от ошибки `blocks_v1`, §4.3).
+struct ChatV1MessageQuestionMetadata: Equatable, Sendable {
+    /// Разобранный вопрос. `nil` — поля не было, оно `null` или другого типа.
+    let question: ChatQuestion?
+
+    init(question: ChatQuestion? = nil) {
+        self.question = question
+    }
+
+    /// Вопрос из сырой сохранённой строки. Тело читается маленьким
+    /// `Decodable`-конвертом: своего JSON-парсера здесь нет.
+    static func decode(from payload: Data) -> ChatV1MessageQuestionMetadata {
+        let envelope = try? JSONDecoder().decode(Envelope.self, from: payload)
+        return ChatV1MessageQuestionMetadata(question: envelope?.question)
+    }
+
+    /// Поля вопроса у строки нет.
+    var isEmpty: Bool { question == nil }
+
+    /// Вопрос пригоден к карточке: есть идентификатор — по нему уходит ответ —
+    /// и хотя бы один вопрос. Пустой `{}` терпимый разбор `ChatQuestion`
+    /// превращает в `id ""` и пустой список; такую карточку не рисуем, а
+    /// канонический текст строки остаётся на месте.
+    static func isAnswerable(_ question: ChatQuestion) -> Bool {
+        !question.id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && !question.questions.isEmpty
+    }
+
+    var isAnswerable: Bool { question.map(Self.isAnswerable) ?? false }
+
+    /// Карточку показывает только открытый, ещё не отвеченный вопрос с
+    /// пригодной структурой (`ARCHITECTURE-v1.md` §4.9).
+    var isOpenAnswerable: Bool {
+        guard let question else { return false }
+        return question.status == "open"
+            && !question.isAnswered
+            && Self.isAnswerable(question)
+    }
+
+    private struct Envelope: Decodable {
+        let question: ChatQuestion?
+    }
+}

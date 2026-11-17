@@ -247,7 +247,12 @@ struct ChatV1ChatScreen: View {
                                 guard !isSending else { return }
                                 isSending = true
                                 Task { await deliver(pending) }
-                            }
+                            },
+                            // Вопрос роли отвечает только владелец; перечитка
+                            // — прежняя история, своей сетевой функции в экране
+                            // нет (`ARCHITECTURE-v1.md` §4.9).
+                            canAnswerQuestions: session.currentUser?.role == .owner,
+                            onQuestionAnswered: { _ = await reloadHistory() }
                         )
                     }
                     if !unrecoveredMessageIDs.isEmpty {

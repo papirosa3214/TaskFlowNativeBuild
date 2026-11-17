@@ -63,7 +63,8 @@ final class ChatV1FeedProjectionTests: XCTestCase {
         name: String = "Максим",
         checklist: String = "[]",
         attachments: String? = nil,
-        blocks: String? = nil
+        blocks: String? = nil,
+        question: String? = nil
     ) -> LocalStore.FeedRow {
         let escaped = text
             .replacingOccurrences(of: "\\", with: "\\\\")
@@ -72,9 +73,10 @@ final class ChatV1FeedProjectionTests: XCTestCase {
             + "\"revision\":1,\"status\":\"complete\",\"content\":\"\(escaped)\"}"
         let blocksJSON = blocks ?? "[\(block)]"
         let attachmentsJSON = attachments.map { ",\"attachments\":\($0)" } ?? ""
+        let questionJSON = question.map { ",\"question\":\($0)" } ?? ""
         let json = "{\"id\":\"\(id)\",\"chat_id\":\"\(chatID)\",\"from_user_id\":\"\(from)\","
             + "\"from_user_name\":\"\(name)\",\"kind\":\"assistant\",\"text\":\"\(escaped)\","
-            + "\"is_session_marker\":false,\"sequence\":\(sequence)\(attachmentsJSON),"
+            + "\"is_session_marker\":false,\"sequence\":\(sequence)\(questionJSON)\(attachmentsJSON),"
             + "\"blocks_v1\":\(blocksJSON),\"checklist_state\":\(checklist)}"
         return LocalStore.FeedRow(id: id, sequence: sequence, payload: Data(json.utf8), isDraft: false)
     }
@@ -394,5 +396,169 @@ final class ChatV1FeedProjectionTests: XCTestCase {
         XCTAssertEqual(feed.rows[0].attachments.map(\.id), ["v-1", "v-2"])
         XCTAssertEqual(feed.rows[0].attachments.map(\.fileName), ["voice.m4a", "voice2.m4a"])
         XCTAssertEqual(feed.rows[0].attachments.map(\.mime), ["audio/mp4", "application/octet-stream"])
+    }
+
+    // MARK: - Вопрос роли из сохранённой строки
+
+    private let openQuestion = "{\"id\":\"q-1\",\"status\":\"open\",\"questions\":["
+        + "{\"question\":\"Какой вариант?\",\"header\":\"Выбор\",\"options\":"
+        + "[{\"label\":\"Первый\",\"description\":\"Так\"},{\"label\":\"Второй\"}],"
+        + "\"multi_select\":false}],\"created_at\":\"2026-11-18T10:00:00Z\"}"
+
+    private let answeredQuestion = "{\"id\":\"q-2\",\"status\":\"answered\",\"questions\":["
+        + "{\"question\":\"Какой вариант?\",\"options\":[{\"label\":\"Первый\"}]}],"
+        + "\"answer\":[{\"question_index\":0,\"selected\":[\"Первый\"]}]}"
+
+    /// Открытый вопрос — данные карточки на строке: id, статус, вопросы,
+    /// варианты с поясненими. Строка без блоков остаётся строкой.
+    func testQuestionOpenRowCarriesQuestionCardFields() {
+        let probe = Probe()
+        let feed = feed(probe)
+        apply(feed, [saved(id: "m-q", text: "Какой вариант?", sequence: 1,
+                            blocks: "[]", question: openQuestion)],
+              probe: probe)
+
+        XCTAssertEqual(ids(feed), ["m-q"], "строка с вопросом — строка")
+        let question = feed.rows[0].question
+        XCTAssertEqual(question?.id, "q-1")
+        XCTAssertEqual(question?.status, "open")
+        XCTAssertFalse(question?.isAnswered ?? true)
+        XCTAssertEqual(question?.questions.map(\.question), ["Какой вариант?"])
+        XCTAssertEqual(question?.questions.first?.header, "Выбор")
+        XCTAssertEqual(question?.questions.first?.options.map(\.label), ["Первый", "Второй"])
+        XCTAssertEqual(question?.questions.first?.options.first?.description, "Так")
+        XCTAssertFalse(question?.questions.first?.multiSelect ?? true)
+        XCTAssertEqual(question?.createdAt, "2026-11-18T10:00:00Z")
+        XCTAssertEqual(feed.rows[0].message.blocks.count, 0)
+        let metadata = ChatV1MessageQuestionMetadata(question: question)
+        XCTAssertTrue(metadata.isAnswerable, "есть id и вопросы — карточка возможна")
+        XCTAssertTrue(metadata.isOpenAnswerable, "open и не answered — карточку показываем")
+    }
+
+    /// Ответенный вопрос хранит ответ владельца и карточкой больше не
+    /// показывается: текст строки остаётся как встаром.
+    func testQuestionAnsweredRowKeepsAnswerAndIsNotOpen() {
+        let probe = Probe()
+        let feed = feed(probe)
+        apply(feed, [saved(id: "m-a", text: "Первый", sequence: 1,
+                            question: answeredQuestion)],
+              probe: probe)
+
+        XCTAssertEqual(ids(feed), ["m-a"])
+        let question = feed.rows[0].question
+        XCTAssertEqual(question?.id, "q-2")
+        XCTAssertEqual(question?.status, "answered")
+        XCTAssertTrue(question?.isAnswered ?? false)
+        XCTAssertEqual(question?.answer,
+                       [ChatQuestionAnswerEntry(questionIndex: 0, selected: ["Первый"])])
+        XCTAssertFalse(ChatV1MessageQuestionMetadata(question: question).isOpenAnswerable,
+                       "ответенный вопрос карточкой не висит")
+    }
+
+    /// Нет ключа, `null`, поле другого типа и пустой `{}` — строку не теряют.
+    /// Пустой объект даёт `id ""` и пустой список вопросов: карточка
+    /// невозможна, но и текст строки никто не скрывает.
+    func testQuestionAbsentNullWrongTypeAndEmptyAreSafe() {
+        let probe = Probe()
+        let feed = feed(probe)
+        let absent = saved(id: "m-1", text: "Раз", sequence: 1)
+        let null = saved(id: "m-2", text: "Два", sequence: 2, question: "null")
+        let wrong = saved(id: "m-3", text: "Три", sequence: 3, question: "\"нет\"")
+        let empty = saved(id: "m-4", text: "Четыре", sequence: 4, question: "{}")
+        apply(feed, [absent, null, wrong, empty], probe: probe)
+
+        XCTAssertEqual(ids(feed), ["m-1", "m-2", "m-3", "m-4"], "строка не отбрасывается")
+        XCTAssertEqual(feed.rows.map(\.message.blocks.count), [1, 1, 1, 1])
+        XCTAssertNil(feed.rows[0].question, "ключа нет — вопроса нет")
+        XCTAssertNil(feed.rows[1].question, "null — вопроса нет")
+        XCTAssertNil(feed.rows[2].question, "поле другого типа — вопроса нет")
+        XCTAssertEqual(feed.rows[3].question?.id, "")
+        XCTAssertEqual(feed.rows[3].question?.questions, [])
+        XCTAssertFalse(ChatV1MessageQuestionMetadata(question: feed.rows[3].question).isAnswerable,
+                       "пустой объект карточку не даёт")
+        XCTAssertFalse(ChatV1MessageQuestionMetadata(question: feed.rows[3].question).isOpenAnswerable)
+
+        XCTAssertTrue(ChatV1MessageQuestionMetadata.decode(from: Data("{\"id\":\"m-1\"}".utf8)).isEmpty)
+        XCTAssertTrue(ChatV1MessageQuestionMetadata.decode(
+            from: Data("{\"question\":null}".utf8)).isEmpty)
+        XCTAssertTrue(ChatV1MessageQuestionMetadata.decode(
+            from: Data("{\"question\":\"нет\"}".utf8)).isEmpty)
+        XCTAssertEqual(ChatV1MessageQuestionMetadata.decode(
+            from: Data("{\"question\":\(openQuestion)}".utf8)).question?.id, "q-1")
+    }
+
+    /// Меняется только вопрос (open → answered): тот же объект строки, членство
+    /// и сосед не будятся, `message` не меняется.
+    func testQuestionChangeUpdatesSameRowWithoutMembershipOrNeighbors() {
+        let probe = Probe()
+        let feed = feed(probe)
+        let first = saved(id: "m-1", text: "Раз", sequence: 1)
+        let second = saved(id: "m-2", text: "Два", sequence: 2)
+        let third = saved(id: "m-3", text: "Три", sequence: 3)
+        apply(feed, [first, second, third], probe: probe)
+
+        let beforeObjects = objectIDs(feed)
+        let changedRow = feed.rows[1]
+        let neighborRow = feed.rows[0]
+        var beforeMessage = changedRow.message
+        probe.changed = false
+        probe.neighbor = false
+        probe.parent = false
+        withObservationTracking {
+            _ = changedRow.message
+            _ = changedRow.question
+        } onChange: {
+            probe.changed = true
+        }
+        withObservationTracking {
+            _ = neighborRow.message
+            _ = neighborRow.question
+        } onChange: {
+            probe.neighbor = true
+        }
+        withObservationTracking {
+            _ = feed.rows.map { ObjectIdentifier($0) }
+        } onChange: {
+            probe.parent = true
+        }
+
+        let secondWithQuestion = saved(id: "m-2", text: "Два", sequence: 2,
+                                       question: openQuestion)
+        apply(feed, [first, secondWithQuestion, third], probe: probe)
+
+        XCTAssertTrue(feed.rows[1] === changedRow, "объект строки остаётся тем же")
+        XCTAssertEqual(objectIDs(feed), beforeObjects, "членство ForEach не меняется")
+        XCTAssertEqual(feed.rows[1].message, beforeMessage, "текст строки не изменился")
+        XCTAssertEqual(feed.rows[1].question?.id, "q-1")
+        XCTAssertFalse(probe.parent, "родитель не подписан на вопрос строки")
+        XCTAssertTrue(probe.changed, "изменённая строка видит свой вопрос")
+        XCTAssertFalse(probe.neighbor, "соседнюю строку вопрос не будит")
+
+        // open → answered: тот же объект, ответ на месте, соседи молчат.
+        probe.changed = false
+        probe.neighbor = false
+        probe.parent = false
+        withObservationTracking {
+            _ = changedRow.question
+        } onChange: {
+            probe.changed = true
+        }
+        withObservationTracking {
+            _ = feed.rows.map { ObjectIdentifier($0) }
+        } onChange: {
+            probe.parent = true
+        }
+        beforeMessage = changedRow.message
+        apply(feed, [first,
+                     saved(id: "m-2", text: "Два", sequence: 2, question: answeredQuestion),
+                     third], probe: probe)
+
+        XCTAssertTrue(feed.rows[1] === changedRow)
+        XCTAssertEqual(feed.rows[1].message, beforeMessage)
+        XCTAssertEqual(feed.rows[1].question?.status, "answered")
+        XCTAssertEqual(feed.rows[1].question?.answer?.first?.selected, ["Первый"])
+        XCTAssertFalse(probe.parent)
+        XCTAssertTrue(probe.changed, "смена статуса обновляет ту же строку")
+        XCTAssertFalse(probe.neighbor)
     }
 }

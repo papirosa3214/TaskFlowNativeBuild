@@ -12,7 +12,9 @@
   • `Sources/Features/ChatV1/ChatV1OlderPage.swift` — зависимость загрузчика;
   • `Sources/Core/Common/JSONValue.swift` — конфликт имён как в приложении;
   • `Sources/Core/Models/Attachment.swift` — существующая модель вложения;
+  • `Sources/Core/Models/ChatQuestion.swift` — существующая модель вопроса;
   • `Sources/Features/ChatV1/ChatV1MessageAttachmentMetadata.swift` — метаданные строки;
+  • `Sources/Features/ChatV1/ChatV1MessageQuestionMetadata.swift` — вопрос строки;
   • `Tests/ChatV1FeedProjectionTests.swift` — поведение Observation.
 
 Коды выхода: 0 — GREEN (все тесты прошли), 1 — тесты упали,
@@ -52,6 +54,8 @@ AUTHOR = 'Sources/Features/ChatV1/ChatV1MessageAuthor.swift'
 OLDER_PAGE = 'Sources/Features/ChatV1/ChatV1OlderPage.swift'
 APP_JSON_VALUE = 'Sources/Core/Common/JSONValue.swift'
 ATTACHMENT = 'Sources/Core/Models/Attachment.swift'
+CHAT_QUESTION = 'Sources/Core/Models/ChatQuestion.swift'
+QUESTION_METADATA = 'Sources/Features/ChatV1/ChatV1MessageQuestionMetadata.swift'
 ATTACHMENT_METADATA = 'Sources/Features/ChatV1/ChatV1MessageAttachmentMetadata.swift'
 ATTACHMENTS_VIEW = 'Sources/Features/ChatV1/ChatV1MessageAttachmentsView.swift'
 ATTACHMENT_PREVIEW = 'Sources/Features/ChatV1/ChatV1AttachmentPreview.swift'
@@ -59,7 +63,7 @@ TESTS = 'Tests/ChatV1FeedProjectionTests.swift'
 SCREEN = 'Sources/Features/ChatV1/ChatV1ChatScreen.swift'
 ROW = 'Sources/Features/ChatV1/ChatV1MessageRow.swift'
 
-SOURCES = ['Sources/Features/ChatV1/ChatV1ComposerMessage.swift', 'Sources/Features/ChatV1/ChatV1Outgoing.swift', 'Sources/Core/Models/ChatQuickReplyPolicy.swift', ATTACHMENT, ATTACHMENT_METADATA, PROJECTION, FEED, LOADING, AUTHOR, OLDER_PAGE, APP_JSON_VALUE, TESTS]
+SOURCES = ['Sources/Features/ChatV1/ChatV1ComposerMessage.swift', 'Sources/Features/ChatV1/ChatV1Outgoing.swift', 'Sources/Core/Models/ChatQuickReplyPolicy.swift', ATTACHMENT, CHAT_QUESTION, ATTACHMENT_METADATA, QUESTION_METADATA, PROJECTION, FEED, LOADING, AUTHOR, OLDER_PAGE, APP_JSON_VALUE, TESTS]
 
 NAIVE_APPLY = '''
         let decoded = decoding.messages(snapshot, chatID, roleMemberIDs)
