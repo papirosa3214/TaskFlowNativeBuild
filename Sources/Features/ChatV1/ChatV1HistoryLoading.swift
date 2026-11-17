@@ -3,11 +3,14 @@ import NewChatCore
 
 /// Загрузка сохранённой истории чата в канонический вид v1.
 ///
-/// Сервер отдаёт историю в прежней форме (`id`, `text`, …). Это ЧТЕНИЕ уже
-/// сохранённых строк: адаптер один раз переводит их в `ChatMessageV1`, чтобы
-/// экран имел один формат сообщения — v1. Текст берётся только из `text`
-/// строки как Markdown; прежние серверные `blocks` — данные других
-/// потребителей, а не повод строить на телефоне вторую раскладку. Обратно на
+/// Сервер отдаёт историю полями прежней формы (`id`, `text`, …) **и**
+/// `blocks_v1` — готовыми блоками v1 (`server/src/lib/chatMessages.ts:250`
+/// отдаёт их всегда). Это ЧТЕНИЕ уже сохранённых строк: адаптер один раз
+/// переводит их в `ChatMessageV1`, чтобы экран имел один формат сообщения —
+/// v1. Блоки берутся только из `blocks_v1` и разбираются настоящим декодером
+/// ядра (`MessageBlockV1(json:)`): тип, порядок, ID и нагрузка сохраняются.
+/// Сырой `text` строки и прежние серверные `blocks` запасным путём не
+/// становятся — иначе на телефоне появилась бы вторая раскладка. Обратно на
 /// сервер ничего не уходит, второго формата на запись нет.
 enum ChatV1HistoryLoading {
     /// Сколько сохранённых сообщений просим за один раз. Это же значение —
@@ -106,10 +109,17 @@ enum ChatV1HistoryLoading {
 
     /// Разобрать тело ответа `GET /chats/:id/messages` в сообщения v1.
     /// Порядок строк сохраняется как есть: сервер отдаёт историю по возрастанию.
+    ///
+    /// Отсутствие `blocks_v1`, `null` вместо него, не массив или невалидный
+    /// известный блок — ошибка разбора, а не повод взять `text` строки.
     static func messages(from data: Data, chatID: String, roleMemberIDs: Set<String>) throws -> [ChatMessageV1] {
-        let envelope = try JSONDecoder().decode(Envelope.self, from: data)
-        return envelope.messages.map { row in
-            message(from: row, chatID: chatID, roleMemberIDs: roleMemberIDs)
+        let root = try JSONValue.parse(data)
+        guard let rows = root["messages"]?.arrayValue else {
+            throw StoredRowParseError.notAnEnvelope
+        }
+        return try rows.map { row in
+            guard let stored = StoredRow(json: row) else { throw StoredRowParseError.notARow }
+            return try message(from: stored, chatID: chatID, roleMemberIDs: roleMemberIDs)
         }
     }
 
@@ -118,14 +128,18 @@ enum ChatV1HistoryLoading {
     /// Это вход ленты: в таблице `message` лежит тело строки ровно в том виде,
     /// в каком его отдал сервер (`LocalStore`), — поэтому разбор идёт тем же
     /// адаптером, что и страница истории, а не вторым чтением формата.
-    /// `nil` — тело не строка сообщения (дефект записи, а не штатный случай).
+    /// `nil` — тело не строка сообщения или блоки нарушают контракт (дефект
+    /// записи, а не штатный случай).
     static func message(
         fromStoredPayload data: Data,
         chatID: String,
         roleMemberIDs: Set<String>
     ) -> ChatMessageV1? {
-        guard let row = try? JSONDecoder().decode(StoredRow.self, from: data) else { return nil }
-        return message(from: row, chatID: chatID, roleMemberIDs: roleMemberIDs)
+        guard let root = try? JSONValue.parse(data),
+              let row = StoredRow(json: root),
+              let message = try? message(from: row, chatID: chatID, roleMemberIDs: roleMemberIDs)
+        else { return nil }
+        return message
     }
 
     /// Сырая сохранённая строка по `message_id` — тем же телом, каким её пишет
@@ -146,7 +160,9 @@ enum ChatV1HistoryLoading {
     /// база. Пусто: у строки нет чек-листа, ключа нет или тело не разобралось
     /// (разбор сообщения об этом скажет сам).
     static func checklistState(fromStoredPayload data: Data) -> [ChecklistItemState] {
-        guard let row = try? JSONDecoder().decode(StoredRow.self, from: data) else { return [] }
+        guard let root = try? JSONValue.parse(data),
+              let row = StoredRow(json: root)
+        else { return [] }
         return row.checklistState ?? []
     }
 
@@ -166,13 +182,26 @@ enum ChatV1HistoryLoading {
 
     // MARK: - Прежняя форма строки
 
-    private struct Envelope: Decodable {
-        let messages: [StoredRow]
+    /// Ошибка разбора сохранённой строки. Тело не строка сообщения или блоки
+    /// не соответствуют контракту (§3 `ARCHITECTURE-v1.md`): такое сообщение
+    /// в ленту не идёт — догадка вместо него была бы вторым путём отрисовки.
+    enum StoredRowParseError: Error, Equatable {
+        /// Тело ответа — не объект с массивом `messages`.
+        case notAnEnvelope
+        /// Элемент `messages` — не строка сообщения (нет `id`).
+        case notARow
+        /// Ключа `blocks_v1` в строке нет.
+        case blocksV1Missing
+        /// `blocks_v1` — не массив (`null`, объект, строка).
+        case blocksV1NotArray
+        /// Блок не прошёл декодер ядра: невалидный известный блок.
+        case blockRejected(index: Int)
     }
 
-    /// Поля сохранённой строки, которые нужны сообщению v1. Остальное
-    /// (вложения, шаги, вопросы) вернут отдельные шаги работы, не этот файл.
-    private struct StoredRow: Decodable {
+    /// Поля сохранённой строки, которые нужны сообщению v1, и сырое значение
+    /// `blocks_v1` для декодера ядра. Остальное (вложения, шаги, вопросы)
+    /// вернут отдельные шаги работы, не этот файл.
+    private struct StoredRow {
         let id: String
         let chatID: String?
         let fromUserID: String?
@@ -191,17 +220,32 @@ enum ChatV1HistoryLoading {
         /// кладёт их в каждую строку истории (`server/src/lib/chatMessages.ts`).
         /// Нет ключа — виджетов-чек-листов у сообщения нет.
         let checklistState: [ChecklistItemState]?
+        /// Серверные блоки v1 как есть (`blocks_v1`). Отсутствие ключа и
+        /// `null` различимы: `nil` — ключа нет, `.null` — ключ есть с `null`.
+        let blocksV1: JSONValue?
 
-        enum CodingKeys: String, CodingKey {
-            case id
-            case chatID = "chat_id"
-            case fromUserID = "from_user_id"
-            case text
-            case kind
-            case eventSeq = "event_seq"
-            case stopReason = "stop_reason"
-            case partial
-            case checklistState = "checklist_state"
+        init?(json: JSONValue) {
+            guard let id = json["id"]?.stringValue, !id.isEmpty else { return nil }
+            self.id = id
+            chatID = json["chat_id"]?.stringValue
+            fromUserID = json["from_user_id"]?.stringValue
+            text = json["text"]?.stringValue
+            kind = json["kind"]?.stringValue
+            eventSeq = json["event_seq"]?.intValue
+            stopReason = json["stop_reason"]?.stringValue
+            partial = json["partial"]?.boolValue
+            checklistState = StoredRow.checklist(json["checklist_state"])
+            blocksV1 = json["blocks_v1"]
+        }
+
+        /// Чек-листы разбирает та же модель приложения: своего чтения полей
+        /// здесь не появляется.
+        private static func checklist(_ value: JSONValue?) -> [ChecklistItemState]? {
+            guard let value, value.arrayValue != nil else { return nil }
+            return try? JSONDecoder().decode(
+                [ChecklistItemState].self,
+                from: Data(value.textValue.utf8)
+            )
         }
     }
 
@@ -209,7 +253,11 @@ enum ChatV1HistoryLoading {
 
     /// Одна сохранённая строка → одно сообщение v1, уже готовое к показу:
     /// блоки полные, статус терминальный.
-    private static func message(from row: StoredRow, chatID: String, roleMemberIDs: Set<String>) -> ChatMessageV1 {
+    private static func message(
+        from row: StoredRow,
+        chatID: String,
+        roleMemberIDs: Set<String>
+    ) throws -> ChatMessageV1 {
         let role = role(of: row, roleMemberIDs: roleMemberIDs)
         return ChatMessageV1(
             schemaVersion: 1,
@@ -220,7 +268,7 @@ enum ChatV1HistoryLoading {
             role: role,
             status: status(of: row),
             origin: origin(for: role),
-            blocks: blocks(of: row),
+            blocks: try blocks(of: row),
             partial: row.partial == true
         )
     }
@@ -274,27 +322,23 @@ enum ChatV1HistoryLoading {
         }
     }
 
-    /// Блоки сохранённой строки: её текст одним Markdown-блоком. Готовой
-    /// раскладки здесь не появляется — `blocks` прежней строки остаются
-    /// серверными данными других потребителей: текст побеждает, потому что он
-    /// и есть сохранённый ответ.
+    /// Блоки сохранённой строки — только серверные `blocks_v1`, настоящим
+    /// декодером ядра. Тип, порядок, `block_id`, ревизия, статус и нагрузка
+    /// сохраняются как есть; незнакомый тип ядро принимает и прячет
+    /// существующий рендерер.
     ///
-    /// Пустой текст блока не даёт: пустая строка не пузырь, а служебное
-    /// место (`service_turn`, метка границы сессии) — рисовать его в ленте
-    /// значит показывать догадку о содержимом.
-    private static func blocks(of row: StoredRow) -> [MessageBlockV1] {
-        let content = row.text ?? ""
-        guard !content.isEmpty else { return [] }
-        return [
-            MessageBlockV1(
-                blockID: "\(row.id):text:0",
-                revision: 1,
-                // Сохранённый текст уже не растёт: курсора набора нет даже у
-                // ответа, прерванного на полуслове. Оборванность видна статусом
-                // сообщения.
-                status: .complete,
-                text: content
-            )
-        ]
+    /// Сырой `text` строки и прежние `blocks` не запасной путь: второго
+    /// разбора тела на телефоне нет (§5 `ARCHITECTURE-v1.md`). Поэтому
+    /// отсутствующий ключ, `null` вместо массива и невалидный известный блок —
+    /// ошибка разбора. Пустой массив — корректное пустое сообщение.
+    private static func blocks(of row: StoredRow) throws -> [MessageBlockV1] {
+        guard let raw = row.blocksV1 else { throw StoredRowParseError.blocksV1Missing }
+        guard let items = raw.arrayValue else { throw StoredRowParseError.blocksV1NotArray }
+        return try items.enumerated().map { index, item in
+            guard let block = MessageBlockV1(json: item) else {
+                throw StoredRowParseError.blockRejected(index: index)
+            }
+            return block
+        }
     }
 }

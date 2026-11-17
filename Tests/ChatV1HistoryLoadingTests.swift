@@ -30,11 +30,23 @@ final class ChatV1HistoryLoadingTests: XCTestCase {
         Data("{\"messages\":[\(rows)]}".utf8)
     }
 
+    /// Текстовый блок серверного вида — то, что сервер кладёт в `blocks_v1`
+    /// для обычной реплики. В тестах он строится из `text` аргумента, чтобы
+    /// старые проверки оставались про своё, а не про тело блока.
+    private func textBlock(_ id: String, _ text: String) -> String {
+        "{\"block_id\":\"\(id):text:0\",\"type\":\"text\",\"format\":\"markdown\","
+            + "\"revision\":1,\"status\":\"complete\",\"content\":\(text)}"
+    }
+
+    /// `blocks` — значение `blocks_v1` целиком (`[...]`, `null`, `{...}`).
+    /// По умолчанию — один текстовый блок из `text`: сервер `blocks_v1` отдаёт
+    /// всегда, и строка прежней формы здесь уже не запасной путь.
     private func row(
         id: String = "msg-1",
         text: String = "\"Ответ\"",
         from: String? = nil,
         kind: String? = "assistant",
+        blocks: String? = nil,
         extra: String = ""
     ) -> String {
         var fields: [String] = [
@@ -44,6 +56,7 @@ final class ChatV1HistoryLoadingTests: XCTestCase {
             "\"kind\":\(kind.map { "\"\($0)\"" } ?? "null")"
         ]
         if let from { fields.append("\"from_user_id\":\"\(from)\"") }
+        fields.append("\"blocks_v1\":\(blocks ?? "[\(textBlock(id, text))]")")
         if !extra.isEmpty { fields.append(extra) }
         return "{\(fields.joined(separator: ","))}"
     }
@@ -56,33 +69,113 @@ final class ChatV1HistoryLoadingTests: XCTestCase {
         )
     }
 
-    // MARK: - Текст и прежние blocks
+    // MARK: - Блоки из blocks_v1
 
-    /// Текст побеждает прежние `blocks`: второй раскладки на телефоне нет.
-    func testTextWinsOverLegacyBlocks() throws {
-        let legacyBlocks = """
-        \"blocks\":[{\"block_id\":\"b1\",\"type\":\"table\",\"revision\":1,\"status\":\"complete\",\
-        \"header\":[\"а\"],\"rows\":[[\"б\"]]}]
+    /// Источник блоков — только `blocks_v1` настоящим декодером ядра: тип,
+    /// порядок, ID и нагрузка сохраняются, а сырой `text` строки и прежние
+    /// `blocks` на раскладку не влияют.
+    func testBlocksV1WinOverStoredTextAndLegacyBlocks() throws {
+        let blocks = """
+        [{\"block_id\":\"b-text\",\"type\":\"text\",\"format\":\"markdown\",\"revision\":2,\"status\":\"complete\",\"content\":\"Из blocks_v1\"},\
+        \
+        {\"block_id\":\"b-widget\",\"type\":\"widget\",\"revision\":1,\"status\":\"complete\",\
+        \"component\":\"checklist\",\"props\":{\"title\":\"Список\"}},\
+        \
+        {\"block_id\":\"b-html\",\"type\":\"html\",\"revision\":1,\"status\":\"complete\",\
+        \"html\":\"<p>Страница</p>\"}]
         """
-        let messages = try decode(row(text: "\"Привет **мир**\"", extra: legacyBlocks))
+        let legacy = "\"blocks\":[{\"block_id\":\"old\",\"type\":\"table\",\"revision\":1,"
+            + "\"status\":\"complete\",\"header\":[\"а\"],\"rows\":[[\"б\"]]}]"
+        let stored = row(text: "\"Сырой текст строки\"", blocks: blocks, extra: legacy)
+        let message = try XCTUnwrap(try decode(stored).first)
 
-        XCTAssertEqual(messages.count, 1)
-        let message = try XCTUnwrap(messages.first)
-        XCTAssertEqual(message.blocks.count, 1)
-        let block = try XCTUnwrap(message.blocks.first)
-        XCTAssertEqual(block.type, "text")
-        XCTAssertEqual(block.format, "markdown")
-        XCTAssertEqual(block.content, "Привет **мир**")
-        XCTAssertEqual(block.status, .complete)
-        XCTAssertEqual(block.blockID, "msg-1:text:0")
+        XCTAssertEqual(message.blocks.map(\.blockID), ["b-text", "b-widget", "b-html"])
+        XCTAssertEqual(message.blocks.map(\.type), ["text", "widget", "html"])
+        XCTAssertEqual(message.blocks.map(\.revision), [2, 1, 1])
+        XCTAssertEqual(message.blocks[0].content, "Из blocks_v1")
+        XCTAssertNil(message.blocks[0].data)
+        guard case let .widget(widget) = message.blocks[1].kind else {
+            return XCTFail("виджет должен остаться виджетом")
+        }
+        XCTAssertEqual(widget.component, "checklist")
+        XCTAssertEqual(widget.props, .object(["title": .string("Список")]))
+        guard case let .html(html) = message.blocks[2].kind else {
+            return XCTFail("страница должна остаться страницей")
+        }
+        XCTAssertEqual(html.html, "<p>Страница</p>")
+
+        // Тот же результат у сохранённой строки из базы: разбор один.
+        let storedMessage = try XCTUnwrap(
+            ChatV1HistoryLoading.message(
+                fromStoredPayload: Data(stored.utf8),
+                chatID: chatID,
+                roleMemberIDs: [roleID]
+            )
+        )
+        XCTAssertEqual(storedMessage.blocks, message.blocks)
     }
 
-    /// Пустая строка не даёт видимого пузыря: блоков нет.
-    func testEmptyTextProducesNoBlocks() throws {
-        let message = try XCTUnwrap(decode(row(text: "\"\"")).first)
+    /// `blocks_v1` без ключа — ошибка разбора: `text` строки запасным путём
+    /// не становится.
+    func testMissingBlocksV1IsParseError() throws {
+        let stored = "{\"id\":\"msg-1\",\"chat_id\":\"\(chatID)\",\"text\":\"Ответ\",\"kind\":\"assistant\"}"
+
+        XCTAssertThrowsError(try decode(stored))
+        XCTAssertNil(
+            ChatV1HistoryLoading.message(
+                fromStoredPayload: Data(stored.utf8),
+                chatID: chatID,
+                roleMemberIDs: [roleID]
+            )
+        )
+    }
+
+    /// `null` в `blocks_v1` — тоже ошибка разбора, а не пустое сообщение.
+    func testNullBlocksV1IsParseError() throws {
+        let stored = row(blocks: "null")
+
+        XCTAssertThrowsError(try decode(stored))
+        XCTAssertNil(
+            ChatV1HistoryLoading.message(
+                fromStoredPayload: Data(stored.utf8),
+                chatID: chatID,
+                roleMemberIDs: [roleID]
+            )
+        )
+    }
+
+    /// Не массив в `blocks_v1` — ошибка разбора.
+    func testNonArrayBlocksV1IsParseError() throws {
+        XCTAssertThrowsError(try decode(row(blocks: "{\"block_id\":\"b\"}")))
+    }
+
+    /// Известный тип без обязательной нагрузки — ошибка разбора, а не
+    /// пропущенный блок.
+    func testInvalidKnownBlockIsParseError() throws {
+        let blocks = "[{\"block_id\":\"b\",\"type\":\"text\",\"revision\":1,\"status\":\"complete\"}]"
+
+        XCTAssertThrowsError(try decode(row(blocks: blocks)))
+    }
+
+    /// Пустой `blocks_v1` — корректное пустое сообщение: пузыря нет.
+    func testEmptyBlocksV1IsValidEmptyMessage() throws {
+        let message = try XCTUnwrap(decode(row(blocks: "[]")).first)
 
         XCTAssertTrue(message.blocks.isEmpty)
         XCTAssertEqual(message.status, .complete)
+    }
+
+    /// Незнакомый тип принимает ядро: блок остаётся с нагрузкой, но текста у
+    /// него нет — существующий рендерер его не покажет.
+    func testUnknownBlockTypeIsKeptButHidden() throws {
+        let blocks = "[{\"block_id\":\"b-chart\",\"type\":\"chart\",\"revision\":1,"
+            + "\"status\":\"complete\",\"data\":{\"series\":[1,2]}}]"
+        let message = try XCTUnwrap(decode(row(blocks: blocks)).first)
+
+        let block = try XCTUnwrap(message.blocks.first)
+        XCTAssertEqual(block.type, "chart")
+        XCTAssertEqual(block.kind, .unknown(.object(["series": .array([.number(1), .number(2)])])))
+        XCTAssertEqual(block.content, "")
     }
 
     // MARK: - Позиция события
