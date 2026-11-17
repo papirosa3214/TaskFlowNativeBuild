@@ -32,7 +32,14 @@ struct ChatV1ChatScreen: View {
     /// Сервер сказал, что строки старше окна есть. `nil` — сервер такого
     /// признака не отдаёт и прислал чат целиком (`RoleChatMessagesPage.hasMore`).
     @State private var serverHasOlder: Bool?
+    /// Первая страница уже ответила: только после этого `serverHasOlder == nil`
+    /// значит «сервер прислал чат целиком», а не «ещё не спрашивали».
+    @State private var serverAnswerKnown = false
     @State private var isLoadingOlder = false
+    /// Своя беда догрузки вверх: страница не разобралась или сервер говорит
+    /// «старше есть», а в базе её не видно. Отдельно от `refreshError`, иначе
+    /// мелкий сбой подменял бы крупный «история не прочиталась».
+    @State private var olderPageError: String?
     /// Курсор, по которому сервер уже отдал страницу, а строк старше не
     /// показалось: повторять тот же запрос бессмысленно. Это НЕ конец истории
     /// — повод для него даёт только `ChatV1FeedWindow.olderEndsHistory`.
@@ -170,6 +177,13 @@ struct ChatV1ChatScreen: View {
                     }
                 }
             }
+            // Беда догрузки вверх живёт в своём слоте: она мельче, чем
+            // «история не прочиталась», и не должна её подменять.
+            if let olderPageError {
+                Text(olderPageError)
+                    .tfText(.meta)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
             HStack(alignment: .bottom, spacing: TFSpacing.sm) {
                 TFTextField("Сообщение", text: $draft)
                 TFIconButton("arrow.up.circle.fill", label: "Отправить", action: send)
@@ -289,7 +303,7 @@ struct ChatV1ChatScreen: View {
                 // Тело страницы не разобралось — это дефект контракта, а не
                 // сеть: оставляем след, иначе он исчезнет бесследно.
                 if error is ChatV1OlderPage.PageError {
-                    refreshError = "Страница истории пришла в негодном виде — догрузим после обновления."
+                    olderPageError = "Страница истории не разобралась. При следующей прокрутке вверх запросим ещё раз."
                 }
                 // Сеть отвалилась: это НЕ «истории больше нет», следующая
                 // прокрутка спросит снова.
@@ -303,16 +317,22 @@ struct ChatV1ChatScreen: View {
         switch ChatV1FeedWindow.olderOutcome(
             readFailed: readFailed,
             locallyEmpty: older.isEmpty,
+            serverAnswerKnown: serverAnswerKnown,
             serverHasOlder: serverHasOlder
         ) {
         case .unknown:
             return
         case .ended:
+            olderPageError = nil
             hasOlderInStore = false
         case .stalled:
+            // Достижимо, когда сервер строки прислал, а в базе их не видно:
+            // молча вешать курсор нельзя, иначе догрузка тихо умрёт.
             stalledOlderCursor = cursor
+            olderPageError = "Сервер отдал страницу старше, но в базе её не видно. Потяните ленту вниз, чтобы обновить."
         case .extend:
             stalledOlderCursor = nil
+            olderPageError = nil
             feedWindowLimit = ChatV1FeedWindow.grown(window: feedWindowLimit, by: older.count)
             watchFeed()
         }
@@ -380,8 +400,10 @@ struct ChatV1ChatScreen: View {
             // длинный чат догружается курсом `before:`, а не считается
             // закончившимся на 200 строках.
             serverHasOlder = hasMore
+            serverAnswerKnown = true
             hasOlderInStore = true
             stalledOlderCursor = nil
+            olderPageError = nil
             historyFailed = false
             refreshError = nil
             return true

@@ -70,13 +70,19 @@ enum ChatV1FeedWindow {
     ///
     /// `readFailed` — чтение не удалось (сбой базы или сбой сети): это не
     /// «страница пустая» и не «истории больше нет», поэтому `.unknown`.
+    ///
+    /// `serverAnswerKnown == false` — первая страница ещё не ответила, и
+    /// «признака нет» тут означает «не спрашивали», а не «сервер прислал чат
+    /// целиком». В этом состоянии пустая страница не закрывает историю.
     static func olderOutcome(
         readFailed: Bool,
         locallyEmpty: Bool,
+        serverAnswerKnown: Bool,
         serverHasOlder: Bool?
     ) -> OlderOutcome {
         if readFailed { return .unknown }
         if !locallyEmpty { return .extend }
+        guard serverAnswerKnown else { return .unknown }
         return olderEndsHistory(serverHasOlder: serverHasOlder) ? .ended : .stalled
     }
 }

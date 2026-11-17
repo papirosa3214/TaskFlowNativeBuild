@@ -468,27 +468,44 @@ final class ChatV1FeedWindowStandTests: XCTestCase {
     /// проверяемым: у экрана `body` и `@State`, стенд его не собирает.
     func testOlderOutcome() {
         XCTAssertEqual(
-            ChatV1FeedWindow.olderOutcome(readFailed: true, locallyEmpty: true, serverHasOlder: true),
+            ChatV1FeedWindow.olderOutcome(
+                readFailed: true, locallyEmpty: true, serverAnswerKnown: true, serverHasOlder: true
+            ),
             .unknown,
             "не прочитали — не знаем ничего: ни окна, ни конца истории, ни стоп-курсора"
         )
         XCTAssertEqual(
-            ChatV1FeedWindow.olderOutcome(readFailed: false, locallyEmpty: false, serverHasOlder: true),
+            ChatV1FeedWindow.olderOutcome(
+                readFailed: false, locallyEmpty: false, serverAnswerKnown: false, serverHasOlder: nil
+            ),
             .extend
         )
         XCTAssertEqual(
-            ChatV1FeedWindow.olderOutcome(readFailed: false, locallyEmpty: true, serverHasOlder: true),
+            ChatV1FeedWindow.olderOutcome(
+                readFailed: false, locallyEmpty: true, serverAnswerKnown: true, serverHasOlder: true
+            ),
             .stalled,
             "сервер говорит «старше есть», а показать нечего — историю не закрываем"
         )
         XCTAssertEqual(
-            ChatV1FeedWindow.olderOutcome(readFailed: false, locallyEmpty: true, serverHasOlder: false),
+            ChatV1FeedWindow.olderOutcome(
+                readFailed: false, locallyEmpty: true, serverAnswerKnown: true, serverHasOlder: false
+            ),
             .ended
         )
         XCTAssertEqual(
-            ChatV1FeedWindow.olderOutcome(readFailed: false, locallyEmpty: true, serverHasOlder: nil),
+            ChatV1FeedWindow.olderOutcome(
+                readFailed: false, locallyEmpty: true, serverAnswerKnown: true, serverHasOlder: nil
+            ),
             .ended,
-            "старый сервер отдал чат целиком — истории больше нет"
+            "сервер ответил и признака не отдал — чат пришёл целиком, истории больше нет"
+        )
+        XCTAssertEqual(
+            ChatV1FeedWindow.olderOutcome(
+                readFailed: false, locallyEmpty: true, serverAnswerKnown: false, serverHasOlder: nil
+            ),
+            .unknown,
+            "первая страница ещё не ответила — «не спрашивали» не значит «старше нет»"
         )
     }
 }
