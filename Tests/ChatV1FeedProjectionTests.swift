@@ -61,17 +61,21 @@ final class ChatV1FeedProjectionTests: XCTestCase {
         sequence: Int,
         from: String = "owner-1",
         name: String = "Максим",
-        checklist: String = "[]"
+        checklist: String = "[]",
+        attachments: String? = nil,
+        blocks: String? = nil
     ) -> LocalStore.FeedRow {
         let escaped = text
             .replacingOccurrences(of: "\\", with: "\\\\")
             .replacingOccurrences(of: "\"", with: "\\\"")
         let block = "{\"block_id\":\"\(id):text:0\",\"type\":\"text\",\"format\":\"markdown\","
             + "\"revision\":1,\"status\":\"complete\",\"content\":\"\(escaped)\"}"
+        let blocksJSON = blocks ?? "[\(block)]"
+        let attachmentsJSON = attachments.map { ",\"attachments\":\($0)" } ?? ""
         let json = "{\"id\":\"\(id)\",\"chat_id\":\"\(chatID)\",\"from_user_id\":\"\(from)\","
             + "\"from_user_name\":\"\(name)\",\"kind\":\"assistant\",\"text\":\"\(escaped)\","
-            + "\"is_session_marker\":false,\"sequence\":\(sequence),"
-            + "\"blocks_v1\":[\(block)],\"checklist_state\":\(checklist)}"
+            + "\"is_session_marker\":false,\"sequence\":\(sequence)\(attachmentsJSON),"
+            + "\"blocks_v1\":\(blocksJSON),\"checklist_state\":\(checklist)}"
         return LocalStore.FeedRow(id: id, sequence: sequence, payload: Data(json.utf8), isDraft: false)
     }
 
@@ -283,5 +287,112 @@ final class ChatV1FeedProjectionTests: XCTestCase {
         XCTAssertFalse(feed.isWorking)
         XCTAssertTrue(probe.changed, "streaming→terminal обновляет isWorking")
         XCTAssertTrue(feed.rows[1] === liveObject)
+    }
+
+    // MARK: - Вложения сохранённой строки
+
+    private let twoAttachments = "[{\"id\":\"a-2\",\"file_name\":\"doc.pdf\",\"mime\":\"application/pdf\",\"size\":42},"
+        + "{\"id\":\"a-1\",\"file_name\":\"photo.jpg\",\"mime\":\"image/jpeg\"}]"
+
+    /// Строка только из вложений (`blocks_v1: []`) остаётся строкой, поля и
+    /// порядок серверного массива сохраняются как есть.
+    func testSavedAttachmentsOnlyRowShowsOrderAndFields() {
+        let probe = Probe()
+        let feed = feed(probe)
+        let row = saved(id: "m-a", text: "", sequence: 1,
+                        attachments: twoAttachments, blocks: "[]")
+        apply(feed, [row], probe: probe)
+
+        XCTAssertEqual(ids(feed), ["m-a"], "строка без блоков, но с вложениями — строка")
+        XCTAssertEqual(feed.rows[0].message.blocks.count, 0)
+        XCTAssertEqual(feed.rows[0].attachments.map(\.id), ["a-2", "a-1"],
+                       "порядок серверного массива не пересортировывается")
+        XCTAssertEqual(feed.rows[0].attachments.map(\.fileName), ["doc.pdf", "photo.jpg"])
+        XCTAssertEqual(feed.rows[0].attachments.map(\.mime), ["application/pdf", "image/jpeg"])
+        XCTAssertEqual(feed.rows[0].attachments.first?.size, 42)
+    }
+
+    /// Отсутствие ключа, `null` и `[]` — одинаково пустой список; неверное
+    /// поле тоже не отбрасывает строку.
+    func testAttachmentMetadataAbsentNullAndEmptyAreEmpty() {
+        let absent = Data("{\"id\":\"m-1\"}".utf8)
+        let null = Data("{\"id\":\"m-1\",\"attachments\":null}".utf8)
+        let empty = Data("{\"id\":\"m-1\",\"attachments\":[]}".utf8)
+        let wrong = Data("{\"id\":\"m-1\",\"attachments\":\"нет\"}".utf8)
+        XCTAssertTrue(ChatV1MessageAttachmentMetadata.decode(from: absent).isEmpty)
+        XCTAssertTrue(ChatV1MessageAttachmentMetadata.decode(from: null).isEmpty)
+        XCTAssertTrue(ChatV1MessageAttachmentMetadata.decode(from: empty).isEmpty)
+        XCTAssertTrue(ChatV1MessageAttachmentMetadata.decode(from: wrong).isEmpty)
+        let decoded = ChatV1MessageAttachmentMetadata.decode(
+            from: Data("{\"attachments\":\(twoAttachments)}".utf8)
+        )
+        XCTAssertEqual(decoded.attachments.map(\.id), ["a-2", "a-1"])
+    }
+
+    /// Меняются только вложения: тот же объект строки, членство и сосед не
+    /// будятся, `message` не меняется.
+    func testAttachmentsOnlyChangeUpdatesSameRowWithoutMembershipOrNeighbors() {
+        let probe = Probe()
+        let feed = feed(probe)
+        let first = saved(id: "m-1", text: "Раз", sequence: 1)
+        let second = saved(id: "m-2", text: "Два", sequence: 2)
+        let third = saved(id: "m-3", text: "Три", sequence: 3)
+        apply(feed, [first, second, third], probe: probe)
+
+        let beforeObjects = objectIDs(feed)
+        let changedRow = feed.rows[1]
+        let neighborRow = feed.rows[0]
+        let beforeMessage = changedRow.message
+        let beforeAttachments = changedRow.attachments
+        XCTAssertEqual(beforeAttachments, [], "у прежней строки вложений нет")
+        probe.decodedIDs = []
+        probe.parent = false
+        probe.changed = false
+        probe.neighbor = false
+        withObservationTracking {
+            _ = feed.rows.map { ObjectIdentifier($0) }
+        } onChange: {
+            probe.parent = true
+        }
+        withObservationTracking {
+            _ = changedRow.message
+            _ = changedRow.attachments
+        } onChange: {
+            probe.changed = true
+        }
+        withObservationTracking {
+            _ = neighborRow.message
+            _ = neighborRow.attachments
+        } onChange: {
+            probe.neighbor = true
+        }
+
+        let secondWithFile = saved(id: "m-2", text: "Два", sequence: 2,
+                                   attachments: twoAttachments)
+        apply(feed, [first, secondWithFile, third], probe: probe)
+
+        XCTAssertEqual(probe.decodedIDs, ["m-2"], "неизменные строки не декодируются")
+        XCTAssertTrue(feed.rows[1] === changedRow, "объект строки остаётся тем же")
+        XCTAssertEqual(objectIDs(feed), beforeObjects, "членство ForEach не меняется")
+        XCTAssertEqual(feed.rows[1].message, beforeMessage, "текст строки не изменился")
+        XCTAssertEqual(feed.rows[1].attachments.map(\.id), ["a-2", "a-1"])
+        XCTAssertFalse(probe.parent, "родитель не подписан на вложения строки")
+        XCTAssertTrue(probe.changed, "изменённая строка видит свои вложения")
+        XCTAssertFalse(probe.neighbor, "соседнюю строку вложения не будят")
+    }
+
+    /// Голосовое вложение читается как голосовое: декодер не переписывает
+    /// имя и MIME в обычный файл — маскировки нет, отбор делает вид.
+    func testVoiceAttachmentIsPreservedAsVoiceMetadata() {
+        let probe = Probe()
+        let feed = feed(probe)
+        let voice = "[{\"id\":\"v-1\",\"file_name\":\"voice.m4a\",\"mime\":\"audio/mp4\"},"
+            + "{\"id\":\"v-2\",\"file_name\":\"voice2.m4a\",\"mime\":\"application/octet-stream\"}]"
+        apply(feed, [saved(id: "m-v", text: "", sequence: 1, attachments: voice, blocks: "[]")],
+              probe: probe)
+
+        XCTAssertEqual(feed.rows[0].attachments.map(\.id), ["v-1", "v-2"])
+        XCTAssertEqual(feed.rows[0].attachments.map(\.fileName), ["voice.m4a", "voice2.m4a"])
+        XCTAssertEqual(feed.rows[0].attachments.map(\.mime), ["audio/mp4", "application/octet-stream"])
     }
 }

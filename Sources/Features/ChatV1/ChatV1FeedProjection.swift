@@ -15,6 +15,9 @@ final class ChatV1FeedRowState: Identifiable {
     var composerMessage: ChatV1ComposerMessage?
     var outgoing: ChatV1Outgoing?
     var author: ChatV1MessageAuthor?
+    /// Вложения сохранённой строки — метаданные вида (§4.6), а не сообщение.
+    /// Меняются на месте вместе с `message`; у черновика пусто.
+    var attachments: [ApiChatAttachment] = []
 
     nonisolated var id: String { messageID }
 
@@ -117,17 +120,25 @@ final class ChatV1FeedProjection {
                 author = decoding.author(row.payload)
                 applyChecklist?(row.id, decoding.checklistState(row.payload))
             }
+            // Вложения — метаданные вида от того же `payload` (§4.6). Для
+            // черновика до подтверждения их нет. Ошибка разбора даёт пустой
+            // список и строку не отбрасывает.
+            let attachments = row.isDraft
+                ? []
+                : ChatV1MessageAttachmentMetadata.decode(from: row.payload).attachments
             let object: ChatV1FeedRowState
             if let existing = lookup[row.id] {
                 object = existing
                 if existing.message != message { existing.message = message }
                 if existing.author != author { existing.author = author }
+                if existing.attachments != attachments { existing.attachments = attachments }
             } else {
                 object = ChatV1FeedRowState(
                     messageID: row.id,
                     message: message,
                     author: author
                 )
+                object.attachments = attachments
                 lookup[row.id] = object
             }
             let metadata = ChatV1ComposerMessage.decode(row.payload)

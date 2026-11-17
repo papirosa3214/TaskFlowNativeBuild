@@ -36,6 +36,8 @@ parser = argparse.ArgumentParser()
 parser.add_argument('--root', default=None, help='каталог копии репозитория')
 parser.add_argument('--naive', action='store_true',
                     help='подменить apply прежним обновлением всего массива')
+parser.add_argument('--filter', default=None,
+                    help='имена тестов через запятую; без флага — весь файл')
 args = parser.parse_args()
 
 root = Path(args.root).resolve() if args.root else Path(__file__).resolve().parents[1]
@@ -47,11 +49,15 @@ LOADING = 'Sources/Features/ChatV1/ChatV1HistoryLoading.swift'
 AUTHOR = 'Sources/Features/ChatV1/ChatV1MessageAuthor.swift'
 OLDER_PAGE = 'Sources/Features/ChatV1/ChatV1OlderPage.swift'
 APP_JSON_VALUE = 'Sources/Core/Common/JSONValue.swift'
+ATTACHMENT = 'Sources/Core/Models/Attachment.swift'
+ATTACHMENT_METADATA = 'Sources/Features/ChatV1/ChatV1MessageAttachmentMetadata.swift'
+ATTACHMENTS_VIEW = 'Sources/Features/ChatV1/ChatV1MessageAttachmentsView.swift'
+ATTACHMENT_PREVIEW = 'Sources/Features/ChatV1/ChatV1AttachmentPreview.swift'
 TESTS = 'Tests/ChatV1FeedProjectionTests.swift'
 SCREEN = 'Sources/Features/ChatV1/ChatV1ChatScreen.swift'
 ROW = 'Sources/Features/ChatV1/ChatV1MessageRow.swift'
 
-SOURCES = ['Sources/Features/ChatV1/ChatV1ComposerMessage.swift', 'Sources/Features/ChatV1/ChatV1Outgoing.swift', 'Sources/Core/Models/ChatQuickReplyPolicy.swift', PROJECTION, FEED, LOADING, AUTHOR, OLDER_PAGE, APP_JSON_VALUE, TESTS]
+SOURCES = ['Sources/Features/ChatV1/ChatV1ComposerMessage.swift', 'Sources/Features/ChatV1/ChatV1Outgoing.swift', 'Sources/Core/Models/ChatQuickReplyPolicy.swift', ATTACHMENT, ATTACHMENT_METADATA, PROJECTION, FEED, LOADING, AUTHOR, OLDER_PAGE, APP_JSON_VALUE, TESTS]
 
 NAIVE_APPLY = '''
         let decoded = decoding.messages(snapshot, chatID, roleMemberIDs)
@@ -184,7 +190,55 @@ def static_checks(source_root: Path) -> list[str]:
           'родительский ForEach не читает row.message')
     check('feedProjection.isWorking' in screen, 'isWorking берётся из проекции')
     check('withObservationTracking' in tests, 'тест реального Observation')
+
+    print('Вложения сохранённой строки (§4.6)')
+    metadata = read(ATTACHMENT_METADATA)
+    attachments_view = read(ATTACHMENTS_VIEW)
+    preview = read(ATTACHMENT_PREVIEW)
+    check('ApiChatAttachment' in metadata, 'метаданные читают существующую модель ApiChatAttachment')
+    check('JSONDecoder' not in projection and 'JSONSerialization' not in metadata,
+          'своего JSON-парсера во вложениях нет')
+    check('Decodable' in metadata, 'поля читает типизированный Decodable-конверт')
+    check('ChatV1MessageAttachmentMetadata.decode' in projection,
+          'проекция читает вложения через метаданные вида')
+    check('row.isDraft' in projection and 'attachments' in projection,
+          'для черновика вложений нет')
+    check('lhs.attachments == rhs.attachments' in row,
+          'вложения входят в сравнение строки')
+    check('ChatV1MessageAttachmentsView(attachments:' in row,
+          'вложения рисуются в своём пузыре')
+    check('ChatAttachmentImage' in attachments_view and 'ChatFileChip' in attachments_view,
+          'фото и файлы — существующими компонентами')
+    check('isVoiceRecording' in attachments_view,
+          'голос не маскируется обычным файлом: отбор по isVoiceRecording')
+    check('downloadAttachment(id:' in preview,
+          'предпросмотр качает существующим downloadAttachment(id:)')
+    check('lastPathComponent' in preview, 'безопасное имя временного файла')
     return failures
+
+
+def main_source(test_filter: str | None) -> str:
+    header = 'import Foundation\nimport XCTest\n'
+    if not test_filter:
+        return header + (
+            'let suite = ChatV1FeedProjectionTests.defaultTestSuite\n'
+            'suite.run()\n'
+            'exit(suite.testRun?.hasSucceeded == true ? 0 : 1)\n'
+        )
+    names = ', '.join(f'"{name.strip()}"' for name in test_filter.split(',') if name.strip())
+    return header + f'''let wanted = [{names}]
+let all = ChatV1FeedProjectionTests.defaultTestSuite
+let suite = XCTestSuite(name: "Filtered")
+for test in all.tests where wanted.contains(where: {{ test.name.contains($0) }}) {{
+    suite.addTest(test)
+}}
+if suite.tests.isEmpty {{
+    print("ОШИБКА: ни один тест не совпал с --filter")
+    exit(2)
+}}
+suite.run()
+exit(suite.testRun?.hasSucceeded == true ? 0 : 1)
+'''
 
 
 def compile_and_run(tmp: Path, projection_source: str) -> int:
@@ -203,13 +257,7 @@ def compile_and_run(tmp: Path, projection_source: str) -> int:
         text = (root / rel).read_text() if rel != PROJECTION else projection_source
         (tmp / Path(rel).name).write_text(text)
     (tmp / 'StandAPIClient.swift').write_text(STUB)
-    (tmp / 'main.swift').write_text(
-        'import Foundation\n'
-        'import XCTest\n'
-        'let suite = ChatV1FeedProjectionTests.defaultTestSuite\n'
-        'suite.run()\n'
-        'exit(suite.testRun?.hasSucceeded == true ? 0 : 1)\n'
-    )
+    (tmp / 'main.swift').write_text(main_source(args.filter))
 
     binary = tmp / 'tests'
     command = ['swiftc',

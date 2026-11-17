@@ -23,6 +23,7 @@ struct ChatV1ProjectedMessageRow: View {
         VStack(alignment: .leading, spacing: TFSpacing.xs) {
             ChatV1MessageRow(
                 message: row.message,
+                attachments: row.attachments,
                 checklist: checklist,
                 isOwnMessage: author?.isOwn(currentUserID: currentUserID) ?? false,
                 authorName: author?.name
@@ -96,11 +97,17 @@ struct ChatV1MessageRow: View, Equatable {
     /// живёт в `ChatV1ChecklistStore` и в виджете, не в строке ленты.
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.message == rhs.message
+            && lhs.attachments == rhs.attachments
             && lhs.isOwnMessage == rhs.isOwnMessage
             && lhs.authorName == rhs.authorName
     }
 
     let message: ChatMessageV1
+    /// Вложения сохранённой строки в порядке сервера — метаданные вида
+    /// (`ARCHITECTURE-v1.md` §4.6), а не часть сообщения. Пусто у строки без
+    /// вложений и у черновика. В сравнение строки входят: смена вложений
+    /// перерисовывает только свой пузырь.
+    var attachments: [ApiChatAttachment] = []
     /// Отметки чек-листа этого сообщения. `nil` — строка их не получала
     /// (нет чата или сообщение без чек-листа).
     var checklist: ChecklistSyncContext? = nil
@@ -146,6 +153,12 @@ struct ChatV1MessageRow: View, Equatable {
             }
             ForEach(ChatMessageV1RenderBridge.rows(for: message), id: \.id) { row in
                 ChatV1BlockView(row: row, message: message, checklist: checklist)
+            }
+            if !attachments.isEmpty {
+                // Вложения — в этом же пузыре, существующими компонентами
+                // (фото и файлы). Голос рисуется отдельным шагом и обычным
+                // файлом не становится.
+                ChatV1MessageAttachmentsView(attachments: attachments)
             }
             if let interruption = interruption {
                 // Тот же вид, что и у прежнего пути: своего оттенка, фона и
