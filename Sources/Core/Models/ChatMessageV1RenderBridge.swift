@@ -27,12 +27,13 @@ public struct ChatMessageV1RenderRow: Equatable, Sendable {
     }
 
     /// Содержимое строки. `text` — канонический Markdown сервера как есть;
-    /// `widget` — имя компонента и `props` ровно как JSON-текст, который
-    /// читает существующий `ChatWidgetView(json:)`. Второго вида текста и
-    /// второй формы виджета нет, поэтому нет и запасного пути отрисовки.
+    /// `widget` — `props` ровно как JSON-текст, который читает существующий
+    /// `ChatWidgetView(json:)` (имя компонента уже проверено белым списком и
+    /// отдельно не хранится). Второго вида текста и виджета нет, поэтому нет
+    /// и запасного пути отрисовки.
     public enum Payload: Equatable, Sendable {
         case text(content: String, isStreaming: Bool)
-        case widget(component: String, propsJSON: String)
+        case widget(propsJSON: String)
     }
 
     public let id: Identity
@@ -73,16 +74,10 @@ public enum ChatMessageV1RenderBridge {
         }
     }
 
-    /// Подтипы виджета, которые телефон действительно рисует: ветки
-    /// `ChatWidgetView.widget(for:)`. Имена из `AgentComponentKind`, которые
-    /// виджетом не рисуются (`html`, `heading`, `report`, …), в список не
-    /// входят, хотя знает их тот же реестр.
-    private static let drawnWidgetKinds: Set<AgentComponentKind> = [
-        .weather, .metrics, .progress, .checklist, .card, .chart,
-        .statusBoard, .barsList, .chain, .ladder, .timeline,
-        .calendarGrid, .heatmap, .compare, .table,
-    ]
-
+    /// Подтипы виджета берутся из единственного списка нарисованного —
+    /// `AgentComponentRegistry.drawnWidgetKinds`: его же читает
+    /// `ChatWidgetView`, поэтому второго перечня (и повода молча разойтись)
+    /// здесь нет.
     /// `nil` — этот клиент блок не показывает: ни строки, ни заглушки.
     private static func payload(for block: NewChatCore.MessageBlockV1) -> ChatMessageV1RenderRow.Payload? {
         switch block.kind {
@@ -91,11 +86,13 @@ public enum ChatMessageV1RenderBridge {
                          isStreaming: block.status == .streaming)
         case let .widget(widget):
             // Белый список (§3 документа): только подтипы, которые
-            // `ChatWidgetView.widget(for:)` действительно рисует. Имя вне
-            // списка — незнакомый подтип или имя из `AgentComponentKind`,
-            // которое виджетом не рисуется: заглушки в ленте нет (§1.5).
+            // `ChatWidgetView` действительно рисует. Список один и тот же —
+            // `AgentComponentRegistry.drawnWidgetKinds` — и у вида, и здесь.
+            // Имя вне списка — незнакомый подтип или имя из
+            // `AgentComponentKind`, которое виджетом не рисуется: заглушки в
+            // ленте нет (§1.5).
             guard let kind = AgentComponentRegistry.kind(for: widget.component),
-                  drawnWidgetKinds.contains(kind)
+                  AgentComponentRegistry.drawnWidgetKinds.contains(kind)
             else {
                 logSkippedBlock(block)
                 return nil
@@ -108,7 +105,7 @@ public enum ChatMessageV1RenderBridge {
                 logSkippedBlock(block)
                 return nil
             }
-            return .widget(component: widget.component, propsJSON: propsJSON)
+            return .widget(propsJSON: propsJSON)
         case .table, .interactive, .attachment, .step, .thinking, .unknown:
             logSkippedBlock(block)
             return nil

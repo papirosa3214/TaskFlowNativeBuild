@@ -135,6 +135,16 @@ macOS без Xcode и симулятора.
 Разбор содержимого внутри `props` — дело самого `ChatWidgetView`, как и на
 прежнем пути: второй проверки в мосте нет.
 
+Набор подтипов, которые телефон действительно рисует, объявлен один раз —
+`AgentComponentRegistry.drawnWidgetKinds` (`Sources/Core/Models/AgentComponent.swift`).
+По нему маршрутизирует `ChatWidgetView.widget(for:)`, из него же берётся белый
+список моста; второго списка нет, поэтому подтип, добавленный в вид, появляется
+в ленте без правки моста.
+
+Долг v1: ключ виджета (`widgetKey`) и контекст чек-листа (`ChecklistSyncContext`)
+в v1 не передаются, поэтому отметка чек-листа в v1-ленте локальная и на сервер
+не уходит. Это известный долг, а не паритет.
+
 `data` у известного типа не читается и на допуск не влияет — ровно так же, как
 `content` у незнакомого. Один блок — одна нагрузка: `table` не может одновременно
 нести `data`, `thinking` не может нести `header`. На телефоне это выражено одним
@@ -172,13 +182,13 @@ macOS без Xcode и симулятора.
 | --- | --- | --- | --- |
 | `text` (Markdown) | — | все 3048 | **да** |
 | `table` | `header/align/rows` | 76 таблиц, 9 виджетов-таблиц | нет |
-| `widget`: `card` | `props` | 34 | нет |
-| `widget`: `checklist` | `props` | 9 | нет |
-| `widget`: `table` | `props` | 9 | нет |
-| `widget`: `metrics` | `props` | 5 | нет |
-| `widget`: `chart` | `props` | 3 | нет |
-| `widget`: `progress` | `props` | 2 | нет |
-| `widget`: `chain`, `status_board`, `bars_list`, `weather` | `props` | по 1 | нет |
+| `widget`: `card` | `props` | 34 | **да** |
+| `widget`: `checklist` | `props` | 9 | **да** |
+| `widget`: `table` | `props` | 9 | **да** |
+| `widget`: `metrics` | `props` | 5 | **да** |
+| `widget`: `chart` | `props` | 3 | **да** |
+| `widget`: `progress` | `props` | 2 | **да** |
+| `widget`: `chain`, `status_board`, `bars_list`, `weather` | `props` | по 1 | **да** |
 | `html` | `html` | 15 | нет |
 | `structured_json` / `structured_json_streaming` | `json` | 1 / 0 | нет |
 | `pending` | `kind` | состояние живого хода | нет |

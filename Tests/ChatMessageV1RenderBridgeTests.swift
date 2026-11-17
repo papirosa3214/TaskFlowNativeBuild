@@ -93,12 +93,33 @@ final class ChatMessageV1RenderBridgeTests: XCTestCase {
 
         // `props` доходят до вида без потерь: тот же JSON-объект, что прислал
         // сервер (порядок ключей не важен), и он же — вход `ChatWidgetView`.
-        guard case let .widget(component, propsJSON) = row.payload else {
+        guard case let .widget(propsJSON) = row.payload else {
             return XCTFail("виджет должен быть строкой виджета, а не \(row.payload)")
         }
-        XCTAssertEqual(component, "card")
         XCTAssertEqual(try NewChatCore.JSONValue.parse(propsJSON),
                        try NewChatCore.JSONValue.parse(#"{"type":"card","title":"Погода","items":[{"title":"Утро","value":"12°"}]}"#))
+    }
+
+    /// Набор подтипов вида и набор моста — один и тот же
+    /// `AgentComponentRegistry.drawnWidgetKinds`. Тест идёт по реестру, а не по
+    /// списку в тесте: подтип, добавленный в вид (в этом наборе), сразу виден
+    /// в ленте v1 без правки моста.
+    func testDrawnWidgetKindsAreTheOnlyWidgetRows() throws {
+        let drawn = AgentComponentRegistry.drawnWidgetKinds
+        XCTAssertEqual(drawn.count, 15)
+        for kind in AgentComponentKind.allCases {
+            let block = """
+            {"block_id": "b-1", "type": "widget", "revision": 1, "status": "complete",
+             "component": "\(kind.rawValue)", "props": {"type": "\(kind.rawValue)"}}
+            """
+            let rows = ChatMessageV1RenderBridge.rows(for: try Self.message(blocks: [block]))
+            XCTAssertEqual(rows.count, drawn.contains(kind) ? 1 : 0,
+                           "подтип set/лога \(kind.rawValue)")
+            if case let .widget(propsJSON)? = rows.first?.payload {
+                XCTAssertEqual(try NewChatCore.JSONValue.parse(propsJSON),
+                               try NewChatCore.JSONValue.parse(#"{"type":"\#(kind.rawValue)"}"#))
+            }
+        }
     }
 
     func testWidgetComponentOutsideWhitelistGivesNoRow() throws {

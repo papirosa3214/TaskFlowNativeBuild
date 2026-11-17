@@ -45,7 +45,21 @@ struct ChatWidgetView: View {
 
     @ViewBuilder
     private func widget(for data: WidgetData) -> some View {
-        switch AgentComponentRegistry.kind(for: data.string("type") ?? "") {
+        // Единственный список нарисованного — реестр: новый подтип, добавленный
+        // в вид, попадает в ленту v1 без правки моста.
+        if let kind = AgentComponentRegistry.kind(for: data.string("type") ?? ""),
+           AgentComponentRegistry.drawnWidgetKinds.contains(kind) {
+            drawnWidget(for: kind, data: data)
+        } else {
+            WidgetTextFallback(json: json, note: "Виджет этого типа пока не рисуется")
+        }
+    }
+
+    /// Исчерпывающий разбор подтипа: новый `AgentComponentKind` не собирается,
+    /// пока ему не назначена ветка (нарисовать или отправить в запасной текст).
+    @ViewBuilder
+    private func drawnWidget(for kind: AgentComponentKind, data: WidgetData) -> some View {
+        switch kind {
         case .weather: WeatherWidget(data: data)
         case .metrics: metricsWidget(data)
         case .progress: progressWidget(data)
@@ -61,7 +75,10 @@ struct ChatWidgetView: View {
         case .heatmap: HeatmapWidget(data: data)
         case .compare: CompareWidget(data: data)
         case .table: tableWidget(data)
-        default: WidgetTextFallback(json: json, note: "Виджет этого типа пока не рисуется")
+        // Имена из общего реестра, которые виджетом не рисуются.
+        case .text, .heading, .list, .status, .diagram, .report, .handoff,
+             .command, .link, .widget, .html:
+            WidgetTextFallback(json: json, note: "Виджет этого типа пока не рисуется")
         }
     }
 

@@ -39,4 +39,18 @@ public enum AgentComponentRegistry {
     public static func kind(for name: String) -> AgentComponentKind? {
         AgentComponentKind(rawValue: name)
     }
+
+    /// Подтипы, которые телефон действительно рисует: ветки
+    /// `ChatWidgetView.drawnWidget(for:data:)`. Единственный список такого рода:
+    /// по нему маршрутизирует сам вид и из него же берёт белый список мост v1
+    /// (`ChatMessageV1RenderBridge`). Второго перечня нет, поэтому подтип,
+    /// добавленный в вид, появляется в ленте без правки моста.
+    ///
+    /// Имена из `AgentComponentKind`, которые виджетом не рисуются (`html`,
+    /// `heading`, `report`, …), сюда не входят, хотя знает их тот же реестр.
+    public static let drawnWidgetKinds: Set<AgentComponentKind> = [
+        .weather, .metrics, .progress, .checklist, .card, .chart,
+        .statusBoard, .barsList, .chain, .ladder, .timeline,
+        .calendarGrid, .heatmap, .compare, .table,
+    ]
 }
