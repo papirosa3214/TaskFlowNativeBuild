@@ -106,13 +106,27 @@ final class ChatV1HistoryLoadingTests: XCTestCase {
         XCTAssertEqual(message.status, .cancelled)
     }
 
-    /// Остановка по пределу или ошибке — ошибка, а не «готово».
-    func testLimitAndErrorAreErrors() throws {
+    /// Остановка по пределу длины — прерывание, а не сбой: прежний разбор
+    /// (`ChatMessageInterruption`) тоже даёт для `limit` «Ответ прерван».
+    func testLimitIsCancelled() throws {
         let limit = try XCTUnwrap(decode(row(extra: "\"stop_reason\":\"limit\"")).first)
-        XCTAssertEqual(limit.status, .error)
+        XCTAssertEqual(limit.status, .cancelled)
+    }
 
+    /// Настоящая ошибка хода остаётся ошибкой.
+    func testErrorStopReasonIsError() throws {
         let failure = try XCTUnwrap(decode(row(extra: "\"stop_reason\":\"error\"")).first)
         XCTAssertEqual(failure.status, .error)
+    }
+
+    /// Признак «сохранён частично» доходит до экрана: без него плашка
+    /// прерывания теряет смысл.
+    func testPartialIsKeptOnMessage() throws {
+        let partial = try XCTUnwrap(decode(row(extra: "\"partial\":true")).first)
+        XCTAssertTrue(partial.partial)
+
+        let full = try XCTUnwrap(decode(row()).first)
+        XCTAssertFalse(full.partial)
     }
 
     /// Исчерпанный бюджет — та же остановка, что и вмешательство владельца:

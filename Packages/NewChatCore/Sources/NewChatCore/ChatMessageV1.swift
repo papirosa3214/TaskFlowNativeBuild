@@ -29,6 +29,10 @@ public struct ChatMessageV1: Equatable, Sendable, JSONValueDecodable {
     public let status: MessageStatusV1
     public let origin: MessageOriginV1
     public let blocks: [MessageBlockV1]
+    /// Ответ сохранён частично: поле есть только у сохранённой строки истории
+    /// (`partial` строки), на провод v1 оно не попадает. Живой поток к
+    /// `message.complete` всегда полон, поэтому у события там `false`.
+    public let partial: Bool
 
     public init(
         schemaVersion: Int = 1,
@@ -39,7 +43,8 @@ public struct ChatMessageV1: Equatable, Sendable, JSONValueDecodable {
         role: MessageRoleV1,
         status: MessageStatusV1,
         origin: MessageOriginV1,
-        blocks: [MessageBlockV1]
+        blocks: [MessageBlockV1],
+        partial: Bool = false
     ) {
         self.schemaVersion = schemaVersion
         self.conversationID = conversationID
@@ -50,6 +55,7 @@ public struct ChatMessageV1: Equatable, Sendable, JSONValueDecodable {
         self.status = status
         self.origin = origin
         self.blocks = blocks
+        self.partial = partial
     }
 
     public init?(json: JSONValue) {

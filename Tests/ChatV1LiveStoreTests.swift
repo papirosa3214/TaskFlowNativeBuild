@@ -266,24 +266,53 @@ final class ChatV1LiveStoreTests: XCTestCase {
         XCTAssertEqual(store.messages.first?.blocks.first?.content, "Сохранённый ответ")
     }
 
-    func testLateHistoryDoesNotRollBackLiveStream() {
+    /// Телефон потерял хвост потока (сокет упал, новых событий нет и дыры не
+    /// видно), затем перечитал историю: сохранённая закрытая строка полнее
+    /// живого обрывка. Побеждает текст строки и её статус — курсор снят, плашки
+    /// сбоя снимка нет.
+    func testLateSavedRowRestoresLostTailAndClosesMessage() {
         let store = ChatV1LiveStore(conversationID: conversation)
         store.apply(start())
         store.apply(blockStart(seq: 2, revision: 2))
         store.apply(delta(seq: 3, revision: 3, blockRevision: 2, text: "Живой"))
 
-        // Та же строка пришла сохранённой — уже показанное не откатывается.
         let saved = message(
             revision: 1,
             eventSeq: 0,
             status: .complete,
-            blocks: [textBlock(content: "Сохранённый", status: .complete)]
+            blocks: [textBlock(content: "Живой ответ целиком", status: .complete)]
         )
         store.apply(saved: [saved])
 
         XCTAssertEqual(store.messages.count, 1)
-        XCTAssertEqual(store.messages.first?.blocks.first?.content, "Живой")
-        XCTAssertEqual(store.messages.first?.status, .streaming)
+        XCTAssertEqual(store.messages.first?.blocks.first?.content, "Живой ответ целиком")
+        XCTAssertEqual(store.messages.first?.status, .complete)
+        XCTAssertEqual(store.messages.first?.blocks.first?.status, .complete)
+        XCTAssertTrue(store.snapshotMessageIDs.isEmpty)
+        XCTAssertTrue(store.replayAfterByMessageID.isEmpty)
+        XCTAssertTrue(store.snapshotFailures.isEmpty)
+    }
+
+    /// Обратная сторона: закрытая строка короче живого текста не откатывает
+    /// его, но закрывает ход — курсор набора не остаётся вечным.
+    func testShorterClosedRowKeepsLiveTextAndRemovesCursor() {
+        let store = ChatV1LiveStore(conversationID: conversation)
+        store.apply(start())
+        store.apply(blockStart(seq: 2, revision: 2))
+        store.apply(delta(seq: 3, revision: 3, blockRevision: 2, text: "Живой ответ"))
+
+        let saved = message(
+            revision: 1,
+            eventSeq: 0,
+            status: .complete,
+            blocks: [textBlock(content: "Живой", status: .complete)]
+        )
+        store.apply(saved: [saved])
+
+        XCTAssertEqual(store.messages.first?.blocks.first?.content, "Живой ответ")
+        XCTAssertEqual(store.messages.first?.status, .complete)
+        XCTAssertEqual(store.messages.first?.blocks.first?.status, .complete)
+        XCTAssertTrue(store.snapshotMessageIDs.isEmpty)
     }
 
     func testForeignConversationIsIgnored() {

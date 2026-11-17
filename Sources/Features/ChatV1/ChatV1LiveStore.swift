@@ -52,15 +52,16 @@ public final class ChatV1LiveStore {
     ///
     /// Строка занимает свою серверную позицию: порядок в ответе сервера и есть
     /// порядок ленты. Если для живого сообщения строка уже есть, состояние с
-    /// ней сливается — позиция и метаданные серверные, показанный текст не
-    /// откатывается к более короткому. Поэтому перечитывание истории не
-    /// вставляет новую строку перед уже показанным живым ответом.
+    /// ней сливается — позиция и метаданные серверные, текст — более полный
+    /// (§4 `ARCHITECTURE-v1.md`). Поэтому перечитывание истории не вставляет
+    /// новую строку перед уже показанным живым ответом.
     public func apply(saved savedMessages: [ChatMessageV1]) {
         let rows = savedMessages.filter { $0.conversationID == conversationID }
         guard !rows.isEmpty else { return }
 
-        // Страница истории — срез серверного порядка: прежние её строки
-        // заменяются, чужие (из более ранних страниц) остаются выше.
+        // Страница истории читается целиком (`ChatV1HistoryLoading.pageSize`
+        // = 200, пагинации нет): её строки заменяются, а чужие идентификаторы
+        // просто остаются на своих местах.
         let pageIDs = rows.map(\.messageID)
         let pageSet = Set(pageIDs)
         historyIDs = historyIDs.filter { !pageSet.contains($0) } + pageIDs
@@ -124,8 +125,8 @@ public final class ChatV1LiveStore {
     /// Плашка сбоя снимка — только терминальная ошибка и только для
     /// сообщения, которое реально есть в ленте.
     private func recordSnapshotOutcome(for messageID: String, state: MessageStateV1) {
-        if state.message?.status == .error, state.lastErrorCode == "snapshot_unavailable"
-            || state.lastErrorCode == "snapshot_incomplete" {
+        if state.message?.status == .error,
+            (state.lastErrorCode == "snapshot_unavailable" || state.lastErrorCode == "snapshot_incomplete") {
             if indexByMessageID[messageID] != nil { snapshotFailures.insert(messageID) }
         } else {
             snapshotFailures.remove(messageID)

@@ -115,7 +115,8 @@ enum ChatV1HistoryLoading {
             role: role,
             status: status(of: row),
             origin: origin(for: role),
-            blocks: blocks(of: row)
+            blocks: blocks(of: row),
+            partial: row.partial == true
         )
     }
 
@@ -132,8 +133,11 @@ enum ChatV1HistoryLoading {
     /// `owner_interrupt` / `limit` / `error` / `budget_exhausted`
     /// (`chatRunStopReason`).
     ///
-    /// Остановка — не сбой: `owner_interrupt` и `budget_exhausted` дают
-    /// `.cancelled`, `limit`/`error`/неизвестная причина — `.error`.
+    /// Остановка — не сбой: `owner_interrupt`, `budget_exhausted` и `limit`
+    /// дают `.cancelled` (ход остановлен владельцем, бюджетом или пределом
+    /// длины), `error` и неизвестная причина — `.error`. Прежний путь
+    /// (`ChatMessageInterruption`) давал для `limit` «Ответ прерван», без
+    /// слова «ошибкой» — здесь тот же смысл.
     ///
     /// `partial` без причины — тоже прерывание, а не дописанный ответ: так
     /// же считает прежний путь (`ChatMessageInterruption`, `init?(stopReason:
@@ -143,7 +147,7 @@ enum ChatV1HistoryLoading {
         let reason = (row.stopReason ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         if reason.isEmpty { return row.partial == true ? .cancelled : .complete }
         switch reason {
-        case "owner_interrupt", "budget_exhausted": return .cancelled
+        case "owner_interrupt", "budget_exhausted", "limit": return .cancelled
         default: return .error
         }
     }

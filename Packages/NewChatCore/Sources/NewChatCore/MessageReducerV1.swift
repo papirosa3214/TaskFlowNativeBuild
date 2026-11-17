@@ -283,10 +283,17 @@ public enum MessageReducerV1 {
     }
 
     /// Сохранённая строка для уже живого сообщения: позиция и метаданные от
-    /// сервера, показанный текст не откатывается к более короткому (§4).
+    /// сервера, текст — более полный (§4).
     ///
-    /// Если строка закрыта, а восстановление не дало ни одного нового знака —
-    /// текста всё равно не хватает: это терминальная ошибка, а не молчание.
+    /// Сохранённая строка приходит уже закрытой: `streaming` в записи сервера
+    /// не бывает. Поэтому её статус принимается — иначе серверное закрытие
+    /// никогда не дойдёт до экрана, а курсор набора останется вечным. Живой
+    /// статус сохраняется только пока строка ещё идёт.
+    ///
+    /// Если слияние ждало строку и она закрыта, но не принесла ни одного
+    /// нового знака — текста всё равно не хватает: это терминальная ошибка,
+    /// а не молчание. Принесла больше — восстановление удалось, ожидание
+    /// снимается.
     public static func mergeSaved(
         _ state: inout MessageStateV1,
         row: ChatMessageV1
@@ -302,13 +309,15 @@ public enum MessageReducerV1 {
         let rowLength = textLength(row.blocks)
         let liveLength = textLength(live.blocks)
         let closedOnServer = row.status != .streaming
-        // Показанный текст не откатывается: живой поток главнее, а запись
-        // сервера заполняет только то, чего ещё нет.
-        let blocks = liveLength > 0 ? live.blocks : row.blocks
-        // Пока ход идёт, строка не закрывает сообщение: иначе следующие
-        // дельты не примутся. Серверная правда побеждает только там, где
-        // восстановление уже ждало строку.
-        let status = wasWaiting ? row.status : live.status
+        // Побеждает более полный текст: сохранённая строка бывает длиннее
+        // живого обрывка, когда телефон потерял хвост потока и дыры не видно.
+        var blocks = rowLength > liveLength ? row.blocks : live.blocks
+        let status = closedOnServer ? row.status : live.status
+        if status != .streaming {
+            // Закрытый ход не показывает растущий блок: курсор снимается
+            // вместе со статусом.
+            blocks = blocks.map(closed)
+        }
 
         state = MessageStateV1(snapshot: ChatMessageV1(
             schemaVersion: live.schemaVersion,
@@ -319,7 +328,8 @@ public enum MessageReducerV1 {
             role: row.role,
             status: status,
             origin: row.origin,
-            blocks: blocks
+            blocks: blocks,
+            partial: live.partial
         ))
 
         guard wasWaiting else { return [] }
@@ -328,6 +338,7 @@ public enum MessageReducerV1 {
             state.requiresSnapshot = true
             return [.requestSnapshot]
         }
+        // Строка закрыта и принесла больше текста — восстановление удалось.
         guard rowLength <= liveLength else { return [] }
         return snapshotFailed(&state, code: "snapshot_incomplete")
     }

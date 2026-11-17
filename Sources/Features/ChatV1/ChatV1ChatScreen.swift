@@ -18,10 +18,12 @@ struct ChatV1ChatScreen: View {
     @State private var isSending = false
     @State private var sendError: String?
     @State private var observer: UUID?
-    /// История уже загружалась: первое `.connected` не перечитывает её второй раз.
     /// Первое подключение уже было: перечитывать историю в ответ на него
     /// не нужно, это делает `.task` при открытии чата.
     @State private var didConnect = false
+    /// Лента не обновилась после отправки: вопрос ушёл, но своей строки в
+    /// ней нет. Это не `sendError`: само сообщение доставлено.
+    @State private var refreshError: String?
     /// Сообщения, по которым уже идёт перечитывание снимка.
     @State private var recovering: Set<String> = []
     private let api = APIClient()
@@ -117,6 +119,16 @@ struct ChatV1ChatScreen: View {
                     .tfText(.meta)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
+            if let refreshError {
+                HStack(spacing: TFSpacing.sm) {
+                    Text(refreshError)
+                        .tfText(.meta)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    TFButton("Обновить", icon: "arrow.clockwise", variant: .outline) {
+                        Task { await reloadHistory() }
+                    }
+                }
+            }
             HStack(alignment: .bottom, spacing: TFSpacing.sm) {
                 TFTextField("Сообщение", text: $draft)
                 TFIconButton("arrow.up.circle.fill", label: "Отправить", action: send)
@@ -163,7 +175,8 @@ struct ChatV1ChatScreen: View {
         }
     }
 
-    private func reloadHistory() async {
+    @discardableResult
+    private func reloadHistory() async -> Bool {
         isLoadingHistory = true
         defer { isLoadingHistory = false }
         do {
@@ -174,8 +187,11 @@ struct ChatV1ChatScreen: View {
             )
             store.apply(saved: saved)
             historyFailed = false
+            refreshError = nil
+            return true
         } catch {
             historyFailed = true
+            return false
         }
     }
 
@@ -225,8 +241,10 @@ struct ChatV1ChatScreen: View {
             // Сохранённая строка — та же, что придёт в потоке: историю
             // перечитываем, чтобы пузырь не разошёлся с записью сервера.
             // Сбой этого чтения — не «сообщение не ушло»: отправка уже
-            // прошла, а история перечитается снова.
-            await reloadHistory()
+            // прошла, поэтому у перечитывания своя ошибка.
+            if !(await reloadHistory()) {
+                refreshError = "Сообщение ушло, но лента не обновилась. Попробуйте ещё раз."
+            }
         }
     }
 }

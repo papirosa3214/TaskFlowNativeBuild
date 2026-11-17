@@ -21,7 +21,10 @@ struct ChatV1MessageRow: View, Equatable {
             if let interruption = interruption {
                 // Тот же вид, что и у прежнего пути: своего оттенка, фона и
                 // кегля строка не заводит.
-                ChatInterruptionBadge(interruption: interruption, isPartial: false)
+                ChatInterruptionBadge(
+                    interruption: interruption,
+                    isPartial: message.partial
+                )
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

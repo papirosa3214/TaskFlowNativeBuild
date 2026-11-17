@@ -965,9 +965,10 @@ final class MessageReducerV1Tests: XCTestCase {
 
     // MARK: - Слияние сохранённой строки с живым сообщением
 
-    /// Позиция и данные записи — серверные, а показанный живой текст и идущий
-    /// ход не откатываются: поздняя строка не закрывает живое сообщение.
-    func testMergeSavedKeepsLiveStatusAndText() {
+    /// Закрытая строка не откатывает более длинный живой текст: текст
+    /// побеждает по полноте (§4). Статус при этом серверный — ход закрыт,
+    /// курсора набора больше нет.
+    func testMergeSavedClosedRowKeepsLongerLiveTextAndCloses() {
         var state = streamingState(text: "-end")
 
         let row = message(
@@ -978,19 +979,72 @@ final class MessageReducerV1Tests: XCTestCase {
         )
         XCTAssertEqual(MessageReducerV1.mergeSaved(&state, row: row), [])
 
-        XCTAssertEqual(state.message?.status, .streaming)
+        XCTAssertEqual(state.message?.status, .complete)
         XCTAssertEqual(state.message?.eventSeq, 4)
+        XCTAssertEqual(state.message?.revision, 4)
         XCTAssertEqual(text(state), "First-end")
+        // Блоки закрыты вместе с сообщением: курсор набора не остаётся вечным.
+        XCTAssertEqual(state.message?.blocks.first?.status, .complete)
         XCTAssertFalse(state.requiresSnapshot)
 
-        // Живой поток продолжается: строка не закрыла сообщение.
+        // Сервер закрыл ход: поздние дельты его не продолжают.
         XCTAssertEqual(reduce(&state, [
             deltaEvent(seq: 5, revision: 5, blockRevision: 4, appendText: "!"),
         ]), [])
-        XCTAssertEqual(text(state), "First-end!")
+        XCTAssertEqual(text(state), "First-end")
     }
 
-    /// Пустое живое сообщение заполняется записью сервера.
+    /// Главный случай правки: телефон потерял хвост потока (сокет упал, новых
+    /// событий нет — дыры не видно), затем перечитал историю. Сохранённая
+    /// закрытая строка полнее живого обрывка: побеждает её текст и её статус.
+    func testMergeSavedFullerClosedRowWinsOverLiveFragment() {
+        var state = streamingState(text: "")
+
+        let row = message(
+            revision: 1,
+            eventSeq: 0,
+            status: .complete,
+            blocks: [textBlock(revision: 1, content: "First and the lost tail", status: .complete)]
+        )
+        XCTAssertEqual(MessageReducerV1.mergeSaved(&state, row: row), [])
+
+        XCTAssertEqual(text(state), "First and the lost tail")
+        XCTAssertEqual(state.message?.status, .complete)
+        XCTAssertEqual(state.message?.blocks.first?.status, .complete)
+        XCTAssertFalse(state.requiresSnapshot)
+        XCTAssertNil(state.replayRequestedAfter)
+        XCTAssertNil(state.lastErrorCode)
+
+        // Закрытое сообщение не продолжается поздними событиями.
+        XCTAssertEqual(reduce(&state, [
+            deltaEvent(seq: 5, revision: 5, blockRevision: 4, appendText: "?"),
+        ]), [])
+        XCTAssertEqual(text(state), "First and the lost tail")
+    }
+
+    /// Ожидание восстановления закрывается удачей, если строка принесла больше
+    /// текста: это не «снимок неполный», а собранный ответ.
+    func testMergeSavedFullerRowResolvesWaitingInsteadOfFailing() {
+        var state = streamingState(text: "")
+        state.requiresSnapshot = true
+
+        let row = message(
+            revision: 1,
+            eventSeq: 0,
+            status: .complete,
+            blocks: [textBlock(revision: 1, content: "First and more", status: .complete)]
+        )
+        XCTAssertEqual(MessageReducerV1.mergeSaved(&state, row: row), [])
+
+        XCTAssertFalse(state.requiresSnapshot)
+        XCTAssertNil(state.lastErrorCode)
+        XCTAssertNil(state.retryable)
+        XCTAssertEqual(text(state), "First and more")
+        XCTAssertEqual(state.message?.status, .complete)
+    }
+
+    /// Пустое живое сообщение заполняется записью сервера целиком: текст и
+    /// статус — от неё.
     func testMergeSavedFillsEmptyLiveMessage() {
         var state = makeState()
         reduce(&state, [startEvent()])
@@ -1004,7 +1058,9 @@ final class MessageReducerV1Tests: XCTestCase {
         MessageReducerV1.mergeSaved(&state, row: row)
 
         XCTAssertEqual(text(state), "Запись")
-        XCTAssertEqual(state.message?.status, .streaming)
+        XCTAssertEqual(state.message?.status, .complete)
+        XCTAssertEqual(state.message?.blocks.first?.status, .complete)
+        XCTAssertFalse(state.requiresSnapshot)
     }
 
     /// Строка закрыта, а восстановление не дало ни одного знака — текста
