@@ -10,8 +10,12 @@
   • `Sources/Core/Common/JSONValue.swift` — модель приложения, нужная блокам;
   • `Tests/ChatMessageV1RenderBridgeTests.swift` — целевые тесты.
 
+Фильтр `--filter PATTERN` (можно повторять) запускает только тесты, имя
+которого содержит PATTERN; без него, как и раньше, идут все тесты файла.
+
 Коды выхода: 0 — GREEN (все тесты прошли), 1 — тесты упали,
-2 — стенд не собрался (это не результат тестов).
+2 — стенд не собрался или фильтр не нашёл ни одного теста (это не результат
+тестов).
 
 Симулятор, Xcode, UI-тесты и установка не используются.
 """
@@ -32,6 +36,27 @@ SUPPORT = [
 TESTS = 'Tests/ChatMessageV1RenderBridgeTests.swift'
 
 
+def filters() -> list[str]:
+    """`--filter PATTERN` — только совпавшие тесты; без флагов — все."""
+    args = sys.argv[1:]
+    patterns: list[str] = []
+    index = 0
+    while index < len(args):
+        if args[index] == '--filter' and index + 1 < len(args):
+            patterns.append(args[index + 1])
+            index += 2
+        elif args[index].startswith('--filter='):
+            patterns.append(args[index].split('=', 1)[1])
+            index += 1
+        else:
+            print(f'ОШИБКА: неизвестный аргумент {args[index]!r}; есть только --filter PATTERN')
+            raise SystemExit(2)
+    if any(not pattern for pattern in patterns):
+        print('ОШИБКА: пустой --filter')
+        raise SystemExit(2)
+    return patterns
+
+
 def dev_frameworks() -> tuple[Path, Path]:
     developer = Path(subprocess.check_output(['xcode-select', '-p'], text=True).strip())
     frameworks = developer / 'Platforms/MacOSX.platform/Developer/Library/Frameworks'
@@ -48,6 +73,7 @@ def run(command: list[str], what: str) -> int:
 
 
 def main() -> int:
+    patterns = filters()
     missing = [path for path in [TESTS, *SUPPORT] if not (root / path).exists()]
     if missing:
         print('ОШИБКА: нет файлов для стенда: ' + ', '.join(missing))
@@ -75,7 +101,24 @@ def main() -> int:
 
         (tmp / 'main.swift').write_text(
             'import Foundation\n'
-            'let suite = ChatMessageV1RenderBridgeTests.defaultTestSuite\n'
+            'import XCTest\n'
+            'let patterns = Array(CommandLine.arguments.dropFirst())\n'
+            'let all = ChatMessageV1RenderBridgeTests.defaultTestSuite\n'
+            'let suite: XCTestSuite\n'
+            'if patterns.isEmpty {\n'
+            '    suite = all\n'
+            '} else {\n'
+            '    let filtered = XCTestSuite(name: "Filtered")\n'
+            '    for case let test as XCTestCase in all.tests\n'
+            '    where patterns.contains(where: { test.name.contains($0) }) {\n'
+            '        filtered.addTest(test)\n'
+            '    }\n'
+            '    if filtered.tests.isEmpty {\n'
+            '        print("ОШИБКА: фильтр не нашёл ни одного теста")\n'
+            '        exit(2)\n'
+            '    }\n'
+            '    suite = filtered\n'
+            '}\n'
             'suite.run()\n'
             'exit(suite.testRun!.hasSucceeded ? 0 : 1)\n'
         )
@@ -93,7 +136,7 @@ def main() -> int:
         if code != 0:
             return 2
 
-        code = subprocess.run([str(binary)]).returncode
+        code = subprocess.run([str(binary), *patterns]).returncode
         print('== GREEN — мост v1' if code == 0 else '== RED — мост v1')
         return code
 

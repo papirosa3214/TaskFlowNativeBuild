@@ -178,6 +178,64 @@ final class ChatMessageV1RenderBridgeTests: XCTestCase {
         XCTAssertEqual(ChatMessageV1RenderBridge.rows(for: message).count, 0)
     }
 
+    // MARK: - Таблица
+
+    func testTableBlockBetweenTextsKeepsOrderAndRaggedRows() throws {
+        let message = try Self.message(blocks: [
+            Self.textBlock(json: #"""
+            {"block_id": "b-text-1", "type": "text", "revision": 1, "status": "complete",
+             "format": "markdown", "content": "до"}
+            """#),
+            #"""
+            {"block_id": "b-table", "type": "table", "revision": 4, "status": "complete",
+             "header": ["Столбец", "Значение", "Комментарий"],
+             "align": ["left", "center", "trailing"],
+             "rows": [["a", "1", "x"], ["b"], ["", "2", "длинный"], [""]]}
+            """#,
+            Self.textBlock(json: #"""
+            {"block_id": "b-text-2", "type": "text", "revision": 1, "status": "complete",
+             "format": "markdown", "content": "после"}
+            """#),
+        ])
+
+        let rows = ChatMessageV1RenderBridge.rows(for: message)
+        // Таблица — известный блок: она не пропадает между текстами и не
+        // переставляет соседей.
+        XCTAssertEqual(rows.count, 3)
+        XCTAssertEqual(rows.map(\.id.blockID), ["b-text-1", "b-table", "b-text-2"])
+        XCTAssertEqual(rows.map(\.blockType), ["text", "table", "text"])
+        XCTAssertEqual(rows[1].status, .complete)
+        XCTAssertEqual(rows[1].revision, 4)
+        // Данные доходят до строки как есть: шапка, явное выравнивание и
+        // неровные строки, включая пустую. Мост ничего не дополняет и не
+        // переставляет.
+        XCTAssertEqual(rows[1].payload, .table(
+            header: ["Столбец", "Значение", "Комментарий"],
+            align: ["left", "center", "trailing"],
+            rows: [["a", "1", "x"], ["b"], ["", "2", "длинный"], [""]]
+        ))
+        // Соседний текст не склеился с таблицей и не изменился.
+        XCTAssertEqual(rows[0].payload, .text(content: "до", isStreaming: false))
+        XCTAssertEqual(rows[2].payload, .text(content: "после", isStreaming: false))
+    }
+
+    func testTableWithoutAlignKeepsNilOnLiveBlock() throws {
+        let message = try Self.message(status: "streaming", blocks: [#"""
+        {"block_id": "b-live", "type": "table", "revision": 2, "status": "streaming",
+         "header": ["A", "B"], "rows": []}
+        """#])
+
+        let rows = ChatMessageV1RenderBridge.rows(for: message)
+        // Отсутствующий align — это nil контракта, а не выдуманное выравнивание;
+        // пустой список строк таблицу не отменяет.
+        XCTAssertEqual(rows.count, 1)
+        XCTAssertEqual(rows.first?.id.blockID, "b-live")
+        XCTAssertEqual(rows.first?.blockType, "table")
+        XCTAssertEqual(rows.first?.status, .streaming)
+        XCTAssertEqual(rows.first?.revision, 2)
+        XCTAssertEqual(rows.first?.payload, .table(header: ["A", "B"], align: nil, rows: []))
+    }
+
     // MARK: - Тождество строки
 
     func testIdentityIgnoresRevisionAndContent() throws {

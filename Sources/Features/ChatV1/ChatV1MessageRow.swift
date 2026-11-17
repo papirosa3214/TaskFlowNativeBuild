@@ -213,6 +213,11 @@ private struct ChatV1BlockView: View {
         case .step, .thinking:
             // Прежние виды шага и размышления, без своего рендерера.
             ChatV1ActivityBlockView(row: row)
+        case let .table(header, align, rows):
+            // Таблицу рисует прежний `ChatTableView`: новое здесь только
+            // приведение канонических строк к уже существующей модели
+            // `ChatTable`, без второго рендерера и без правки ячеек.
+            ChatV1TableBlockView(header: header, align: align, rows: rows)
         }
     }
 }

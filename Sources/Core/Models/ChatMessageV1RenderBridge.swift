@@ -31,14 +31,17 @@ public struct ChatMessageV1RenderRow: Equatable, Sendable {
     /// `ChatWidgetView(json:)` (имя компонента уже проверено белым списком и
     /// отдельно не хранится); `html` — готовый HTML в ту же песочницу, что и
     /// на прежнем пути; `step`/`thinking` — каноническая нагрузка блока,
-    /// которую рисуют прежние виды комнаты роли. Второго вида текста, виджета,
-    /// HTML, шага и размышления нет, поэтому нет и запасного пути отрисовки.
+    /// которую рисуют прежние виды комнаты роли; `table` — шапка, выравнивание
+    /// и строки ровно как в блоке, без переписывания ячеек. Второго вида
+    /// текста, виджета, HTML, шага, размышления и таблицы нет, поэтому нет и
+    /// запасного пути отрисовки.
     public enum Payload: Equatable, Sendable {
         case text(content: String, isStreaming: Bool)
         case widget(propsJSON: String)
         case html(html: String)
         case step(title: String, state: String, detail: String?)
         case thinking(content: String, collapsed: Bool)
+        case table(header: [String], align: [String]?, rows: [[String]])
     }
 
     public let id: Identity
@@ -119,7 +122,12 @@ public enum ChatMessageV1RenderBridge {
             return .step(title: step.title, state: step.state, detail: step.detail)
         case let .thinking(thinking):
             return .thinking(content: thinking.content, collapsed: thinking.collapsed)
-        case .table, .interactive, .attachment, .unknown:
+        case let .table(table):
+            // Таблица уходит теми же строками и тем же выравниванием, что
+            // пришли в блоке: ячейки не нормализуются, строки не
+            // пересортировываются, второго представления данных нет.
+            return .table(header: table.header, align: table.align, rows: table.rows)
+        case .interactive, .attachment, .unknown:
             logSkippedBlock(block)
             return nil
         }
