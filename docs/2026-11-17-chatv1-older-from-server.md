@@ -122,3 +122,129 @@ cursor` в синхронизации, одна страница 200 в `ChatV1H
 - **`Tests/` не собирается на этом дереве** (618 ошибок в посторонних файлах):
   `Tests/ChatV1LocalFeedTests.swift` и `Tests/ChatV1HistoryLoadingTests.swift`
   согласованы с кодом, но прогон невозможен; те же утверждения живут в стендах.
+
+---
+
+# Второй заход 17.11.2026: компиляция тестов и «страница не разобралась»
+
+Повод — ревью коммита `ad8a4b21` («принять с правками», одно блокирующее
+замечание). Закрыты два пункта, остальные замечания ревью не трогались (список
+— в конце раздела).
+
+## Блокирующее: тестовый таргет не компилировался из-за нашего файла
+
+Причина: `Tests/ChatV1HistoryLoadingTests.swift` обращался к символам стенда
+(`APIClient.resetStand()`, `APIClient.standPage`, `APIClient.standError`,
+`APIClient.standCalls`, `APIClient.Page(data:hasMore:)`, `LocalStore()`,
+`store.writes`) и не импортировал модуль приложения. В `Sources/` таких
+символов нет: настоящая страница — `struct RoleChatMessagesPage { let data: Data;
+let hasMore: Bool? }` (`Sources/Core/Networking/APIClient+LocalSync.swift:41-48`),
+`LocalStore` открывается только через `LocalStore.shared`
+(`Sources/Core/Store/LocalStore.swift:29` — `private init()`). Таргет
+`TaskFlowTests` забирает каталог `Tests` целиком (`project.yml:379-383`) и
+входит в тест-схему (`project.yml:453`), поэтому в чужой файл упирался любой,
+кто собирал тесты.
+
+Выбран вариант (б) — унести проверки страницы и курсора в стенд. Причина:
+вариант (а) (внедряемый источник страницы + внедряемое хранилище) ради одного
+теста потянул бы правки в `Sources/Core/Networking`; стенд уже компилирует
+нужные исходники напрямую и исполняет эти проверки по-настоящему.
+
+Что сделано:
+
+- `Tools/chatv1_history_page_stand.swift` (новый) — `ChatV1HistoryPageStandTests`
+  с четырьмя прежними проверками страницы (`testFirstPageReturnsServerHasMore`,
+  `testOlderPageIsRequestedWithCursorAndSaved`, `testOlderPageKeepsServerNoMore`,
+  `testNetworkFailureIsAnError`), перенесены без изменения смысла.
+- `Tests/ChatV1HistoryLoadingTests.swift` — остались только 13 проверок разбора
+  сохранённой истории (`ChatV1HistoryLoading.messages(from:)` и
+  `snapshot(...)`), без сети и базы. Добавлен импорт
+  `#if canImport(TaskFlow) / @testable import TaskFlow / #endif` — без него файл
+  не собирался (`error: cannot find 'ChatV1HistoryLoading' in scope`); условие
+  нужно потому, что стенд компилирует исходники без модуля `TaskFlow`.
+- `Tools/test_chat_v1_history_loading.py` — стенд страницы подключён к сборке и
+  к прогону (`ChatV1HistoryPageStandTests` исполняется тем же запуском), иначе
+  перенесённые проверки перестали бы исполняться вовсе.
+
+## Существенное: «страница пустая» ≠ «страницу не разобрал»
+
+`ChatV1OlderPage.rows` глушил ошибку через `try?`, тело без `messages`
+превращалось в пустую страницу, экран объявлял конец истории при живом
+`has_more = true` (`ChatV1ChatScreen.swift`, прежняя строка 254).
+
+- `Sources/Features/ChatV1/ChatV1OlderPage.swift` — `enum PageError: Error,
+  Equatable { case unreadableBody }`; `rows(in:)` бросает ошибку на оборванном
+  JSON, не-объекте в корне, отсутствующем/не-массиве `messages` и на элементе
+  без объекта. `messages: []` остаётся честной пустой страницей.
+- `Sources/Features/ChatV1/ChatV1FeedWindow.swift:50` —
+  `static func olderEndsHistory(serverHasOlder: Bool?) -> Bool { serverHasOlder != true }`:
+  конец истории — слово сервера (`false` — «старше нет», `nil` — страниц нет,
+  чат отдан целиком), а не наше наблюдение над базой.
+- `Sources/Features/ChatV1/ChatV1ChatScreen.swift:231-285` — `loadOlderPage()` ловит
+  ошибку страницы (`do/catch` вместо `try?`) и в этом случае историю не
+  закрывает; пустая страница при `has_more = true` закрывает не историю, а
+  повторный запрос того же курсора (`@State stalledOlderCursor`, сбрасывается в
+  `reloadHistory()`), поэтому прокрутка не крутит один и тот же запрос вечно.
+
+## RED → GREEN
+
+| Проверка | RED | GREEN |
+| --- | --- | --- |
+| `python3 Tools/test_chatv1_feed_window.py` (разбор страницы) | 14 тестов, 5 падений: `XCTAssertThrowsError failed: did not throw an error` на пяти видах битого тела | 14/14 |
+| `python3 Tools/test_chatv1_feed_window.py` (правило конца истории) | не собирается: `error: type 'ChatV1FeedWindow' has no member 'olderEndsHistory'` (3 строки стенда) | 15/15 |
+| `python3 Tools/test_chat_v1_history_loading.py` | — | 13 тестов разбора + 4 теста страницы, 0 падений |
+| `python3 Tools/test_chatv1_local_db.py` | — | все проверки прошли |
+| `python3 Tools/test_chat_v1_live_store.py` | — | 12/12 |
+| `python3 Tools/design-system-guard.py --diff HEAD` | — | чисто |
+| `xcrun swiftc -typecheck Tests/ChatV1HistoryLoadingTests.swift` (arm64 iphoneos, `@testable import TaskFlow`) | без `@testable import TaskFlow`: `error: cannot find 'ChatV1HistoryLoading' in scope` | 0 ошибок |
+
+## Сборка
+
+`xcodegen generate` — проект пересобран. Затем одна инкрементальная сборка без
+`clean`:
+
+```
+~/bin/xcodebuild -project TaskFlow.xcodeproj -scheme TaskFlow \
+  -destination 'generic/platform=iOS' -derivedDataPath build_check -jobs 2 \
+  CODE_SIGNING_ALLOWED=NO build-for-testing
+```
+
+Результат: **EXIT=65 за 22.5 с**. Цель `TaskFlow` собралась — изменённые
+`ChatV1ChatScreen.swift` и `ChatV1OlderPage.swift` скомпилированы
+(`build_check/Build/Intermediates.noindex/TaskFlow.build/Debug-iphoneos/TaskFlow.build/Objects-normal/arm64/`,
+`TaskFlow.swiftmodule` выдан), фаза «Сторож дизайн-системы» прошла. Падает
+`emit-module` тестового бандла — и **ни одной ошибки из нашего файла**:
+`Tests/ChatV1HistoryLoadingTests.swift` встречается в логе ровно один раз, в
+списке компилируемых файлов. Ошибки идут из посторонних файлов каталога
+`Tests`, сломанных до этой правки (в скобках — строк ошибок в логе):
+
+`Tests/SessionLiveBlocksRenderTests.swift` (67), `Tests/SessionLiveTurnTests.swift`
+(48), `Tests/RoleWorkFooterTests.swift` (20), `Tests/ChatLiveBlockScopeTests.swift`
+(8), `Tests/ChatV1LiveStoreTests.swift` (3), по одной — `TaskPreparationReplyTests`,
+`SessionTodosTests`, `SystemControlViewModelTests`, `OwnerCommandTests`,
+`ClosedTasksFeedTests`, `ChatStoriesScrollTests`, `ChatMessageV1RenderBridgeTests`,
+`ChatLinkPresentationTests`, `ChatInlineIconTests`, `AttentionInboxTests`.
+Тексты: `cannot find type 'ApiAttentionTicket' in scope`, `cannot find type
+'ChatInlineIcon' in scope`, `cannot find type 'ChatLiveBlockRegistry' in scope`,
+`cannot find type 'SessionJSON' in scope`. Всего в логе 47 файлов из
+`Tests/Sources/Packages`.
+
+То есть `build-for-testing` на этом дереве невозможен не из-за нашей правки, а
+из-за давнего долга чужих файлов в таргете `Tests`; чинить их — вне строки
+`LOCK-CHATV1-OLDER-FROM-SERVER-20261117`. Наш файл доказан отдельно: проверка
+типов против настоящего модуля приложения даёт 0 ошибок, а без импорта модуля
+падает. Симулятор, UI-тесты и установка не запускались.
+
+## Не закрыто (замечания ревью, отдельный заход)
+
+- нагрев окна при каждой догрузке (`watchFeed()` перезапускается на каждую
+  страницу);
+- полный переразбор окна на каждый эмит;
+- нет видимого признака ошибки догрузки (ошибка теперь не врёт про конец
+  истории, но и не показывается);
+- гонка при пересоздании подписки;
+- повторный разбор тела страницы после разбора при сохранении;
+- `reloadHistory` не сбрасывает `serverHasOlder` (сбрасывает только
+  `stalledOlderCursor`);
+- блокирующий `try queue.write` под видом фоновой записи;
+- `Tests/` целиком по-прежнему не собирается (15 посторонних файлов выше).
