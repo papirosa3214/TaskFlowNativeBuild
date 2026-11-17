@@ -32,6 +32,9 @@ struct ChatV1ChatScreen: View {
     /// `ARCHITECTURE-v1.md` §4.2). Экран только читает его и передаёт `id`
     /// отправке.
     @State private var attachments = ChatV1Attachments()
+    /// Окно сессии: модель, папка, контекст, режим и вложения — прежний вид
+    /// за прежним `ChatSessionPanel` (`ChatV1ComposerSession`, §4.2).
+    @State private var composerSession = ChatV1ComposerSession()
     @State private var isPhotoPickerPresented = false
     @State private var photoPickerItem: PhotosPickerItem?
     @State private var isFileImporterPresented = false
@@ -113,6 +116,11 @@ struct ChatV1ChatScreen: View {
             subscribe()
             watchFeed()
             await reloadHistory()
+        }
+        // Окно сессии грузится тем же путём, что у прежнего экрана: выбор
+        // только читается с сервера, программно ничего не выбирается.
+        .task(id: chat.members.map(\.id)) {
+            await composerSession.load(chat: chat)
         }
         .onDisappear {
             if let observer { realtime.removeObserver(observer) }
@@ -264,8 +272,21 @@ struct ChatV1ChatScreen: View {
                     onDiscardVoice: { _ in },
                     workMode: chat.hasOwnSettings ? $workMode : nil,
                     availableModes: RoleChatWorkMode.available(in: chat),
+                    // Модель/папка/контекст/режим/вложения — в окне сессии:
+                    // прежний `ChatSessionPanel`, без своего вида.
+                    modelChoice: chat.hasOwnSettings ? composerSession.modelChoice : nil,
+                    workspaceChoice: chat.hasOwnSettings ? composerSession.workspaceChoice : nil,
+                    // Настройки есть только у личного чата: в чате задачи и
+                    // группе левая кнопка открывает вложения (владелец 05.11.2026).
+                    onOpenSession: chat.hasOwnSettings ? { composerSession.showsPanel = true } : nil,
+                    sessionWorkMode: $workMode,
+                    sessionAvailableWorkModes: ChatSessionWorkModePolicy.allModes,
                     mentionCandidates: mentionCandidates,
-                    focus: $composerFocused
+                    focus: $composerFocused,
+                    sessionPopoverPresented: $composerSession.showsPanel,
+                    sessionPopoverContent: chat.hasOwnSettings
+                        ? { AnyView(sessionPanelSheet) } : nil,
+                    onSessionPopoverDismiss: sessionPopoverDidDismiss
                 )
             }
         }
@@ -309,11 +330,31 @@ struct ChatV1ChatScreen: View {
     /// Годен ли ввод к отправке: правило экрана — `ChatV1ComposerPolicy`,
     /// второе такое же не пишется.
     private var canSend: Bool {
-        ChatV1ComposerPolicy.canSend(
-            text: draft,
-            attachmentCount: attachments.count,
-            isSending: isSending,
-            isUploading: attachments.isUploading)
+        composerSession.modelIsReadyToSend(in: chat)
+            && ChatV1ComposerPolicy.canSend(
+                text: draft,
+                attachmentCount: attachments.count,
+                isSending: isSending,
+                isUploading: attachments.isUploading)
+    }
+
+    // MARK: - Окно сессии
+
+    /// Вид окна — прежний `ChatSessionPanel` из `ChatV1ComposerSession`.
+    /// Отдельное свойство, а не вызов в `.popover`: длинный список аргументов
+    /// иначе не компилируется (тот же приём, что у прежнего экрана).
+    private var sessionPanelSheet: some View {
+        composerSession.panel(
+            chat: chat,
+            workMode: $workMode,
+            isWorking: messages.contains { $0.status == .streaming },
+            onRefresh: { await composerSession.load(chat: chat) })
+    }
+
+    /// Окно закрылось: вложение, выбранное в нём, открывается только теперь.
+    private func sessionPopoverDidDismiss() {
+        guard let source = composerSession.takePendingAttachment() else { return }
+        presentAttachmentSource(source)
     }
 
     /// Личка двух ролей без владельца — только чтение (как у прежнего экрана).
@@ -602,7 +643,8 @@ struct ChatV1ChatScreen: View {
             text: text,
             attachmentCount: attachments.count,
             isSending: isSending,
-            isUploading: attachments.isUploading), !isSending else { return }
+            isUploading: attachments.isUploading),
+            composerSession.modelIsReadyToSend(in: chat), !isSending else { return }
         // `id` на момент нажатия: догруженное, пока идёт запрос, — новое
         // вложение, а не часть этого сообщения.
         let attachmentIDs = attachments.idsForSend()
@@ -619,7 +661,10 @@ struct ChatV1ChatScreen: View {
                     text: text,
                     attachmentIDs: attachmentIDs,
                     mode: workMode,
-                    executionMode: chat.composerExecutionMode)
+                    executionMode: chat.composerExecutionMode,
+                    // Прежний экран (`RoleChatRoomScreen.swift:2987`): выбранная
+                    // сервером модель уходит только у личного чата.
+                    model: chat.isAssistantOnly ? nil : composerSession.modelChoice.selected)
             } catch {
                 sendError = "Сообщение не ушло. Попробуйте ещё раз."
                 // Черновик и вложения остаются: без них повторять нечего.
