@@ -3,6 +3,7 @@ import Observation
 
 #if canImport(UIKit)
 import PhotosUI
+import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 #endif

@@ -104,3 +104,18 @@ xcodegen generate    # добавлен файл в Sources/ — проект п
 - Внешний вид плашек вложений владелец не оценивал; визуальная приёмка — за ним.
 - Публикация (push в main) не выполнялась: по поручению её делает родитель после
   чтения диффа.
+
+## Установка на iPhone по поручению владельца
+
+17.11.2026: установлен код опубликованного `708ecb1f` с точечным исправлением
+импорта `SwiftUI` в `ChatV1Attachments.swift`. Первый device build выявил
+`cannot find type PhotosPickerItem in scope` (exit 65); после добавления импорта
+повторная инкрементальная сборка завершилась `BUILD SUCCEEDED` за 116 с.
+Команда штатного установщика: `xcodebuild -project TaskFlow.xcodeproj -scheme TaskFlow -configuration Release -destination id=00008150-001545400144401C -derivedDataPath build_device -jobs 2 -allowProvisioningUpdates build`.
+`devicectl device install app` подтвердил `App installed`, bundle `com.maksim.taskflow.native`.
+
+Локальный коммит `e6c6ef09` в установленную сборку не включён: единственный
+отличающийся исходник `ChatV1HistoryLoading.swift` временно взят из `708ecb1f`;
+после установки исходные байты восстановлены. Ни reset, ни смены ветки не было.
+UI, симулятор и запуск приложения не выполнялись; визуальную приёмку делает владелец.
+Лог: `build_logs/install-708ecb1f-fix-import-2026-11-17.log` (локальный, не коммитится).
