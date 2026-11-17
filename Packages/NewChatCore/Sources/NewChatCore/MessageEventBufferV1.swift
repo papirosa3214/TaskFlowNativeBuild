@@ -75,6 +75,16 @@ public struct MessageEventBufferV1: Equatable, Sendable {
         return removed
     }
 
+    /// Событие, удерживаемое ровно с этим `seq`, без извлечения.
+    public func event(sequence: Int) -> MessageEventV1? {
+        eventsBySequence[sequence]
+    }
+
+    /// Удерживаемая позиция события с этим `event_id`, если оно в буфере.
+    public func sequence(forEventID eventID: String) -> Int? {
+        sequenceByEventID[eventID]
+    }
+
     /// Сбрасывает весь буфер.
     public mutating func removeAll() {
         eventsBySequence.removeAll()
