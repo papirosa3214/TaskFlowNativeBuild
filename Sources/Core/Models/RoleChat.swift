@@ -268,6 +268,11 @@ public struct RoleChatMessage: Decodable, Identifiable, Sendable {
     /// Уточнение роли у владельца (26.10.2026): вопрос с вариантами и его
     /// состояние. nil — вопроса нет или сервер старый.
     public var question: ChatQuestion? = nil
+    /// Каноническая сохранённая реплика v1 (17.11.2026): сервер присылает
+    /// `message_v1` рядом с прежними `text`/`blocks`. Поле разбирается один
+    /// раз при декодировании; nil — поля нет, оно null или не разобралось:
+    /// экран рисует реплику прежним путём. Сам текст и блоки не подменяются.
+    public var v1Payload: RoleChatMessageV1Payload? = nil
     /// Preserve the existing optional Bool interface, including legacy missing fields.
     public var partial: Bool? {
         get { partialFlag?.value }
@@ -327,6 +332,7 @@ public struct RoleChatMessage: Decodable, Identifiable, Sendable {
         case partialFlag = "partial"
         case blocks
         case question
+        case v1Payload = "message_v1"
         case serviceTurn = "service_turn"
     }
 }

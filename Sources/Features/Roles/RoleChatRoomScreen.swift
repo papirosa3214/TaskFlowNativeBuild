@@ -2518,12 +2518,25 @@ struct RoleChatRoomScreen: View {
         // иначе половина ответа осталась бы английской.
         let shown = RoleTranslator.shared.display(message.text)
         let original = shown == message.text
-        RoleReplyMarkdown(text: shown, allowsCommands: allowsCommands,
-                          checklist: original ? checklist : nil,
-                          serverBlocks: original ? message.blocks : nil,
-                          prepared: original ? nil : roleChatPrepared(shown))
-            .equatable()
-            .roleTranslationRequests([message.text])
+        // Каноническая реплика v1 (17.11.2026): история приходит с `message_v1`,
+        // и при совпадении идентификаторов рисуем её готовые строки. Показываем
+        // ровно один вариант: перевод и чек-лист остаются на прежнем пути, а
+        // без валидного совпадения — прежний `RoleReplyMarkdown`.
+        let v1Rows = original
+            ? (message.v1Payload?.rows(conversationID: message.chatID, messageID: message.id) ?? [])
+            : []
+        if !v1Rows.isEmpty {
+            RoleChatMessageV1Content(rows: v1Rows, allowsCommands: allowsCommands, checklist: checklist)
+                .equatable()
+                .roleTranslationRequests([message.text])
+        } else {
+            RoleReplyMarkdown(text: shown, allowsCommands: allowsCommands,
+                              checklist: original ? checklist : nil,
+                              serverBlocks: original ? message.blocks : nil,
+                              prepared: original ? nil : roleChatPrepared(shown))
+                .equatable()
+                .roleTranslationRequests([message.text])
+        }
     }
 
     /// Разметки нет — показываем сам текст абзацем, а не заглушку
