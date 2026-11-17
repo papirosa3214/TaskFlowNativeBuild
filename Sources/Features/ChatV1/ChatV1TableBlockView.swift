@@ -9,7 +9,7 @@ import SwiftUI
 /// читается по той же семантике, что и на прежнем пути: `center` — центр,
 /// `trailing` — вправо, остальное — влево. Ячейки не нормализуются, строки
 /// не пересортировываются и не добиваются до ширины шапки: прежний вид
-/// сам пропускает лишние колонки и заливает недостающие.
+/// сам пропускает лишние колонки и безопасно показывает короткие строки.
 struct ChatV1TableBlockView: View {
     let header: [String]
     let align: [String]?
@@ -21,7 +21,8 @@ struct ChatV1TableBlockView: View {
                 header: header,
                 alignments: (align ?? []).map(Self.alignment),
                 rows: rows
-            )
+            ),
+            color: .tfChatText
         )
     }
 
