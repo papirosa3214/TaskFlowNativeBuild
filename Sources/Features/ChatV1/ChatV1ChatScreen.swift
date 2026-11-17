@@ -33,6 +33,10 @@ struct ChatV1ChatScreen: View {
     @State private var workMode: RoleChatWorkMode
     /// Запись, волна, расшифровка: тот же мост, что у прежнего экрана.
     @State private var voice = RoleChatVoiceController()
+    /// Один проигрыватель на комнату — прежний `VoicePlayer`: его читает
+    /// голосовой пузырь сохранённой строки через окружение. Второго плеера
+    /// и своей логики воспроизведения экран не заводит.
+    @State private var player = VoicePlayer()
     /// Вложения композера: что догружено, сколько загрузок в пути и что не
     /// догрузилось — своё состояние и своя загрузка (`ChatV1Attachments`,
     /// `ARCHITECTURE-v1.md` §4.2). Экран только читает его и передаёт `id`
@@ -148,6 +152,9 @@ struct ChatV1ChatScreen: View {
                 }
         }
         .tfScreenBackground()
+        // Голосовые сохранённой строки рисует прежний пузырь, который берёт
+        // плеер из окружения — один на всю комнату.
+        .environment(player)
         .navigationTitle(chat.title ?? "Чат")
         .navigationBarTitleDisplayMode(.inline)
         .task {
@@ -169,6 +176,8 @@ struct ChatV1ChatScreen: View {
             // Уход из чата не должен оставлять недописанный черновик в окне
             // записи: хвост ответа пишется сразу.
             store.flushDrafts()
+            // Звук не идёт из закрытой комнаты — как в прежнем экране.
+            player.stop()
         }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
             keyboardUp = true

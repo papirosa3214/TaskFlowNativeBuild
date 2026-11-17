@@ -42,9 +42,11 @@ enum RoleChatVoiceStyle {
 
 struct RoleChatRemoteVoiceBubble: View {
     let attachment: ApiChatAttachment
-    /// Сообщение-владелец вложения: из него берётся расшифровка и строка
-    /// отправителя (иконка + имя), которая у голосового стоит ВНУТРИ пузыря.
-    let message: RoleChatMessage
+    /// Расшифровка голосового — сырой текст сообщения-владельца. Прежний
+    /// экран передаёт её forwarding-инициализатором ниже (`init(message:)`),
+    /// чат v1 — готовой строкой из своей сохранённой строки. Второго разбора
+    /// текста у пузыря нет.
+    let transcript: String
     let player: VoicePlayer
     let api: APIClient
     /// Своё ли сообщение: голосовое приходит из истории теми же вложениями,
@@ -79,7 +81,6 @@ struct RoleChatRemoteVoiceBubble: View {
                 let url = FileManager.default.temporaryDirectory.appendingPathComponent("role-chat-\(attachment.id).m4a")
                 try data.write(to: url, options: .atomic)
                 let duration = try AVAudioPlayer(contentsOf: url).duration
-                let transcript = message.text
                 localMessage = VoiceMessage(
                     audioURL: url,
                     duration: duration,
@@ -87,5 +88,30 @@ struct RoleChatRemoteVoiceBubble: View {
                 )
             } catch { failed = true }
         }
+    }
+}
+
+extension RoleChatRemoteVoiceBubble {
+    /// Сообщение-владелец вложения: из него берётся расшифровка и строка
+    /// отправителя (иконка + имя), которая у голосового стоит ВНУТРИ пузыря.
+    /// Прежний вызов из `RoleChatRoomScreen`: расшифровка — текст сообщения.
+    /// Экран старой комнаты не меняется; чат v1 передаёт готовую строку
+    /// (`ChatV1VoiceAttachmentsView`).
+    init(
+        attachment: ApiChatAttachment,
+        message: RoleChatMessage,
+        player: VoicePlayer,
+        api: APIClient,
+        isOwn: Bool,
+        header: AnyView
+    ) {
+        self.init(
+            attachment: attachment,
+            transcript: message.text,
+            player: player,
+            api: api,
+            isOwn: isOwn,
+            header: header
+        )
     }
 }

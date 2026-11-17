@@ -24,6 +24,9 @@ struct ChatV1ProjectedMessageRow: View {
             ChatV1MessageRow(
                 message: row.message,
                 attachments: row.attachments,
+                // Расшифровка голосового — тот же сырой текст сохранённой
+                // строки, что уже идёт в копирование и выделение.
+                transcript: row.composerMessage?.text ?? "",
                 checklist: checklist,
                 isOwnMessage: author?.isOwn(currentUserID: currentUserID) ?? false,
                 authorName: author?.name
@@ -114,6 +117,7 @@ struct ChatV1MessageRow: View, Equatable {
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.message == rhs.message
             && lhs.attachments == rhs.attachments
+            && lhs.transcript == rhs.transcript
             && lhs.isOwnMessage == rhs.isOwnMessage
             && lhs.authorName == rhs.authorName
     }
@@ -124,6 +128,11 @@ struct ChatV1MessageRow: View, Equatable {
     /// вложений и у черновика. В сравнение строки входят: смена вложений
     /// перерисовывает только свой пузырь.
     var attachments: [ApiChatAttachment] = []
+    /// Сырой текст сохранённой строки — расшифровка голосового.
+    /// Голосовой пузырь берёт её отсюда как есть, второго разбора нет.
+    /// Пусто у строки без сохранённых метаданных. В сравнение строки входит:
+    /// приход текста к голосовому обновляет только свой пузырь.
+    var transcript: String = ""
     /// Отметки чек-листа этого сообщения. `nil` — строка их не получала
     /// (нет чата или сообщение без чек-листа).
     var checklist: ChecklistSyncContext? = nil
@@ -141,11 +150,16 @@ struct ChatV1MessageRow: View, Equatable {
             HStack(alignment: .top, spacing: TFSpacing.sm) {
                 Spacer(minLength: 48)
                 content
-                    .padding(TFSpacing.md)
-                    // Подложка прежнего чата: `tfFieldDark`, без рамки.
+                    // У голосового подложка и отступ — в самом пузыре
+                    // (`RoleChatRemoteVoiceBubble`), как в прежней комнате:
+                    // второго фона и рамки вокруг него нет.
+                    .padding(hasAudio ? 0 : TFSpacing.md)
                     .background {
-                        RoundedRectangle(cornerRadius: TFRadius.lg, style: .continuous)
-                            .fill(Color.tfFieldDark)
+                        if !hasAudio {
+                            // Подложка прежнего чата: `tfFieldDark`, без рамки.
+                            RoundedRectangle(cornerRadius: TFRadius.lg, style: .continuous)
+                                .fill(Color.tfFieldDark)
+                        }
                     }
             }
         } else {
@@ -160,20 +174,27 @@ struct ChatV1MessageRow: View, Equatable {
     /// раньше, — меняется только внешняя рамка строки.
     private var content: some View {
         VStack(alignment: .leading, spacing: TFSpacing.sm) {
-            if isOwnMessage, let authorName, !authorName.isEmpty {
-                // Подпись прежнего чата: имя и больше ничего. Имя уже есть в
-                // сохранённой строке — своего разбора и догадок нет.
+            if isOwnMessage, let authorName, !authorName.isEmpty, !hasAudio {
+                // Подпись прежнего чата: имя и больше ничего. У голосового
+                // имя уходит ВНУТРЬ пузыря (header), как в старой комнате.
                 Text(authorName)
                     .tfText(.meta)
                     .foregroundStyle(Color.tfSub)
             }
-            ForEach(ChatMessageV1RenderBridge.rows(for: message), id: \.id) { row in
+            ForEach(renderRows, id: \.id) { row in
                 ChatV1BlockView(row: row, message: message, checklist: checklist)
             }
             if !attachments.isEmpty {
-                // Вложения — в этом же пузыре, существующими компонентами
-                // (фото и файлы). Голос рисуется отдельным шагом и обычным
-                // файлом не становится.
+                // Голос — прежним пузырём, в порядке серверной строки; обычные
+                // фото и файлы — существующим видом. Голос не становится
+                // файлом и не рисуется дважды. Остальные блоки (виджет,
+                // таблица, HTML, шаг) не скрываются.
+                ChatV1VoiceAttachmentsView(
+                    attachments: attachments,
+                    transcript: transcript,
+                    isOwn: isOwnMessage,
+                    authorName: authorName
+                )
                 ChatV1MessageAttachmentsView(attachments: attachments)
             }
             if let interruption = interruption {
@@ -184,6 +205,23 @@ struct ChatV1MessageRow: View, Equatable {
                     isPartial: message.partial
                 )
             }
+        }
+    }
+
+    /// Признак голосового вложения — существующий `isVoiceRecording`.
+    private var hasAudio: Bool {
+        attachments.contains { $0.isVoiceRecording }
+    }
+
+    /// Блоки строки без повторения расшифровки: у голосового текст уже
+    /// стоит внутри пузыря, и обычный `.text` блок той же строки его не
+    /// дублирует. Виджет, таблица, HTML, шаг и размышление остаются.
+    private var renderRows: [ChatMessageV1RenderRow] {
+        let rows = ChatMessageV1RenderBridge.rows(for: message)
+        guard hasAudio else { return rows }
+        return rows.filter {
+            if case .text(_, _) = $0.payload { return false }
+            return true
         }
     }
 
