@@ -74,14 +74,15 @@ private struct ChatV1BlockView: View {
             // пути, и с тем же JSON. Своего оттенка, фона и рамки у него
             // тоже нет — вид системный.
             //
-            // `widgetKey` — номер забора ```widget в сообщении: по нему сервер
+            // `widgetKey` — номер забора ```widget в тексте сообщения: по нему сервер
             // находит виджет, когда у него нет `id`/`key` в JSON
-            // (`server/src/lib/chatChecklist.ts:69-94`). Номер считается по
-            // блокам сообщения, а не по нарисованным строкам: виджет вне
-            // белого списка строки не даёт, но у сервера занимает номер.
+            // (`server/src/lib/chatChecklist.ts:56`). Номер считается по сырому
+            // тексту, а не по блокам и не по нарисованным строкам: битый JSON
+            // и ограда без `type` тоже занимают номер, а виджет вне белого
+            // списка номера не теряет.
             ChatWidgetView(
                 json: propsJSON,
-                widgetKey: ChatV1ChecklistKey.widgetKey(in: message.blocks, blockID: row.id.blockID),
+                widgetKey: ChatV1ChecklistKey.widgetKey(in: message, blockID: row.id.blockID),
                 checklist: checklist
             )
         case let .html(html):

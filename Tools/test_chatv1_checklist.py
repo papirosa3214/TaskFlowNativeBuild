@@ -5,6 +5,8 @@
   • `Packages/NewChatCore` — реальный модуль `NewChatCore` как в приложении;
   • `Sources/Features/ChatV1/ChatV1Checklist.swift` — ключ виджета и набор
     отметок (история, оптимистичное нажатие, запросы в пути);
+  • `Sources/Core/Models/ChecklistKeyRule.swift` — само правило ключа (выбор
+    поля, обрезка до 80, номер 0-based): одно место на оба пути;
   • `Tools/chatv1_checklist_stand.swift` — стендовые тесты и заглушки того,
     что лежит вне проверяемого слоя: `ChecklistItemState` приложения
     (`Sources/Core/Models/RoleChat.swift`) и `ChecklistSyncContext` виджета
@@ -29,6 +31,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 
 PACKAGE = 'Packages/NewChatCore/Sources/NewChatCore'
 CHECKLIST = 'Sources/Features/ChatV1/ChatV1Checklist.swift'
+CHECKLIST_KEY_RULE = 'Sources/Core/Models/ChecklistKeyRule.swift'
 STAND_TESTS = 'Tools/chatv1_checklist_stand.swift'
 
 
@@ -52,7 +55,7 @@ def main() -> int:
     parser.add_argument('--root', default=str(REPO_ROOT))
     root = Path(parser.parse_args().root).resolve()
 
-    missing = [path for path in [PACKAGE, CHECKLIST, STAND_TESTS]
+    missing = [path for path in [PACKAGE, CHECKLIST, CHECKLIST_KEY_RULE, STAND_TESTS]
                if not (root / path).exists()]
     if missing:
         print('ОШИБКА: нет файлов для стенда: ' + ', '.join(missing))
@@ -72,7 +75,7 @@ def main() -> int:
         if code != 0:
             return 2
 
-        for path in [CHECKLIST, STAND_TESTS]:
+        for path in [CHECKLIST_KEY_RULE, CHECKLIST, STAND_TESTS]:
             (tmp / Path(path).name).write_text((root / path).read_text())
 
         (tmp / 'main.swift').write_text(

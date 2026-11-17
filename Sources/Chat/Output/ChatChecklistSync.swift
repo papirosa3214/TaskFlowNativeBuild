@@ -4,17 +4,23 @@ import Observation
 /// Ключи отметки — ровно те, что понимает сервер
 /// (`server/src/lib/chatChecklist.ts`): `key`/`id` из блока, иначе номер
 /// строкой. Клиент ничего не изобретает — у него уже разобран блок.
+///
+/// Само правило одно на весь клиент — `ChecklistKeyRule` (обрезка до 80,
+/// пустой `id` не переходит к `key`, номер 0-based): лента v1 берёт его же,
+/// поэтому здесь только чтение полей из разобранного блока.
 enum ChecklistKey {
     /// Ключ пункта: `key`/`id` из блока, иначе его номер строкой.
     static func item(_ item: WidgetData, index: Int) -> String {
-        item.string("key") ?? item.string("id") ?? "\(index)"
+        ChecklistKeyRule.item({ ChecklistKeyRule.field(item.raw, $0) }, index: index)
     }
 
-    /// Ключ блока: `id`/`key` из виджета, иначе его номер в сообщении —
-    /// тот же порядок, каким сервер считает блоки.
+    /// Ключ блока: `id`/`key`/`widget_id` из виджета, иначе его номер в
+    /// сообщении — тот же порядок, каким сервер считает блоки.
     static func widget(_ widget: WidgetData, position: String?) -> String {
-        widget.string("id") ?? widget.string("key") ?? widget.string("widget_id")
-            ?? position ?? "0"
+        ChecklistKeyRule.widget(
+            { ChecklistKeyRule.field(widget.raw, $0) },
+            position: position ?? "0"
+        )
     }
 }
 

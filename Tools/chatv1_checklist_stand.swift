@@ -107,6 +107,30 @@ private func state(_ widgetKey: String, _ itemKey: String, _ done: Bool) -> Chec
     ChecklistItemState(widgetKey: widgetKey, itemKey: itemKey, done: done)
 }
 
+// MARK: - Сырой текст сообщения
+
+/// Ограда виджета как в сообщении сервера.
+private func fence(_ json: String) -> String {
+    "```widget\n\(json)\n```"
+}
+
+/// Чек-лист без ключа в JSON — виджет берёт номер ограды.
+private let keylessChecklist = #"{"type":"checklist","items":[{"key":"a","text":"A","done":false}]}"#
+
+/// Сообщение v1 из готовых блоков — тот же вид, что приходит с сервера.
+private func message(_ blocks: [MessageBlockV1]) -> ChatMessageV1 {
+    ChatMessageV1(
+        conversationID: "c1",
+        messageID: "m1",
+        revision: 1,
+        eventSeq: 0,
+        role: .assistant,
+        status: .complete,
+        origin: MessageOriginV1(kind: .assistant, runID: "r1", inputMessageID: nil),
+        blocks: blocks
+    )
+}
+
 /// Ждём входа запроса в шов, но не бесконечно: без ограничения испорченный
 /// код вешал бы стенд вместо падения.
 @MainActor
@@ -122,23 +146,128 @@ private func waitUntilEntered(_ gate: Gate, file: StaticString = #filePath, line
 
 @MainActor
 final class ChatV1ChecklistStandTests: XCTestCase {
-    /// Ключ виджета — номер блока-забора ```widget, а не номер нарисованной
-    /// строки: виджет вне белого списка строки не даёт, но номер у сервера
-    /// занимает. Сверено с `server/src/lib/chatChecklist.ts:69-94` (счётчик
-    /// растёт на каждой ограде).
-    func testWidgetKeyCountsWidgetBlocksInMessage() {
+    // MARK: - Ключ виджета: серверное правило по сырому тексту
+    //
+    // Сверено с `server/src/lib/chatChecklist.ts:51-75` (`checklistWidgetsOf`).
+    // Номер блока `position` — 0-based и растёт на КАЖДОЙ ограде ```widget
+    // текста: битый JSON занимает номер, ограда без `type` занимает номер,
+    // композит старого формата занимает столько номеров, сколько у него
+    // частей. Блоки ленты — уже проекция этого текста, поэтому ключ считается
+    // по тексту, а не по числу блоков.
+
+    /// Одна keyless-чек-листа — номер 0.
+    func testKeyOfSingleKeylessChecklistIsZero() {
+        XCTAssertEqual(
+            ChatV1ChecklistKey.widgetKey(inText: fence(keylessChecklist), widgetOrdinal: 0),
+            "0"
+        )
+    }
+
+    /// Две keyless-чек-листы подряд — номера 0 и 1.
+    func testTwoKeylessChecklistsGetZeroAndOne() {
+        let text = fence(keylessChecklist) + "\n\n" + fence(keylessChecklist)
+        XCTAssertEqual(ChatV1ChecklistKey.widgetKey(inText: text, widgetOrdinal: 0), "0")
+        XCTAssertEqual(ChatV1ChecklistKey.widgetKey(inText: text, widgetOrdinal: 1), "1")
+        XCTAssertNil(ChatV1ChecklistKey.widgetKey(inText: text, widgetOrdinal: 2),
+                     "виджетов больше нет — ключа нет")
+    }
+
+    /// Ограда с битым JSON перед чек-листом занимает номер: ключ — 1, а не 0.
+    func testBrokenJsonFenceTakesNumber() {
+        let text = fence("{\"type\":\"checklist\",") + "\n\n" + fence(keylessChecklist)
+        XCTAssertEqual(ChatV1ChecklistKey.widgetKey(inText: text, widgetOrdinal: 0), "1")
+    }
+
+    /// Ограда без `type` виджетом не стала, но номер заняла: ключ — 1.
+    func testFenceWithoutTypeTakesNumber() {
+        let text = fence(#"{"items":[{"key":"a","text":"A"}]}"#) + "\n\n"
+            + fence(keylessChecklist)
+        XCTAssertEqual(ChatV1ChecklistKey.widgetKey(inText: text, widgetOrdinal: 0), "1")
+    }
+
+    /// Композит старого формата разворачивается сервером по частям: две части
+    /// занимают номера 0 и 1, следующая чек-листа — 2.
+    func testCompositeFenceTakesNumberOfParts() {
+        let composite = #"{"metrics":[{"label":"a","value":1}],"checklists":[{"items":[]}]}"#
+        let text = fence(composite) + "\n\n" + fence(keylessChecklist)
+        XCTAssertEqual(ChatV1ChecklistKey.widgetKey(inText: text, widgetOrdinal: 0), "2")
+    }
+
+    /// Пустой `id` не переходит к `key`: сервер делает `short(id ?? key)`,
+    /// то есть берёт `id` и получает пустую строку → номер. Здесь «x» — чужая
+    /// галочка, и брать её нельзя.
+    func testEmptyIdDoesNotFallBackToKey() {
+        let empty = #"{"type":"checklist","id":"","key":"x","items":[]}"#
+        XCTAssertEqual(
+            ChatV1ChecklistKey.widgetKey(inText: fence(empty), widgetOrdinal: 0),
+            "0"
+        )
+        let text = fence(keylessChecklist) + "\n\n" + fence(empty)
+        XCTAssertEqual(ChatV1ChecklistKey.widgetKey(inText: text, widgetOrdinal: 1), "1",
+                       "пустой `id` даёт номер блока, а не ключ соседа")
+    }
+
+    /// Длинный ключ режется до 80 символов — как `short(value, 80)` у сервера.
+    func testLongKeyIsCutToEighty() {
+        let long = String(repeating: "k", count: 120)
+        let text = fence("{\"type\":\"checklist\",\"id\":\"\(long)\",\"items\":[]}")
+        let key = ChatV1ChecklistKey.widgetKey(inText: text, widgetOrdinal: 0)
+        XCTAssertEqual(key, String(repeating: "k", count: 80))
+        XCTAssertEqual(key?.count, 80)
+    }
+
+    /// `id` сильнее номера: чек-лист со `id`, повторяющим чужой номер, берёт
+    /// свой `id` — иначе отметка ушла бы чужому пункту в другую сторону.
+    func testIdWinsOverNeighbouringNumber() {
+        let other = #"{"type":"checklist","id":"0","items":[]}"#
+        let text = fence(keylessChecklist) + "\n\n" + fence(other)
+        XCTAssertEqual(ChatV1ChecklistKey.widgetKey(inText: text, widgetOrdinal: 0), "0")
+        XCTAssertEqual(ChatV1ChecklistKey.widgetKey(inText: text, widgetOrdinal: 1), "0")
+    }
+
+    /// Живой ответ растёт с конца, и уже выданный номер от этого не меняется:
+    /// ключ считается от начала текста.
+    func testKeyDoesNotMoveWhenAnswerGrows() {
+        let start = fence(keylessChecklist)
+        XCTAssertEqual(ChatV1ChecklistKey.widgetKey(inText: start, widgetOrdinal: 0), "0")
+        let grown = start + "\n\nДописал хвост ответа"
+        XCTAssertEqual(ChatV1ChecklistKey.widgetKey(inText: grown, widgetOrdinal: 0), "0")
+        let withSecond = grown + "\n\n" + fence(keylessChecklist)
+        XCTAssertEqual(ChatV1ChecklistKey.widgetKey(inText: withSecond, widgetOrdinal: 0), "0",
+                       "дописанный виджет не сдвигает номер первого")
+    }
+
+    /// Ключ строки ленты: текст сообщения собирается из блоков обратно —
+    /// текстовые как есть, виджет снова оградой. Битый забор в тексте занимает
+    /// номер у сервера, поэтому виджет сообщения получает ключ 1, а не 0.
+    func testMessageKeyCountsFencesInRestoredText() {
+        let broken = fence("{\"type\":\"checklist\",")
         let blocks = [
-            block("b1", text: "до"),
-            widget("b2", component: "chart"),
-            block("b3", text: "между"),
-            widget("b4"),
+            block("b1", text: "до\n\(broken)\nмежду"),
+            widget("b2", component: "checklist"),
         ]
-        XCTAssertEqual(ChatV1ChecklistKey.widgetKey(in: blocks, at: 1), "0")
-        XCTAssertEqual(ChatV1ChecklistKey.widgetKey(in: blocks, at: 3), "1")
-        XCTAssertEqual(ChatV1ChecklistKey.widgetKey(in: blocks, blockID: "b4"), "1")
-        XCTAssertNil(ChatV1ChecklistKey.widgetKey(in: blocks, at: 2), "текстовый блок ключа не имеет")
-        XCTAssertNil(ChatV1ChecklistKey.widgetKey(in: blocks, at: 9), "за границей блоков ключа нет")
-        XCTAssertNil(ChatV1ChecklistKey.widgetKey(in: blocks, blockID: "нет такого"))
+        let built = message(blocks)
+        XCTAssertEqual(ChatV1ChecklistKey.widgetKey(in: built, blockID: "b2"), "1")
+        XCTAssertNil(ChatV1ChecklistKey.widgetKey(in: built, blockID: "b1"),
+                     "текстовый блок ключа не имеет")
+        XCTAssertNil(ChatV1ChecklistKey.widgetKey(in: built, blockID: "нет такого"))
+        let text = ChatV1ChecklistKey.messageText(of: built)
+        XCTAssertTrue(text.contains("```widget"), "виджет возвращается в текст оградой")
+        XCTAssertTrue(text.contains("до"), "текстовый блок остаётся как есть")
+    }
+
+    /// Все виджеты сообщения получают свой номер, даже если соседний виджет
+    /// вне белого списка строки не дал: ключ считается по тексту, а не по
+    /// нарисованным строкам.
+    func testEveryWidgetOfMessageGetsItsOwnNumber() {
+        let built = message([
+            widget("w1", component: "chart"),
+            widget("w2", component: "checklist"),
+            widget("w3", component: "checklist"),
+        ])
+        XCTAssertEqual(ChatV1ChecklistKey.widgetKey(in: built, blockID: "w1"), "0")
+        XCTAssertEqual(ChatV1ChecklistKey.widgetKey(in: built, blockID: "w2"), "1")
+        XCTAssertEqual(ChatV1ChecklistKey.widgetKey(in: built, blockID: "w3"), "2")
     }
 
     /// История — источник семени; отметок, которых в истории нет, тоже.
