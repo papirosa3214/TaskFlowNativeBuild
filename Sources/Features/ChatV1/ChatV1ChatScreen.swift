@@ -199,6 +199,10 @@ struct ChatV1ChatScreen: View {
 
     private var composer: some View {
         VStack(spacing: TFSpacing.sm) {
+            if chat.isAssistantOnly, let error = composerSession.modelChoice.errorText {
+                Text(error).tfText(.meta)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
             if let sendError {
                 Text(sendError)
                     .tfText(.meta)
@@ -556,6 +560,10 @@ struct ChatV1ChatScreen: View {
                     // Требование снимка не оставляем без ответа: живой ответ
                     // не должен замереть недописанным.
                     if !store.recoveryMessageIDs.isEmpty { await recoverSnapshots() }
+                case .roleChatMessage:
+                    // Сохранение строки уже обслуживает SyncEngine. Здесь
+                    // обновляется только прежнее окно контекста модели.
+                    if chat.hasOwnSettings { await composerSession.controls.load(chat: chat) }
                 case .connected:
                     // Переподключение: сервер не хранит пропущенное, историю
                     // перечитываем явно. Первое подключение идёт сразу за
@@ -643,8 +651,11 @@ struct ChatV1ChatScreen: View {
             text: text,
             attachmentCount: attachments.count,
             isSending: isSending,
-            isUploading: attachments.isUploading),
-            composerSession.modelIsReadyToSend(in: chat), !isSending else { return }
+            isUploading: attachments.isUploading), !isSending else { return }
+        guard composerSession.modelIsReadyToSend(in: chat) else {
+            sendError = composerSession.modelChoice.errorText ?? "Дождитесь сохранения настроек сессии."
+            return
+        }
         // `id` на момент нажатия: догруженное, пока идёт запрос, — новое
         // вложение, а не часть этого сообщения.
         let attachmentIDs = attachments.idsForSend()
