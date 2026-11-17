@@ -261,6 +261,14 @@ final class LocalStore: @unchecked Sendable {
     /// Сколько сообщений чата экран показывает по умолчанию.
     static let defaultMessageWindow = 30
 
+    /// Окно ленты нового чата (v1): страница истории целиком.
+    ///
+    /// История пишется в базу страницей `ChatV1HistoryLoading.pageSize`;
+    /// окно меньше страницы показывало бы «потерянную историю», а догрузки
+    /// вверх у ленты не было бы (ревью `73abca3e`, 17.11.2026). Растёт окно
+    /// курсором по `sequence` самой старой строки (`ChatV1FeedWindow`).
+    static let v1MessageWindow = 200
+
     /// Сырые строки сообщения: сравнение по ним ловит любую правку тела
     /// (текст, `updated_at`, вложения), а не только смену набора id.
     struct RawMessageRow: Equatable, Sendable {
@@ -436,8 +444,46 @@ final class LocalStore: @unchecked Sendable {
 
     /// Лента чата из базы прямо сейчас: окно сохранённых строк по `sequence`,
     /// затем черновики.
-    func v1FeedNow(chatID: String, limit: Int = LocalStore.defaultMessageWindow) throws -> [FeedRow] {
+    func v1FeedNow(chatID: String, limit: Int = LocalStore.v1MessageWindow) throws -> [FeedRow] {
         try queue.read { db in try Self.fetchFeedWindow(db, chatID: chatID, limit: limit) }
+    }
+
+    /// Страница истории нового чата: `limit` строк строго старше
+    /// `beforeSequence`, по возрастанию номера. Пустой массив — дальше истории
+    /// нет.
+    ///
+    /// Отдельный читатель, а не `messages(beforeSequence:)`: тот декодирует
+    /// старый `RoleChatMessage`, а строки v1 лежат в базе как `ChatMessageV1`
+    /// и в старую модель не декодируются — страница возвращалась пустой при
+    /// полной базе (нашёл стенд `Tools/test_chatv1_feed_window.py`,
+    /// 17.11.2026). Черновиков здесь нет: история — только сохранённые строки.
+    func v1OlderMessages(
+        chatID: String,
+        beforeSequence: Int,
+        limit: Int = LocalStore.v1MessageWindow
+    ) async throws -> [FeedRow] {
+        try await queue.read { db in
+            try Self.fetchRawWindow(db, chatID: chatID, limit: limit, beforeSequence: beforeSequence)
+                .map { FeedRow(id: $0.id, sequence: $0.sequence, payload: $0.payload, isDraft: false) }
+        }
+    }
+
+    /// Та же страница до сообщения с данным `id` (его `sequence` берётся из
+    /// базы). Неизвестный id — пустой массив.
+    func v1OlderMessages(
+        chatID: String,
+        beforeMessageID: String,
+        limit: Int = LocalStore.v1MessageWindow
+    ) async throws -> [FeedRow] {
+        try await queue.read { db -> [FeedRow] in
+            guard let cursor = try Int.fetchOne(
+                db,
+                sql: "SELECT sequence FROM message WHERE chat_id = ? AND id = ?",
+                arguments: [chatID, beforeMessageID]
+            ) else { return [] }
+            return try Self.fetchRawWindow(db, chatID: chatID, limit: limit, beforeSequence: cursor)
+                .map { FeedRow(id: $0.id, sequence: $0.sequence, payload: $0.payload, isDraft: false) }
+        }
     }
 
     /// Лента чата с подпиской: первое значение — что лежит в базе сейчас,
@@ -450,7 +496,7 @@ final class LocalStore: @unchecked Sendable {
     /// текст, а порядок не зависит от того, что пришло первым.
     func v1FeedUpdates(
         chatID: String,
-        limit: Int = LocalStore.defaultMessageWindow
+        limit: Int = LocalStore.v1MessageWindow
     ) -> AsyncValueObservation<[FeedRow]> {
         ValueObservation
             .tracking { db in try Self.fetchFeedWindow(db, chatID: chatID, limit: limit) }

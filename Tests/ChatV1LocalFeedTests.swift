@@ -64,7 +64,7 @@ final class ChatV1LocalFeedTests: XCTestCase {
         try LocalStore.shared.upsertMessages(chatID: conversation, payload: payload)
     }
 
-    private func feed(limit: Int = LocalStore.defaultMessageWindow) throws -> [LocalStore.FeedRow] {
+    private func feed(limit: Int = LocalStore.v1MessageWindow) throws -> [LocalStore.FeedRow] {
         try LocalStore.shared.v1FeedNow(chatID: conversation, limit: limit)
     }
 
@@ -136,7 +136,70 @@ final class ChatV1LocalFeedTests: XCTestCase {
         XCTAssertEqual(rows.filter(\.isDraft).count, 0)
     }
 
-    // MARK: - Окно чтения
+    // MARK: - Окно чтения и догрузка вверх
+
+    /// Окно ленты по умолчанию — страница истории: всё, что история положила
+    /// в базу, видно сразу (ревью `73abca3e`, `ARCHITECTURE-v1.md` §4.1).
+    func testFeedWindowIsHistoryPage() throws {
+        XCTAssertEqual(LocalStore.v1MessageWindow, 200)
+        XCTAssertEqual(LocalStore.v1MessageWindow, ChatV1HistoryLoading.pageSize)
+
+        let rows = (1...250).map { savedRow(id: "msg-\($0)", text: "Строка \($0)", sequence: $0) }
+        try writeSaved(rows)
+
+        let saved = try feed().filter { !$0.isDraft }
+        XCTAssertEqual(saved.count, 200)
+        XCTAssertEqual(saved.first?.id, "msg-51")
+        XCTAssertEqual(saved.last?.id, "msg-250")
+    }
+
+    /// Прокрутка вверх догружает старше по курсору `sequence`: страницы
+    /// стыкуются без пропусков и без повторов, а черновик остаётся в конце.
+    func testPagingUpJoinsPagesWithoutGapsOrDuplicates() throws {
+        let rows = (1...450).map { savedRow(id: "msg-\($0)", text: "Строка \($0)", sequence: $0) }
+        try writeSaved(rows)
+        try LocalStore.shared.upsertV1Draft(
+            chatID: conversation,
+            messageID: messageID,
+            payload: draft(text: "Хвост")
+        )
+
+        let window = try feed()
+        let firstPage = window.filter { !$0.isDraft }
+        XCTAssertEqual(firstPage.map(\.id), (251...450).map { "msg-\($0)" })
+
+        let cursor = try XCTUnwrap(firstPage.first?.sequence)
+        let older = try LocalStore.shared.messages(
+            chatID: conversation,
+            beforeSequence: cursor,
+            limit: ChatV1FeedWindow.pageSize
+        )
+        XCTAssertEqual(older.map(\.id), (51...250).map { "msg-\($0)" })
+
+        // Курсор — самая старая показанная строка, а не граница страницы.
+        let oldest = try XCTUnwrap(older.first?.id)
+        let last = try LocalStore.shared.messages(
+            chatID: conversation,
+            beforeMessageID: oldest,
+            limit: ChatV1FeedWindow.pageSize
+        )
+        XCTAssertEqual(last.map(\.id), (1...50).map { "msg-\($0)" })
+
+        // Дальше истории нет: пустая страница останавливает догрузку.
+        XCTAssertTrue(try LocalStore.shared.messages(
+            chatID: conversation,
+            beforeSequence: 1,
+            limit: ChatV1FeedWindow.pageSize
+        ).isEmpty)
+
+        let grown = ChatV1FeedWindow.grown(window: LocalStore.v1MessageWindow, by: older.count)
+        XCTAssertEqual(grown, 400)
+        let grownWindow = try feed(limit: grown).filter { !$0.isDraft }
+        XCTAssertEqual(grownWindow.map(\.id), (51...450).map { "msg-\($0)" })
+        XCTAssertEqual(Set(grownWindow.map(\.id)).count, grownWindow.count)
+        XCTAssertEqual(try feed(limit: grown).last?.id, messageID)
+        XCTAssertEqual(try feed(limit: grown).last?.isDraft, true)
+    }
 
     func testWindowOverThirtyKeepsDraftAtTheEnd() throws {
         let rows = (1...35).map { savedRow(id: "msg-\($0)", text: "Строка \($0)", sequence: $0) }
@@ -147,9 +210,9 @@ final class ChatV1LocalFeedTests: XCTestCase {
             payload: draft(text: "Хвост")
         )
 
-        let window = try feed()
+        let window = try feed(limit: 30)
         let saved = window.filter { !$0.isDraft }
-        XCTAssertEqual(saved.count, LocalStore.defaultMessageWindow)
+        XCTAssertEqual(saved.count, 30)
         XCTAssertEqual(saved.first?.id, "msg-6")
         XCTAssertEqual(window.last?.id, messageID)
         XCTAssertEqual(window.last?.isDraft, true)

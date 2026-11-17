@@ -20,6 +20,16 @@ struct ChatV1ChatScreen: View {
     /// базы, а не сеть и не хранилище живого хода.
     @State private var messages: [ChatMessageV1] = []
     @State private var feedTask: Task<Void, Never>?
+    /// Сколько строк читает наблюдение базы. Начинается со страницы истории
+    /// (`ChatV1FeedWindow.pageSize`) и растёт на прочитанную страницу вверх:
+    /// окно меньше страницы выглядело бы потерянной историей.
+    @State private var feedWindowLimit = ChatV1FeedWindow.pageSize
+    /// `sequence` самой старой сохранённой строки на экране — курсор догрузки
+    /// вверх (тот же, что у прежнего экрана).
+    @State private var oldestSequence: Int?
+    /// Старше того, что показано, в базе ещё есть строки.
+    @State private var hasOlderInStore = true
+    @State private var isLoadingOlder = false
     @State private var isLoadingHistory = true
     @State private var historyFailed = false
     @State private var isSending = false
@@ -106,6 +116,14 @@ struct ChatV1ChatScreen: View {
                 .padding(.vertical, TFSpacing.lg)
             }
             .defaultScrollAnchor(.bottom)
+            // Верх ленты — граница окна: подгружаем страницу старше. Решение
+            // — `ChatV1FeedWindow`, чтение — база (курсор `sequence`).
+            .onScrollGeometryChange(for: Bool.self) { geometry in
+                geometry.contentOffset.y - geometry.contentInsets.top < 40
+            } action: { _, atTop in
+                guard atTop else { return }
+                Task { await loadOlderPage() }
+            }
         }
     }
 
@@ -162,9 +180,13 @@ struct ChatV1ChatScreen: View {
     /// Одно наблюдение базы на всю ленту: сохранённые строки и черновики
     /// приходят вместе, в порядке строк. Своего слияния у экрана нет — иначе
     /// порядок снова решался бы правилами на телефоне.
+    ///
+    /// Окно наблюдения — страница истории и растёт на прочитанную страницу
+    /// вверх (`loadOlderPage`), поэтому история, написанная в базу пачкой 200,
+    /// видна целиком, а не последними 30 строками.
     private func watchFeed() {
-        guard feedTask == nil else { return }
-        let observation = LocalStore.shared.v1FeedUpdates(chatID: chat.id)
+        feedTask?.cancel()
+        let observation = LocalStore.shared.v1FeedUpdates(chatID: chat.id, limit: feedWindowLimit)
         let chatID = chat.id
         let roleMemberIDs = roleMemberIDs
         feedTask = Task { @MainActor in
@@ -175,12 +197,40 @@ struct ChatV1ChatScreen: View {
                         chatID: chatID,
                         roleMemberIDs: roleMemberIDs
                     )
+                    // Черновики идут в конце, поэтому первая строка без
+                    // черновика — самая старая на экране.
+                    oldestSequence = rows.first { !$0.isDraft }?.sequence
                 }
             } catch {
                 // Упавшее наблюдение — не сеть и не история: пустую ленту уже
                 // видно, а следующее изменение базы снова разбудит экран.
             }
         }
+    }
+
+    /// Страница старше текущего окна. Читается база, а не память: курсор —
+    /// `sequence` самой старой показанной строки. Пришли строки — окно
+    /// наблюдения растёт на их число, и они появляются над видимой частью
+    /// тем же источником, что и вся лента. Пусто — истории больше нет.
+    private func loadOlderPage() async {
+        guard ChatV1FeedWindow.shouldRequestOlder(hasOlder: hasOlderInStore, isLoading: isLoadingOlder),
+              let cursor = oldestSequence else { return }
+        isLoadingOlder = true
+        defer { isLoadingOlder = false }
+        // Страница истории читается v1-читателем: строки в базе — `ChatMessageV1`,
+        // старый `messages(beforeSequence:)` декодирует `RoleChatMessage` и на
+        // вих отдаёт пусто (нашёл стенд 17.11.2026).
+        let older = (try? await LocalStore.shared.v1OlderMessages(
+            chatID: chat.id,
+            beforeSequence: cursor,
+            limit: ChatV1FeedWindow.pageSize
+        )) ?? []
+        guard !older.isEmpty else {
+            hasOlderInStore = false
+            return
+        }
+        feedWindowLimit = ChatV1FeedWindow.grown(window: feedWindowLimit, by: older.count)
+        watchFeed()
     }
 
     /// Подписка на поток. Старые `chats:live:*` не разбираются: у нового
