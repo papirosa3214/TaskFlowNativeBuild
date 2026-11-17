@@ -344,3 +344,97 @@ struct JSONValueParser {
         return value
     }
 }
+
+// MARK: - Сборка обратно в текст
+
+public extension JSONValue {
+    /// Компактный JSON — обратное к `parse`. Нужен там, где узел должен уйти в
+    /// компонент интерфейса строкой, а не деревом (`ChatWidgetView(json:)` у
+    /// блока `widget` v1).
+    ///
+    /// Ключи объекта сортируются: один и тот же узел даёт один и тот же
+    /// текст, иначе порядок словаря делал бы вывод неустойчивым. Глубина не
+    /// ограничена: явный стек, как и у разбора. `nil` — в дереве есть не
+    /// конечное число: это не JSON, и притворяться числом нельзя (на проводе
+    /// v1 такие значения не допускаются — `MessageV1JSONPayload`).
+    var jsonText: String? {
+        // Задача-токен: готовый кусок текста или узел, который ещё разложится.
+        enum Token {
+            case value(JSONValue)
+            case text(String)
+        }
+
+        var pending: [Token] = [.value(self)]
+        var result = ""
+        while let token = pending.popLast() {
+            switch token {
+            case let .text(text):
+                result += text
+            case let .value(value):
+                switch value {
+                case let .string(text):
+                    result += JSONValue.quotedJSONString(text)
+                case let .number(number):
+                    guard number.isFinite else { return nil }
+                    result += JSONValue.jsonNumberText(number)
+                case let .bool(flag):
+                    result += flag ? "true" : "false"
+                case .null:
+                    result += "null"
+                case let .array(items):
+                    result += "["
+                    pending.append(.text("]"))
+                    for (index, item) in items.enumerated().reversed() {
+                        pending.append(.value(item))
+                        if index > 0 { pending.append(.text(",")) }
+                    }
+                case let .object(fields):
+                    result += "{"
+                    pending.append(.text("}"))
+                    let sortedKeys = fields.keys.sorted()
+                    for (index, key) in sortedKeys.enumerated().reversed() {
+                        guard let field = fields[key] else { return nil }
+                        pending.append(.value(field))
+                        pending.append(.text(":"))
+                        pending.append(.text(JSONValue.quotedJSONString(key)))
+                        if index > 0 { pending.append(.text(",")) }                    }
+                }
+            }
+        }
+        return result
+    }
+
+    /// Строка JSON с обязательными экранированиями: кавычка, обратная косая
+    /// черта и все управляющие символы, кроме коротких `\n`, `\r`, `\t`.
+    private static func quotedJSONString(_ text: String) -> String {
+        var result = "\""
+        result.reserveCapacity(text.utf8.count + 2)
+        for scalar in text.unicodeScalars {
+            switch scalar {
+            case "\"": result += "\\\""
+            case "\\": result += "\\\\"
+            case "\n": result += "\\n"
+            case "\r": result += "\\r"
+            case "\t": result += "\\t"
+            default:
+                if scalar.value < 0x20 {
+                    let hex = String(scalar.value, radix: 16)
+                    result += "\\u" + String(repeating: "0", count: 4 - hex.count) + hex
+                } else {
+                    result.unicodeScalars.append(scalar)
+                }
+            }
+        }
+        result += "\""
+        return result
+    }
+
+    /// Целое печатается без дробной части (`1`, а не `1.0`), остальное — в
+    /// кратчайшем виде, который даёт `Double` (`-2.5`, `1e+20` — тоже JSON).
+    private static func jsonNumberText(_ number: Double) -> String {
+        if number == number.rounded(), abs(number) < 1e15 {
+            return String(Int64(number))
+        }
+        return String(number)
+    }
+}

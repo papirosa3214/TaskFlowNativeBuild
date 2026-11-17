@@ -72,6 +72,56 @@ final class ChatMessageV1RenderBridgeTests: XCTestCase {
         XCTAssertEqual(row.payload, .text(content: "Текст", isStreaming: false))
     }
 
+    // MARK: - Виджет
+
+    func testWidgetBlockBecomesRowForExistingWidgetView() throws {
+        let message = try Self.message(blocks: [#"""
+        {"block_id": "b-1", "type": "widget", "revision": 2, "status": "complete",
+         "component": "card",
+         "props": {"type": "card", "title": "Погода",
+                   "items": [{"title": "Утро", "value": "12°"}]}}
+        """#])
+
+        let rows = ChatMessageV1RenderBridge.rows(for: message)
+        // Виджет из v1 не пропадает: строка есть и она виджетная.
+        XCTAssertEqual(rows.count, 1)
+        let row = try XCTUnwrap(rows.first)
+        XCTAssertEqual(row.id, .init(conversationID: "conv", messageID: "msg", blockID: "b-1"))
+        XCTAssertEqual(row.blockType, "widget")
+        XCTAssertNil(row.format)
+        XCTAssertEqual(row.revision, 2)
+
+        // `props` доходят до вида без потерь: тот же JSON-объект, что прислал
+        // сервер (порядок ключей не важен), и он же — вход `ChatWidgetView`.
+        guard case let .widget(component, propsJSON) = row.payload else {
+            return XCTFail("виджет должен быть строкой виджета, а не \(row.payload)")
+        }
+        XCTAssertEqual(component, "card")
+        XCTAssertEqual(try NewChatCore.JSONValue.parse(propsJSON),
+                       try NewChatCore.JSONValue.parse(#"{"type":"card","title":"Погода","items":[{"title":"Утро","value":"12°"}]}"#))
+    }
+
+    func testWidgetComponentOutsideWhitelistGivesNoRow() throws {
+        let message = try Self.message(blocks: [#"""
+        {"block_id": "b-1", "type": "widget", "revision": 1, "status": "complete",
+         "component": "hologram", "props": {"type": "hologram"}}
+        """#])
+
+        // Незнакомый компонент не рисуется и заглушки в ленте не даёт (§1.5).
+        XCTAssertEqual(ChatMessageV1RenderBridge.rows(for: message).count, 0)
+    }
+
+    func testComponentNameThatIsNotAWidgetGivesNoRow() throws {
+        let message = try Self.message(blocks: [#"""
+        {"block_id": "b-1", "type": "widget", "revision": 1, "status": "complete",
+         "component": "html", "props": {"type": "html", "html": "<b>x</b>"}}
+        """#])
+
+        // Имя есть в общем реестре компонентов, но виджетом не рисуется:
+        // белый список — только те подтипы, что есть у ChatWidgetView.
+        XCTAssertEqual(ChatMessageV1RenderBridge.rows(for: message).count, 0)
+    }
+
     // MARK: - Тождество строки
 
     func testIdentityIgnoresRevisionAndContent() throws {

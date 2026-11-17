@@ -57,6 +57,11 @@ private struct ChatV1BlockView: View {
             } else {
                 ChatV1TextBlockView(content: content, isStreaming: isStreaming)
             }
+        case let .widget(_, propsJSON):
+            // Вид виджета не свой: тот же `ChatWidgetView`, что и в прежнем
+            // пути, и с тем же JSON. Своего оттенка, фона и рамки у него
+            // тоже нет — вид системный.
+            ChatWidgetView(json: propsJSON)
         }
     }
 }

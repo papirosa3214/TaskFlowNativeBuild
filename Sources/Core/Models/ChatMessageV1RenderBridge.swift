@@ -27,9 +27,12 @@ public struct ChatMessageV1RenderRow: Equatable, Sendable {
     }
 
     /// Содержимое строки. `text` — канонический Markdown сервера как есть;
-    /// второго вида содержимого нет, поэтому нет и запасного пути отрисовки.
+    /// `widget` — имя компонента и `props` ровно как JSON-текст, который
+    /// читает существующий `ChatWidgetView(json:)`. Второго вида текста и
+    /// второй формы виджета нет, поэтому нет и запасного пути отрисовки.
     public enum Payload: Equatable, Sendable {
         case text(content: String, isStreaming: Bool)
+        case widget(component: String, propsJSON: String)
     }
 
     public let id: Identity
@@ -45,10 +48,11 @@ public struct ChatMessageV1RenderRow: Equatable, Sendable {
 
 /// Чистый мост канонических сообщений v1 к экрану.
 ///
-/// Строки есть только у тех блоков, которые экран умеет показать (сейчас —
-/// `text`); порядок блоков сохраняется, текст блоков не склеивается. Текст
-/// приходит одним Markdown-полем `content`: готовой раскладки сервера в блоке
-/// нет, поэтому второго пути отрисовки здесь не появляется. Незнакомый тип
+/// Строки есть только у тех блоков, которые экран умеет показать (`text`, а из
+/// виджетов — компоненты белого списка); порядок блоков сохраняется, текст
+/// блоков не склеивается. Текст приходит одним Markdown-полем `content`:
+/// готовой раскладки сервера в блоке нет, поэтому второго пути отрисовки
+/// здесь не появляется. Незнакомый тип
 /// строки не даёт и не занимает места в ленте: владельцу внутренности сервера
 /// не показываются, в отладочной сборке остаётся одна запись в журнал.
 /// Никакого реестра по тексту, кэша, SwiftUI, сети или записи на диск здесь нет.
@@ -69,23 +73,54 @@ public enum ChatMessageV1RenderBridge {
         }
     }
 
+    /// Подтипы виджета, которые телефон действительно рисует: ветки
+    /// `ChatWidgetView.widget(for:)`. Имена из `AgentComponentKind`, которые
+    /// виджетом не рисуются (`html`, `heading`, `report`, …), в список не
+    /// входят, хотя знает их тот же реестр.
+    private static let drawnWidgetKinds: Set<AgentComponentKind> = [
+        .weather, .metrics, .progress, .checklist, .card, .chart,
+        .statusBoard, .barsList, .chain, .ladder, .timeline,
+        .calendarGrid, .heatmap, .compare, .table,
+    ]
+
     /// `nil` — этот клиент блок не показывает: ни строки, ни заглушки.
     private static func payload(for block: NewChatCore.MessageBlockV1) -> ChatMessageV1RenderRow.Payload? {
-        guard block.type == "text" else {
-            logUnknownBlock(block)
+        switch block.kind {
+        case let .text(_, content):
+            return .text(content: content,
+                         isStreaming: block.status == .streaming)
+        case let .widget(widget):
+            // Белый список (§3 документа): только подтипы, которые
+            // `ChatWidgetView.widget(for:)` действительно рисует. Имя вне
+            // списка — незнакомый подтип или имя из `AgentComponentKind`,
+            // которое виджетом не рисуется: заглушки в ленте нет (§1.5).
+            guard let kind = AgentComponentRegistry.kind(for: widget.component),
+                  drawnWidgetKinds.contains(kind)
+            else {
+                logSkippedBlock(block)
+                return nil
+            }
+            // `props` уходит строкой JSON в тот же виджет, что и на прежнем
+            // пути: своего вида и своей имитации у v1 нет (§3 документа).
+            // Не сериализуется только то, чего не бывает на проводе v1:
+            // не конечное число в `props` (`MessageV1JSONPayload`).
+            guard let propsJSON = widget.props.jsonText else {
+                logSkippedBlock(block)
+                return nil
+            }
+            return .widget(component: widget.component, propsJSON: propsJSON)
+        case .table, .interactive, .attachment, .step, .thinking, .unknown:
+            logSkippedBlock(block)
             return nil
         }
-
-        return .text(content: block.content,
-                     isStreaming: block.status == .streaming)
     }
 
-    /// Диагностика незнакомого блока: только журнал отладочной сборки.
+    /// Диагностика блока без строки: только журнал отладочной сборки.
     /// В обычной сборке не делается ничего и не пишется ни одного байта.
-    private static func logUnknownBlock(_ block: NewChatCore.MessageBlockV1) {
+    private static func logSkippedBlock(_ block: NewChatCore.MessageBlockV1) {
         #if DEBUG
         Logger(subsystem: "TaskFlow", category: "chat-v1-render")
-            .debug("незнакомый блок пропущен: block_id=\(block.blockID, privacy: .public) type=\(block.type, privacy: .public)")
+            .debug("блок пропущен: block_id=\(block.blockID, privacy: .public) type=\(block.type, privacy: .public)")
         #endif
     }
 }

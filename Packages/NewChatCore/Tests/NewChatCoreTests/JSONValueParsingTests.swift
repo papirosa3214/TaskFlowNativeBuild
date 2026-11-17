@@ -33,6 +33,32 @@ final class JSONValueParsingTests: XCTestCase {
         XCTAssertTrue(text.contains("emoji\u{1F600}"))
     }
 
+    /// Обратное к `parse`: узел снова становится текстом без потерь.
+    func testJsonTextRoundTripsParsedValue() throws {
+        let source = #"{"a":1,"b":-2.5,"c":true,"d":null,"e":"quote\" slash\\ tab\t newline\n unicode\u00e9 emoji\ud83d\ude00 ctrl\u0001","f":[1,"two",{"g":false}],"empty":{},"none":[]}"#
+        let value = try JSONValue.parse(source)
+
+        let text = try XCTUnwrap(value.jsonText)
+        XCTAssertEqual(try JSONValue.parse(text), value)
+    }
+
+    /// Порядок ключей в узле не делает вывод неустойчивым.
+    func testJsonTextSortsObjectKeys() throws {
+        let first = try XCTUnwrap(try JSONValue.parse(#"{"b":2,"a":1}"#).jsonText)
+        let second = try XCTUnwrap(try JSONValue.parse(#"{"a":1,"b":2}"#).jsonText)
+
+        XCTAssertEqual(first, #"{"a":1,"b":2}"#)
+        XCTAssertEqual(first, second)
+    }
+
+    /// Не конечное число — не JSON: притворяться числом нельзя.
+    func testJsonTextIsNilForNonFiniteNumber() throws {
+        let value = try JSONValue.parse(#"{"a":1e400}"#)
+        XCTAssertEqual(try XCTUnwrap(value["a"]?.doubleValue).isFinite, false)
+
+        XCTAssertNil(value.jsonText)
+    }
+
     func testMalformedInputThrows() {
         XCTAssertThrowsError(try JSONValue.parse(#"{"a":}"#))
         XCTAssertThrowsError(try JSONValue.parse(#"{"a":1"#))
