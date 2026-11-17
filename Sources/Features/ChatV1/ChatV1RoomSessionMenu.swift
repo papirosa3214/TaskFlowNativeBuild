@@ -25,6 +25,9 @@ import SwiftUI
 struct ChatV1RoomSessionMenu: ViewModifier {
     let chat: RoleChat
     let currentUserID: String?
+    /// Личка двух ролей без владельца — только чтение: то же правило, что у
+    /// композера и прежней комнаты. Значение передаёт экран.
+    let isReadOnly: Bool
     /// Перечитать сырую историю: метка новой сессии приходит с сервера.
     let refreshHistory: () async -> Void
     /// Перечитать окно сессии: после сжатия меняются доступный контекст и
@@ -36,11 +39,13 @@ struct ChatV1RoomSessionMenu: ViewModifier {
     init(
         chat: RoleChat,
         currentUserID: String?,
+        isReadOnly: Bool,
         refreshHistory: @escaping () async -> Void,
         refreshComposerControls: @escaping () async -> Void
     ) {
         self.chat = chat
         self.currentUserID = currentUserID
+        self.isReadOnly = isReadOnly
         self.refreshHistory = refreshHistory
         self.refreshComposerControls = refreshComposerControls
         // Клиент и адрес комнаты фиксируются здесь; сети в этом нет — запрос
@@ -70,7 +75,7 @@ struct ChatV1RoomSessionMenu: ViewModifier {
             // экрана осталась одна строка.
             .toolbar(.hidden, for: .tabBar)
             .toolbar {
-                if !isReadOnlyDirectRoom, !roleMembers.isEmpty {
+                if !isReadOnly, !roleMembers.isEmpty {
                     ToolbarItem(placement: .topBarTrailing) { menu }
                 }
             }
@@ -158,17 +163,8 @@ struct ChatV1RoomSessionMenu: ViewModifier {
     /// пустой, и «Сжать сессию» для неё было недоступно.
     private var roleMembers: [RoleChatMember] {
         chat.others(excluding: currentUserID).filter {
-            $0.roleKey != nil || $0.id == "u-secretary" || $0.id.hasPrefix("role_")
+            $0.composerRoleKey != nil
         }
-    }
-
-    /// Личка двух ролей без владельца — только чтение: то же правило, что у
-    /// композера и прежней комнаты.
-    private var isReadOnlyDirectRoom: Bool {
-        ChatV1ComposerPolicy.isReadOnly(
-            roomKind: chat.roomKind,
-            memberIDs: chat.members.map(\.id),
-            currentUserID: currentUserID)
     }
 
     // MARK: - Уведомление
@@ -194,12 +190,14 @@ extension View {
     func chatV1RoomSessionMenu(
         chat: RoleChat,
         currentUserID: String?,
+        isReadOnly: Bool,
         refreshHistory: @escaping () async -> Void,
         refreshComposerControls: @escaping () async -> Void
     ) -> some View {
         modifier(ChatV1RoomSessionMenu(
             chat: chat,
             currentUserID: currentUserID,
+            isReadOnly: isReadOnly,
             refreshHistory: refreshHistory,
             refreshComposerControls: refreshComposerControls
         ))

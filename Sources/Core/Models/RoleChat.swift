@@ -117,6 +117,11 @@ public struct RoleChatMember: Decodable, Identifiable, Sendable {
     public let initials: String?
     public let roleKey: String?
 
+    /// Единое определение роли участника для композера и меню комнаты.
+    var composerRoleKey: String? {
+        roleKey ?? (id == "u-secretary" ? "secretary" : id.hasPrefix("role_") ? String(id.dropFirst(5)) : nil)
+    }
+
     enum CodingKeys: String, CodingKey {
         case id, name, initials
         case roleKey = "role_key"
@@ -1097,9 +1102,7 @@ extension RoleChatWorkMode {
 
 extension RoleChat {
     var composerRoleKeys: [String] {
-        members.compactMap { member in
-            member.roleKey ?? (member.id == "u-secretary" ? "secretary" : member.id.hasPrefix("role_") ? String(member.id.dropFirst(5)) : nil)
-        }
+        members.compactMap(\.composerRoleKey)
     }
     var isAssistantOnly: Bool { ChatComposerPolicy.isAssistantOnly(composerRoleKeys) }
     /// Способ выполнения для отправки. До 31.10.2026 у Помощника здесь был

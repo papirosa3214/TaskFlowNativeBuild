@@ -164,6 +164,7 @@ struct ChatV1ChatScreen: View {
         .chatV1RoomSessionMenu(
             chat: chat,
             currentUserID: session.currentUser?.id,
+            isReadOnly: isReadOnlyDirectRoom,
             refreshHistory: { _ = await reloadHistory() },
             refreshComposerControls: { await composerSession.controls.load(chat: chat) }
         )
