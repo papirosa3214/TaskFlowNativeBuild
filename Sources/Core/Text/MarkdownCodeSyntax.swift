@@ -56,10 +56,10 @@ enum MarkdownCodeSyntax {
         return open
     }
 
-    /// Длина ряда обратных кавычек в позиции.
-    static func backtickRunLength(_ source: String, at index: String.Index) -> Int {
+    /// Длина ряда маркеров в позиции; используется и для кавычек, и для `*`.
+    static func runLength(_ source: String, at index: String.Index, marker: Character) -> Int {
         var end = index
-        while end < source.endIndex, source[end] == "`" {
+        while end < source.endIndex, source[end] == marker {
             end = source.index(after: end)
         }
         return source.distance(from: index, to: end)
@@ -74,7 +74,7 @@ enum MarkdownCodeSyntax {
                 i = source.index(after: i)
                 continue
             }
-            let runLength = backtickRunLength(source, at: i)
+            let runLength = runLength(source, at: i, marker: "`")
             let end = source.index(i, offsetBy: runLength)
             if runLength == length { return i..<end }
             i = end

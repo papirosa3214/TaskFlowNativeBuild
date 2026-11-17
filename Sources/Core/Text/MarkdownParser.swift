@@ -431,7 +431,7 @@ enum MarkdownParser {
             // Внутри — сырой текст без дальнейшей разметки (CommonMark).
             // Незакрытый готовый текст остаётся буквальным целиком.
             if ch == "`" {
-                let runLength = MarkdownCodeSyntax.backtickRunLength(source, at: i)
+                let runLength = MarkdownCodeSyntax.runLength(source, at: i, marker: "`")
                 let contentStart = source.index(i, offsetBy: runLength)
                 if let close = MarkdownCodeSyntax.closingBacktickRun(source, from: contentStart, length: runLength) {
                     flush()
@@ -453,7 +453,7 @@ enum MarkdownParser {
             // ***[bold+italic]*** — полный ряд из трёх *; обрабатывается до
             // пары `**`, иначе закрывающая тройка распадалась на bold и `*`.
             if ch == "*" {
-                let runLength = delimiterRunLength(source, at: i, delim: "*")
+                let runLength = MarkdownCodeSyntax.runLength(source, at: i, marker: "*")
                 if runLength == 3,
                    let close = matchDelimited(source, at: i, delim: "*", length: 3, allowItalicInside: false) {
                     flush()
@@ -555,13 +555,6 @@ enum MarkdownParser {
         return runs
     }
 
-    /// Длина ряда одинаковых символов в позиции (для тройного выделения).
-    private static func delimiterRunLength(_ source: String, at start: String.Index, delim: Character) -> Int {
-        var end = start
-        while end < source.endIndex, source[end] == delim { end = source.index(after: end) }
-        return source.distance(from: start, to: end)
-    }
-
     /// Живой ход: открывающая пара без второй. Возвращает начало текста после
     /// маркера. Пробел после маркера и более длинный ряд — не открытие.
     private static func streamingOpen(_ source: String, at start: String.Index, delim: Character, length: Int) -> String.Index? {
@@ -602,7 +595,12 @@ enum MarkdownParser {
     /// `allowItalicInside=true` — для `**` (внутри может быть `*italic*`).
     private static func matchDelimited(_ source: String, at start: String.Index, delim: Character, length: Int, allowItalicInside: Bool) -> Range<String.Index>? {
         let end = source.endIndex
-        var j = source.index(start, offsetBy: length, limitedBy: end) ?? end
+        // Сначала проверяем само открытие: `*b` не является парой `**`.
+        // Пустая пара тоже не несёт содержимого и не должна съедать текст
+        // при рекурсивном разборе незавершённого живого выделения.
+        guard let openingEnd = source.index(start, offsetBy: length, limitedBy: end),
+              source[start..<openingEnd].allSatisfy({ $0 == delim }) else { return nil }
+        var j = openingEnd
         while j < end {
             // Закрытие — `length` одинаковых символов подряд.
             var k = j
@@ -614,6 +612,7 @@ enum MarkdownParser {
                 // Не хватило — двигаем j на одну позицию и пробуем снова.
                 j = source.index(after: j); continue
             }
+            guard j > openingEnd else { j = k; continue }
             // Границы (CommonMark): слева и справа от разделителей не должно
             // быть «обычных» символов — иначе это просто символы в слове.
             let leftOK = isBoundary(source, before: start)

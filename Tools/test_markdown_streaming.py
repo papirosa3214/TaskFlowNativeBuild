@@ -54,7 +54,7 @@ func check(_ name: String, _ source: String, streaming: Bool, _ want: String) {
 
 check("stream bold tail", "Это **жир", streaming: true, "p:[]Это |[b]жир")
 check("stream bold closed", "Это **жир** после", streaming: true, "p:[]Это |[b]жир|[] после")
-check("finished open stays plain", "Это **жир", streaming: false, "p:[]Это |[]жир")
+check("finished open stays plain", "Это **жир", streaming: false, "p:[]Это **жир")
 check("stream strike", "до ~~зач", streaming: true, "p:[]до |[s]зач")
 check("stream code", "до `код", streaming: true, "p:[]до |[c]код")
 check("stream link", "до [текст", streaming: true, "p:[]до |[a]текст")
@@ -66,6 +66,23 @@ check("finished fence raw", "```swift\nlet x = 1", streaming: false, "p:[]```swi
 check("triple closed final", "***очень важно***", streaming: false, "p:[bi]очень важно")
 check("triple closed live", "***очень важно***", streaming: true, "p:[bi]очень важно")
 check("triple open live", "***важ", streaming: true, "p:[bi]важ")
+
+// Незавершённые вложенные маркеры могут менять стиль, но не съедать буквы.
+func checkLetters(_ name: String, _ source: String, streaming: Bool) {
+    let visible = MarkdownParser.parse(source, cached: false, streaming: streaming)
+        .flatMap(\.runs).map(\.text).joined()
+    let letters = { (text: String) in String(text.filter { $0.isLetter || $0.isNumber }) }
+    guard letters(visible) == letters(source) else {
+        fail("FAIL \(name)\n want letters \(letters(source))\n got  \(letters(visible))\n")
+        return
+    }
+    print("ok \(name)")
+}
+for streaming in [true, false] {
+    checkLetters("nested triple strike letters \(streaming)", "***~~*b**", streaming: streaming)
+    checkLetters("nested triple code letters \(streaming)", "***`q`*b**", streaming: streaming)
+    checkLetters("nested triple sentence letters \(streaming)", "запусти ***`x`*b** дальше", streaming: streaming)
+}
 
 // Закрытые квадратные скобки без адреса буквальны; открытый хвост — живой стиль.
 check("closed bracket final", "Смотри [1] ниже", streaming: false, "p:[]Смотри [1] ниже")
