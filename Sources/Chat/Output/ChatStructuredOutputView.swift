@@ -218,14 +218,18 @@ struct ChatStructuredOutputView: View {
                 if let title = block.title, !title.isEmpty {
                     Text(title).tfText(.action).foregroundStyle(Color.tfChatText)
                 }
-                StructuredDocumentBlocksView(blocks: [
-                    .table([
-                        NoteTableRow(cells: columns.map { NoteTableCell(runs: [RichRun(text: $0)], isHeader: true) })
-                    ] + rows.map { row in
-                        NoteTableRow(cells: Array((row + Array(repeating: "", count: columns.count)).prefix(columns.count))
-                            .map { NoteTableCell(runs: [RichRun(text: $0)], isHeader: false) })
-                    })
-                ])
+                // Таблица блока — тем же `ChatTableView`, что и таблица внутри
+                // текста ответа (владелец 17.11.2026: «почему ты не используешь
+                // тёмный фон и красные линии, а делаешь таблицы светло-серыми»).
+                // Раньше здесь стояла светлая серая сетка заметок, и одна и та же
+                // таблица выглядела по-разному в зависимости от формы ответа.
+                ChatTableView(table: ChatTable(
+                    header: columns,
+                    alignments: Array(repeating: .leading, count: columns.count),
+                    rows: rows.map { row in
+                        Array((row + Array(repeating: "", count: columns.count)).prefix(columns.count))
+                    }
+                ))
             }
             .accessibilityIdentifier("chat.structured-output.table")
         } else {
