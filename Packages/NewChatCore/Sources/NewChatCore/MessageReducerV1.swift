@@ -14,7 +14,7 @@ public enum MessageReducerV1 {
         _ state: inout MessageStateV1,
         event: MessageEventV1
     ) -> [MessageEffectV1] {
-        let decision = MessageEventGateV1.evaluate(
+        var decision = MessageEventGateV1.evaluate(
             event,
             conversationID: state.conversationID,
             messageID: state.messageID,
@@ -23,6 +23,17 @@ public enum MessageReducerV1 {
             isTerminal: state.isTerminal,
             requiresSnapshot: state.requiresSnapshot
         )
+
+        // Подписка в середине хода: телефон не видел начала сообщения, значит
+        // не видел и первых позиций. Пока состояние пусто, первое живое
+        // событие задаёт точку входа — это не дыра (§4).
+        if decision == .buffer || decision == .apply,
+           state.message == nil,
+           state.lastSequence == 0,
+           event.seq > 1 {
+            state.lastSequence = event.seq - 1
+            decision = .apply
+        }
 
         switch decision {
         case .ignore:
@@ -70,9 +81,17 @@ public enum MessageReducerV1 {
             return enterSnapshotRecovery(&state)
         }
 
+        // Начала хода телефон не видел: опорой становится первое живое
+        // событие. Содержимое до точки входа не выдумывается — его просто нет.
+        if state.message == nil,
+           event.seq == state.lastSequence + 1,
+           !isMessageBoundary(event.payload) {
+            state.message = entryMessage(state, event: event)
+        }
+
         switch (event.type, event.payload) {
         case let (.messageStart, .messageStart(snapshot)):
-            guard event.seq == 1,
+            guard event.seq == state.lastSequence + 1,
                   state.message == nil,
                   snapshot.status == .streaming,
                   snapshotMatches(snapshot, event: event)
@@ -91,15 +110,12 @@ public enum MessageReducerV1 {
             else { return enterSnapshotRecovery(&state) }
 
             var blocks = current.blocks
-            if let index = blocks.firstIndex(where: { $0.blockID == block.blockID }) {
-                // Повтор с невыросшей ревизией потребляется без изменения;
-                // более новая попытка повторного start — нарушение.
-                if block.revision > blocks[index].revision {
-                    return enterSnapshotRecovery(&state)
-                }
-            } else {
-                blocks.append(block)
+            if blocks.contains(where: { $0.blockID == block.blockID }) {
+                // Повторный `block.start` для уже начатого блока — нарушение
+                // (§4): показанный текст не портим, уходим за снимком.
+                return enterSnapshotRecovery(&state)
             }
+            blocks.append(block)
 
             state.message = updated(current, blocks: blocks, event: event)
             state.lastSequence = event.seq
@@ -247,9 +263,11 @@ public enum MessageReducerV1 {
         state.buffer.removeAll()
         state.replayRequestedAfter = nil
         state.requiresSnapshot = false
+        // Пока ход идёт, отсутствие снимка — ожидание, а не ошибка (§4):
+        // живые события и следующее перечитывание продолжают приниматься.
+        guard state.isTerminal, let current = state.message else { return [] }
         state.lastErrorCode = code
         state.retryable = true
-        guard let current = state.message else { return [] }
         state.message = ChatMessageV1(
             schemaVersion: current.schemaVersion,
             conversationID: current.conversationID,
@@ -262,6 +280,109 @@ public enum MessageReducerV1 {
             blocks: current.blocks.map(closed)
         )
         return []
+    }
+
+    /// Сохранённая строка для уже живого сообщения: позиция и метаданные от
+    /// сервера, показанный текст не откатывается к более короткому (§4).
+    ///
+    /// Если строка закрыта, а восстановление не дало ни одного нового знака —
+    /// текста всё равно не хватает: это терминальная ошибка, а не молчание.
+    public static func mergeSaved(
+        _ state: inout MessageStateV1,
+        row: ChatMessageV1
+    ) -> [MessageEffectV1] {
+        guard let live = state.message else {
+            state = MessageStateV1(snapshot: row)
+            return []
+        }
+
+        // Ждать строку можно двумя путями: снимок после нарушения и
+        // воспроизведение после дыры в позициях.
+        let wasWaiting = state.requiresSnapshot || state.replayRequestedAfter != nil
+        let rowLength = textLength(row.blocks)
+        let liveLength = textLength(live.blocks)
+        let closedOnServer = row.status != .streaming
+        // Показанный текст не откатывается: живой поток главнее, а запись
+        // сервера заполняет только то, чего ещё нет.
+        let blocks = liveLength > 0 ? live.blocks : row.blocks
+        // Пока ход идёт, строка не закрывает сообщение: иначе следующие
+        // дельты не примутся. Серверная правда побеждает только там, где
+        // восстановление уже ждало строку.
+        let status = wasWaiting ? row.status : live.status
+
+        state = MessageStateV1(snapshot: ChatMessageV1(
+            schemaVersion: live.schemaVersion,
+            conversationID: live.conversationID,
+            messageID: live.messageID,
+            revision: max(live.revision, row.revision),
+            eventSeq: max(live.eventSeq, row.eventSeq),
+            role: row.role,
+            status: status,
+            origin: row.origin,
+            blocks: blocks
+        ))
+
+        guard wasWaiting else { return [] }
+        guard closedOnServer else {
+            // Ход ещё идёт: строка не закрывает восстановление.
+            state.requiresSnapshot = true
+            return [.requestSnapshot]
+        }
+        guard rowLength <= liveLength else { return [] }
+        return snapshotFailed(&state, code: "snapshot_incomplete")
+    }
+
+    /// Длина показанного текста: текст только растёт, поэтому более длинный
+    /// вариант и есть более новый.
+    private static func textLength(_ blocks: [MessageBlockV1]) -> Int {
+        blocks.reduce(0) { $0 + $1.content.count }
+    }
+
+    /// Событие, которое само задаёт сообщение целиком или закрывает его:
+    /// оболочка из него не строится.
+    private static func isMessageBoundary(_ payload: MessageEventPayloadV1) -> Bool {
+        switch payload {
+        case .messageStart, .messageComplete, .messageError:
+            return true
+        case .blockStart, .blockDelta, .blockComplete:
+            return false
+        }
+    }
+
+    /// Оболочка сообщения, начало которого телефон не видел: подписка пришла
+    /// в середине хода. Роль и статус — из контракта живого ответа, содержимое —
+    /// только из пришедшего события.
+    private static func entryMessage(
+        _ state: MessageStateV1,
+        event: MessageEventV1
+    ) -> ChatMessageV1 {
+        var blocks: [MessageBlockV1] = []
+        switch event.payload {
+        case let .blockComplete(block):
+            blocks = [block]
+        case let .blockDelta(delta):
+            // Дельта по контракту бывает только у текста: блок восстанавливается
+            // как текст с пустым началом, дельта допишет своё.
+            blocks = [MessageBlockV1(
+                blockID: delta.blockID,
+                revision: max(delta.revision - 1, 0),
+                status: .streaming,
+                text: ""
+            )]
+        default:
+            break
+        }
+        return ChatMessageV1(
+            schemaVersion: 1,
+            conversationID: state.conversationID,
+            messageID: state.messageID,
+            revision: event.messageRevision,
+            eventSeq: event.seq,
+            role: .assistant,
+            status: .streaming,
+            origin: MessageOriginV1(kind: .assistant, runID: nil, inputMessageID: nil),
+            blocks: blocks
+        )
     }
 
     /// Блок как показан: тип и ревизия те же, набор завершён.

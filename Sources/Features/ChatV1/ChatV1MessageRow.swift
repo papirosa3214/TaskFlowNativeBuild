@@ -18,8 +18,25 @@ struct ChatV1MessageRow: View, Equatable {
             ForEach(ChatMessageV1RenderBridge.rows(for: message), id: \.id) { row in
                 ChatV1BlockView(row: row)
             }
+            if let interruption = interruption {
+                // Тот же вид, что и у прежнего пути: своего оттенка, фона и
+                // кегля строка не заводит.
+                ChatInterruptionBadge(interruption: interruption, isPartial: false)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// Признак прерывания берётся из статуса серверной строки: `cancelled` —
+    /// ход остановлен, `error` — ответ прерван ошибкой. Причина остановки в
+    /// контракт сообщения v1 не входит, поэтому вид — общий «Ответ прерван»,
+    /// а не догадка об авторе остановки.
+    private var interruption: ChatMessageInterruption? {
+        switch message.status {
+        case .cancelled: return .unknown
+        case .error: return .failed
+        case .streaming, .complete: return nil
+        }
     }
 }
 

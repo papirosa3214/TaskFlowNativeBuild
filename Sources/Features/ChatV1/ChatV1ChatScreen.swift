@@ -19,7 +19,9 @@ struct ChatV1ChatScreen: View {
     @State private var sendError: String?
     @State private var observer: UUID?
     /// История уже загружалась: первое `.connected` не перечитывает её второй раз.
-    @State private var loadedHistory = false
+    /// Первое подключение уже было: перечитывать историю в ответ на него
+    /// не нужно, это делает `.task` при открытии чата.
+    @State private var didConnect = false
     /// Сообщения, по которым уже идёт перечитывание снимка.
     @State private var recovering: Set<String> = []
     private let api = APIClient()
@@ -54,6 +56,13 @@ struct ChatV1ChatScreen: View {
 
     // MARK: - Лента
 
+    /// Плашка сбоя снимка — только для сообщения, у которого есть строка в
+    /// ленте: иначе она всплывала бы над пустым экраном.
+    private var unrecoveredMessageIDs: Set<String> {
+        let shown = Set(store.messages.map(\.messageID))
+        return store.snapshotFailures.intersection(shown)
+    }
+
     @ViewBuilder
     private var feed: some View {
         if isLoadingHistory, store.messages.isEmpty {
@@ -74,7 +83,7 @@ struct ChatV1ChatScreen: View {
                         ChatV1MessageRow(message: message)
                             .equatable()
                     }
-                    if !store.snapshotFailures.isEmpty {
+                    if !unrecoveredMessageIDs.isEmpty {
                         snapshotFailureFooter
                     }
                 }
@@ -140,8 +149,12 @@ struct ChatV1ChatScreen: View {
                 case .connected:
                     // Переподключение: сервер не хранит пропущенное, историю
                     // перечитываем явно. Первое подключение идёт сразу за
-                    // `.task` и вторую загрузку не повторяет.
-                    guard loadedHistory else { return }
+                    // `.task` и вторую загрузку не повторяет — решение по
+                    // признаку подключения, а не по гонке с загрузкой.
+                    guard didConnect else {
+                        didConnect = true
+                        return
+                    }
                     await reloadHistory()
                 default:
                     break
@@ -152,10 +165,7 @@ struct ChatV1ChatScreen: View {
 
     private func reloadHistory() async {
         isLoadingHistory = true
-        defer {
-            isLoadingHistory = false
-            loadedHistory = true
-        }
+        defer { isLoadingHistory = false }
         do {
             let saved = try await ChatV1HistoryLoading.load(
                 chatID: chat.id,
@@ -173,7 +183,7 @@ struct ChatV1ChatScreen: View {
     /// здесь только чтение истории и передача результата в хранилище.
     /// Не нашли или не прочитали — хранилище получит факт, а не догадку.
     private func recoverSnapshots() async {
-        let ids = store.recoveryMessageIDs.union(store.snapshotFailures)
+        let ids = store.recoveryMessageIDs.union(unrecoveredMessageIDs)
         for messageID in ids where !recovering.contains(messageID) {
             await recoverSnapshot(messageID)
         }

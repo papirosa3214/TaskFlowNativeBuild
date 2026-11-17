@@ -115,6 +115,22 @@ final class ChatV1HistoryLoadingTests: XCTestCase {
         XCTAssertEqual(failure.status, .error)
     }
 
+    /// Исчерпанный бюджет — та же остановка, что и вмешательство владельца:
+    /// `.cancelled`, а не сбой сервера.
+    func testBudgetExhaustedIsCancelled() throws {
+        let message = try XCTUnwrap(
+            decode(row(extra: "\"stop_reason\":\"budget_exhausted\"")).first
+        )
+        XCTAssertEqual(message.status, .cancelled)
+    }
+
+    /// `partial` без причины остановки — прерывание, а не дописанный ответ:
+    /// так же считает прежний путь (`ChatMessageInterruption`).
+    func testPartialWithoutStopReasonIsCancelled() throws {
+        let message = try XCTUnwrap(decode(row(extra: "\"partial\":true")).first)
+        XCTAssertEqual(message.status, .cancelled)
+    }
+
     // MARK: - Автор
 
     /// Реплика участника-роли — ответ роли, остальное — владелец.

@@ -81,8 +81,12 @@ enum ChatV1HistoryLoading {
         /// Позиция события сообщения (`event_seq`) — если строка её несёт:
         /// у прежней истории журнала событий нет, и ключа в ней тоже нет.
         let eventSeq: Int?
-        /// Причина остановки ответа (`owner_interrupt`, `limit`, `error`).
+        /// Причина остановки ответа (`owner_interrupt`, `limit`, `error`,
+        /// `budget_exhausted`).
         let stopReason: String?
+        /// Ответ сохранён частично: строка оборвана, даже если причины
+        /// остановки в ней нет.
+        let partial: Bool?
 
         enum CodingKeys: String, CodingKey {
             case id
@@ -92,6 +96,7 @@ enum ChatV1HistoryLoading {
             case kind
             case eventSeq = "event_seq"
             case stopReason = "stop_reason"
+            case partial
         }
     }
 
@@ -124,14 +129,23 @@ enum ChatV1HistoryLoading {
     }
 
     /// Статус сохранённого ответа из причины остановки хода. Сервер пишет
-    /// `owner_interrupt` / `limit` / `error` (`chatRunStopReason`), а прежняя
-    /// история без причины — дописанный ответ. Это единственный источник:
-    /// статус `partial` само по себе не заменяет.
+    /// `owner_interrupt` / `limit` / `error` / `budget_exhausted`
+    /// (`chatRunStopReason`).
+    ///
+    /// Остановка — не сбой: `owner_interrupt` и `budget_exhausted` дают
+    /// `.cancelled`, `limit`/`error`/неизвестная причина — `.error`.
+    ///
+    /// `partial` без причины — тоже прерывание, а не дописанный ответ: так
+    /// же считает прежний путь (`ChatMessageInterruption`, `init?(stopReason:
+    /// partial:)`). Поэтому пустой `stop_reason` сам по себе ещё не значит
+    /// `.complete`.
     private static func status(of row: StoredRow) -> MessageStatusV1 {
-        guard let reason = row.stopReason?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !reason.isEmpty
-        else { return .complete }
-        return reason == "owner_interrupt" ? .cancelled : .error
+        let reason = (row.stopReason ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if reason.isEmpty { return row.partial == true ? .cancelled : .complete }
+        switch reason {
+        case "owner_interrupt", "budget_exhausted": return .cancelled
+        default: return .error
+        }
     }
 
     private static func role(of row: StoredRow, roleMemberIDs: Set<String>) -> MessageRoleV1 {

@@ -330,7 +330,7 @@ final class MessageReducerV1Tests: XCTestCase {
 
     // MARK: - Дубликаты
 
-    func testDuplicateEventAndRepeatedBlockStartDoNotDoubleContent() {
+    func testDuplicateEventDoesNotDoubleContent() {
         var state = makeState()
         reduce(&state, [
             startEvent(),
@@ -343,13 +343,63 @@ final class MessageReducerV1Tests: XCTestCase {
         XCTAssertEqual(MessageReducerV1.reduce(&state, event: delta), [])
         XCTAssertEqual(text(state), "ab")
         XCTAssertEqual(state.message?.blocks.count, 1)
+    }
 
-        // Повтор block.start с той же ревизией потребляется без изменения блока.
+    /// Повторный `block.start` для уже начатого блока — нарушение (§4),
+    /// даже если ревизия блока не выросла: текст не портим, уходим за снимком.
+    func testRepeatedBlockStartWithSameRevisionRequestsSnapshot() {
+        var state = makeState()
+        reduce(&state, [
+            startEvent(),
+            blockStartEvent(seq: 2, revision: 2, block: textBlock()),
+            deltaEvent(seq: 3, revision: 3, blockRevision: 2, appendText: "ab"),
+        ])
+
         XCTAssertEqual(reduce(&state, [
             blockStartEvent(seq: 4, revision: 4, block: textBlock(revision: 1, content: "junk")),
-        ]), [])
+        ]), [.requestSnapshot])
+
+        XCTAssertTrue(state.requiresSnapshot)
         XCTAssertEqual(text(state), "ab")
         XCTAssertEqual(state.message?.blocks.count, 1)
+    }
+
+    // MARK: - Подписка в середине хода
+
+    /// Телефон подписался, когда ответ уже шёл: первых позиций он не видел.
+    /// Это не дыра — точка входа одна, текст дописывается дальше.
+    func testLateJoinMidTurnDrawsStreamingText() {
+        var state = makeState()
+
+        XCTAssertEqual(reduce(&state, [
+            deltaEvent(seq: 8, revision: 8, blockRevision: 7, appendText: "Прод"),
+        ]), [])
+
+        XCTAssertFalse(state.requiresSnapshot)
+        XCTAssertNil(state.replayRequestedAfter)
+        XCTAssertEqual(state.lastSequence, 8)
+        XCTAssertEqual(state.message?.status, .streaming)
+        XCTAssertEqual(text(state), "Прод")
+
+        XCTAssertEqual(reduce(&state, [
+            deltaEvent(seq: 9, revision: 9, blockRevision: 8, appendText: "олжение"),
+        ]), [])
+        XCTAssertEqual(text(state), "Продолжение")
+    }
+
+    /// `message.start` в середине хода — тоже точка входа, а не дыра.
+    func testLateJoinAcceptsMessageStartMidTurn() {
+        var state = makeState()
+
+        XCTAssertEqual(reduce(&state, [
+            startEvent(seq: 8, revision: 8),
+            blockStartEvent(seq: 9, revision: 9, block: textBlock()),
+            deltaEvent(seq: 10, revision: 10, blockRevision: 2, appendText: "Ответ"),
+        ]), [])
+
+        XCTAssertFalse(state.requiresSnapshot)
+        XCTAssertEqual(text(state), "Ответ")
+        XCTAssertEqual(state.lastSequence, 10)
     }
 
     // MARK: - Порядок, replay и дренаж
@@ -505,13 +555,17 @@ final class MessageReducerV1Tests: XCTestCase {
             blockStartEvent(seq: 2, revision: 2, block: textBlock()),
         ])
 
-        // Старый повтор start не откатывает содержимое.
-        reduce(&state, [
+        // Повторный start с невыросшей ревизией блока — нарушение (§4):
+        // содержимое не откатывается, но состояние уходит за снимком.
+        XCTAssertEqual(reduce(&state, [
             blockStartEvent(seq: 3, revision: 3, block: textBlock(revision: 1, content: "WRONG")),
-        ])
+        ]), [.requestSnapshot])
         XCTAssertEqual(text(state), "")
         XCTAssertEqual(state.message?.blocks.count, 1)
-        XCTAssertEqual(state.message?.revision, 3)
+        XCTAssertEqual(state.message?.revision, 2)
+        state.requiresSnapshot = false
+        // Показанный текст не тронут: продолжаем с той же позиции.
+        state.lastSequence = 3
 
         reduce(&state, [
             deltaEvent(seq: 4, revision: 4, blockRevision: 2, appendText: "A"),
@@ -853,9 +907,8 @@ final class MessageReducerV1Tests: XCTestCase {
 
     // MARK: - Снимка нет
 
-    /// Снимок не пришёл: ожидание снято, сообщение — явная ошибка с правом
-    /// повтора, показанный текст и блок сохранены, курсор набора снят.
-    func testSnapshotFailureTurnsPartialMessageIntoExplicitError() {
+    /// Ход ещё идёт: отсутствие снимка — ожидание, а не терминальная ошибка.
+    func testSnapshotFailureWhileTurnIsOpenWaitsWithoutError() {
         var state = streamingState(text: "-end")
         state.requiresSnapshot = true
         state.replayRequestedAfter = 3
@@ -864,16 +917,40 @@ final class MessageReducerV1Tests: XCTestCase {
 
         XCTAssertFalse(state.requiresSnapshot)
         XCTAssertNil(state.replayRequestedAfter)
+        XCTAssertNil(state.lastErrorCode)
+        XCTAssertNil(state.retryable)
+        XCTAssertEqual(state.message?.status, .streaming)
+        XCTAssertEqual(text(state), "First-end")
+        XCTAssertEqual(state.message?.blocks.first?.status, .streaming)
+        XCTAssertEqual(state.buffer.count, 0)
+
+        // Живой поток продолжается: следующая позиция принимается.
+        XCTAssertEqual(reduce(&state, [
+            deltaEvent(seq: 5, revision: 5, blockRevision: 4, appendText: "!"),
+        ]), [])
+        XCTAssertEqual(text(state), "First-end!")
+    }
+
+    /// Сообщение уже закрыто на сервере, а текста всё равно не хватает:
+    /// только здесь появляется терминальная ошибка с правом повтора.
+    func testSnapshotFailureAfterMessageClosedBecomesExplicitError() {
+        var state = makeState()
+        reduce(&state, [
+            completeEvent(seq: 4, revision: 4, blocks: [textBlock(revision: 3, content: "Нача", status: .complete)]),
+        ])
+        // Восстановление уже шло (дыра была замечена до закрытия).
+        state.requiresSnapshot = true
+
+        XCTAssertEqual(MessageReducerV1.snapshotFailed(&state, code: "snapshot_unavailable"), [])
+
+        XCTAssertFalse(state.requiresSnapshot)
         XCTAssertEqual(state.lastErrorCode, "snapshot_unavailable")
         XCTAssertEqual(state.retryable, true)
         XCTAssertEqual(state.message?.status, .error)
-        XCTAssertEqual(text(state), "First-end")
-        XCTAssertEqual(state.message?.blocks.first?.status, .complete)
-        XCTAssertEqual(state.message?.blocks.first?.revision, 3)
-        XCTAssertEqual(state.buffer.count, 0)
+        XCTAssertEqual(text(state), "Нача")
     }
 
-    /// Без показанного сообщения снимок тоже не оставляет ожидания висеть.
+    /// Без показанного сообщения ставить нечего: ожидание просто снимается.
     func testSnapshotFailureWithoutMessageClearsWaiting() {
         var state = makeState()
         state.requiresSnapshot = true
@@ -882,7 +959,83 @@ final class MessageReducerV1Tests: XCTestCase {
 
         XCTAssertFalse(state.requiresSnapshot)
         XCTAssertNil(state.message)
-        XCTAssertEqual(state.lastErrorCode, "snapshot_unavailable")
+        XCTAssertNil(state.lastErrorCode)
+        XCTAssertNil(state.retryable)
+    }
+
+    // MARK: - Слияние сохранённой строки с живым сообщением
+
+    /// Позиция и данные записи — серверные, а показанный живой текст и идущий
+    /// ход не откатываются: поздняя строка не закрывает живое сообщение.
+    func testMergeSavedKeepsLiveStatusAndText() {
+        var state = streamingState(text: "-end")
+
+        let row = message(
+            revision: 1,
+            eventSeq: 0,
+            status: .complete,
+            blocks: [textBlock(revision: 1, content: "Fir", status: .complete)]
+        )
+        XCTAssertEqual(MessageReducerV1.mergeSaved(&state, row: row), [])
+
+        XCTAssertEqual(state.message?.status, .streaming)
+        XCTAssertEqual(state.message?.eventSeq, 4)
+        XCTAssertEqual(text(state), "First-end")
+        XCTAssertFalse(state.requiresSnapshot)
+
+        // Живой поток продолжается: строка не закрыла сообщение.
+        XCTAssertEqual(reduce(&state, [
+            deltaEvent(seq: 5, revision: 5, blockRevision: 4, appendText: "!"),
+        ]), [])
+        XCTAssertEqual(text(state), "First-end!")
+    }
+
+    /// Пустое живое сообщение заполняется записью сервера.
+    func testMergeSavedFillsEmptyLiveMessage() {
+        var state = makeState()
+        reduce(&state, [startEvent()])
+
+        let row = message(
+            revision: 1,
+            eventSeq: 0,
+            status: .complete,
+            blocks: [textBlock(revision: 1, content: "Запись", status: .complete)]
+        )
+        MessageReducerV1.mergeSaved(&state, row: row)
+
+        XCTAssertEqual(text(state), "Запись")
+        XCTAssertEqual(state.message?.status, .streaming)
+    }
+
+    /// Строка закрыта, а восстановление не дало ни одного знака — текста
+    /// всё равно не хватает: ядро ставит явную ошибку, а не молчит.
+    func testMergeSavedClosedRowWithoutNewTextMarksIncomplete() {
+        var state = streamingState(text: "")
+        state.requiresSnapshot = true
+
+        let row = message(
+            revision: 1,
+            eventSeq: 0,
+            status: .complete,
+            blocks: [textBlock(revision: 1, content: "Fir", status: .complete)]
+        )
+        MessageReducerV1.mergeSaved(&state, row: row)
+
+        XCTAssertEqual(state.message?.status, .error)
+        XCTAssertEqual(state.lastErrorCode, "snapshot_incomplete")
         XCTAssertEqual(state.retryable, true)
+    }
+
+    /// Строка ещё идёт: ожидание не снимается, снимок запрашивается снова.
+    func testMergeSavedStreamingRowKeepsWaiting() {
+        var state = streamingState(text: "-end")
+        state.requiresSnapshot = true
+
+        let row = message(revision: 1, eventSeq: 0, status: .streaming, blocks: [])
+        XCTAssertEqual(MessageReducerV1.mergeSaved(&state, row: row), [.requestSnapshot])
+
+        XCTAssertTrue(state.requiresSnapshot)
+        XCTAssertEqual(state.message?.status, .streaming)
+        XCTAssertEqual(text(state), "First-end")
     }
 }

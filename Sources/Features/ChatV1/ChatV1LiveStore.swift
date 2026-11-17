@@ -40,24 +40,43 @@ public final class ChatV1LiveStore {
 
     private var states: [String: MessageStateV1] = [:]
     private var indexByMessageID: [String: Int] = [:]
-    /// Идентификаторы сообщений, пришедших историей, — граница прошлого.
-    private var savedMessageIDs: Set<String> = []
+    /// Порядок строк истории в том виде, в каком его отдал сервер: позиция
+    /// сообщения — серверный порядок, другого ключа у записи нет.
+    private var historyIDs: [String] = []
 
     public init(conversationID: String) {
         self.conversationID = conversationID
     }
 
-    /// Разложить сохранённую историю. Сообщение, которое уже пришло потоком,
-    /// не подменяется и не дублируется: пузырь у сообщения один.
+    /// Разложить сохранённую историю.
     ///
-    /// История встаёт выше потока даже когда она пришла позже: живой ответ
-    /// не может оказаться выше вопроса, на который отвечает.
+    /// Строка занимает свою серверную позицию: порядок в ответе сервера и есть
+    /// порядок ленты. Если для живого сообщения строка уже есть, состояние с
+    /// ней сливается — позиция и метаданные серверные, показанный текст не
+    /// откатывается к более короткому. Поэтому перечитывание истории не
+    /// вставляет новую строку перед уже показанным живым ответом.
     public func apply(saved savedMessages: [ChatMessageV1]) {
-        for message in savedMessages where message.conversationID == conversationID {
-            guard states[message.messageID] == nil else { continue }
-            states[message.messageID] = MessageStateV1(snapshot: message)
-            insert(message, fromHistory: true)
+        let rows = savedMessages.filter { $0.conversationID == conversationID }
+        guard !rows.isEmpty else { return }
+
+        // Страница истории — срез серверного порядка: прежние её строки
+        // заменяются, чужие (из более ранних страниц) остаются выше.
+        let pageIDs = rows.map(\.messageID)
+        let pageSet = Set(pageIDs)
+        historyIDs = historyIDs.filter { !pageSet.contains($0) } + pageIDs
+
+        for row in rows {
+            guard var state = states[row.messageID] else {
+                states[row.messageID] = MessageStateV1(snapshot: row)
+                continue
+            }
+            _ = MessageReducerV1.mergeSaved(&state, row: row)
+            states[row.messageID] = state
+            syncRequests(for: row.messageID, state: state)
+            recordSnapshotOutcome(for: row.messageID, state: state)
         }
+
+        reorder()
     }
 
     /// Применить одно событие потока к своему сообщению.
@@ -72,7 +91,9 @@ public final class ChatV1LiveStore {
         syncRequests(for: messageID, state: state)
         if let message = state.message {
             update(message)
-            if message.status == .complete { snapshotFailures.remove(messageID) }
+            // Любое закрытое состояние снимает плашку сбоя снимка: сервер
+            // закрыл сообщение сам — восстанавливать нечего.
+            if message.status != .streaming { snapshotFailures.remove(messageID) }
         }
     }
 
@@ -87,16 +108,28 @@ public final class ChatV1LiveStore {
         update(message)
     }
 
-    /// Снимок не пришёл (сеть, ошибка разбора, сообщения нет в истории):
-    /// ожидание снимается, сообщение переходит в явную ошибку с правом
-    /// повтора. Разбирает ядро — хранилище только передаёт факт.
+    /// Снимок не пришёл (сеть, ошибка разбора, сообщения нет в истории).
+    /// Разбирает ядро, а хранилище только передаёт факт: пока ход идёт, это
+    /// ожидание, а не ошибка; плашка ставится лишь для закрытого сообщения,
+    /// у которого есть строка в ленте.
     public func failSnapshot(for messageID: String, code: String = "snapshot_unavailable") {
         guard var state = states[messageID] else { return }
         _ = MessageReducerV1.snapshotFailed(&state, code: code)
         states[messageID] = state
         syncRequests(for: messageID, state: state)
-        snapshotFailures.insert(messageID)
+        recordSnapshotOutcome(for: messageID, state: state)
         if let message = state.message { update(message) }
+    }
+
+    /// Плашка сбоя снимка — только терминальная ошибка и только для
+    /// сообщения, которое реально есть в ленте.
+    private func recordSnapshotOutcome(for messageID: String, state: MessageStateV1) {
+        if state.message?.status == .error, state.lastErrorCode == "snapshot_unavailable"
+            || state.lastErrorCode == "snapshot_incomplete" {
+            if indexByMessageID[messageID] != nil { snapshotFailures.insert(messageID) }
+        } else {
+            snapshotFailures.remove(messageID)
+        }
     }
 
     /// Сообщение по идентификатору — для проверок и точечного обновления.
@@ -133,31 +166,44 @@ public final class ChatV1LiveStore {
         replayAfterByMessageID[messageID] = state.replayRequestedAfter
     }
 
-    private func insert(_ message: ChatMessageV1, fromHistory: Bool) {
+    private func insert(_ message: ChatMessageV1) {
         guard indexByMessageID[message.messageID] == nil else {
             update(message)
             return
         }
-        let index: Int
-        if fromHistory {
-            savedMessageIDs.insert(message.messageID)
-            index = messages.firstIndex { !savedMessageIDs.contains($0.messageID) } ?? messages.count
-        } else {
-            index = messages.count
-        }
-        messages.insert(message, at: index)
-        reindex(from: index)
+        messages.append(message)
+        indexByMessageID[message.messageID] = messages.count - 1
     }
 
     private func update(_ message: ChatMessageV1) {
         guard let index = indexByMessageID[message.messageID] else {
-            insert(message, fromHistory: false)
+            insert(message)
             return
         }
         messages[index] = message
     }
 
+    /// Расставить ленту по серверному порядку строк: сначала история в том
+    /// порядке, в каком её отдал сервер, затем живое, для которого строки ещё
+    /// нет. Позиция сообщения не зависит от того, что пришло первым.
+    private func reorder() {
+        guard !historyIDs.isEmpty else { return }
+        let historySet = Set(historyIDs)
+        var arranged: [ChatMessageV1] = []
+        arranged.reserveCapacity(messages.count)
+        for id in historyIDs {
+            if let message = states[id]?.message { arranged.append(message) }
+        }
+        for message in messages where !historySet.contains(message.messageID) {
+            arranged.append(message)
+        }
+        messages = arranged
+        indexByMessageID.removeAll(keepingCapacity: true)
+        reindex(from: 0)
+    }
+
     private func reindex(from index: Int) {
+        guard index < messages.count else { return }
         for position in index..<messages.count {
             indexByMessageID[messages[position].messageID] = position
         }
