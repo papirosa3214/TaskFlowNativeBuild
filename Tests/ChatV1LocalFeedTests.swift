@@ -47,15 +47,22 @@ final class ChatV1LocalFeedTests: XCTestCase {
         ).jsonData
     }
 
+    /// Строка истории в том виде, в каком её шлёт сервер
+    /// (`formatChatHistory`): `is_session_marker` он отдаёт всегда, а
+    /// `RoleChatMessage` без него не разбирается. Бедная фикстура здесь уже
+    /// стоила одного ложного вывода («старый читатель пуст») —
+    /// ревью 17.11.2026.
     private func savedRow(id: String, text: String, sequence: Int) -> [String: Any] {
         [
             "id": id,
             "chat_id": conversation,
             "from_user_id": roleID,
-            "text": text,
+            "from_user_name": "Роль ленты",
             "kind": "reply",
-            "event_seq": 0,
-            "sequence": sequence
+            "text": text,
+            "is_session_marker": false,
+            "sequence": sequence,
+            "created_at": "2026-11-17T09:00:00.000Z"
         ]
     }
 
@@ -155,7 +162,10 @@ final class ChatV1LocalFeedTests: XCTestCase {
 
     /// Прокрутка вверх догружает старше по курсору `sequence`: страницы
     /// стыкуются без пропусков и без повторов, а черновик остаётся в конце.
-    func testPagingUpJoinsPagesWithoutGapsOrDuplicates() throws {
+    ///
+    /// Читает страницу читатель ленты (`v1OlderMessages`), а не прежний
+    /// `messages(beforeSequence:)`: лента и её догрузка — один путь чтения.
+    func testPagingUpJoinsPagesWithoutGapsOrDuplicates() async throws {
         let rows = (1...450).map { savedRow(id: "msg-\($0)", text: "Строка \($0)", sequence: $0) }
         try writeSaved(rows)
         try LocalStore.shared.upsertV1Draft(
@@ -169,7 +179,7 @@ final class ChatV1LocalFeedTests: XCTestCase {
         XCTAssertEqual(firstPage.map(\.id), (251...450).map { "msg-\($0)" })
 
         let cursor = try XCTUnwrap(firstPage.first?.sequence)
-        let older = try LocalStore.shared.messages(
+        let older = try await LocalStore.shared.v1OlderMessages(
             chatID: conversation,
             beforeSequence: cursor,
             limit: ChatV1FeedWindow.pageSize
@@ -178,7 +188,7 @@ final class ChatV1LocalFeedTests: XCTestCase {
 
         // Курсор — самая старая показанная строка, а не граница страницы.
         let oldest = try XCTUnwrap(older.first?.id)
-        let last = try LocalStore.shared.messages(
+        let last = try await LocalStore.shared.v1OlderMessages(
             chatID: conversation,
             beforeMessageID: oldest,
             limit: ChatV1FeedWindow.pageSize
@@ -186,7 +196,7 @@ final class ChatV1LocalFeedTests: XCTestCase {
         XCTAssertEqual(last.map(\.id), (1...50).map { "msg-\($0)" })
 
         // Дальше истории нет: пустая страница останавливает догрузку.
-        XCTAssertTrue(try LocalStore.shared.messages(
+        XCTAssertTrue(try await LocalStore.shared.v1OlderMessages(
             chatID: conversation,
             beforeSequence: 1,
             limit: ChatV1FeedWindow.pageSize

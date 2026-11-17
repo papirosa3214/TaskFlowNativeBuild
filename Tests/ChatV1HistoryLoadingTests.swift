@@ -182,4 +182,110 @@ final class ChatV1HistoryLoadingTests: XCTestCase {
         )
         XCTAssertNil(missing)
     }
+
+    // MARK: - Страница истории и курсор `before:`
+
+    override func setUp() {
+        super.setUp()
+        APIClient.resetStand()
+    }
+
+    override func tearDown() {
+        APIClient.resetStand()
+        super.tearDown()
+    }
+
+    /// Первая страница отдаёт признак сервера «старше окна ещё есть»: именно
+    /// с него начинается догрузка вверх, а не с пустой базы.
+    func testFirstPageReturnsServerHasMore() async throws {
+        let store = LocalStore()
+        let api = APIClient()
+        APIClient.standPage = APIClient.Page(
+            data: data(row(id: "msg-201", text: "\"Ответ\"")),
+            hasMore: true
+        )
+
+        let hasMore = try await ChatV1HistoryLoading.loadAndSave(
+            chatID: chatID,
+            api: api,
+            store: store
+        )
+
+        XCTAssertEqual(hasMore, true)
+        XCTAssertEqual(store.writes.count, 1, "страница пишется в базу один раз")
+        XCTAssertEqual(store.writes.first?.chatID, chatID)
+        XCTAssertEqual(APIClient.standCalls.count, 1)
+        XCTAssertNil(APIClient.standCalls.first?.before, "первая страница — без курсора")
+        XCTAssertEqual(APIClient.standCalls.first?.limit, ChatV1HistoryLoading.pageSize)
+    }
+
+    /// Страница старше курсора забирается `before:` и пишется в базу тем же
+    /// путём; курсор следующей страницы — самая старая `sequence` ответа.
+    func testOlderPageIsRequestedWithCursorAndSaved() async throws {
+        let store = LocalStore()
+        let api = APIClient()
+        let body = data(
+            row(id: "msg-51", text: "\"Пятьдесят один\"", extra: "\"sequence\":51")
+                + ","
+                + row(id: "msg-52", text: "\"Пятьдесят два\"", extra: "\"sequence\":52")
+        )
+        APIClient.standPage = APIClient.Page(data: body, hasMore: true)
+
+        let facts = try await ChatV1HistoryLoading.loadOlderAndSave(
+            chatID: chatID,
+            before: 53,
+            api: api,
+            store: store
+        )
+
+        XCTAssertEqual(APIClient.standCalls.first?.before, 53, "курсор уходит на сервер")
+        XCTAssertEqual(APIClient.standCalls.first?.limit, ChatV1HistoryLoading.pageSize)
+        XCTAssertEqual(facts.rows, 2)
+        XCTAssertEqual(facts.oldestSequence, 51)
+        XCTAssertEqual(facts.hasMore, true)
+        XCTAssertTrue(facts.advanced(before: 53))
+        XCTAssertEqual(store.writes.count, 1)
+        XCTAssertEqual(store.writes.first?.payload, body, "в базу летит тело сервера как есть")
+    }
+
+    /// «Старше нет» от сервера доходит до экрана: конец истории — ответ
+    /// сервера, а не пустая локальная страница.
+    func testOlderPageKeepsServerNoMore() async throws {
+        let store = LocalStore()
+        let api = APIClient()
+        APIClient.standPage = APIClient.Page(
+            data: data(row(id: "msg-1", text: "\"Первый\"", extra: "\"sequence\":1")),
+            hasMore: false
+        )
+
+        let facts = try await ChatV1HistoryLoading.loadOlderAndSave(
+            chatID: chatID,
+            before: 2,
+            api: api,
+            store: store
+        )
+
+        XCTAssertEqual(facts.hasMore, false)
+        XCTAssertEqual(facts.oldestSequence, 1)
+    }
+
+    /// Упавшая сеть — ошибка, а не «страница пустая»: экран не объявляет
+    /// конец истории из-за таймаута.
+    func testNetworkFailureIsAnError() async throws {
+        let store = LocalStore()
+        let api = APIClient()
+        APIClient.standError = URLError(.notConnectedToInternet)
+
+        do {
+            _ = try await ChatV1HistoryLoading.loadOlderAndSave(
+                chatID: chatID,
+                before: 53,
+                api: api,
+                store: store
+            )
+            XCTFail("ошибка сети должна дойти до экрана")
+        } catch {
+            XCTAssertTrue(store.writes.isEmpty)
+        }
+    }
 }

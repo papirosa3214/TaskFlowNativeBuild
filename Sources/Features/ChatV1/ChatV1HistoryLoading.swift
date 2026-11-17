@@ -34,13 +34,43 @@ enum ChatV1HistoryLoading {
     /// upsert'ом и не своим разбором тела. Побочный и нужный эффект: строка
     /// истории закрывает черновик живого ответа с тем же `id` в той же
     /// транзакции.
+    ///
+    /// Возвращает признак сервера «старше окна ещё есть» (`has_more`):
+    /// страница 200 строк не может быть всей историей длинного чата, и
+    /// догрузка вверх начинается с этого ответа, а не с догадки.
+    @discardableResult
     static func loadAndSave(
         chatID: String,
         api: APIClient,
         store: LocalStore
-    ) async throws {
+    ) async throws -> Bool? {
         let page = try await api.roleChatMessagesPage(id: chatID, limit: pageSize)
         try store.upsertMessages(chatID: chatID, payload: page.data)
+        return page.hasMore
+    }
+
+    /// Страница истории СТАРШЕ курсора (`?before=`) — когда в базе под
+    /// показанным строк нет, а сервер говорит, что они есть.
+    ///
+    /// Курсор — `sequence` самой старой показанной строки: сервер считает
+    /// `before` по тому же номеру (`rowid`), который база кладёт в `sequence`
+    /// (`server/src/routes/chats.ts:1096-1105`). Страница пишется в базу тем же
+    /// путём, что и первая (`ChatV1OlderPage.save` → `upsertMessages`), и
+    /// показывается наблюдением, а не напрямую.
+    @discardableResult
+    static func loadOlderAndSave(
+        chatID: String,
+        before cursor: Int,
+        api: APIClient,
+        store: LocalStore
+    ) async throws -> ChatV1OlderPage.Facts {
+        let page = try await api.roleChatMessagesPage(id: chatID, before: cursor, limit: pageSize)
+        return try ChatV1OlderPage.save(
+            page: page.data,
+            hasMore: page.hasMore,
+            chatID: chatID,
+            store: store
+        )
     }
 
     /// Снимок одного сообщения из истории — для восстановления живого ответа,

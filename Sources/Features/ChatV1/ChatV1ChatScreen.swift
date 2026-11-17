@@ -29,6 +29,9 @@ struct ChatV1ChatScreen: View {
     @State private var oldestSequence: Int?
     /// Старше того, что показано, в базе ещё есть строки.
     @State private var hasOlderInStore = true
+    /// Сервер сказал, что строки старше окна есть. `nil` — сервер такого
+    /// признака не отдаёт и прислал чат целиком (`RoleChatMessagesPage.hasMore`).
+    @State private var serverHasOlder: Bool?
     @State private var isLoadingOlder = false
     @State private var isLoadingHistory = true
     @State private var historyFailed = false
@@ -209,9 +212,19 @@ struct ChatV1ChatScreen: View {
     }
 
     /// Страница старше текущего окна. Читается база, а не память: курсор —
-    /// `sequence` самой старой показанной строки. Пришли строки — окно
-    /// наблюдения растёт на их число, и они появляются над видимой частью
-    /// тем же источником, что и вся лента. Пусто — истории больше нет.
+    /// `sequence` самой старой показанной строки.
+    ///
+    /// Когда под курсором в базе пусто, это ещё не конец истории: в базу
+    /// кладут только то, что из неё пришло, а первая страница — 200 строк.
+    /// Если сервер в ответе на первую страницу сказал `has_more`, старше окна
+    /// строки на сервере ЕСТЬ, и страница забирается курсом `before:`.
+    /// Признак «сервер говорит, что старше есть» — состояние экрана, не база:
+    /// он про полноту сервера, а не про строку базы, и после перезагрузки
+    /// приходит заново вместе с первой страницей.
+    ///
+    /// Пришли строки — окно наблюдения растёт на их число, и они появляются
+    /// над видимой частью тем же источником, что и вся лента. Конец истории —
+    /// только явное «старше нет» от сервера.
     private func loadOlderPage() async {
         guard ChatV1FeedWindow.shouldRequestOlder(hasOlder: hasOlderInStore, isLoading: isLoadingOlder),
               let cursor = oldestSequence else { return }
@@ -220,17 +233,46 @@ struct ChatV1ChatScreen: View {
         // Страница истории читается читателем ленты: он отдаёт строки без
         // разбора прежнего формата. Прежний `messages(beforeSequence:)` здесь
         // тоже работает (правило — `ARCHITECTURE-v1.md` §4.1, поправка 17.11.2026).
-        let older = (try? await LocalStore.shared.v1OlderMessages(
-            chatID: chat.id,
-            beforeSequence: cursor,
-            limit: ChatV1FeedWindow.pageSize
-        )) ?? []
+        var older = await olderPage(before: cursor)
+        if older.isEmpty, ChatV1FeedWindow.shouldAskServer(serverHasOlder: serverHasOlder) {
+            // Страница пишется в базу тем же путём, что и первая (§4.1), и
+            // показывается наблюдением, а не напрямую.
+            guard let facts = try? await ChatV1HistoryLoading.loadOlderAndSave(
+                chatID: chat.id,
+                before: cursor,
+                api: api,
+                store: LocalStore.shared
+            ) else {
+                // Сеть отвалилась — «истории больше нет» не объявляем:
+                // следующая прокрутка спросит снова.
+                return
+            }
+            serverHasOlder = facts.hasMore
+            // Сервер вернул то, что уже есть, или ничего не вернул: повторять
+            // запрос тем же курсором нечего.
+            guard facts.advanced(before: cursor) else {
+                hasOlderInStore = false
+                return
+            }
+            // Тем же курсором: страница легла в базу, и она уже старше него.
+            older = await olderPage(before: cursor)
+        }
         guard !older.isEmpty else {
             hasOlderInStore = false
             return
         }
         feedWindowLimit = ChatV1FeedWindow.grown(window: feedWindowLimit, by: older.count)
         watchFeed()
+    }
+
+    /// Страница базы старше курсора читателем ленты. Ошибка чтения — пустая
+    /// страница: сеть в этом слое не участвует и решать ей нечего.
+    private func olderPage(before cursor: Int) async -> [LocalStore.FeedRow] {
+        (try? await LocalStore.shared.v1OlderMessages(
+            chatID: chat.id,
+            beforeSequence: cursor,
+            limit: ChatV1FeedWindow.pageSize
+        )) ?? []
     }
 
     /// Подписка на поток. Старые `chats:live:*` не разбираются: у нового
@@ -271,11 +313,16 @@ struct ChatV1ChatScreen: View {
         do {
             // Страница истории пишется в базу, а не отдаётся ленте напрямую:
             // у ленты один источник (§4.1).
-            try await ChatV1HistoryLoading.loadAndSave(
+            let hasMore = try await ChatV1HistoryLoading.loadAndSave(
                 chatID: chat.id,
                 api: api,
                 store: LocalStore.shared
             )
+            // Признак «старше окна ещё есть» приходит с первой страницей:
+            // длинный чат догружается курсом `before:`, а не считается
+            // закончившимся на 200 строках.
+            serverHasOlder = hasMore
+            hasOlderInStore = true
             historyFailed = false
             refreshError = nil
             return true

@@ -67,6 +67,7 @@ STORE_SOURCES = [
     'Sources/Core/Common/AgentTextSanitizer.swift',
     'Sources/Core/Common/TaskDay.swift',
     'Sources/Features/ChatV1/ChatV1FeedWindow.swift',
+    'Sources/Features/ChatV1/ChatV1OlderPage.swift',
 ]
 # Модели, которые трогает стор. Берём каталог целиком, КРОМЕ файлов, которые
 # тянут экраны и runtime: иначе стенд собирал бы половину приложения ради

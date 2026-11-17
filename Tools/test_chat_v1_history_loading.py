@@ -24,20 +24,48 @@ root = Path(__file__).resolve().parents[1]
 
 PACKAGE = 'Packages/NewChatCore/Sources/NewChatCore'
 LOADING = 'Sources/Features/ChatV1/ChatV1HistoryLoading.swift'
+OLDER_PAGE = 'Sources/Features/ChatV1/ChatV1OlderPage.swift'
 TESTS = 'Tests/ChatV1HistoryLoadingTests.swift'
 
 STUB = '''import Foundation
 
 // Стенд: сетевой клиент приложения не входит в проверяемый слой. Заглушка
-// повторяет только сигнатуру вызова, который делает разбор истории, и всегда
-// отвечает ошибкой: тесты сети не трогают.
+// повторяет только сигнатуры вызовов, которые делает разбор истории, и отдаёт
+// то, что положил тест: страница первой истории и страница курсом `before:`.
 struct APIClient {
     struct Page {
         let data: Data
+        let hasMore: Bool?
     }
 
-    func roleChatMessagesPage(id: String, limit: Int?) async throws -> Page {
-        throw URLError(.unsupportedURL)
+    struct Call: Equatable {
+        let after: Int?
+        let before: Int?
+        let limit: Int?
+    }
+
+    /// Что «прислал сервер»: тест кладёт страницу и признак `has_more`.
+    nonisolated(unsafe) static var standPage = Page(data: Data("{\\"messages\\":[]}".utf8), hasMore: nil)
+    /// Ошибка «сети» вместо страницы.
+    nonisolated(unsafe) static var standError: Error?
+    /// Чем вызывали — тест проверяет курсор и размер страницы.
+    nonisolated(unsafe) static var standCalls: [Call] = []
+
+    static func resetStand() {
+        standPage = Page(data: Data("{\\"messages\\":[]}".utf8), hasMore: nil)
+        standError = nil
+        standCalls = []
+    }
+
+    func roleChatMessagesPage(
+        id: String,
+        after: Int? = nil,
+        before: Int? = nil,
+        limit: Int? = nil
+    ) async throws -> Page {
+        APIClient.standCalls.append(Call(after: after, before: before, limit: limit))
+        if let error = APIClient.standError { throw error }
+        return APIClient.standPage
     }
 }
 
@@ -82,7 +110,7 @@ def run(command: list[str], what: str) -> int:
 
 
 def main() -> int:
-    missing = [path for path in [LOADING, TESTS] if not (root / path).exists()]
+    missing = [path for path in [LOADING, OLDER_PAGE, TESTS] if not (root / path).exists()]
     if missing:
         print('ОШИБКА: нет файлов для стенда: ' + ', '.join(missing))
         return 2
@@ -101,7 +129,7 @@ def main() -> int:
         if code != 0:
             return 2
 
-        for path in [LOADING, TESTS]:
+        for path in [LOADING, OLDER_PAGE, TESTS]:
             (tmp / Path(path).name).write_text((root / path).read_text())
         (tmp / 'StandAPIClient.swift').write_text(STUB)
 

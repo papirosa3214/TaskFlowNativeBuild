@@ -29,15 +29,22 @@ final class ChatV1FeedWindowStandTests: XCTestCase {
 
     // MARK: - Вспомогательное
 
+    /// Строка сохранённой истории — в том виде, в каком её шлёт сервер
+    /// (`formatChatHistory`, `server/src/lib/chatMessages.ts:226`). Фикстура
+    /// беднее ответа сервера — это ошибка стенда, а не поведение продакшна:
+    /// `RoleChatMessage` требует `is_session_marker`, и без него старый
+    /// читатель молча падал на `try?` (`LocalStore.decode`).
     private func savedRow(_ id: String, sequence: Int, text: String = "") -> [String: Any] {
         [
             "id": id,
             "chat_id": chat,
             "from_user_id": roleID,
-            "text": text.isEmpty ? "Строка \(id)" : text,
+            "from_user_name": "Роль стенда",
             "kind": "reply",
-            "event_seq": 0,
+            "text": text.isEmpty ? "Строка \(id)" : text,
+            "is_session_marker": false,
             "sequence": sequence,
+            "created_at": "2026-11-17T09:00:00.000Z",
         ]
     }
 
@@ -188,24 +195,126 @@ final class ChatV1FeedWindowStandTests: XCTestCase {
         XCTAssertEqual(feed.first?.isDraft, false)
     }
 
-    /// Старый читатель страницы (`messages(beforeSequence:)`) на строках v1
-    /// отдаёт пусто: он декодирует `RoleChatMessage`, а в базе лежит
-    /// `ChatMessageV1`. Поэтому у ленты свой читатель — иначе догрузка вверх
-    /// молча не работала бы при полной базе (нашёл этот стенд 17.11.2026).
-    func testLegacyReaderIsEmptyOnV1Rows() async throws {
+    /// Оба читателя базы на настоящем теле сервера отдают одни и те же строки.
+    ///
+    /// Раньше здесь стоял «замок»: старый читатель на v1-строках якобы пуст.
+    /// Это был артефакт бедной фикстуры — в ней не было `is_session_marker`,
+    /// который `RoleChatMessage` требует и который сервер шлёт всегда. На
+    /// строке с настоящим набором полей читатели совпадают, и держать
+    /// «старый не читает» нечем.
+    func testBothReadersReturnSameRowsOnRealServerBody() async throws {
         try writeSaved((1...3).map { savedRow("msg-\($0)", sequence: $0) })
+
         let legacy = try await LocalStore.shared.messages(
             chatID: chat,
             beforeSequence: 3,
             limit: LocalStore.v1MessageWindow
         )
-        XCTAssertTrue(legacy.isEmpty, "старый декодер v1-строк не читает")
+        XCTAssertEqual(legacy.map(\.id), ["msg-1", "msg-2"], "старый читатель читает настоящее тело")
+
         let v1 = try await LocalStore.shared.v1OlderMessages(
             chatID: chat,
             beforeSequence: 3,
             limit: LocalStore.v1MessageWindow
         )
-        XCTAssertEqual(v1.map(\.id), ["msg-1", "msg-2"])
+        XCTAssertEqual(v1.map(\.id), legacy.map(\.id), "оба читателя видят одни строки")
+    }
+
+    /// Пустая локальная страница при `has_more` сервера — не конец истории:
+    /// страница `before:` пишется в базу и видна ростом окна.
+    func testServerOlderPageLandsInWindow() async throws {
+        // В базе — только первая страница (200 строк, как её кладёт
+        // `ChatV1HistoryLoading.loadAndSave`).
+        try writeSaved((251...450).map { savedRow("msg-\($0)", sequence: $0) })
+        let cursor = 251
+        let localBefore = try await LocalStore.shared.v1OlderMessages(
+            chatID: chat,
+            beforeSequence: cursor,
+            limit: LocalStore.v1MessageWindow
+        )
+        XCTAssertTrue(localBefore.isEmpty, "старше первой страницы в базе пусто")
+        XCTAssertTrue(ChatV1FeedWindow.shouldAskServer(serverHasOlder: true))
+
+        let page = try JSONSerialization.data(
+            withJSONObject: ["messages": (51...250).map { savedRow("msg-\($0)", sequence: $0) }]
+        )
+        let facts = try ChatV1OlderPage.save(
+            page: page,
+            hasMore: true,
+            chatID: chat,
+            store: LocalStore.shared
+        )
+        XCTAssertEqual(facts.rows, 200)
+        XCTAssertEqual(facts.oldestSequence, 51)
+        XCTAssertTrue(facts.advanced(before: cursor), "страница уводит курсор назад")
+
+        let older = try await LocalStore.shared.v1OlderMessages(
+            chatID: chat,
+            beforeSequence: cursor,
+            limit: LocalStore.v1MessageWindow
+        )
+        XCTAssertEqual(older.map(\.id), (51...250).map { "msg-\($0)" })
+
+        let grown = ChatV1FeedWindow.grown(window: LocalStore.v1MessageWindow, by: older.count)
+        let window = try LocalStore.shared.v1FeedNow(chatID: chat, limit: grown)
+        XCTAssertEqual(window.map(\.id), (51...450).map { "msg-\($0)" })
+    }
+
+    /// Сервер сказал «старше нет» — запрос прекращается, а не повторяется по
+    /// тому же курсору.
+    func testServerSaysNoMoreStopsRequests() async throws {
+        try writeSaved((1...50).map { savedRow("msg-\($0)", sequence: $0) })
+        let page = try JSONSerialization.data(
+            withJSONObject: ["messages": (1...50).map { savedRow("msg-\($0)", sequence: $0) }]
+        )
+        let facts = try ChatV1OlderPage.save(
+            page: page,
+            hasMore: false,
+            chatID: chat,
+            store: LocalStore.shared
+        )
+        XCTAssertEqual(facts.hasMore, false)
+        XCTAssertFalse(ChatV1FeedWindow.shouldAskServer(serverHasOlder: facts.hasMore))
+        // Строки уже есть (они те же): курсор не сдвинулся — догрузки нет.
+        XCTAssertFalse(facts.advanced(before: 1))
+    }
+
+    /// Повторный запрос той же страницы строк не двоит: ключ строки — `id`.
+    func testRepeatedServerPageDoesNotDuplicateRows() async throws {
+        let page = try JSONSerialization.data(
+            withJSONObject: ["messages": (51...80).map { savedRow("msg-\($0)", sequence: $0) }]
+        )
+        let first = try ChatV1OlderPage.save(
+            page: page,
+            hasMore: true,
+            chatID: chat,
+            store: LocalStore.shared
+        )
+        let second = try ChatV1OlderPage.save(
+            page: page,
+            hasMore: true,
+            chatID: chat,
+            store: LocalStore.shared
+        )
+        XCTAssertEqual(first.rows, second.rows)
+
+        let feed = try LocalStore.shared.v1FeedNow(chatID: chat, limit: LocalStore.v1MessageWindow)
+        XCTAssertEqual(feed.count, 30)
+        XCTAssertEqual(Set(ids(feed)).count, feed.count)
+    }
+
+    /// Пустой ответ сервера в базу не пишется и считается пустой страницей.
+    func testEmptyServerPageWritesNothing() throws {
+        let page = try JSONSerialization.data(withJSONObject: ["messages": []])
+        let facts = try ChatV1OlderPage.save(
+            page: page,
+            hasMore: false,
+            chatID: chat,
+            store: LocalStore.shared
+        )
+        XCTAssertEqual(facts.rows, 0)
+        XCTAssertNil(facts.oldestSequence)
+        XCTAssertTrue(try LocalStore.shared.v1FeedNow(chatID: chat).isEmpty)
     }
 
     // MARK: - Пейджинг
@@ -288,6 +397,12 @@ final class ChatV1FeedWindowStandTests: XCTestCase {
         XCTAssertTrue(ChatV1FeedWindow.shouldRequestOlder(hasOlder: true, isLoading: false))
         XCTAssertEqual(ChatV1FeedWindow.grown(window: 200, by: 200), 400)
         XCTAssertEqual(ChatV1FeedWindow.grown(window: 400, by: 37), 437)
+        XCTAssertTrue(ChatV1FeedWindow.shouldAskServer(serverHasOlder: true))
+        XCTAssertFalse(ChatV1FeedWindow.shouldAskServer(serverHasOlder: false))
+        XCTAssertFalse(
+            ChatV1FeedWindow.shouldAskServer(serverHasOlder: nil),
+            "старый сервер отдал чат целиком — догружать нечего"
+        )
     }
 }
 
