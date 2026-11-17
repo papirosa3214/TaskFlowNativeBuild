@@ -74,7 +74,7 @@ struct RoleReplyMarkdown: View, Equatable {
     /// используешь» — вот здесь он и используется.
     @ViewBuilder
     private var fallbackBody: some View {
-        let blocks = MarkdownParser.parse(text)
+        let blocks = MarkdownParser.parse(text, cached: !isStreaming, streaming: isStreaming)
         if blocks.isEmpty {
             Text("Не удалось получить подготовленное содержимое")
                 .foregroundStyle(Color.tfSub)

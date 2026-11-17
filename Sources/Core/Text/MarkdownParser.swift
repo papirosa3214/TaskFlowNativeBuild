@@ -39,11 +39,12 @@ enum MarkdownParser {
     /// Разбор кэшируется (`MarkdownParseCache`): один и тот же текст приходит
     /// снова и снова — из `Binding`-геттеров карточки задачи и при каждой
     /// перерисовке сообщения чата.
-    static func parse(_ source: String, cached: Bool = true) -> [NoteBlock] {
+    static func parse(_ source: String, cached: Bool = true, streaming: Bool = false) -> [NoteBlock] {
         // Растущий текст идущего ответа кэшировать нельзя: он меняется на
         // каждом кадре проявления, и десятки новых префиксов в секунду
         // вытесняли из кэша разборы истории чата (лимит 128 записей).
-        // Готовый текст кэшируется как раньше.
+        // Готовый текст кэшируется как раньше. Живой ход кэш не использует.
+        if streaming { return parseUncached(source, streaming: true) }
         guard cached else { return parseUncached(source) }
         return MarkdownParseCache.shared.blocks(for: source) { parseUncached(source) }
     }
@@ -139,7 +140,7 @@ enum MarkdownParser {
 
     /// Разбор без кэша — точка сверки для теста: результат кэша обязан
     /// совпадать с результатом свежего разбора.
-    static func parseUncached(_ source: String) -> [NoteBlock] {
+    static func parseUncached(_ source: String, streaming: Bool = false) -> [NoteBlock] {
         let lines = source.replacingOccurrences(of: "\r\n", with: "\n")
             .components(separatedBy: "\n")
         var blocks: [NoteBlock] = []
@@ -153,11 +154,11 @@ enum MarkdownParser {
             }
 
             // Code block — захватывает подряд идущие строки до закрытия.
-            if let (block, next) = parseCodeBlock(lines, at: i) {
+            if let (block, next) = parseCodeBlock(lines, at: i, streaming: streaming) {
                 blocks.append(block); i = next; continue
             }
 
-            if let (block, next) = parseTable(lines, at: i) {
+            if let (block, next) = parseTable(lines, at: i, streaming: streaming) {
                 blocks.append(block); i = next; continue
             }
 
@@ -167,23 +168,23 @@ enum MarkdownParser {
             }
 
             // Heading.
-            if let (block, next) = parseHeading(lines, at: i) {
+            if let (block, next) = parseHeading(lines, at: i, streaming: streaming) {
                 blocks.append(block); i = next; continue
             }
 
             // Blockquote — собираем подряд идущие строки, начинающиеся с `>`.
-            if let (block, next) = parseBlockquote(lines, at: i) {
+            if let (block, next) = parseBlockquote(lines, at: i, streaming: streaming) {
                 blocks.append(block); i = next; continue
             }
 
             // List item (bullet / ordered / task). Подряд идущие пункты одного
             // типа и уровня — отдельные блоки (как у `NoteBlock`).
-            if let (block, next) = parseListItem(lines, at: i) {
+            if let (block, next) = parseListItem(lines, at: i, streaming: streaming) {
                 blocks.append(block); i = next; continue
             }
 
             // Paragraph — все остальные непустые строки до пустой.
-            if let (block, next) = parseParagraph(lines, at: i) {
+            if let (block, next) = parseParagraph(lines, at: i, streaming: streaming) {
                 blocks.append(block); i = next; continue
             }
 
@@ -196,7 +197,7 @@ enum MarkdownParser {
 
     // MARK: - Блочные элементы
 
-    private static func parseCodeBlock(_ lines: [String], at i: Int) -> (NoteBlock, Int)? {
+    private static func parseCodeBlock(_ lines: [String], at i: Int, streaming: Bool = false) -> (NoteBlock, Int)? {
         let open = lines[i].trimmingCharacters(in: .whitespaces)
         guard open.hasPrefix("```") else { return nil }
         let lang = String(open.dropFirst(3)).trimmingCharacters(in: .whitespaces)
@@ -208,9 +209,13 @@ enum MarkdownParser {
             j += 1
         }
         guard j < lines.count else {
-            // Нет закрытия — трактуем открытие как обычный текст, откатываемся
-            // (так безопаснее, чем молча потерять содержимое).
-            return nil
+            // Готовый текст без закрытия остаётся абзацем: так маркер не
+            // проглатывает чужое. Живой ход рисует уже открытый блок кода.
+            guard streaming else { return nil }
+            let openText = collected.joined(separator: "\n")
+            let openBlock = NoteBlock(kind: .codeBlock(language: lang.isEmpty ? nil : lang),
+                                      runs: [RichRun(text: openText)])
+            return (openBlock, lines.count)
         }
         let text = collected.joined(separator: "\n")
         let block = NoteBlock(kind: .codeBlock(language: lang.isEmpty ? nil : lang),
@@ -226,7 +231,7 @@ enum MarkdownParser {
         return (NoteBlock(kind: .horizontalRule), i + 1)
     }
 
-    private static func parseHeading(_ lines: [String], at i: Int) -> (NoteBlock, Int)? {
+    private static func parseHeading(_ lines: [String], at i: Int, streaming: Bool = false) -> (NoteBlock, Int)? {
         let trimmed = lines[i].trimmingCharacters(in: .whitespaces)
         var level = 0
         var rest = trimmed
@@ -237,11 +242,11 @@ enum MarkdownParser {
         // чтобы текст остался заголовком, а не упал в обычный параграф.
         let clamped = min(max(level, 1), 3)
         let text = String(rest.dropFirst()).trimmingCharacters(in: .whitespaces)
-        let runs = parseInline(text)
+        let runs = parseInline(text, streaming: streaming)
         return (NoteBlock(kind: .heading(level: clamped), runs: runs), i + 1)
     }
 
-    private static func parseBlockquote(_ lines: [String], at i: Int) -> (NoteBlock, Int)? {
+    private static func parseBlockquote(_ lines: [String], at i: Int, streaming: Bool = false) -> (NoteBlock, Int)? {
         guard lines[i].trimmingCharacters(in: .whitespaces).hasPrefix(">") else { return nil }
         var collected: [String] = []
         var j = i
@@ -255,10 +260,10 @@ enum MarkdownParser {
         // Сливаем содержимое в один параграф-внутри-цитаты (TipTap так же:
         // несколько `> абзац` подряд склеиваются в один `blockquote`).
         let text = collected.joined(separator: "\n")
-        return (NoteBlock(kind: .blockquote, runs: parseInline(text)), j)
+        return (NoteBlock(kind: .blockquote, runs: parseInline(text, streaming: streaming)), j)
     }
 
-    private static func parseListItem(_ lines: [String], at i: Int) -> (NoteBlock, Int)? {
+    private static func parseListItem(_ lines: [String], at i: Int, streaming: Bool = false) -> (NoteBlock, Int)? {
         let raw = lines[i]
         let indent = leadingSpaces(raw)
         guard indent % 2 == 0 else { return nil }
@@ -266,7 +271,7 @@ enum MarkdownParser {
         let body = String(raw.dropFirst(indent))
         let (kind, rest) = listPrefix(body)
         guard let kind else { return nil }
-        let runs = parseInline(rest.trimmingCharacters(in: .whitespaces))
+        let runs = parseInline(rest.trimmingCharacters(in: .whitespaces), streaming: streaming)
         return (NoteBlock(kind: kind, level: level, runs: runs), i + 1)
     }
 
@@ -304,10 +309,10 @@ enum MarkdownParser {
         return header
     }
 
-    private static func parseTable(_ lines: [String], at i: Int) -> (NoteBlock, Int)? {
+    private static func parseTable(_ lines: [String], at i: Int, streaming: Bool = false) -> (NoteBlock, Int)? {
         guard let header = tableHeader(lines, at: i) else { return nil }
         func row(_ cells: [String], header: Bool) -> NoteTableRow {
-            NoteTableRow(cells: cells.map { NoteTableCell(runs: parseInline($0), isHeader: header) })
+            NoteTableRow(cells: cells.map { NoteTableCell(runs: parseInline($0, streaming: streaming), isHeader: header) })
         }
         var rows = [row(header, header: true)], j = i + 2
         while j < lines.count, !lines[j].trimmingCharacters(in: .whitespaces).isEmpty,
@@ -319,7 +324,7 @@ enum MarkdownParser {
         return (NoteBlock(kind: .table(rows: rows)), j)
     }
 
-    private static func parseParagraph(_ lines: [String], at i: Int) -> (NoteBlock, Int)? {
+    private static func parseParagraph(_ lines: [String], at i: Int, streaming: Bool = false) -> (NoteBlock, Int)? {
         var collected: [String] = []
         var j = i
         while j < lines.count {
@@ -333,7 +338,7 @@ enum MarkdownParser {
         }
         guard !collected.isEmpty else { return nil }
         let text = collected.joined(separator: "\n")
-        return (NoteBlock(kind: .paragraph, runs: parseInline(text)), j)
+        return (NoteBlock(kind: .paragraph, runs: parseInline(text, streaming: streaming)), j)
     }
 
     private static func isBlockStart(_ line: String) -> Bool {
@@ -390,7 +395,7 @@ enum MarkdownParser {
     /// слэш перед символом разметки; внутри `code` и url экранирование
     /// игнорируется. Соседние text-ноды с одним и тем же набором марок
     /// склеиваются — не плодим runs.
-    static func parseInline(_ source: String) -> [RichRun] {
+    static func parseInline(_ source: String, streaming: Bool = false) -> [RichRun] {
         var runs: [RichRun] = []
         var text = ""
         let marks = MarkSet()
@@ -406,6 +411,11 @@ enum MarkdownParser {
                 linkHref: marks.link
             ))
             text = ""
+        }
+
+        func appendStyled(_ inner: String, streaming: Bool, _ mark: (inout RichRun) -> Void) {
+            guard !inner.isEmpty else { return }
+            runs.append(contentsOf: parseInline(inner, streaming: streaming).map { var run = $0; mark(&run); return run })
         }
 
         var i = source.startIndex
@@ -430,6 +440,12 @@ enum MarkdownParser {
                     i = close.upperBound
                     continue
                 }
+                if streaming {
+                    flush()
+                    let inner = String(source[source.index(after: i)...])
+                    if !inner.isEmpty { runs.append(RichRun(text: inner, code: true)) }
+                    break
+                }
             }
             // **[bold]** — ровно два * по краям, без третьего подряд.
             if ch == "*", let close = matchDelimited(source, at: i, delim: "*", length: 2, allowItalicInside: true) {
@@ -440,10 +456,15 @@ enum MarkdownParser {
                 // сам разделитель из inner (раньше он туда попадал).
                 let contentEnd = source.index(close.upperBound, offsetBy: -2, limitedBy: close.lowerBound) ?? close.upperBound
                 let inner = String(source[contentStart..<contentEnd])
-                runs.append(contentsOf: parseInline(inner)
+                runs.append(contentsOf: parseInline(inner, streaming: streaming)
                     .map { var r = $0; r.bold = true; return r })
                 i = close.upperBound
                 continue
+            }
+            if streaming, ch == "*", let contentStart = streamingOpen(source, at: i, delim: "*", length: 2) {
+                flush()
+                appendStyled(String(source[contentStart...]), streaming: true) { $0.bold = true }
+                break
             }
             // *[italic]* — одиночные *.
             if ch == "*", let close = matchDelimited(source, at: i, delim: "*", length: 1, allowItalicInside: false) {
@@ -451,10 +472,15 @@ enum MarkdownParser {
                 let contentStart = source.index(after: close.lowerBound)
                 let contentEnd = source.index(close.upperBound, offsetBy: -1, limitedBy: close.lowerBound) ?? close.upperBound
                 let inner = String(source[contentStart..<contentEnd])
-                runs.append(contentsOf: parseInline(inner)
+                runs.append(contentsOf: parseInline(inner, streaming: streaming)
                     .map { var r = $0; r.italic = true; return r })
                 i = close.upperBound
                 continue
+            }
+            if streaming, ch == "*", let contentStart = streamingOpen(source, at: i, delim: "*", length: 1) {
+                flush()
+                appendStyled(String(source[contentStart...]), streaming: true) { $0.italic = true }
+                break
             }
             // ~~[strike]~~
             if ch == "~", let close = matchDelimited(source, at: i, delim: "~", length: 2, allowItalicInside: false) {
@@ -462,10 +488,15 @@ enum MarkdownParser {
                 let contentStart = source.index(close.lowerBound, offsetBy: 2, limitedBy: source.endIndex) ?? close.upperBound
                 let contentEnd = source.index(close.upperBound, offsetBy: -2, limitedBy: close.lowerBound) ?? close.upperBound
                 let inner = String(source[contentStart..<contentEnd])
-                runs.append(contentsOf: parseInline(inner)
+                runs.append(contentsOf: parseInline(inner, streaming: streaming)
                     .map { var r = $0; r.strike = true; return r })
                 i = close.upperBound
                 continue
+            }
+            if streaming, ch == "~", let contentStart = streamingOpen(source, at: i, delim: "~", length: 2) {
+                flush()
+                appendStyled(String(source[contentStart...]), streaming: true) { $0.strike = true }
+                break
             }
             // [txt](url) — ссылка. Текст внутри `[]` парсится как инлайн (без
             // рекурсии ссылок), URL — буквально между `(` и `)`, без самих скобок.
@@ -478,9 +509,18 @@ enum MarkdownParser {
                 let urlStart = source.index(after: source.index(after: mid)) // пропускаем "("
                 let label = String(source[labelStart..<labelEnd])
                 let url = String(source[urlStart..<paren])
-                runs.append(contentsOf: parseInline(label)
+                runs.append(contentsOf: parseInline(label, streaming: streaming)
                     .map { var r = $0; r.linkHref = url; return r })
                 i = source.index(after: paren)
+                continue
+            }
+            if streaming, ch == "[", let link = streamingLink(source, at: i) {
+                flush()
+                if !link.label.isEmpty {
+                    runs.append(contentsOf: parseInline(link.label, streaming: true)
+                        .map { var r = $0; r.linkHref = link.href; return r })
+                }
+                i = link.next
                 continue
             }
             text.append(ch)
@@ -488,6 +528,38 @@ enum MarkdownParser {
         }
         flush()
         return runs
+    }
+
+    /// Живой ход: открывающая пара без второй. Возвращает начало текста после
+    /// маркера. Пробел после маркера и более длинный ряд — не открытие.
+    private static func streamingOpen(_ source: String, at start: String.Index, delim: Character, length: Int) -> String.Index? {
+        guard let after = source.index(start, offsetBy: length, limitedBy: source.endIndex) else { return nil }
+        guard source[start..<after].allSatisfy({ $0 == delim }) else { return nil }
+        if after < source.endIndex, source[after] == delim { return nil }
+        let leftOK = isBoundary(source, before: start)
+            || (source[start] == delim && !isAlphanumeric(source, before: start))
+        guard leftOK else { return nil }
+        if after < source.endIndex, source[after].isWhitespace || source[after].isNewline { return nil }
+        return after
+    }
+
+    /// Живой ход: `[` без готовой пары. Скобки и недописанный адрес в текст не попадают.
+    private static func streamingLink(_ source: String, at i: String.Index) -> (label: String, href: String, next: String.Index)? {
+        guard isBoundary(source, before: i) else { return nil }
+        let labelStart = source.index(after: i)
+        guard let mid = source[labelStart...].firstIndex(of: "]") else {
+            return (String(source[labelStart...]), "tf-stream:", source.endIndex)
+        }
+        let label = String(source[labelStart..<mid])
+        let afterBracket = source.index(after: mid)
+        guard afterBracket < source.endIndex, source[afterBracket] == "(" else {
+            return (label, "tf-stream:", afterBracket)
+        }
+        let urlStart = source.index(after: afterBracket)
+        let paren = source[urlStart...].firstIndex(of: ")") ?? source.endIndex
+        let href = String(source[urlStart..<paren])
+        let next = paren < source.endIndex ? source.index(after: paren) : source.endIndex
+        return (label, href.isEmpty ? "tf-stream:" : href, next)
     }
 
     /// Ищет закрывающий разделитель (run из `length` одинаковых символов)
