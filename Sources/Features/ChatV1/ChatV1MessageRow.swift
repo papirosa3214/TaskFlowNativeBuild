@@ -21,41 +21,54 @@ struct ChatV1ProjectedMessageRow: View {
         let author = row.author
         let outgoing = row.outgoing
         VStack(alignment: .leading, spacing: TFSpacing.xs) {
-            ChatV1MessageRow(
-                message: row.message,
-                attachments: row.attachments,
-                // Расшифровка голосового — тот же сырой текст сохранённой
-                // строки, что уже идёт в копирование и выделение.
-                transcript: row.composerMessage?.text ?? "",
-                checklist: checklist,
-                isOwnMessage: author?.isOwn(currentUserID: currentUserID) ?? false,
-                authorName: author?.name
-            )
-            .equatable()
-            .opacity(outgoing.map { $0.failed ? 1 : 0.6 } ?? 1)
-            // Меню сохранённого сообщения: «Ответить», «Скопировать текст»,
-            // «Выделить текст». Своё состояние и шторка — в
-            // `ChatV1MessageTextActions`, экран о них не знает.
-            .chatV1MessageTextActions(
-                text: savedText,
-                reply: savedReply,
-                onReply: onReply
-            )
-            if let outgoing, outgoing.failed {
-                HStack(spacing: TFSpacing.sm) {
-                    Label("Не отправлено", systemImage: "exclamationmark.circle")
-                        .foregroundStyle(Color.tfRed)
-                    Button("Повторить") { onRetry(outgoing) }.disabled(isSending)
+            if isSessionMarkerRow {
+                // Метка «Новая сессия» — прежняя плашка вместо пузыря.
+                ChatV1SessionMarkerView()
+            } else {
+                ChatV1MessageRow(
+                    message: row.message,
+                    attachments: row.attachments,
+                    // Расшифровка голосового — тот же сырой текст сохранённой
+                    // строки, что уже идёт в копирование и выделение.
+                    transcript: row.composerMessage?.text ?? "",
+                    checklist: checklist,
+                    isOwnMessage: author?.isOwn(currentUserID: currentUserID) ?? false,
+                    authorName: author?.name
+                )
+                .equatable()
+                .opacity(outgoing.map { $0.failed ? 1 : 0.6 } ?? 1)
+                // Меню сохранённого сообщения: «Ответить», «Скопировать текст»,
+                // «Выделить текст». Своё состояние и шторка — в
+                // `ChatV1MessageTextActions`, экран о них не знает.
+                .chatV1MessageTextActions(
+                    text: savedText,
+                    reply: savedReply,
+                    onReply: onReply
+                )
+                if let outgoing, outgoing.failed {
+                    HStack(spacing: TFSpacing.sm) {
+                        Label("Не отправлено", systemImage: "exclamationmark.circle")
+                            .foregroundStyle(Color.tfRed)
+                        Button("Повторить") { onRetry(outgoing) }.disabled(isSending)
+                    }
+                    .tfText(.meta)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
                 }
-                .tfText(.meta)
-                .frame(maxWidth: .infinity, alignment: .trailing)
-            }
-            if !isReadOnly, let metadata = row.composerMessage,
-               let replies = ChatQuickReplyPolicy.replies(
-                for: metadata, in: feed.rows.compactMap(\.composerMessage), ownerID: currentUserID) {
-                quickReplyRow(replies)
+                if !isReadOnly, let metadata = row.composerMessage,
+                   let replies = ChatQuickReplyPolicy.replies(
+                    for: metadata, in: feed.rows.compactMap(\.composerMessage), ownerID: currentUserID) {
+                    quickReplyRow(replies)
+                }
             }
         }
+    }
+
+    /// Строка метки «Новая сессия»: только серверный флаг
+    /// (`is_session_marker` в `ChatV1ComposerMessage.isSessionMarker`), текст не
+    /// разбирается (`ARCHITECTURE-v1.md` §4.8). У черновика серверного флага
+    /// быть не может.
+    private var isSessionMarkerRow: Bool {
+        row.outgoing == nil && row.composerMessage?.isSessionMarker == true
     }
 
     /// Сырой текст сохранённой строки для копирования и выделения:

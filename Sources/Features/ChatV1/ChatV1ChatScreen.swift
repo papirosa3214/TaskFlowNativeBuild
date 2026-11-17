@@ -157,6 +157,16 @@ struct ChatV1ChatScreen: View {
         .environment(player)
         .navigationTitle(chat.title ?? "Чат")
         .navigationBarTitleDisplayMode(.inline)
+        // Верхнее меню комнаты: «Новая сессия» и «Сжать сессию»
+        // (`ARCHITECTURE-v1.md` §4.8). Запросы уходят только по нажатию;
+        // успех новой сессии приходит перечитыванием истории, а не своей
+        // строкой в ленте.
+        .chatV1RoomSessionMenu(
+            chat: chat,
+            currentUserID: session.currentUser?.id,
+            refreshHistory: { _ = await reloadHistory() },
+            refreshComposerControls: { await composerSession.controls.load(chat: chat) }
+        )
         .task {
             subscribe()
             watchFeed()
