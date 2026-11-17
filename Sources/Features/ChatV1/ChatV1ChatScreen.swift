@@ -11,6 +11,8 @@ import UniformTypeIdentifiers
 /// `ChatV1HistoryLoading.loadAndSave`, живой ход через `ChatV1LiveStore`.
 /// Своей ленты в памяти, склейки двух представлений и `historyIDs` здесь нет:
 /// порядок строк задаёт база (сохранённые по `sequence`, черновики в конце).
+/// Снимок окна проецируется в устойчивые объекты строк (§4.5): дельта одной
+/// реплики не пересобирает список и не декодирует соседей.
 /// Текста он не разбирает, разметку не собирает и старый формат
 /// `chats:live:*` не слушает вовсе — тот остаётся другим экранам.
 struct ChatV1ChatScreen: View {
@@ -40,9 +42,15 @@ struct ChatV1ChatScreen: View {
     @State private var isFileImporterPresented = false
     @State private var isCameraPresented = false
     @FocusState private var composerFocused: Bool
-    /// Строки базы, уже переведённые в сообщения ленты. Источник — наблюдение
-    /// базы, а не сеть и не хранилище живого хода.
-    @State private var messages: [ChatMessageV1] = []
+    /// Устойчивые строки окна базы. Источник — наблюдение базы; проекция
+    /// не пересобирает список на каждый снимок (`ARCHITECTURE-v1.md` §4.5).
+    /// Автор сохранённой строки — только для вида ленты: своё сообщение
+    /// владельца рисуется прежним видом справа. Источник — те же строки
+    /// наблюдения базы (`from_user_id`/`from_user_name`), а не роль v1: в
+    /// группе `.user` бывает и у другого человека. Состояние вида, не лента:
+    /// порядок и содержимое по-прежнему задаёт база. Живёт на объекте строки
+    /// проекции, не отдельным словарём экрана.
+    @State private var feedProjection = ChatV1FeedProjection()
     @State private var feedTask: Task<Void, Never>?
     /// Сколько строк читает наблюдение базы. Начинается со страницы истории
     /// (`ChatV1FeedWindow.pageSize`) и растёт на прочитанную страницу вверх:
@@ -84,12 +92,6 @@ struct ChatV1ChatScreen: View {
     /// Отметки чек-листов ленты: состояние из истории, оптимистичные нажатия
     /// и запросы в пути. Одно место на экран — `ChatV1ChecklistStore`.
     @State private var checklist = ChatV1ChecklistStore()
-    /// Автор сохранённой строки — только для вида ленты: своё сообщение
-    /// владельца рисуется прежним видом справа. Источник — те же строки
-    /// наблюдения базы (`from_user_id`/`from_user_name`), а не роль v1: в
-    /// группе `.user` бывает и у другого человека. Состояние вида, не лента:
-    /// порядок и содержимое по-прежнему задаёт база.
-    @State private var messageAuthors: [String: ChatV1MessageAuthor] = [:]
     private let api = APIClient()
 
     init(chat: RoleChat) {
@@ -144,16 +146,16 @@ struct ChatV1ChatScreen: View {
     /// Плашка сбоя снимка — только для сообщения, у которого есть строка в
     /// ленте: иначе она всплывала бы над пустым экраном.
     private var unrecoveredMessageIDs: Set<String> {
-        let shown = Set(messages.map(\.messageID))
+        let shown = Set(feedProjection.rows.map(\.messageID))
         return store.snapshotFailures.intersection(shown)
     }
 
     @ViewBuilder
     private var feed: some View {
-        if isLoadingHistory, messages.isEmpty {
+        if isLoadingHistory, feedProjection.rows.isEmpty {
             TFLoading(.block)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else if historyFailed, messages.isEmpty {
+        } else if historyFailed, feedProjection.rows.isEmpty {
             TFEmptyState(
                 icon: "bubble.left",
                 text: "История не загрузилась",
@@ -164,16 +166,12 @@ struct ChatV1ChatScreen: View {
         } else {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: TFSpacing.lg) {
-                    ForEach(messages, id: \.messageID) { message in
-                        // Своё/чужое решает автор строки, а не роль v1.
-                        let author = messageAuthors[message.messageID]
-                        ChatV1MessageRow(
-                            message: message,
-                            checklist: checklistContext(for: message),
-                            isOwnMessage: author?.isOwn(currentUserID: session.currentUser?.id) ?? false,
-                            authorName: author?.name
+                    ForEach(feedProjection.rows) { row in
+                        ChatV1ProjectedMessageRow(
+                            row: row,
+                            checklist: checklistContext(messageID: row.messageID),
+                            currentUserID: session.currentUser?.id
                         )
-                        .equatable()
                     }
                     if !unrecoveredMessageIDs.isEmpty {
                         snapshotFailureFooter
@@ -364,7 +362,7 @@ struct ChatV1ChatScreen: View {
         composerSession.panel(
             chat: chat,
             workMode: $workMode,
-            isWorking: messages.contains { $0.status == .streaming },
+            isWorking: feedProjection.isWorking,
             onRefresh: { await composerSession.load(chat: chat) })
     }
 
@@ -411,9 +409,8 @@ struct ChatV1ChatScreen: View {
     /// отметки (`APIClient.setRoleChatChecklistItem`) как отправка. Ничего
     /// нового на сервере: тот же ключ виджета, тот же ответ `checklist_state`.
     /// Отметку ставит любой участник чата — отдельного ограничения нет.
-    private func checklistContext(for message: ChatMessageV1) -> ChecklistSyncContext? {
-        let chatID = message.conversationID.isEmpty ? chat.id : message.conversationID
-        let messageID = message.messageID
+    private func checklistContext(messageID: String) -> ChecklistSyncContext? {
+        let chatID = chat.id
         guard !chatID.isEmpty, !messageID.isEmpty else { return nil }
         return checklist.context(chatID: chatID, messageID: messageID) { item in
             try await api.setRoleChatChecklistItem(chatID: chatID, messageID: messageID, item: item)
@@ -435,32 +432,15 @@ struct ChatV1ChatScreen: View {
         feedTask = Task { @MainActor in
             do {
                 for try await rows in observation {
-                    messages = ChatV1Feed.messages(
-                        from: rows,
+                    // Дельта одной строки: неизменные байты не декодируются,
+                    // список объектов не переприсваивается (§4.5).
+                    feedProjection.apply(
+                        rows,
                         chatID: chatID,
                         roleMemberIDs: roleMemberIDs
-                    )
-                    // Отметки чек-листов приходят в каждой сохранённой строке
-                    // (`checklist_state`) — кладём их в общий набор экрана.
-                    // Перечитывание при этом не откатывает только что
-                    // поставленную отметку: в `ChatV1ChecklistStore` она важнее
-                    // истории, пока сервер не подтвердил.
-                    //
-                    // Там же берём автора строки для вида: это метаданные той
-                    // же сохранённой строки, второго чтения базы не появляется.
-                    // У черновика живого ответа этих полей нет — автора ему не
-                    // выдумываем.
-                    var authors: [String: ChatV1MessageAuthor] = [:]
-                    for row in rows where !row.isDraft {
-                        checklist.applyHistory(
-                            messageID: row.id,
-                            states: ChatV1HistoryLoading.checklistState(fromStoredPayload: row.payload)
-                        )
-                        if let author = ChatV1MessageAuthor.decode(from: row.payload) {
-                            authors[row.id] = author
-                        }
+                    ) { messageID, states in
+                        checklist.applyHistory(messageID: messageID, states: states)
                     }
-                    messageAuthors = authors
                     // Черновики идут в конце, поэтому первая строка без
                     // черновика — самая старая на экране.
                     oldestSequence = rows.first { !$0.isDraft }?.sequence

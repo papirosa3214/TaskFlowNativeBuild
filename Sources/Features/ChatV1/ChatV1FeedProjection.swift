@@ -1,0 +1,147 @@
+import Foundation
+import NewChatCore
+import Observation
+
+/// Устойчивая строка ленты v1: идентичность — `messageID`, объект живёт,
+/// пока строка есть в снимке базы.
+///
+/// Содержимое (`message`, `author`) меняется на месте. Родительский список
+/// на это не подписывается: его Observation-зависимость — членство ID.
+@MainActor
+@Observable
+final class ChatV1FeedRowState: Identifiable {
+    nonisolated let messageID: String
+    var message: ChatMessageV1
+    var author: ChatV1MessageAuthor?
+
+    nonisolated var id: String { messageID }
+
+    init(messageID: String, message: ChatMessageV1, author: ChatV1MessageAuthor?) {
+        self.messageID = messageID
+        self.message = message
+        self.author = author
+    }
+}
+
+/// Разбор одной строки снимка: существующие `ChatV1Feed` /
+/// `ChatV1HistoryLoading` / `ChatV1MessageAuthor`. Своего JSON-парсера нет.
+/// Тест подставляет счётчик вызовов вокруг production-хелперов.
+struct ChatV1FeedDecoding {
+    var messages: ([LocalStore.FeedRow], String, Set<String>) -> [ChatMessageV1]
+    var author: (Data) -> ChatV1MessageAuthor?
+    var checklistState: (Data) -> [ChecklistItemState]
+
+    static let production = ChatV1FeedDecoding(
+        messages: { ChatV1Feed.messages(from: $0, chatID: $1, roleMemberIDs: $2) },
+        author: ChatV1MessageAuthor.decode(from:),
+        checklistState: ChatV1HistoryLoading.checklistState(fromStoredPayload:)
+    )
+}
+
+/// Проекция окна базы в устойчивые объекты строк.
+///
+/// Источник — снимок `LocalStore.v1FeedUpdates` (§4.1). Это не второй feed и
+/// не хранилище истории: байты `payload`+`isDraft` — краткоживущий отпечаток
+/// показа. SQL и `ValueObservation` сюда не входят.
+@MainActor
+@Observable
+final class ChatV1FeedProjection {
+    /// Строки в порядке входного снимка базы. Меняется только при
+    /// добавлении, удалении или смене порядка ID.
+    private(set) var rows: [ChatV1FeedRowState] = []
+    /// Есть ли в окне живой ход. Не каждый текстовый chunk: только смена
+    /// членства streaming или переход streaming→terminal.
+    private(set) var isWorking = false
+
+    private let decoding: ChatV1FeedDecoding
+
+    /// Отпечатки и индекс объектов — не Observation-зависимость родителя.
+    @ObservationIgnored
+    private var fingerprints: [String: Fingerprint] = [:]
+    @ObservationIgnored
+    private var lookup: [String: ChatV1FeedRowState] = [:]
+    @ObservationIgnored
+    private var streamingIDs: Set<String> = []
+
+    private struct Fingerprint: Equatable {
+        let payload: Data
+        let isDraft: Bool
+    }
+
+    init(decoding: ChatV1FeedDecoding = .production) {
+        self.decoding = decoding
+    }
+
+    private func refreshWorking(from rows: [ChatV1FeedRowState]) {
+        let next = Set(rows.filter { $0.message.status == .streaming }.map(\.messageID))
+        guard next != streamingIDs else { return }
+        streamingIDs = next
+        let working = !next.isEmpty
+        if isWorking != working {
+            isWorking = working
+        }
+    }
+
+    /// Применить снимок окна базы. Порядок — только входной snapshot.
+    func apply(
+        _ snapshot: [LocalStore.FeedRow],
+        chatID: String,
+        roleMemberIDs: Set<String>,
+        applyChecklist: ((String, [ChecklistItemState]) -> Void)? = nil
+    ) {
+        // BEGIN APPLY
+        var next: [ChatV1FeedRowState] = []
+        next.reserveCapacity(snapshot.count)
+        var seen = Set<String>()
+        seen.reserveCapacity(snapshot.count)
+
+        for row in snapshot {
+            if seen.contains(row.id) { continue }
+            seen.insert(row.id)
+            let stamp = Fingerprint(payload: row.payload, isDraft: row.isDraft)
+            if let existing = lookup[row.id], fingerprints[row.id] == stamp {
+                next.append(existing)
+                continue
+            }
+            guard let message = decoding.messages([row], chatID, roleMemberIDs).first else {
+                lookup[row.id] = nil
+                fingerprints[row.id] = nil
+                continue
+            }
+            let author: ChatV1MessageAuthor?
+            if row.isDraft {
+                author = nil
+            } else {
+                author = decoding.author(row.payload)
+                applyChecklist?(row.id, decoding.checklistState(row.payload))
+            }
+            let object: ChatV1FeedRowState
+            if let existing = lookup[row.id] {
+                object = existing
+                if existing.message != message { existing.message = message }
+                if existing.author != author { existing.author = author }
+            } else {
+                object = ChatV1FeedRowState(
+                    messageID: row.id,
+                    message: message,
+                    author: author
+                )
+                lookup[row.id] = object
+            }
+            fingerprints[row.id] = stamp
+            next.append(object)
+        }
+
+        let kept = Set(next.map(\.messageID))
+        for id in Array(lookup.keys) where !kept.contains(id) {
+            lookup[id] = nil
+            fingerprints[id] = nil
+        }
+
+        if next.map(\.messageID) != rows.map(\.messageID) {
+            rows = next
+        }
+        refreshWorking(from: next)
+        // END APPLY
+    }
+}

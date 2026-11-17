@@ -1,6 +1,27 @@
 import NewChatCore
 import SwiftUI
 
+/// Обёртка устойчивой строки ленты: `message` и `author` читаются здесь,
+/// в `body` строки, а не в родительском `ForEach` экрана
+/// (`ARCHITECTURE-v1.md` §4.5). Иначе экран подписался бы на содержимое
+/// каждой реплики и дельта одной будила бы всю ленту.
+struct ChatV1ProjectedMessageRow: View {
+    let row: ChatV1FeedRowState
+    var checklist: ChecklistSyncContext? = nil
+    var currentUserID: String? = nil
+
+    var body: some View {
+        let author = row.author
+        ChatV1MessageRow(
+            message: row.message,
+            checklist: checklist,
+            isOwnMessage: author?.isOwn(currentUserID: currentUserID) ?? false,
+            authorName: author?.name
+        )
+        .equatable()
+    }
+}
+
 /// Одна реплика чата на ядре v1: блоки сообщения как есть, по порядку.
 ///
 /// Своей разметки вид не добавляет — ни фона, ни рамки, ни оттенка, ни
