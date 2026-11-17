@@ -18,6 +18,10 @@ struct ChatV1ChatScreen: View {
     @State private var isSending = false
     @State private var sendError: String?
     @State private var observer: UUID?
+    /// История уже загружалась: первое `.connected` не перечитывает её второй раз.
+    @State private var loadedHistory = false
+    /// Сообщения, по которым уже идёт перечитывание снимка.
+    @State private var recovering: Set<String> = []
     private let api = APIClient()
 
     init(chat: RoleChat) {
@@ -70,11 +74,28 @@ struct ChatV1ChatScreen: View {
                         ChatV1MessageRow(message: message)
                             .equatable()
                     }
+                    if !store.snapshotFailures.isEmpty {
+                        snapshotFailureFooter
+                    }
                 }
                 .padding(.horizontal, TFSpacing.screenHorizontal)
                 .padding(.vertical, TFSpacing.lg)
             }
             .defaultScrollAnchor(.bottom)
+        }
+    }
+
+    /// Ответ не восстановился целиком: говорим прямо и даём повторить.
+    /// Молчание здесь означало бы вечный недописанный пузырь.
+    private var snapshotFailureFooter: some View {
+        VStack(alignment: .leading, spacing: TFSpacing.xs) {
+            Text("Ответ не восстановился: часть текста могла не дойти.")
+                .tfText(.meta)
+                .foregroundStyle(Color.tfSub)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            TFButton("Повторить", icon: "arrow.clockwise", variant: .outline) {
+                Task { await recoverSnapshots() }
+            }
         }
     }
 
@@ -113,9 +134,14 @@ struct ChatV1ChatScreen: View {
                 switch event {
                 case let .roleChatV1Event(_, _, event):
                     store.apply(event)
+                    // Требование снимка не оставляем без ответа: живой ответ
+                    // не должен замереть недописанным.
+                    if !store.recoveryMessageIDs.isEmpty { await recoverSnapshots() }
                 case .connected:
                     // Переподключение: сервер не хранит пропущенное, историю
-                    // перечитываем явно.
+                    // перечитываем явно. Первое подключение идёт сразу за
+                    // `.task` и вторую загрузку не повторяет.
+                    guard loadedHistory else { return }
                     await reloadHistory()
                 default:
                     break
@@ -126,7 +152,10 @@ struct ChatV1ChatScreen: View {
 
     private func reloadHistory() async {
         isLoadingHistory = true
-        defer { isLoadingHistory = false }
+        defer {
+            isLoadingHistory = false
+            loadedHistory = true
+        }
         do {
             let saved = try await ChatV1HistoryLoading.load(
                 chatID: chat.id,
@@ -140,6 +169,35 @@ struct ChatV1ChatScreen: View {
         }
     }
 
+    /// Снимки, которых ждёт хранилище. Сеть — дело экрана, разбор — ядра:
+    /// здесь только чтение истории и передача результата в хранилище.
+    /// Не нашли или не прочитали — хранилище получит факт, а не догадку.
+    private func recoverSnapshots() async {
+        let ids = store.recoveryMessageIDs.union(store.snapshotFailures)
+        for messageID in ids where !recovering.contains(messageID) {
+            await recoverSnapshot(messageID)
+        }
+    }
+
+    private func recoverSnapshot(_ messageID: String) async {
+        recovering.insert(messageID)
+        defer { recovering.remove(messageID) }
+        do {
+            if let snapshot = try await ChatV1HistoryLoading.snapshot(
+                messageID: messageID,
+                chatID: chat.id,
+                roleMemberIDs: roleMemberIDs,
+                api: api
+            ) {
+                store.resolveSnapshot(with: snapshot)
+            } else {
+                store.failSnapshot(for: messageID)
+            }
+        } catch {
+            store.failSnapshot(for: messageID)
+        }
+    }
+
     private func send() {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, !isSending else { return }
@@ -149,13 +207,16 @@ struct ChatV1ChatScreen: View {
             defer { isSending = false }
             do {
                 _ = try await api.sendRoleChatMessage(chatID: chat.id, text: text)
-                draft = ""
-                // Сохранённая строка — та же, что придёт в потоке: историю
-                // перечитываем, чтобы пузырь не разошёлся с записью сервера.
-                await reloadHistory()
             } catch {
                 sendError = "Сообщение не ушло. Попробуйте ещё раз."
+                return
             }
+            draft = ""
+            // Сохранённая строка — та же, что придёт в потоке: историю
+            // перечитываем, чтобы пузырь не разошёлся с записью сервера.
+            // Сбой этого чтения — не «сообщение не ушло»: отправка уже
+            // прошла, а история перечитается снова.
+            await reloadHistory()
         }
     }
 }

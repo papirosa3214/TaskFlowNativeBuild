@@ -1,0 +1,218 @@
+import Foundation
+
+/// Вид блока и его полезная нагрузка — по одному случаю на тип из
+/// `ARCHITECTURE-v1.md` §3. Нагрузка у блока ровно одна: таблица не может
+/// одновременно нести `data`, а текстовый блок не может остаться без
+/// содержимого — запасной путь «если `content` пусто, возьмём что-то другое»
+/// здесь невозможен по форме типа.
+public enum MessageBlockKindV1: Equatable, Sendable {
+    /// Текст: канонический Markdown сервера — единственная форма текста.
+    case text(format: String, content: String)
+    /// Таблица инструмента.
+    case table(MessageTableV1)
+    /// Виджет: что поднять и с какими свойствами.
+    case widget(MessageWidgetV1)
+    /// Интерактивный блок: разрешённые действия и подпись.
+    case interactive(MessageInteractiveV1)
+    /// Вложение: изображение, файл, аудио.
+    case attachment(MessageAttachmentV1)
+    /// Строка хода инструмента.
+    case step(MessageStepV1)
+    /// Свёрнутый блок размышления.
+    case thinking(MessageThinkingV1)
+    /// Незнакомый тип: нагрузка сохраняется целиком и не рисуется.
+    case unknown(JSONValue)
+}
+
+/// Таблица: `header[]`, `align[]`, `rows[][]`.
+public struct MessageTableV1: Equatable, Sendable {
+    public let header: [String]
+    public let align: [String]?
+    public let rows: [[String]]
+
+    public init(header: [String], align: [String]? = nil, rows: [[String]]) {
+        self.header = header
+        self.align = align
+        self.rows = rows
+    }
+}
+
+/// Виджет: `component` и `props`. Белый список компонентов — на стороне
+/// отрисовки, разбор его не знает.
+public struct MessageWidgetV1: Equatable, Sendable {
+    public let component: String
+    public let props: JSONValue
+
+    public init(component: String, props: JSONValue) {
+        self.component = component
+        self.props = props
+    }
+}
+
+/// Интерактивный блок: `allowed_actions[]` (JSON) и подпись.
+public struct MessageInteractiveV1: Equatable, Sendable {
+    public let allowedActions: JSONValue
+    public let caption: String?
+
+    public init(allowedActions: JSONValue, caption: String? = nil) {
+        self.allowedActions = allowedActions
+        self.caption = caption
+    }
+}
+
+/// Вложение: `kind`, `url`, `mime`, `size`, подпись.
+public struct MessageAttachmentV1: Equatable, Sendable {
+    public let kind: String
+    public let url: String
+    public let mime: String?
+    public let size: Int?
+    public let caption: String?
+
+    public init(kind: String, url: String, mime: String? = nil, size: Int? = nil, caption: String? = nil) {
+        self.kind = kind
+        self.url = url
+        self.mime = mime
+        self.size = size
+        self.caption = caption
+    }
+}
+
+/// Строка хода инструмента: `title`, `state`, `detail`.
+public struct MessageStepV1: Equatable, Sendable {
+    public let title: String
+    public let state: String
+    public let detail: String?
+
+    public init(title: String, state: String, detail: String? = nil) {
+        self.title = title
+        self.state = state
+        self.detail = detail
+    }
+}
+
+/// Размышление: `content` (Markdown) и `collapsed`.
+public struct MessageThinkingV1: Equatable, Sendable {
+    public let content: String
+    public let collapsed: Bool
+
+    public init(content: String, collapsed: Bool) {
+        self.content = content
+        self.collapsed = collapsed
+    }
+}
+
+extension MessageBlockKindV1 {
+    /// Разбор нагрузки по `type`. Обязательные ключи обязательны: блок без них
+    /// не принимается. `data` читается только у незнакомого типа и у
+    /// известного не влияет на допуск — как `content` у незнакомого.
+    init?(type: String, json: JSONValue) {
+        guard case let .object(object) = json else { return nil }
+
+        switch type {
+        case "text":
+            guard object["format"]?.stringValue == "markdown",
+                  let content = object["content"]?.stringValue
+            else { return nil }
+            self = .text(format: "markdown", content: content)
+
+        case "table":
+            guard let header = MessageBlockKindV1.strings(object["header"]), !header.isEmpty,
+                  let rows = MessageBlockKindV1.stringRows(object["rows"])
+            else { return nil }
+            var align: [String]?
+            if let rawAlign = object["align"] {
+                guard let parsed = MessageBlockKindV1.strings(rawAlign) else { return nil }
+                align = parsed
+            }
+            self = .table(MessageTableV1(header: header, align: align, rows: rows))
+
+        case "widget":
+            guard let component = MessageV1Validation.nonBlankString(object["component"]),
+                  let props = object["props"], props.objectValue != nil,
+                  MessageV1JSONPayload.isValid(props)
+            else { return nil }
+            self = .widget(MessageWidgetV1(component: component, props: props))
+
+        case "interactive":
+            guard let actions = object["allowed_actions"], actions.arrayValue != nil,
+                  MessageV1JSONPayload.isValid(actions)
+            else { return nil }
+            var caption: String?
+            if let rawCaption = object["caption"] {
+                guard let parsed = rawCaption.stringValue else { return nil }
+                caption = parsed
+            }
+            self = .interactive(MessageInteractiveV1(allowedActions: actions, caption: caption))
+
+        case "attachment":
+            guard let kind = MessageV1Validation.nonBlankString(object["kind"]),
+                  let url = MessageV1Validation.nonBlankString(object["url"])
+            else { return nil }
+            var mime: String?
+            if let rawMime = object["mime"] {
+                guard let parsed = rawMime.stringValue else { return nil }
+                mime = parsed
+            }
+            var size: Int?
+            if let rawSize = object["size"] {
+                guard let parsed = MessageV1Validation.safeInteger(rawSize, minimum: 0) else { return nil }
+                size = parsed
+            }
+            var caption: String?
+            if let rawCaption = object["caption"] {
+                guard let parsed = rawCaption.stringValue else { return nil }
+                caption = parsed
+            }
+            self = .attachment(
+                MessageAttachmentV1(kind: kind, url: url, mime: mime, size: size, caption: caption)
+            )
+
+        case "step":
+            guard let title = MessageV1Validation.nonBlankString(object["title"]),
+                  let stepState = MessageV1Validation.nonBlankString(object["state"])
+            else { return nil }
+            var detail: String?
+            if let rawDetail = object["detail"] {
+                guard let parsed = rawDetail.stringValue else { return nil }
+                detail = parsed
+            }
+            self = .step(MessageStepV1(title: title, state: stepState, detail: detail))
+
+        case "thinking":
+            guard let content = object["content"]?.stringValue,
+                  let collapsed = object["collapsed"]?.boolValue
+            else { return nil }
+            self = .thinking(MessageThinkingV1(content: content, collapsed: collapsed))
+
+        default:
+            guard let data = object["data"], data.objectValue != nil,
+                  MessageV1JSONPayload.isValid(data)
+            else { return nil }
+            self = .unknown(data)
+        }
+    }
+
+    /// Массив строк; `nil`, если это не массив или в нём не только строки.
+    private static func strings(_ value: JSONValue?) -> [String]? {
+        guard let items = value?.arrayValue else { return nil }
+        var parsed: [String] = []
+        parsed.reserveCapacity(items.count)
+        for item in items {
+            guard let text = item.stringValue else { return nil }
+            parsed.append(text)
+        }
+        return parsed
+    }
+
+    /// Массив массивов строк — строки таблицы.
+    private static func stringRows(_ value: JSONValue?) -> [[String]]? {
+        guard let rows = value?.arrayValue else { return nil }
+        var parsed: [[String]] = []
+        parsed.reserveCapacity(rows.count)
+        for row in rows {
+            guard let cells = strings(row) else { return nil }
+            parsed.append(cells)
+        }
+        return parsed
+    }
+}

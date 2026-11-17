@@ -8,36 +8,69 @@ public enum MessageBlockStatusV1: String, Equatable, Sendable {
     case complete
 }
 
-/// Блок сообщения v1. `text` — единственная форма текста на проводе:
-/// канонический Markdown сервера, который телефон раскладывает своим
-/// единственным рендерером. Готовой раскладки в блоке нет. Любой другой тип
-/// сохраняется целиком в `data` без исполнения; лишние ключи, в том числе
-/// снятый `render_blocks`, принимаются и отбрасываются.
+/// Блок сообщения v1: `block_id`, `type`, `revision`, `status` и ровно одна
+/// нагрузка по виду блока (`ARCHITECTURE-v1.md` §3). `text` — единственная
+/// форма текста на проводе: канонический Markdown сервера, который телефон
+/// раскладывает своим единственным рендерером. Готовой раскладки в блоке нет.
+/// Незнакомый тип сохраняется целиком в `data` без исполнения; лишние ключи, в
+/// том числе снятый `render_blocks`, принимаются и отбрасываются.
 public struct MessageBlockV1: Equatable, Sendable, JSONValueDecodable {
     public let blockID: String
     public let type: String
     public let revision: Int
     public let status: MessageBlockStatusV1
-    public let format: String?
-    public let content: String?
-    public let data: JSONValue?
+    public let kind: MessageBlockKindV1
 
     public init(
         blockID: String,
         type: String,
         revision: Int,
         status: MessageBlockStatusV1,
-        format: String? = nil,
-        content: String? = nil,
-        data: JSONValue? = nil
+        kind: MessageBlockKindV1
     ) {
         self.blockID = blockID
         self.type = type
         self.revision = revision
         self.status = status
-        self.format = format
-        self.content = content
-        self.data = data
+        self.kind = kind
+    }
+
+    /// Текстовый блок — обычный случай: текст есть всегда, пусть и пустой.
+    public init(
+        blockID: String,
+        revision: Int,
+        status: MessageBlockStatusV1,
+        text: String
+    ) {
+        self.init(
+            blockID: blockID,
+            type: "text",
+            revision: revision,
+            status: status,
+            kind: .text(format: "markdown", content: text)
+        )
+    }
+
+    /// Текст блока. Пустая строка у блока, который текста не несёт: второй
+    /// формы текста нет, и «если пусто — возьмём другое» не предусмотрено.
+    public var content: String {
+        switch kind {
+        case let .text(_, content): content
+        case let .thinking(thinking): thinking.content
+        case .table, .widget, .interactive, .attachment, .step, .unknown: ""
+        }
+    }
+
+    /// Формат текста: `markdown` у текстового блока, `nil` у остальных.
+    public var format: String? {
+        if case let .text(format, _) = kind { return format }
+        return nil
+    }
+
+    /// Нагрузка незнакомого типа как есть; у известных типов — `nil`.
+    public var data: JSONValue? {
+        if case let .unknown(data) = kind { return data }
+        return nil
     }
 
     public init?(json: JSONValue) {
@@ -49,33 +82,8 @@ public struct MessageBlockV1: Equatable, Sendable, JSONValueDecodable {
               let status = MessageBlockStatusV1(rawValue: statusText)
         else { return nil }
 
-        if type == "text" {
-            // Текст: только Markdown-содержимое. Снятый `render_blocks`
-            // не читается и не влияет на допуск блока.
-            guard object["format"]?.stringValue == "markdown",
-                  let content = object["content"]?.stringValue
-            else { return nil }
+        guard let kind = MessageBlockKindV1(type: type, json: json) else { return nil }
 
-            self.init(
-                blockID: blockID,
-                type: type,
-                revision: revision,
-                status: status,
-                format: "markdown",
-                content: content
-            )
-            return
-        }
-
-        guard let data = object["data"], data.objectValue != nil,
-              MessageV1JSONPayload.isValid(data) else { return nil }
-
-        self.init(
-            blockID: blockID,
-            type: type,
-            revision: revision,
-            status: status,
-            data: data
-        )
+        self.init(blockID: blockID, type: type, revision: revision, status: status, kind: kind)
     }
 }

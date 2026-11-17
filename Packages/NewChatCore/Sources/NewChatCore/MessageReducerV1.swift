@@ -113,7 +113,9 @@ public enum MessageReducerV1 {
             else { return enterSnapshotRecovery(&state) }
 
             let block = current.blocks[index]
-            guard block.type == "text", block.status == .streaming else {
+            // Дельта приращивает только текст: у нетекстового блока
+            // дописывать некуда, и это уже расхождение с сервером.
+            guard case let .text(format, text) = block.kind, block.status == .streaming else {
                 return enterSnapshotRecovery(&state)
             }
 
@@ -129,9 +131,7 @@ public enum MessageReducerV1 {
                     type: block.type,
                     revision: delta.revision,
                     status: block.status,
-                    format: block.format,
-                    content: (block.content ?? "") + delta.appendText,
-                    data: block.data
+                    kind: .text(format: format, content: text + delta.appendText)
                 )
             }
             // Ревизия не выше текущей: содержимое не откатывается.
@@ -232,6 +232,47 @@ public enum MessageReducerV1 {
         guard !state.requiresSnapshot else { return [] }
         state.requiresSnapshot = true
         return [.requestSnapshot]
+    }
+
+    /// Снимка не будет: сообщение переходит в явную ошибку с правом повтора,
+    /// а не замирает молча. Показанный текст остаётся, курсор набора снят —
+    /// недописанный блок больше не выглядит растущим.
+    ///
+    /// Это решение ядра, а не экрана: экран только сообщает факт «снимка нет»,
+    /// ядро решает, что с сообщением и что показывать.
+    public static func snapshotFailed(
+        _ state: inout MessageStateV1,
+        code: String = "snapshot_unavailable"
+    ) -> [MessageEffectV1] {
+        state.buffer.removeAll()
+        state.replayRequestedAfter = nil
+        state.requiresSnapshot = false
+        state.lastErrorCode = code
+        state.retryable = true
+        guard let current = state.message else { return [] }
+        state.message = ChatMessageV1(
+            schemaVersion: current.schemaVersion,
+            conversationID: current.conversationID,
+            messageID: current.messageID,
+            revision: current.revision,
+            eventSeq: max(state.lastSequence, current.eventSeq),
+            role: current.role,
+            status: .error,
+            origin: current.origin,
+            blocks: current.blocks.map(closed)
+        )
+        return []
+    }
+
+    /// Блок как показан: тип и ревизия те же, набор завершён.
+    private static func closed(_ block: MessageBlockV1) -> MessageBlockV1 {
+        MessageBlockV1(
+            blockID: block.blockID,
+            type: block.type,
+            revision: block.revision,
+            status: .complete,
+            kind: block.kind
+        )
     }
 
     // MARK: - Столкновения с удержанным

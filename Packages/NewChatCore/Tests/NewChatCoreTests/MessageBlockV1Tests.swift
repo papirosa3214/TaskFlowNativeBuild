@@ -1,0 +1,262 @@
+import XCTest
+@testable import NewChatCore
+
+/// Контракт блока сообщения v1: `ARCHITECTURE-v1.md` §3 — «Ключи на проводе».
+/// Проверяется по одному виду на тест: известный тип разбирается в свои поля,
+/// `data` — только у незнакомого, один блок несёт ровно одну нагрузку.
+final class MessageBlockV1Tests: XCTestCase {
+    private func block(_ json: String) throws -> MessageBlockV1? {
+        MessageBlockV1(json: try JSONValue.parse(json))
+    }
+
+    private func parsed(_ json: String, file: StaticString = #filePath, line: UInt = #line) throws -> MessageBlockV1 {
+        let decoded = try block(json)
+        return try XCTUnwrap(decoded, "блок должен разбираться", file: file, line: line)
+    }
+
+    // MARK: - text
+
+    func testTextKeepsMarkdownContent() throws {
+        let block = try parsed(#"""
+        {"block_id": "b-1", "type": "text", "revision": 1, "status": "complete",
+         "format": "markdown", "content": "**жирный**"}
+        """#)
+        XCTAssertEqual(block.kind, .text(format: "markdown", content: "**жирный**"))
+        XCTAssertEqual(block.content, "**жирный**")
+        XCTAssertEqual(block.format, "markdown")
+        XCTAssertNil(block.data)
+    }
+
+    func testEmptyTextIsStillText() throws {
+        // Пустая строка — законное содержимое: решение «пустой текст не даёт
+        // видимого пузыря» принимается на экране, а не подменой вида блока.
+        let block = try parsed(#"""
+        {"block_id": "b-1", "type": "text", "revision": 1, "status": "streaming",
+         "format": "markdown", "content": ""}
+        """#)
+        XCTAssertEqual(block.kind, .text(format: "markdown", content: ""))
+        XCTAssertEqual(block.content, "")
+    }
+
+    func testTextWithoutContentOrWithForeignFormatIsRejected() throws {
+        XCTAssertNil(try block(#"""
+        {"block_id": "b-1", "type": "text", "revision": 1, "status": "complete",
+         "format": "markdown"}
+        """#))
+        XCTAssertNil(try block(#"""
+        {"block_id": "b-1", "type": "text", "revision": 1, "status": "complete",
+         "format": "html", "content": "x"}
+        """#))
+    }
+
+    // MARK: - table
+
+    func testTableKeepsHeaderAlignAndRows() throws {
+        let block = try parsed(#"""
+        {"block_id": "b-1", "type": "table", "revision": 2, "status": "complete",
+         "header": ["поле", "значение"], "align": ["left", "right"],
+         "rows": [["a", "1"], ["b", "2"]]}
+        """#)
+        XCTAssertEqual(block.kind, .table(MessageTableV1(
+            header: ["поле", "значение"],
+            align: ["left", "right"],
+            rows: [["a", "1"], ["b", "2"]]
+        )))
+        // Текста у таблицы нет — и это пустая строка, а не «нет содержимого».
+        XCTAssertEqual(block.content, "")
+        XCTAssertNil(block.format)
+        XCTAssertNil(block.data)
+    }
+
+    func testTableWithoutHeaderOrRowsIsRejected() throws {
+        XCTAssertNil(try block(#"""
+        {"block_id": "b-1", "type": "table", "revision": 1, "status": "complete",
+         "rows": [["a"]]}
+        """#))
+        XCTAssertNil(try block(#"""
+        {"block_id": "b-1", "type": "table", "revision": 1, "status": "complete",
+         "header": ["a"]}
+        """#))
+        XCTAssertNil(try block(#"""
+        {"block_id": "b-1", "type": "table", "revision": 1, "status": "complete",
+         "header": [], "rows": []}
+        """#))
+    }
+
+    // MARK: - widget
+
+    func testWidgetKeepsComponentAndProps() throws {
+        let block = try parsed(#"""
+        {"block_id": "b-1", "type": "widget", "revision": 1, "status": "complete",
+         "component": "checklist", "props": {"items": [{"text": "a", "done": true}]}}
+        """#)
+        guard case let .widget(widget) = block.kind else {
+            return XCTFail("ожидался виджет, получено \(block.kind)")
+        }
+        XCTAssertEqual(widget.component, "checklist")
+        XCTAssertEqual(widget.props, try JSONValue.parse(#"{"items": [{"text": "a", "done": true}]}"#))
+        XCTAssertNil(block.data)
+    }
+
+    func testWidgetWithoutPropsOrWithNonObjectPropsIsRejected() throws {
+        XCTAssertNil(try block(#"""
+        {"block_id": "b-1", "type": "widget", "revision": 1, "status": "complete",
+         "component": "checklist"}
+        """#))
+        XCTAssertNil(try block(#"""
+        {"block_id": "b-1", "type": "widget", "revision": 1, "status": "complete",
+         "component": "checklist", "props": [1, 2]}
+        """#))
+        XCTAssertNil(try block(#"""
+        {"block_id": "b-1", "type": "widget", "revision": 1, "status": "complete",
+         "component": "  ", "props": {}}
+        """#))
+    }
+
+    // MARK: - interactive
+
+    func testInteractiveKeepsAllowedActionsAndCaption() throws {
+        let block = try parsed(#"""
+        {"block_id": "b-1", "type": "interactive", "revision": 1, "status": "complete",
+         "allowed_actions": ["approve", "reject"], "caption": "Подтвердить?"}
+        """#)
+        guard case let .interactive(interactive) = block.kind else {
+            return XCTFail("ожидался интерактивный блок, получено \(block.kind)")
+        }
+        XCTAssertEqual(interactive.allowedActions, .array([.string("approve"), .string("reject")]))
+        XCTAssertEqual(interactive.caption, "Подтвердить?")
+    }
+
+    func testInteractiveWithoutActionsIsRejected() throws {
+        XCTAssertNil(try block(#"""
+        {"block_id": "b-1", "type": "interactive", "revision": 1, "status": "complete",
+         "caption": "Подтвердить?"}
+        """#))
+    }
+
+    // MARK: - attachment
+
+    func testAttachmentKeepsKindURLAndOptionalFields() throws {
+        let block = try parsed(#"""
+        {"block_id": "b-1", "type": "attachment", "revision": 1, "status": "complete",
+         "kind": "image", "url": "https://x/y.png", "mime": "image/png",
+         "size": 1024, "caption": "кадр"}
+        """#)
+        XCTAssertEqual(block.kind, .attachment(MessageAttachmentV1(
+            kind: "image", url: "https://x/y.png", mime: "image/png", size: 1024, caption: "кадр"
+        )))
+
+        let minimal = try parsed(#"""
+        {"block_id": "b-2", "type": "attachment", "revision": 1, "status": "complete",
+         "kind": "file", "url": "https://x/y.pdf"}
+        """#)
+        XCTAssertEqual(minimal.kind, .attachment(MessageAttachmentV1(kind: "file", url: "https://x/y.pdf")))
+    }
+
+    func testAttachmentWithoutURLIsRejected() throws {
+        XCTAssertNil(try block(#"""
+        {"block_id": "b-1", "type": "attachment", "revision": 1, "status": "complete",
+         "kind": "file"}
+        """#))
+    }
+
+    // MARK: - step
+
+    func testStepKeepsTitleStateAndDetail() throws {
+        let block = try parsed(#"""
+        {"block_id": "b-1", "type": "step", "revision": 1, "status": "complete",
+         "title": "Сборка", "state": "running", "detail": "2 из 3"}
+        """#)
+        XCTAssertEqual(block.kind, .step(MessageStepV1(title: "Сборка", state: "running", detail: "2 из 3")))
+
+        let minimal = try parsed(#"""
+        {"block_id": "b-2", "type": "step", "revision": 1, "status": "complete",
+         "title": "Сборка", "state": "done"}
+        """#)
+        XCTAssertEqual(minimal.kind, .step(MessageStepV1(title: "Сборка", state: "done")))
+    }
+
+    func testStepWithoutStateIsRejected() throws {
+        XCTAssertNil(try block(#"""
+        {"block_id": "b-1", "type": "step", "revision": 1, "status": "complete",
+         "title": "Сборка"}
+        """#))
+    }
+
+    // MARK: - thinking
+
+    func testThinkingKeepsContentAndCollapsed() throws {
+        let block = try parsed(#"""
+        {"block_id": "b-1", "type": "thinking", "revision": 1, "status": "complete",
+         "content": "думаю", "collapsed": true}
+        """#)
+        XCTAssertEqual(block.kind, .thinking(MessageThinkingV1(content: "думаю", collapsed: true)))
+        // Текст размышления — единственный текст этого блока.
+        XCTAssertEqual(block.content, "думаю")
+    }
+
+    func testThinkingWithoutCollapsedIsRejected() throws {
+        XCTAssertNil(try block(#"""
+        {"block_id": "b-1", "type": "thinking", "revision": 1, "status": "complete",
+         "content": "думаю"}
+        """#))
+    }
+
+    // MARK: - незнакомый тип
+
+    func testUnknownTypeKeepsDataAndNothingElse() throws {
+        let block = try parsed(#"""
+        {"block_id": "b-1", "type": "chart_v7", "revision": 3, "status": "complete",
+         "data": {"series": [1, 2.5]}}
+        """#)
+        XCTAssertEqual(block.kind, .unknown(try JSONValue.parse(#"{"series": [1, 2.5]}"#)))
+        XCTAssertEqual(block.data, try JSONValue.parse(#"{"series": [1, 2.5]}"#))
+        XCTAssertEqual(block.content, "")
+        XCTAssertNil(block.format)
+    }
+
+    func testUnknownTypeWithoutDataIsRejected() throws {
+        XCTAssertNil(try block(#"""
+        {"block_id": "b-1", "type": "chart_v7", "revision": 1, "status": "complete"}
+        """#))
+    }
+
+    // MARK: - Одна нагрузка на блок
+
+    func testKnownTypeIgnoresDataAndTypedFieldsWin() throws {
+        let block = try parsed(#"""
+        {"block_id": "b-1", "type": "table", "revision": 1, "status": "complete",
+         "header": ["a"], "rows": [["1"]], "data": {"старое": true}}
+        """#)
+        XCTAssertEqual(block.kind, .table(MessageTableV1(header: ["a"], rows: [["1"]])))
+        XCTAssertNil(block.data)
+    }
+
+    func testKnownTypeDoesNotFallBackToData() throws {
+        // Нет типизированных полей — блок не принимается. Подставить `data`
+        // вместо них значило бы угадать содержимое.
+        XCTAssertNil(try block(#"""
+        {"block_id": "b-1", "type": "step", "revision": 1, "status": "complete",
+         "data": {"title": "Сборка", "state": "done"}}
+        """#))
+    }
+
+    func testNonFiniteNumberInsideTypedPayloadIsRejected() throws {
+        XCTAssertNil(try block(#"""
+        {"block_id": "b-1", "type": "widget", "revision": 1, "status": "complete",
+         "component": "card", "props": {"bad": 1e400}}
+        """#))
+    }
+
+    // MARK: - Общая обвязка
+
+    func testIdentityAndStatusAreRequired() throws {
+        XCTAssertNil(try block(#"""
+        {"type": "text", "revision": 1, "status": "complete", "format": "markdown", "content": "x"}
+        """#))
+        XCTAssertNil(try block(#"""
+        {"block_id": "b-1", "type": "text", "revision": 1, "status": "полузакрыт",
+         "format": "markdown", "content": "x"}
+        """#))
+    }
+}

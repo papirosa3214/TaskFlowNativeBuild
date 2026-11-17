@@ -73,7 +73,9 @@ final class ChatMessageV1DecodingTests: XCTestCase {
         let unknown = message.blocks[1]
         XCTAssertEqual(unknown.type, "chart_v7")
         XCTAssertNil(unknown.format)
-        XCTAssertNil(unknown.content)
+        // Текст у незнакомого блока — пустая строка, а не отсутствие: запасного
+        // пути «если текста нет, возьмём `data`» у блока нет.
+        XCTAssertEqual(unknown.content, "")
         XCTAssertEqual(unknown.data?["label"]?.stringValue, "продажи")
         XCTAssertEqual(unknown.data?["series"]?.arrayValue?.count, 3)
     }
@@ -266,8 +268,7 @@ final class ChatMessageV1DecodingTests: XCTestCase {
     func testTextBlockCarriesOnlyMarkdownAndStatus() throws {
         let message = try decode(Self.textBlockMessage())
         XCTAssertEqual(message.blocks[0], MessageBlockV1(
-            blockID: "b-1", type: "text", revision: 1, status: .complete,
-            format: "markdown", content: "hi"
+            blockID: "b-1", revision: 1, status: .complete, text: "hi"
         ))
     }
 
@@ -303,8 +304,37 @@ final class ChatMessageV1DecodingTests: XCTestCase {
         message["blocks"] = .array([.object(block)])
         let decoded = try XCTUnwrap(ChatMessageV1(json: .object(message)))
         XCTAssertNil(decoded.blocks[0].format)
-        XCTAssertNil(decoded.blocks[0].content)
+        // Текст блока читается как неопциональная строка: у незнакомого типа
+        // она пустая, а не отсутствует — запасной путь «возьмём другое»
+        // в модели не заводится.
+        XCTAssertEqual(decoded.blocks[0].content, "")
         XCTAssertEqual(decoded.blocks[0].data, .object([:]))
+    }
+
+    /// Известные типы разбираются в свои поля, а не в `data`, — по таблице
+    /// ключей `ARCHITECTURE-v1.md` §3. Разбор каждого вида проверяется
+    /// подробно в `MessageBlockV1Tests`; здесь — что сообщение их принимает.
+    func testKnownBlockTypesAreParsedIntoTheirOwnFields() throws {
+        let blocks = #"""
+        [{"block_id": "b-t", "type": "table", "revision": 1, "status": "complete",
+          "header": ["поле", "значение"], "align": ["left", "right"], "rows": [["a", "1"]]},
+         {"block_id": "b-s", "type": "step", "revision": 1, "status": "complete",
+          "title": "Сборка", "state": "running", "detail": "2 из 3"},
+         {"block_id": "b-k", "type": "thinking", "revision": 1, "status": "complete",
+          "content": "думаю", "collapsed": true}]
+        """#
+        let message = try decode(Self.message(blocks: blocks))
+        XCTAssertEqual(message.blocks.count, 3)
+        XCTAssertEqual(message.blocks[0].kind, .table(MessageTableV1(
+            header: ["поле", "значение"], align: ["left", "right"], rows: [["a", "1"]]
+        )))
+        XCTAssertEqual(message.blocks[1].kind, .step(MessageStepV1(
+            title: "Сборка", state: "running", detail: "2 из 3"
+        )))
+        XCTAssertEqual(message.blocks[2].kind, .thinking(MessageThinkingV1(
+            content: "думаю", collapsed: true
+        )))
+        XCTAssertNil(message.blocks[0].data)
     }
 
     func testRejectsNonFiniteNumbersInsideUnknownPayloadLikeServer() throws {
@@ -312,8 +342,9 @@ final class ChatMessageV1DecodingTests: XCTestCase {
     }
 
     func testRemovedRenderPayloadIsNotParsedAtAll() throws {
-        // Снятый payload не разбирается и не проверяется: даже бесконечное
-        // число внутри него не влияет на разбор текста.
+        // Тело JSON разбирается целиком (иначе нельзя узнать границы блока),
+        // но число `1e400` даёт NaN/infinity и отбрасывается без проверки
+        // внутри снятого payload: на допуск блока оно не влияет.
         let message = try decode(Self.textBlockMessage(renderBlocks: "[{\"nested\":{\"bad\":1e400}}]"))
         XCTAssertEqual(message.blocks[0].content, "hi")
         XCTAssertEqual(message.blocks[0].format, "markdown")

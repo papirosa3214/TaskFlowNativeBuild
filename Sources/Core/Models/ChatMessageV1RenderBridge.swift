@@ -76,7 +76,7 @@ public enum ChatMessageV1RenderBridge {
             return nil
         }
 
-        return .text(content: block.content ?? "",
+        return .text(content: block.content,
                      isStreaming: block.status == .streaming)
     }
 

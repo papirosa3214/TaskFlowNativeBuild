@@ -24,6 +24,37 @@ enum ChatV1HistoryLoading {
         return try messages(from: page.data, chatID: chatID, roleMemberIDs: roleMemberIDs)
     }
 
+    /// Снимок одного сообщения из истории — для восстановления живого ответа,
+    /// у которого сломалась нумерация (`ARCHITECTURE-v1.md` §4). Отдельного
+    /// запроса «сообщение по ID» у сервера нет: читаем ту же страницу истории
+    /// и ищем в ней. Не нашли — `nil`, это честный ответ, а не пустой снимок.
+    static func snapshot(
+        messageID: String,
+        chatID: String,
+        roleMemberIDs: Set<String>,
+        api: APIClient
+    ) async throws -> ChatMessageV1? {
+        try await snapshot(
+            messageID: messageID,
+            chatID: chatID,
+            roleMemberIDs: roleMemberIDs,
+            pageData: { try await api.roleChatMessagesPage(id: chatID, limit: pageSize).data }
+        )
+    }
+
+    /// Тот же поиск по уже полученному телу ответа: разбор один и тот же
+    /// (`messages(from:)`), поэтому снимок не обрастает своим чтением.
+    static func snapshot(
+        messageID: String,
+        chatID: String,
+        roleMemberIDs: Set<String>,
+        pageData: () async throws -> Data
+    ) async throws -> ChatMessageV1? {
+        let data = try await pageData()
+        return try messages(from: data, chatID: chatID, roleMemberIDs: roleMemberIDs)
+            .last { $0.messageID == messageID }
+    }
+
     /// Разобрать тело ответа `GET /chats/:id/messages` в сообщения v1.
     /// Порядок строк сохраняется как есть: сервер отдаёт историю по возрастанию.
     static func messages(from data: Data, chatID: String, roleMemberIDs: Set<String>) throws -> [ChatMessageV1] {
@@ -47,7 +78,11 @@ enum ChatV1HistoryLoading {
         let fromUserID: String?
         let text: String?
         let kind: String?
-        let sequence: Int?
+        /// Позиция события сообщения (`event_seq`) — если строка её несёт:
+        /// у прежней истории журнала событий нет, и ключа в ней тоже нет.
+        let eventSeq: Int?
+        /// Причина остановки ответа (`owner_interrupt`, `limit`, `error`).
+        let stopReason: String?
 
         enum CodingKeys: String, CodingKey {
             case id
@@ -55,14 +90,15 @@ enum ChatV1HistoryLoading {
             case fromUserID = "from_user_id"
             case text
             case kind
-            case sequence
+            case eventSeq = "event_seq"
+            case stopReason = "stop_reason"
         }
     }
 
     // MARK: - Нормализация
 
     /// Одна сохранённая строка → одно сообщение v1, уже готовое к показу:
-    /// блоки полные, статус терминальный, позиция — порядковый номер строки.
+    /// блоки полные, статус терминальный.
     private static func message(from row: StoredRow, chatID: String, roleMemberIDs: Set<String>) -> ChatMessageV1 {
         let role = role(of: row, roleMemberIDs: roleMemberIDs)
         return ChatMessageV1(
@@ -70,12 +106,32 @@ enum ChatV1HistoryLoading {
             conversationID: row.chatID ?? chatID,
             messageID: row.id,
             revision: 1,
-            eventSeq: max(row.sequence ?? 0, 0),
+            eventSeq: eventSeq(of: row),
             role: role,
-            status: .complete,
+            status: status(of: row),
             origin: origin(for: role),
             blocks: blocks(of: row)
         )
+    }
+
+    /// Позиция события. Нумерация чата (`sequence` = rowid строки) не имеет
+    /// к `event_seq` никакого отношения, а своей позиции у сохранённой строки
+    /// прежней формы нет — сервер проецирует её с `event_seq: 0`
+    /// (`server/src/lib/chatV1/projectLegacyMessage.ts`). Это адаптер старой
+    /// истории: журнал начинается заново с живыми событиями, а не с догадки.
+    private static func eventSeq(of row: StoredRow) -> Int {
+        max(row.eventSeq ?? 0, 0)
+    }
+
+    /// Статус сохранённого ответа из причины остановки хода. Сервер пишет
+    /// `owner_interrupt` / `limit` / `error` (`chatRunStopReason`), а прежняя
+    /// история без причины — дописанный ответ. Это единственный источник:
+    /// статус `partial` само по себе не заменяет.
+    private static func status(of row: StoredRow) -> MessageStatusV1 {
+        guard let reason = row.stopReason?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !reason.isEmpty
+        else { return .complete }
+        return reason == "owner_interrupt" ? .cancelled : .error
     }
 
     private static func role(of row: StoredRow, roleMemberIDs: Set<String>) -> MessageRoleV1 {
@@ -97,18 +153,24 @@ enum ChatV1HistoryLoading {
 
     /// Блоки сохранённой строки: её текст одним Markdown-блоком. Готовой
     /// раскладки здесь не появляется — `blocks` прежней строки остаются
-    /// серверными данными других потребителей.
+    /// серверными данными других потребителей: текст побеждает, потому что он
+    /// и есть сохранённый ответ.
+    ///
+    /// Пустой текст блока не даёт: пустая строка не пузырь, а служебное
+    /// место (`service_turn`, метка границы сессии) — рисовать его в ленте
+    /// значит показывать догадку о содержимом.
     private static func blocks(of row: StoredRow) -> [MessageBlockV1] {
         let content = row.text ?? ""
         guard !content.isEmpty else { return [] }
         return [
             MessageBlockV1(
                 blockID: "\(row.id):text:0",
-                type: "text",
                 revision: 1,
+                // Сохранённый текст уже не растёт: курсора набора нет даже у
+                // ответа, прерванного на полуслове. Оборванность видна статусом
+                // сообщения.
                 status: .complete,
-                format: "markdown",
-                content: content
+                text: content
             )
         ]
     }

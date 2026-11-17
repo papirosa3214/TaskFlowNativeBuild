@@ -22,11 +22,9 @@ final class ChatV1LiveStoreTests: XCTestCase {
     ) -> MessageBlockV1 {
         MessageBlockV1(
             blockID: blockID,
-            type: "text",
             revision: revision,
             status: status,
-            format: "markdown",
-            content: content
+            text: content
         )
     }
 
@@ -35,11 +33,12 @@ final class ChatV1LiveStoreTests: XCTestCase {
         eventSeq: Int,
         status: MessageStatusV1,
         blocks: [MessageBlockV1],
-        conversationID: String? = nil
+        conversationID: String? = nil,
+        messageID: String? = nil
     ) -> ChatMessageV1 {
         ChatMessageV1(
             conversationID: conversationID ?? conversation,
-            messageID: messageID,
+            messageID: messageID ?? self.messageID,
             revision: revision,
             eventSeq: eventSeq,
             role: .assistant,
@@ -49,18 +48,38 @@ final class ChatV1LiveStoreTests: XCTestCase {
         )
     }
 
+    /// Сохранённое сообщение истории: полный блок, терминальный статус,
+    /// журнала событий у прежней истории нет — позиция 0.
+    private func savedMessage(id: String, role: MessageRoleV1, text: String) -> ChatMessageV1 {
+        ChatMessageV1(
+            conversationID: conversation,
+            messageID: id,
+            revision: 1,
+            eventSeq: 0,
+            role: role,
+            status: .complete,
+            origin: MessageOriginV1(
+                kind: role == .user ? .owner : .assistant,
+                runID: nil,
+                inputMessageID: nil
+            ),
+            blocks: [textBlock(content: text, status: .complete)]
+        )
+    }
+
     private func event(
         seq: Int,
         revision: Int,
         eventID: String? = nil,
         conversationID: String? = nil,
+        messageID: String? = nil,
         type: MessageEventTypeV1,
         payload: MessageEventPayloadV1
     ) -> MessageEventV1 {
         MessageEventV1(
             eventID: eventID ?? "evt-\(seq)",
             conversationID: conversationID ?? conversation,
-            messageID: messageID,
+            messageID: messageID ?? self.messageID,
             seq: seq,
             messageRevision: revision,
             type: type,
@@ -68,15 +87,29 @@ final class ChatV1LiveStoreTests: XCTestCase {
         )
     }
 
-    private func start(seq: Int = 1, revision: Int = 1, eventID: String? = nil, conversationID: String? = nil) -> MessageEventV1 {
+    private func start(
+        seq: Int = 1,
+        revision: Int = 1,
+        eventID: String? = nil,
+        conversationID: String? = nil,
+        messageID: String? = nil
+    ) -> MessageEventV1 {
         event(
             seq: seq,
             revision: revision,
             eventID: eventID,
             conversationID: conversationID,
+            messageID: messageID,
             type: .messageStart,
             payload: .messageStart(
-                message(revision: revision, eventSeq: seq, status: .streaming, blocks: [], conversationID: conversationID)
+                message(
+                    revision: revision,
+                    eventSeq: seq,
+                    status: .streaming,
+                    blocks: [],
+                    conversationID: conversationID,
+                    messageID: messageID
+                )
             )
         )
     }
@@ -277,5 +310,85 @@ final class ChatV1LiveStoreTests: XCTestCase {
         store.apply(saved: [first, second])
 
         XCTAssertEqual(store.messages.map(\.messageID), ["msg-1", "msg-2"])
+    }
+
+    // MARK: - Гонка истории и потока
+
+    /// Свежий ответ пришёл потоком раньше, чем разрешилась загрузка истории.
+    /// Ответ не может встать выше вопроса, на который отвечает: прошлое
+    /// остаётся выше настоящего независимо от порядка прихода.
+    func testFreshAnswerArrivingBeforeHistoryStaysBelowIt() {
+        let store = ChatV1LiveStore(conversationID: conversation)
+
+        store.apply(start(seq: 1, revision: 1, messageID: "msg-answer"))
+        store.apply(saved: [
+            savedMessage(id: "msg-question", role: .user, text: "Вопрос"),
+            savedMessage(id: "msg-previous", role: .assistant, text: "Прошлый ответ")
+        ])
+
+        XCTAssertEqual(
+            store.messages.map(\.messageID),
+            ["msg-question", "msg-previous", "msg-answer"]
+        )
+    }
+
+    /// Поток после этого продолжает дописываться в ответ на своём месте.
+    func testLiveDeltaAfterLateHistoryUpdatesTheAnswerInPlace() {
+        let store = ChatV1LiveStore(conversationID: conversation)
+
+        store.apply(start(seq: 1, revision: 1, messageID: "msg-answer"))
+        store.apply(saved: [savedMessage(id: "msg-question", role: .user, text: "Вопрос")])
+        store.apply(start(seq: 1, revision: 1))
+
+        XCTAssertEqual(store.messages.map(\.messageID), ["msg-question", "msg-answer", "msg-1"])
+        XCTAssertEqual(store.messages.last?.status, .streaming)
+    }
+
+    // MARK: - Снимок и явная ошибка
+
+    /// Требование снимка видно экрану, а неудачное восстановление
+    /// заканчивается явной ошибкой с правом повтора, а не молчанием.
+    func testFailedSnapshotTurnsMessageIntoExplicitError() {
+        let store = ChatV1LiveStore(conversationID: conversation)
+        store.apply(start())
+        store.apply(blockStart(seq: 2, revision: 2))
+        store.apply(delta(seq: 3, revision: 3, blockRevision: 2, text: "Нача"))
+
+        // Дыра в нумерации: редуктор просит воспроизведение/снимок.
+        store.apply(delta(seq: 5, revision: 4, blockRevision: 2, text: "ло"))
+        XCTAssertTrue(store.recoveryMessageIDs.contains(messageID))
+
+        store.failSnapshot(for: messageID)
+
+        XCTAssertFalse(store.recoveryMessageIDs.contains(messageID))
+        XCTAssertTrue(store.snapshotFailures.contains(messageID))
+        XCTAssertEqual(store.messages.first?.status, .error)
+        // Показанный текст не портится, курсор набора снят.
+        XCTAssertEqual(store.messages.first?.blocks.first?.content, "Нача")
+        XCTAssertEqual(store.messages.first?.blocks.first?.status, .complete)
+    }
+
+    /// Пришедший снимок снимает и ожидание, и ошибку.
+    func testResolvedSnapshotClearsFailureAndShowsFullText() {
+        let store = ChatV1LiveStore(conversationID: conversation)
+        store.apply(start())
+        store.apply(blockStart(seq: 2, revision: 2))
+        store.apply(delta(seq: 5, revision: 4, blockRevision: 2, text: "Нача"))
+        store.failSnapshot(for: messageID)
+
+        store.resolveSnapshot(
+            with: message(
+                revision: 6,
+                eventSeq: 5,
+                status: .complete,
+                blocks: [textBlock(content: "Начало", status: .complete)]
+            )
+        )
+
+        XCTAssertFalse(store.snapshotFailures.contains(messageID))
+        XCTAssertFalse(store.recoveryMessageIDs.contains(messageID))
+        XCTAssertEqual(store.messages.count, 1)
+        XCTAssertEqual(store.messages.first?.status, .complete)
+        XCTAssertEqual(store.messages.first?.blocks.first?.content, "Начало")
     }
 }

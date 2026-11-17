@@ -15,11 +15,9 @@ final class MessageReducerV1Tests: XCTestCase {
     ) -> MessageBlockV1 {
         MessageBlockV1(
             blockID: id,
-            type: "text",
             revision: revision,
             status: status,
-            format: "markdown",
-            content: content
+            text: content
         )
     }
 
@@ -789,5 +787,102 @@ final class MessageReducerV1Tests: XCTestCase {
             XCTAssertFalse(resumed.requiresSnapshot)
             XCTAssertEqual(resumed.buffer.count, 0)
         }
+    }
+
+    // MARK: - Повтор start, дельты после complete и равная ревизия
+
+    /// Повторный `block.start` с БОЛЬШЕЙ ревизией — нарушение (§4):
+    /// уходим за снимком, а показанный текст не портим.
+    func testRepeatedBlockStartWithHigherRevisionRequestsSnapshotAndKeepsText() {
+        var state = streamingState(text: "-end")
+        XCTAssertEqual(text(state), "First-end")
+
+        XCTAssertEqual(reduce(&state, [
+            blockStartEvent(seq: 5, revision: 5, block: textBlock(revision: 4, content: "Заново")),
+        ]), [.requestSnapshot])
+
+        XCTAssertTrue(state.requiresSnapshot)
+        XCTAssertEqual(text(state), "First-end")
+        XCTAssertEqual(state.message?.blocks.count, 1)
+    }
+
+    /// Дельта после `block.complete` — нарушение (§4): блок уже закрыт,
+    /// дописывать в него нечего, и текст не двоится.
+    func testDeltaAfterBlockCompleteRequestsSnapshotAndKeepsText() {
+        var state = makeState()
+        reduce(&state, [
+            startEvent(),
+            blockStartEvent(seq: 2, revision: 2, block: textBlock()),
+            deltaEvent(seq: 3, revision: 3, blockRevision: 2, appendText: "Готово"),
+            blockCompleteEvent(seq: 4, revision: 4,
+                               block: textBlock(revision: 3, content: "Готово", status: .complete)),
+        ])
+        XCTAssertEqual(text(state), "Готово")
+
+        XCTAssertEqual(reduce(&state, [
+            deltaEvent(seq: 5, revision: 5, blockRevision: 3, appendText: " ещё"),
+        ]), [.requestSnapshot])
+
+        XCTAssertTrue(state.requiresSnapshot)
+        XCTAssertEqual(text(state), "Готово")
+    }
+
+    /// `block.complete` с РАВНОЙ ревизией ничего не меняет: блок уже показан.
+    func testBlockCompleteWithEqualRevisionChangesNothing() {
+        var state = makeState()
+        reduce(&state, [
+            startEvent(),
+            blockStartEvent(seq: 2, revision: 2, block: textBlock()),
+            deltaEvent(seq: 3, revision: 3, blockRevision: 2, appendText: "Ответ"),
+        ])
+        let revisionBefore = state.message?.blocks.first?.revision
+
+        // Та же ревизия, но другой текст: равная ревизия — не повод заменять.
+        let effects = reduce(&state, [
+            blockCompleteEvent(seq: 4, revision: 4,
+                               block: textBlock(revision: 2, content: "Чужой", status: .complete)),
+        ])
+
+        XCTAssertEqual(effects, [])
+        XCTAssertFalse(state.requiresSnapshot)
+        XCTAssertEqual(text(state), "Ответ")
+        XCTAssertEqual(state.message?.blocks.first?.revision, revisionBefore)
+        XCTAssertEqual(state.message?.blocks.first?.status, .streaming)
+        XCTAssertEqual(state.lastSequence, 4)
+    }
+
+    // MARK: - Снимка нет
+
+    /// Снимок не пришёл: ожидание снято, сообщение — явная ошибка с правом
+    /// повтора, показанный текст и блок сохранены, курсор набора снят.
+    func testSnapshotFailureTurnsPartialMessageIntoExplicitError() {
+        var state = streamingState(text: "-end")
+        state.requiresSnapshot = true
+        state.replayRequestedAfter = 3
+
+        XCTAssertEqual(MessageReducerV1.snapshotFailed(&state, code: "snapshot_unavailable"), [])
+
+        XCTAssertFalse(state.requiresSnapshot)
+        XCTAssertNil(state.replayRequestedAfter)
+        XCTAssertEqual(state.lastErrorCode, "snapshot_unavailable")
+        XCTAssertEqual(state.retryable, true)
+        XCTAssertEqual(state.message?.status, .error)
+        XCTAssertEqual(text(state), "First-end")
+        XCTAssertEqual(state.message?.blocks.first?.status, .complete)
+        XCTAssertEqual(state.message?.blocks.first?.revision, 3)
+        XCTAssertEqual(state.buffer.count, 0)
+    }
+
+    /// Без показанного сообщения снимок тоже не оставляет ожидания висеть.
+    func testSnapshotFailureWithoutMessageClearsWaiting() {
+        var state = makeState()
+        state.requiresSnapshot = true
+
+        MessageReducerV1.snapshotFailed(&state)
+
+        XCTAssertFalse(state.requiresSnapshot)
+        XCTAssertNil(state.message)
+        XCTAssertEqual(state.lastErrorCode, "snapshot_unavailable")
+        XCTAssertEqual(state.retryable, true)
     }
 }
