@@ -33,11 +33,26 @@ public final class ChatV1LiveStore {
     /// повтора, а не молчанием — решение ядра, не экрана.
     public private(set) var snapshotFailures: Set<String> = []
 
-    /// Что экран должен перечитать из истории прямо сейчас: требование снимка
-    /// и открытая дыра. Журнала событий у телефона нет, поэтому оба эффекта
-    /// закрываются одним честным путём — сохранённым сообщением.
+    /// Сообщения, которые только что закрылись в потоке (ход закончился, а
+    /// сохранённой строки в базе ещё нет). Черновик обязан уступить строке с
+    /// серверным номером, иначе следующий вопрос владельца встанет выше ответа:
+    /// у черновика номера нет, и база ставит его в конец ленты
+    /// (`LocalStore.fetchFeedWindow`).
+    public private(set) var closedMessageIDs: Set<String> = []
+
+    /// Что экран должен перечитать из истории прямо сейчас: требование снимка,
+    /// открытая дыра и закрывшийся ход. Журнала событий у телефона нет,
+    /// поэтому все три эффекта закрываются одним честным путём — сохранённым
+    /// сообщением.
     public var recoveryMessageIDs: Set<String> {
-        snapshotMessageIDs.union(replayAfterByMessageID.keys)
+        snapshotMessageIDs.union(replayAfterByMessageID.keys).union(closedMessageIDs)
+    }
+
+    /// Нужен ли сообщению снимок из истории (сломанная нумерация, дыра), а не
+    /// только закрывшаяся строка. Разница видна экрану: у снимка нет строки —
+    /// это отказ, а у закрывшегося хода — ещё нет строки, и это ожидание.
+    public func requiresSnapshot(_ messageID: String) -> Bool {
+        snapshotMessageIDs.contains(messageID) || replayAfterByMessageID[messageID] != nil
     }
 
     /// Последняя ошибка записи черновика. Экран её не показывает: лента всё
@@ -77,6 +92,9 @@ public final class ChatV1LiveStore {
         guard event.conversationID == conversationID else { return }
 
         let messageID = event.messageID
+        // Закрытое состояние до этого события: закрывшийся ход просит
+        // сохранённую строку один раз, а не на каждое запоздавшее событие.
+        let wasClosed = states[messageID]?.message.map { $0.status != .streaming } ?? false
         var state = states[messageID] ?? MessageStateV1(conversationID: conversationID, messageID: messageID)
         let effects = MessageReducerV1.reduce(&state, event: event)
         states[messageID] = state
@@ -93,7 +111,16 @@ public final class ChatV1LiveStore {
             // Закрытое тело пишется сразу, а не через окно: иначе уход из
             // приложения сразу после ответа оставил бы на телефоне обрывок.
             writeNow(message)
+            // Конец хода: черновик уступит сохранённой строке с серверным
+            // номером, которую экран заберёт из истории (`recoveryMessageIDs`).
+            if !wasClosed { closedMessageIDs.insert(messageID) }
         }
+    }
+
+    /// Сохранённой строки закрывшегося хода ещё нет: ждать её будет `chat:new`,
+    /// а не повторный запрос истории на каждое следующее событие.
+    public func dropClosed(_ messageID: String) {
+        closedMessageIDs.remove(messageID)
     }
 
     /// Снимок применён: ожидание закрыто, следующие события снова идут через
@@ -107,6 +134,7 @@ public final class ChatV1LiveStore {
         snapshotMessageIDs.remove(messageID)
         replayAfterByMessageID[messageID] = nil
         snapshotFailures.remove(messageID)
+        closedMessageIDs.remove(messageID)
     }
 
     /// Снимок не пришёл (сеть, ошибка разбора, сообщения нет в истории).

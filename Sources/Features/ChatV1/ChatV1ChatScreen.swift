@@ -764,11 +764,14 @@ struct ChatV1ChatScreen: View {
                     // Требование снимка не оставляем без ответа: живой ответ
                     // не должен замереть недописанным.
                     if !store.recoveryMessageIDs.isEmpty { await recoverSnapshots() }
-                case .roleChatMessage:
+                case let .roleChatMessage(chatID, message):
                     // Новая строка могла сдвинуть план. Сохранение строки
                     // обслуживает SyncEngine; здесь — прежнее окно контекста.
                     workPlanRevision += 1
                     if chat.hasOwnSettings { await composerSession.controls.load(chat: chat) }
+                    // Пришедшая строка несёт серверный номер — единственное,
+                    // что ставит ответ роли на место в ленте.
+                    if chatID == chat.id, let message { await adoptArrivedRow(message.id) }
                 case .unknown(let type, let raw):
                     let payloadChatID: String?
                     if case .object(let fields) = raw {
@@ -848,22 +851,53 @@ struct ChatV1ChatScreen: View {
     private func recoverSnapshot(_ messageID: String) async {
         recovering.insert(messageID)
         defer { recovering.remove(messageID) }
+        // Требование снимка и закрывшийся ход закрываются одной строкой, но
+        // отказ у них разный: без строки снимок показать нечего, а закрывшемуся
+        // ходу строку ещё пришлют.
+        let needsSnapshot = store.requiresSnapshot(messageID)
         do {
-            if let row = try await ChatV1HistoryLoading.savedRow(
-                messageID: messageID,
-                chatID: chat.id,
-                api: api
-            ) {
+            let row = needsSnapshot
+                ? try await ChatV1HistoryLoading.savedRow(
+                    messageID: messageID, chatID: chat.id, api: api)
+                : try await ChatV1HistoryLoading.savedTailRow(
+                    messageID: messageID, chatID: chat.id, api: api)
+            if let row {
                 // Восстановленная строка обязана попасть в базу: иначе
                 // перезапуск вернул бы обрывок черновика.
                 try store.commitSaved(row, messageID: messageID)
-            } else {
+            } else if needsSnapshot {
                 // Сообщения нет в истории: строка не появится никогда,
                 // поэтому это отказ, а не ожидание.
                 store.failSnapshot(for: messageID)
+            } else {
+                // Строки ещё нет: её принесёт `chat:new`, а не повторный
+                // запрос на каждое следующее событие.
+                store.dropClosed(messageID)
             }
         } catch {
-            store.failSnapshot(for: messageID)
+            if needsSnapshot { store.failSnapshot(for: messageID) } else { store.dropClosed(messageID) }
+        }
+    }
+
+    /// Пришедшую строку — в базу, вместо черновика живого ответа: черновик
+    /// закрывается сохранённой строкой в одной транзакции (`commitSaved`).
+    /// Так ответ роли встаёт на серверный номер сразу, а не после перезахода.
+    private func adoptArrivedRow(_ messageID: String) async {
+        // Только то, что ждёт замены: своё сообщение владельца уже легло
+        // номером ответа на отправку, чужие строки пишет история и SyncEngine.
+        guard let drafts = try? LocalStore.shared.v1Drafts(chatID: chat.id),
+              drafts.contains(where: { $0.messageID == messageID })
+        else { return }
+        // Живой ответ ещё пишется: его строку заберём по концу хода, иначе
+        // записанный черновик вернулся бы в конец ленты.
+        if let status = store.message(id: messageID)?.status, status == .streaming { return }
+        do {
+            guard let row = try await ChatV1HistoryLoading.savedTailRow(
+                messageID: messageID, chatID: chat.id, api: api)
+            else { return }
+            try store.commitSaved(row, messageID: messageID)
+        } catch {
+            // Порядок догонит обычный путь: страница истории и SyncEngine.
         }
     }
 

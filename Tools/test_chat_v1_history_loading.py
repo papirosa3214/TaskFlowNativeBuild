@@ -26,6 +26,10 @@ import sys
 import tempfile
 
 root = Path(__file__).resolve().parents[1]
+# `--root <каталог>` — прогон против копии кода (так проверка получает
+# настоящий RED на старом файле, а не на переписанном).
+if '--root' in sys.argv:
+    root = Path(sys.argv[sys.argv.index('--root') + 1]).resolve()
 
 PACKAGE = 'Packages/NewChatCore/Sources/NewChatCore'
 LOADING = 'Sources/Features/ChatV1/ChatV1HistoryLoading.swift'
@@ -85,7 +89,9 @@ struct APIClient {
 
 /// Стенд: запись страницы истории в базу (`loadAndSave`) в проверяемый слой
 /// науки не входит — правила upsert проверяют `Tests/ChatV1LocalFeedTests` и
-/// `Tools/test_chatv1_local_db.py`. Заглушка только запоминает записанное.
+/// `Tools/test_chatv1_local_db.py`. Заглушка только запоминает записанное и
+/// отметки `sync_state`: без них нельзя проверить, что экран v1 включает
+/// догон истории (`chats.paging`) — иначе новые строки не доезжают до базы.
 final class LocalStore {
     static let shared = LocalStore()
 
@@ -100,10 +106,34 @@ final class LocalStore {
     }
 
     private(set) var writes: [Write] = []
+    /// Отпечатки и курсоры — как в настоящем сторе (`sync_state`).
+    private(set) var syncStates: [String: String] = [:]
+
+    func reset() {
+        writes = []
+        syncStates = [:]
+    }
 
     func upsertMessages(chatID: String, payload: Data) throws {
         writes.append(Write(chatID: chatID, payload: payload))
     }
+
+    func syncState(_ key: String) -> String? {
+        syncStates[key]
+    }
+
+    func setSyncState(_ key: String, _ value: String?) {
+        if let value {
+            syncStates[key] = value
+        } else {
+            syncStates.removeValue(forKey: key)
+        }
+    }
+}
+
+/// Стенд: ключи `sync_state` приложения (`Sources/Core/Store/LocalStore.swift:930`).
+enum SyncStateKeys {
+    static let chatsPaging = "chats.paging"
 }
 
 /// Стенд: отметка пункта чек-листа — модель приложения

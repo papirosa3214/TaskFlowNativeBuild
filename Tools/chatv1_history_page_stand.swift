@@ -141,4 +141,46 @@ final class ChatV1HistoryPageStandTests: XCTestCase {
             XCTAssertTrue(store.writes.isEmpty)
         }
     }
+
+    /// Страница истории включает догон: сервер умеет отдавать сообщения после
+    /// курсора (`has_more` есть в ответе), а `SyncEngine` без отметки
+    /// `chats.paging` молча выбрасывает `chat:new` и новые строки не доезжают
+    /// до базы (баг владельца 19.11.2026: ответ роли оставался черновиком в
+    /// хвосте ленты). Старая комната ставила отметку сама
+    /// (`RoleChatRoomScreen.swift:2830`) — теперь это делает общая загрузка.
+    func testPageWithHasMoreTurnsOnSyncCatchUp() async throws {
+        let store = LocalStore()
+        let api = APIClient()
+
+        for hasMore in [true, false] {
+            store.reset()
+            APIClient.resetStand()
+            APIClient.standPage = APIClient.Page(
+                data: data(row(id: "msg-1", text: "\"Первый\"", extra: "\"sequence\":1")),
+                hasMore: hasMore
+            )
+
+            _ = try await ChatV1HistoryLoading.loadAndSave(chatID: chatID, api: api, store: store)
+
+            XCTAssertEqual(
+                store.syncState(SyncStateKeys.chatsPaging), "1",
+                "has_more=\(hasMore): страница истории не включила догон"
+            )
+        }
+    }
+
+    /// Старый сервер отвечает без `has_more` — отмечать догон нечем: он бы
+    /// дёргал догон, которого сервер не умеет.
+    func testPageWithoutHasMoreLeavesSyncCatchUpOff() async throws {
+        let store = LocalStore()
+        let api = APIClient()
+        APIClient.standPage = APIClient.Page(
+            data: data(row(id: "msg-1", text: "\"Первый\"", extra: "\"sequence\":1")),
+            hasMore: nil
+        )
+
+        _ = try await ChatV1HistoryLoading.loadAndSave(chatID: chatID, api: api, store: store)
+
+        XCTAssertNil(store.syncState(SyncStateKeys.chatsPaging))
+    }
 }

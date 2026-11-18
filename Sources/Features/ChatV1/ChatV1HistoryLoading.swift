@@ -18,6 +18,11 @@ enum ChatV1HistoryLoading {
     /// в базу, экран видит сразу, без «потерянной истории».
     static let pageSize = LocalStore.v1MessageWindow
 
+    /// Хвост истории — для одной строки, которая только что сохранена сервером
+    /// (конец хода роли, пришедший `chat:new`). Читать ради неё всё окно
+    /// значит греть телефон на каждом ответе.
+    static let savedTailSize = 20
+
     /// Загрузить историю чата.
     /// - Parameters:
     ///   - chatID: чат, чью историю читаем.
@@ -49,6 +54,11 @@ enum ChatV1HistoryLoading {
     ) async throws -> Bool? {
         let page = try await api.roleChatMessagesPage(id: chatID, limit: pageSize)
         try store.upsertMessages(chatID: chatID, payload: page.data)
+        // Признак «окно кончилось» включает догон новее курсора
+        // (`SyncEngine.syncMessages`). Старая комната ставит его так же — без
+        // него сохранённая строка закрывшегося хода не доезжает до базы, пока
+        // чат не откроют заново.
+        if page.hasMore != nil { store.setSyncState(SyncStateKeys.chatsPaging, "1") }
         return page.hasMore
     }
 
@@ -154,6 +164,19 @@ enum ChatV1HistoryLoading {
     ) async throws -> Data? {
         let data = try await (pageData ?? { try await api.roleChatMessagesPage(id: chatID, limit: pageSize).data })()
         return rawRow(messageID: messageID, pageData: data)
+    }
+
+    /// Строка только что закрывшегося хода — из хвоста истории, а не из всего
+    /// окна. Тем же путём, что `savedRow`: поиск по `id`, без второго разбора
+    /// тела и без сборки строки на телефоне.
+    static func savedTailRow(
+        messageID: String,
+        chatID: String,
+        api: APIClient
+    ) async throws -> Data? {
+        try await savedRow(messageID: messageID, chatID: chatID, api: api, pageData: {
+            try await api.roleChatMessagesPage(id: chatID, limit: savedTailSize).data
+        })
     }
 
     /// Отметки чек-листов сохранённой строки — тем же телом, каким её пишет

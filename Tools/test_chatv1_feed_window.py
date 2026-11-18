@@ -15,8 +15,10 @@
   2. собирает модуль `NewChatCore` из пакета;
   3. компилирует НАСТОЯЩИЕ `Sources/Core/Store/LocalDatabase.swift`,
      `Sources/Core/Store/LocalStore.swift`, `Sources/Core/Store/ChatCacheRow.swift`,
-     модели, `Sources/Features/ChatV1/ChatV1FeedWindow.swift` и стендовые тесты
-     `Tools/chatv1_feed_window_stand.swift` в XCTest-бинарь;
+     модели, `Sources/Features/ChatV1/ChatV1FeedWindow.swift`, хранилище живого
+     хода `Sources/Features/ChatV1/ChatV1LiveStore.swift` и стендовые тесты
+     `Tools/chatv1_feed_window_stand.swift`, `Tools/chatv1_turn_close_stand.swift`
+     в XCTest-бинарь;
   4. гоняет его на ВРЕМЕННОЙ базе: `HOME` подменяется до первого обращения
      к `LocalStore.shared`, поэтому файл базы и WAL ложатся в каталог стенда,
      а настоящая база приложения не трогается ни на байт.
@@ -49,6 +51,12 @@ ROCK = 'GRDB'
 GRDB_CACHE = Path.home() / 'Library' / 'Caches' / 'taskflow-stand'
 NEWCHAT = 'Packages/NewChatCore/Sources/NewChatCore'
 STAND_TESTS = 'Tools/chatv1_feed_window_stand.swift'
+# Стенды, которые гоняются в одном бинаре: порядок задан явно, чтобы второй
+# сценарий не потерялся при добавлении третьего.
+STAND_SUITES = [
+    ('ChatV1FeedWindowStandTests', STAND_TESTS),
+    ('ChatV1TurnCloseStandTests', 'Tools/chatv1_turn_close_stand.swift'),
+]
 # Порядок не важен, но список явный: случайно забытый файл даёт ошибку сборки,
 # а не тихо другой стенд.
 STORE_SOURCES = [
@@ -67,7 +75,14 @@ STORE_SOURCES = [
     'Sources/Core/Common/AgentTextSanitizer.swift',
     'Sources/Core/Common/TaskDay.swift',
     'Sources/Features/ChatV1/ChatV1FeedWindow.swift',
+    # Стор сверяет черновик с сохранённой строкой через ChatV1Outgoing
+    # (`commitSavedRow`), поэтому тип нужен настоящий, а не копия.
+    'Sources/Features/ChatV1/ChatV1Outgoing.swift',
     'Sources/Features/ChatV1/ChatV1OlderPage.swift',
+    # Живой ход пишет ответ черновиком в ту же базу: без него не проверить
+    # сценарий «черновик в хвосте, сохранённый вопрос владельца — с номером».
+    'Sources/Core/Store/DraftWriteBatch.swift',
+    'Sources/Features/ChatV1/ChatV1LiveStore.swift',
 ]
 # Модели, которые трогает стор. Берём каталог целиком, КРОМЕ файлов, которые
 # тянут экраны и runtime: иначе стенд собирал бы половину приложения ради
@@ -140,7 +155,7 @@ def main() -> int:
     if grdb is None:
         return 2
 
-    missing = [path for path in STORE_SOURCES + MODEL_SOURCES + [STAND_TESTS]
+    missing = [path for path in STORE_SOURCES + MODEL_SOURCES + [suite for _, suite in STAND_SUITES]
                if not (root / path).exists()]
     if missing:
         print('ОШИБКА: нет файлов для стенда: ' + ', '.join(missing))
@@ -172,15 +187,20 @@ def main() -> int:
 
         # 2. Стенд: настоящие файлы стора и модели, без копий правил хранения.
         sources = [str(root / path) for path in STORE_SOURCES + MODEL_SOURCES]
-        sources.append(str(root / STAND_TESTS))
+        sources.extend(str(root / suite) for _, suite in STAND_SUITES)
+        suites = ''.join(
+            f'let {name.lower()} = {name}.defaultTestSuite\n'
+            f'{name.lower()}.run()\n'
+            for name, _ in STAND_SUITES
+        )
+        verdicts = ' && '.join(f'{name.lower()}.testRun!.hasSucceeded' for name, _ in STAND_SUITES)
         (build / 'main.swift').write_text(
             'import Foundation\n'
             '// База стенда — во временном каталоге: HOME подменяется ДО первого\n'
             '// обращения к LocalStore.shared, иначе стенд открыл бы базу приложения.\n'
             'LocalDatabaseSandbox.install()\n'
-            'let suite = ChatV1FeedWindowStandTests.defaultTestSuite\n'
-            'suite.run()\n'
-            'exit(suite.testRun!.hasSucceeded ? 0 : 1)\n'
+            + suites
+            + f'exit(({verdicts}) ? 0 : 1)\n'
         )
         (build / 'Sandbox.swift').write_text(
             'import Foundation\n\n'
