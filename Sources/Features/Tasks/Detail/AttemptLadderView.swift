@@ -27,7 +27,7 @@ public struct AttemptLadderView: View {
             Text("\(ladder.currentStep)/\(ladder.totalSteps)")
             Text(modelLabel)
         }
-        .font(.caption.weight(.semibold))
+        .tfText(.caption).fontWeight(.semibold)
         .foregroundStyle(escalated ? Color.tfWarningText : Color.tfSub)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(accessibilityLabel)

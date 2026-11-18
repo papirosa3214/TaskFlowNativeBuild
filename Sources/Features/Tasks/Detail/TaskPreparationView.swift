@@ -152,7 +152,7 @@ struct TaskPreparationView: View {
     }
 
     @ViewBuilder private var current: some View {
-        Text(statusTitle).font(.title2.weight(.semibold))
+        Text(statusTitle).tfText(.titleLarge).fontWeight(.semibold)
             .accessibilityIdentifier("preparation.status")
         if let preparation, preparation.status == "needs_clarification" || (preparation.status == "structure_review" && question != nil) {
             if let question {

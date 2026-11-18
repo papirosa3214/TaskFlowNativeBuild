@@ -293,7 +293,7 @@ struct RoleTranslateSwitch: View {
         } label: {
             // Только значок: включённый перевод — ярким, выключенный — тусклым.
             Image(systemName: "translate")
-                .font(.footnote)
+                .tfTypeFont(size: TFIconSize.xs)
                 .foregroundStyle(translator.isOn ? Color.tfText : Color.tfDim)
                 .frame(width: 44, height: 44, alignment: .bottomTrailing)
                 .contentShape(Rectangle())

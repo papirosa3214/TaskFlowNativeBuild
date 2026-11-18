@@ -131,12 +131,12 @@ struct CompletionHeatmap: View {
                 let eased = appear * appear * (3 - 2 * appear)
                 VStack(alignment: .leading, spacing: 1) {
                     Text("Рекорд дня")
-                        .font(.caption2).foregroundStyle(Color.tfSub)
+                        .tfText(.caption).foregroundStyle(Color.tfSub)
                     Text("\(day.count)")
                         .tfText(.heatmapCount)
                         .foregroundStyle(Color.tfRed)
                     Text(day.shortLabel)
-                        .font(.caption2).foregroundStyle(Color.tfSub)
+                        .tfText(.micro).foregroundStyle(Color.tfSub)
                 }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("Рекорд дня: \(day.count), \(day.shortLabel)")
@@ -154,12 +154,12 @@ struct CompletionHeatmap: View {
                 let eased = appear * appear * (3 - 2 * appear)
                 VStack(alignment: .trailing, spacing: 1) {
                     Text("Сегодня")
-                        .font(.caption2).foregroundStyle(Color.tfSub)
+                        .tfText(.caption).foregroundStyle(Color.tfSub)
                     Text("\(day.count)")
                         .tfText(.heatmapCount)
                         .foregroundStyle(day.shade)
                     Text(day.shortLabel)
-                        .font(.caption2).foregroundStyle(Color.tfSub)
+                        .tfText(.micro).foregroundStyle(Color.tfSub)
                 }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("Сегодня, на проверку: \(day.count), \(day.shortLabel)")
@@ -185,7 +185,7 @@ struct CompletionHeatmap: View {
                     let previous = week == 0 ? -1 : values[(week - 1) * 7].month
                     if month != previous {
                         Text(values[week * 7].monthLabel)
-                            .font(.caption).foregroundStyle(Color.tfSub)
+                            .tfText(.micro).foregroundStyle(Color.tfSub)
                             .fixedSize().offset(x: CGFloat(week) * pitch)
                     }
                 }
@@ -229,9 +229,9 @@ struct CompletionHeatmap: View {
                         .frame(width: 10, height: 10)
                 }
                 Spacer(minLength: 0)
-            }.font(.caption2).foregroundStyle(Color.tfSub)
+            }.tfText(.micro).foregroundStyle(Color.tfSub)
             if archiveError {
-                Button("История недоступна · Повторить") { Task { await loadArchive() } }.font(.caption)
+                Button("История недоступна · Повторить") { Task { await loadArchive() } }.tfText(.meta)
             }
         }
         .task(id: historyRevision) { await loadArchive() }
@@ -374,6 +374,14 @@ private struct HeatmapScene: View, Animatable {
     @Binding var selectedPoint: CGPoint?
     @Binding var selectedObstacles: [CGRect]
     @State private var sceneSize: CGSize = .zero
+    /// Кегль подписи, рисуемой в Canvas: `GraphicsContext.draw` берёт `Text`, а не
+    /// `View`, поэтому `.tfText(…)` здесь неприменим. Берём ступень шкалы и
+    /// выбранную гарнитуру вручную, чтобы подпись тоже слушалась
+    /// «Настройки → Шрифт»; ревизия шрифта перерисовывает сцену.
+    @AppStorage(TFTypeScale.revisionKey) private var typeRevision = 0
+    private var canvasLabelFont: Font {
+        TFTypeFace.active(size: TFTypeGroup.tertiary.size, weight: .medium, enabled: true)
+    }
     var animatableData: CGFloat {
         get { depth }
         set { depth = newValue }
@@ -466,6 +474,7 @@ private struct HeatmapScene: View, Animatable {
         }.sorted { $0.base.map(\.y).max()! < $1.base.map(\.y).max()! }
     }
     var body: some View {
+        let _ = typeRevision
         Canvas { context, size in
             let sceneCells = cells(in: size)
             for cell in sceneCells {
@@ -501,7 +510,7 @@ private struct HeatmapScene: View, Animatable {
                     labelContext.translateBy(x: edge.x + dx / length * 5 - dy / length * 7, y: edge.y + dy / length * 5 + dx / length * 7)
                     labelContext.rotate(by: .radians(Double(atan2(dy, dx))))
                     labelContext.draw(Text(values[week * 7].monthLabel)
-                        .font(.caption).foregroundStyle(Color.tfSub), at: .zero, anchor: .topLeading)
+                        .font(canvasLabelFont).foregroundStyle(Color.tfSub), at: .zero, anchor: .topLeading)
                 }
             }
         }

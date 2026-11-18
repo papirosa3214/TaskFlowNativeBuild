@@ -12,7 +12,7 @@ struct PlanWorkSelectionView: View {
 
     var body: some View {
         ForEach(subtasks.filter { !sources.contains($0.id) && $0.collaborationPlanId == nil }) { step in
-            Text(step.title).font(.body).foregroundStyle(Color.tfText)
+            Text(step.title).tfText(.body).foregroundStyle(Color.tfText)
         }
         ForEach(plan.nodes.filter { !$0.isSkipped }) { node in
             VStack(alignment: .leading, spacing: 8) {
@@ -34,7 +34,7 @@ struct PlanWorkSelectionView: View {
                     // инструкции шага: у доработки там весь текст замечания, у
                     // итоговой проверки — служебная метка сервера.
                     Text(node.originalTitle ?? node.expectedResult)
-                        .font(.body).foregroundStyle(Color.tfText)
+                        .tfText(.body).foregroundStyle(Color.tfText)
                         .lineLimit(3)
                 }
                 HStack(spacing: 6) {
@@ -63,7 +63,7 @@ struct PlanWorkSelectionView: View {
             HStack(alignment: .top, spacing: 10) {
                 Image(systemName: node.workChoice == value ? "checkmark.square" : "square")
                 Text(planned ? "По плану: \(text)" : text).multilineTextAlignment(.leading)
-            }.font(.body).foregroundStyle(Color.tfText)
+            }.tfText(.body).foregroundStyle(Color.tfText)
         }.buttonStyle(.plain).disabled(saving)
             .accessibilityIdentifier("plan-choice.\(node.slotKey).\(value)")
             .hintAnchor(HintAnchorID.planWorkChoice)

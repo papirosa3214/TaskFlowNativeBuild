@@ -86,7 +86,7 @@ struct RoleLoadScreen: View {
                     RoundedRectangle(cornerRadius: 3).fill(color.opacity(0.3))
                         .overlay { RoundedRectangle(cornerRadius: 3).stroke(color, lineWidth: 1) }
                         .frame(width: 14, height: 14)
-                    Text(title).font(.caption).foregroundStyle(Color.tfSub)
+                    Text(title).tfText(.meta).foregroundStyle(Color.tfSub)
                 }
             }
         }

@@ -178,7 +178,7 @@ struct StructuredDocumentBlockView: View {
             Text("\(orderedNumber).")
         case .task(let checked):
             Image(systemName: checked ? "checkmark.square" : "square")
-                .font(.body)
+                .tfText(.body)
         }
     }
 

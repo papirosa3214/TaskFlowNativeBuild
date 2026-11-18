@@ -426,7 +426,7 @@ struct ChatVoiceComposer: View {
         HStack(spacing: 12) {
             HStack(spacing: 6) {
                 Circle().fill(.red).frame(width: 8, height: 8)
-                Text(recordingDuration).font(.callout.monospacedDigit()).foregroundStyle(Color.primary)
+                Text(recordingDuration).tfText(.body).monospacedDigit().foregroundStyle(Color.primary)
             }
             VoiceRecordingWaveformView(level: recordingLevel, elapsed: recordingElapsed,
                                        color: .red.mix(with: .black, by: 0.55), peakColor: .red, maxHeight: 30)
@@ -459,7 +459,7 @@ struct ChatVoiceComposer: View {
         VStack(spacing: 12) {
             if let transcript = readyTranscript(message) {
                 Text(transcript)
-                    .font(.body)
+                    .tfText(.body)
                     .foregroundStyle(Color.primary)
                     .lineLimit(3)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -469,7 +469,7 @@ struct ChatVoiceComposer: View {
                 EmptyView()
             } else {
                 Text("Не удалось распознать речь. Черновик сохранён — удалите запись и попробуйте ещё раз.")
-                    .font(.callout).foregroundStyle(.gray)
+                    .tfText(.body).foregroundStyle(.gray)
                     .accessibilityIdentifier("chat.voice.transcription-error")
             }
             HStack(spacing: 12) {
@@ -498,7 +498,7 @@ struct ChatVoiceComposer: View {
                         .frame(height: 30)
                 }
                 Text(durationText(message.duration))
-                    .font(.body.monospacedDigit())
+                    .tfText(.body).monospacedDigit()
                     .foregroundStyle(.gray)
                 if transcribing {
                     EmptyView()

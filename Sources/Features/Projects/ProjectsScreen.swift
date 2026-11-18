@@ -293,7 +293,7 @@ struct ProjectsScreen: View {
                 Text(title).lineLimit(1)
                 Text("\(count)").monospacedDigit().foregroundStyle(Color.tfSub)
             }
-            .font(.body)
+            .tfText(.body)
             .frame(maxWidth: .infinity, minHeight: 44)
         }
         .buttonStyle(.plain)
@@ -675,7 +675,7 @@ private struct QuickAddProjectView: View {
                         .frame(width: 12, height: 12)
                 }
                 Image(systemName: systemImage)
-                    .font(.title2)
+                    .tfTypeFont(size: TFIconSize.md)
                     .foregroundStyle(
                         LinearGradient(
                             colors: isSet && swatch == nil

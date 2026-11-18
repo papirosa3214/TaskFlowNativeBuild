@@ -40,18 +40,18 @@ struct WidgetStateGalleryScreen: View {
         VStack(alignment: .leading, spacing: TFSpacing.lg) {
             ChatWorkPlanRows(plans: workPlanPreviews, members: workPlanMembers, initiallyExpanded: true)
             VStack(alignment: .leading, spacing: TFSpacing.sm) {
-                Text("Доставка сообщения роли").font(.caption).foregroundStyle(Color.tfDim)
+                Text("Доставка сообщения роли").tfText(.meta).foregroundStyle(Color.tfDim)
                 ForEach(ChatMessageDeliveryState.allCasesForPreview, id: \.self) { state in
                     ChatDeliveryBadge(state: state)
                 }
             }
             VStack(alignment: .leading, spacing: TFSpacing.sm) {
-                Text("Доставка своего сообщения").font(.caption).foregroundStyle(Color.tfDim)
+                Text("Доставка своего сообщения").tfText(.meta).foregroundStyle(Color.tfDim)
                 ForEach(ChatMessageDeliveryState.allCasesForPreview, id: \.self) { state in
                     TFCard(padding: 0, surface: .card, radius: nil) {
                         VStack(alignment: .leading, spacing: TFSpacing.xs) {
                             Text("Сделай вот это")
-                                .font(.body)
+                                .tfText(.body)
                                 .foregroundStyle(Color.tfText)
                             ChatDeliveryBadge(state: state)
                         }
@@ -61,7 +61,7 @@ struct WidgetStateGalleryScreen: View {
                 }
             }
             VStack(alignment: .leading, spacing: TFSpacing.sm) {
-                Text("Прерванный ответ роли").font(.caption).foregroundStyle(Color.tfDim)
+                Text("Прерванный ответ роли").tfText(.meta).foregroundStyle(Color.tfDim)
                 ChatInterruptionBadge(interruption: .ownerInterrupt, isPartial: true)
                 ChatInterruptionBadge(interruption: .failed, isPartial: false)
             }
@@ -100,7 +100,7 @@ struct WidgetStateGalleryScreen: View {
 
     private var header: some View {
         Text(label)
-            .font(.caption)
+            .tfText(.meta)
             .foregroundStyle(Color.tfDim)
     }
 

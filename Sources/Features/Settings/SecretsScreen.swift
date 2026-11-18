@@ -137,7 +137,7 @@ private struct SecretDetailScreen: View {
             Section {
                 if let value {
                     Text(value)
-                        .font(.body.monospaced())
+                        .tfText(.body).monospaced()
                         .textSelection(.enabled)
                         .accessibilityIdentifier("secret-value")
                     Button("Скопировать") { SafePasteboard.copySecret(value) }

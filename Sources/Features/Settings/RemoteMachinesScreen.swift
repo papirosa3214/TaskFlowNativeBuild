@@ -151,7 +151,7 @@ struct MachineRow: View {
         HStack(spacing: TFSpacing.md) {
             Image(systemName: машина.online ? "desktopcomputer" : "desktopcomputer.trianglebadge.exclamationmark")
                 .foregroundStyle(машина.online ? Color.green : Color.secondary)
-                .font(.title2)
+                .tfTypeFont(size: TFIconSize.md)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(машина.имяДляЧеловека)

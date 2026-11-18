@@ -37,7 +37,7 @@ struct TaskOutcomeContent: View {
                     }
                     Spacer(minLength: 0)
                     Image(systemName: "chevron.right")
-                        .font(.caption.weight(.semibold))
+                        .tfTypeFont(size: TFIconSize.xs, weight: .semibold)
                         .foregroundStyle(Color.tfReadableTertiary)
                 }
             }

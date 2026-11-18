@@ -75,7 +75,7 @@ struct AvatarCropEditor: View {
                         Text("Размер").tfText(.meta).foregroundStyle(Color.tfSub)
                         Slider(value: $scale, in: 1...4)
                         Text("\(Int(scale * 100))%")
-                            .font(.caption.monospacedDigit())
+                            .tfText(.meta).monospacedDigit()
                             .frame(width: 46, alignment: .trailing)
                     }
                     Text(imageAsset == nil

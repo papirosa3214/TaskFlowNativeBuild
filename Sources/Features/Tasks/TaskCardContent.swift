@@ -1366,7 +1366,7 @@ struct TaskCardContent: View {
                     }
                     Spacer(minLength: TFSpacing.sm)
                     Image(systemName: "chevron.right")
-                        .font(.footnote.weight(.semibold))
+                        .tfTypeFont(size: TFIconSize.xs, weight: .semibold)
                         .foregroundStyle(Color.tfDim)
                 }
                 .contentShape(Rectangle())
@@ -1793,7 +1793,7 @@ struct TaskCardContent: View {
                 let key = agentID.hasPrefix("role_") ? String(agentID.dropFirst(5)) : agentID
                 let role = viewModel.roles.first { $0.role == key }?.title ?? key
                 Text(role)
-                    .font(.caption.weight(.semibold))
+                    .tfText(.caption).fontWeight(.semibold)
                     .foregroundStyle(Color.tfText)
                     .accessibilityIdentifier("subtask.role.\(subtask.id)")
             }
@@ -3209,7 +3209,7 @@ struct ExistingTaskDueEditor: View {
     private func pickerArrow(icon: String, label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: icon)
-                .font(.caption.weight(.regular))
+                .tfTypeFont(size: TFIconSize.xs)
                 .foregroundStyle(Color.tfPickerArrow)
                 .frame(width: 44, height: 180)
         }

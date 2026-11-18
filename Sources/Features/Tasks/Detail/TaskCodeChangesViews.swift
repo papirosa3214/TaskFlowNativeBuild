@@ -89,7 +89,7 @@ private struct CodeChangesSummaryButton: View {
                 Spacer(minLength: 0)
                 CodeCountsText(files: totals.files, additions: totals.additions, deletions: totals.deletions)
                 Image(systemName: "chevron.right")
-                    .font(.footnote.weight(.semibold))
+                    .tfTypeFont(size: TFIconSize.xs, weight: .semibold)
                     .foregroundStyle(Color.tfDim)
             }
             .contentShape(Rectangle())
@@ -368,7 +368,7 @@ struct TaskCodeFileScreen: View {
                 Image(systemName: "text.bubble.fill").foregroundStyle(Color.tfBlue)
             }
         }
-        .font(.system(.caption, design: .monospaced))
+        .tfText(.caption).monospaced()
         .padding(.horizontal, TFSpacing.sm)
         .padding(.vertical, 1)
         .background(line.background)

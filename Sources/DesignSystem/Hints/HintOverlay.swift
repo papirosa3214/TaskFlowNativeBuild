@@ -80,8 +80,8 @@ struct HintOverlayView: View {
     private func card(_ step: HintStep, hole: CGRect?, size: CGSize) -> some View {
         let width = min(size.width - 32, 380)
         return VStack(alignment: .leading, spacing: 10) {
-            Text(step.title).font(.headline)
-            Text(step.text).font(.body).fixedSize(horizontal: false, vertical: true)
+            Text(step.title).tfText(.title)
+            Text(step.text).tfText(.body).fixedSize(horizontal: false, vertical: true)
             if let resource = step.documentationResource {
                 Button {
                     openDocumentation(resource)
@@ -93,7 +93,7 @@ struct HintOverlayView: View {
             }
             if step.anchor != nil && hole == nil {
                 Text("Элемент появится, когда откроешь нужный экран.")
-                    .font(.footnote).foregroundStyle(Color.tfSub)
+                    .tfText(.action).foregroundStyle(Color.tfSub)
             }
             ForEach(step.branches) { branch in
                 Button(branch.title) { center.choose(branch) }
