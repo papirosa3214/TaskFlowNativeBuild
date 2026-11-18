@@ -59,6 +59,7 @@ struct ChatV1ChatScreen: View {
     /// Низ ленты в кадре — кружка «вниз» нет.
     @State private var isNearBottom = true
     @State private var scrollDownTick = 0
+    @State private var feedPosition = ScrollPosition(edge: .bottom)
     @State private var outgoingScrollID: String?
     /// «Стоп» уже ушёл: второй тап не шлёт второй запрос.
     @State private var isStopping = false
@@ -75,6 +76,7 @@ struct ChatV1ChatScreen: View {
     /// проекции, не отдельным словарём экрана.
     @State private var feedProjection = ChatV1FeedProjection()
     @State private var feedTask: Task<Void, Never>?
+    @State private var feedReadFailed = false
     /// Сколько строк читает наблюдение базы. Начинается со страницы истории
     /// (`ChatV1FeedWindow.pageSize`) и растёт на прочитанную страницу вверх:
     /// окно меньше страницы выглядело бы потерянной историей.
@@ -136,21 +138,19 @@ struct ChatV1ChatScreen: View {
     }
 
     var body: some View {
-        ScrollViewReader { proxy in
-            feed
-                .keyboardDismissShield(isActive: composerFocused || keyboardUp) {
-                    dismissComposerKeyboard()
+        ZStack { feed }
+            .keyboardDismissShield(isActive: composerFocused || keyboardUp) {
+                dismissComposerKeyboard()
+            }
+            // Панель ввода — та же нижняя панель, что у прежней комнаты:
+            // лента уходит под неё, стекло только на пилюле и поле.
+            .chatComposerBar { composerChrome }
+            .hideComposerScrollEdgeEffect()
+            .onChange(of: scrollDownTick) { _, _ in
+                withAnimation(TFMotion.standard) {
+                    feedPosition.scrollTo(edge: .bottom)
                 }
-                // Панель ввода — та же нижняя панель, что у прежней комнаты:
-                // лента уходит под неё, стекло только на пилюле и поле.
-                .chatComposerBar { composerChrome }
-                .hideComposerScrollEdgeEffect()
-                .onChange(of: scrollDownTick) { _, _ in
-                    withAnimation(TFMotion.standard) {
-                        proxy.scrollTo(Self.bottomID, anchor: .bottom)
-                    }
-                }
-        }
+            }
         .tfScreenBackground()
         // Голосовые сохранённой строки рисует прежний пузырь, который берёт
         // плеер из окружения — один на всю комнату.
@@ -168,6 +168,7 @@ struct ChatV1ChatScreen: View {
             refreshHistory: { _ = await reloadHistory() },
             refreshComposerControls: { await composerSession.controls.load(chat: chat) }
         )
+        .onAppear { ChatSectionState.shared.hold("chat-v1." + chat.id) }
         .task {
             subscribe()
             watchFeed()
@@ -180,6 +181,10 @@ struct ChatV1ChatScreen: View {
             await composerSession.load(chat: chat)
         }
         .onDisappear {
+            ChatSectionState.shared.release("chat-v1." + chat.id)
+            #if DEBUG
+            NSLog("[ChatV1Feed] disappear chat=%@", chat.id)
+            #endif
             if let observer { realtime.removeObserver(observer) }
             observer = nil
             feedTask?.cancel()
@@ -222,13 +227,13 @@ struct ChatV1ChatScreen: View {
         if isLoadingHistory, feedProjection.rows.isEmpty {
             TFLoading(.block)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else if historyFailed, feedProjection.rows.isEmpty {
+        } else if historyFailed || feedReadFailed, feedProjection.rows.isEmpty {
             TFEmptyState(
                 icon: "bubble.left",
                 text: "История не загрузилась",
                 description: "Проверьте связь и попробуйте ещё раз.",
                 actionTitle: "Повторить",
-                action: { Task { await reloadHistory() } }
+                action: { watchFeed(); Task { await reloadHistory() } }
             )
         } else {
             ScrollView {
@@ -255,6 +260,11 @@ struct ChatV1ChatScreen: View {
                             onQuestionAnswered: { _ = await reloadHistory() }
                         )
                     }
+                    if feedReadFailed {
+                        TFButton("Лента не обновляется. Повторить", icon: "arrow.clockwise", variant: .outline) {
+                            watchFeed()
+                        }
+                    }
                     if !unrecoveredMessageIDs.isEmpty {
                         snapshotFailureFooter
                     }
@@ -268,6 +278,7 @@ struct ChatV1ChatScreen: View {
                 .padding(.horizontal, TFSpacing.screenHorizontal)
                 .padding(.vertical, TFSpacing.lg)
             }
+            .scrollPosition($feedPosition)
             .defaultScrollAnchor(.bottom)
             // Верх ленты — граница окна: подгружаем страницу старше. Решение
             // — `ChatV1FeedWindow`, чтение — база (курсор `sequence`).
@@ -603,34 +614,42 @@ struct ChatV1ChatScreen: View {
     /// вверх (`loadOlderPage`), поэтому история, написанная в базу пачкой 200,
     /// видна целиком, а не последними 30 строками.
     private func watchFeed() {
+        #if DEBUG
+        NSLog("[ChatV1Feed] start chat=%@ limit=%d", chat.id, feedWindowLimit)
+        #endif
         feedTask?.cancel()
         let observation = LocalStore.shared.v1FeedUpdates(chatID: chat.id, limit: feedWindowLimit)
         let chatID = chat.id
         let roleMemberIDs = roleMemberIDs
+        feedReadFailed = false
         feedTask = Task { @MainActor in
-            do {
-                for try await rows in observation {
-                    // Дельта одной строки: неизменные байты не декодируются,
-                    // список объектов не переприсваивается (§4.5).
-                    feedProjection.apply(
-                        rows,
-                        chatID: chatID,
-                        roleMemberIDs: roleMemberIDs
-                    ) { messageID, states in
-                        checklist.applyHistory(messageID: messageID, states: states)
-                    }
-                    // Черновики идут в конце, поэтому первая строка без
-                    // черновика — самая старая на экране.
-                    oldestSequence = rows.first { !$0.isDraft }?.sequence
-                    if let id = outgoingScrollID, rows.contains(where: { $0.id == id }) {
-                        outgoingScrollID = nil
-                        scrollDownTick += 1
-                    }
+            await ChatV1FeedObservation.run(observation, onSnapshot: { rows in
+                feedReadFailed = false
+                // Дельта одной строки: неизменные байты не декодируются,
+                // список объектов не переприсваивается (§4.5).
+                feedProjection.apply(
+                    rows,
+                    chatID: chatID,
+                    roleMemberIDs: roleMemberIDs
+                ) { messageID, states in
+                    checklist.applyHistory(messageID: messageID, states: states)
                 }
-            } catch {
-                // Упавшее наблюдение — не сеть и не история: пустую ленту уже
-                // видно, а следующее изменение базы снова разбудит экран.
-            }
+                #if DEBUG
+                NSLog("[ChatV1Feed] snapshot chat=%@ input=%d projected=%d cancelled=%d", chatID, rows.count, feedProjection.rows.count, Task.isCancelled ? 1 : 0)
+                #endif
+                // Черновики идут в конце, поэтому первая строка без
+                // черновика — самая старая на экране.
+                oldestSequence = rows.first { !$0.isDraft }?.sequence
+                if let id = outgoingScrollID, rows.contains(where: { $0.id == id }) {
+                    outgoingScrollID = nil
+                    scrollDownTick += 1
+                }
+            }, onFailure: {
+                feedReadFailed = true
+                #if DEBUG
+                NSLog("[ChatV1Feed] subscription unavailable chat=%@", chatID)
+                #endif
+            })
         }
     }
 
