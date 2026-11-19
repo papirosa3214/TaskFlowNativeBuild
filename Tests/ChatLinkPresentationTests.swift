@@ -23,6 +23,13 @@ final class ChatLinkPresentationTests: XCTestCase {
         XCTAssertEqual(ChatLinkPresentation.presentation(href: "http://192.168.1.110:8768/x.html", text: "Макет")?.tint, .web)
     }
 
+    @objc func testInAppLinksAreColouredToo() {
+        // У каждой ссылки есть цвет подписи — по нему красится и значок
+        // (владелец 19.11.2026): внутри TaskFlow и заметка — голубые.
+        XCTAssertEqual(ChatLinkPresentation.presentation(href: "taskflow://chat/1", text: "Чат")?.tint, .note)
+        XCTAssertEqual(ChatLinkPresentation.presentation(href: "note://2b6bbb9a-4dc3-428c-af46-af4b445f2401", text: "Заметка")?.tint, .note)
+    }
+
     @objc func testGitHubIssueGetsNumber() {
         let link = present("https://github.com/o/r/issues/7")
         XCTAssertEqual(link?.label, "o/r#7")

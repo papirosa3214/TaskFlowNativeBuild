@@ -302,10 +302,9 @@ struct RoleReplyMarkdown: View, Equatable {
             if let link = piece.link {
                 // Иконка не отрывается от слова: неразрывный пробел (U+00A0)
                 // запрещает перенос между ними (владелец 10.11.2026).
-                // Значок внешней ссылки — цветом её подписи (владелец 19.11.2026).
                 text = Self.iconText(link.icon,
                                      group: Self.pieceLinkGroup(piece, textGroup: textGroup),
-                                     color: link.tint == .web ? ChatBadgePalette.color(.web) : color)
+                                     color: Self.linkIconColor(link, fallback: color))
                     + Text("\u{00A0}") + text
             }
             return Text("\(result)\(text)")
@@ -318,6 +317,13 @@ struct RoleReplyMarkdown: View, Equatable {
     /// 16-пиксельная картинка садилась низом на базовую линию и торчала выше
     /// строчных букв (владелец 10.11.2026: «иконочки чуть выше текста»).
     /// `baselineOffset` опускает её на оптический центр строки.
+    /// Значок ссылки — тем же цветом, что её подпись: заметка и TaskFlow
+    /// голубые, файл — цветом языка, ссылка в браузер — сиреневая
+    /// (владелец 19.11.2026: «ярлычок — в цвет ссылки, везде»).
+    static func linkIconColor(_ link: ChatLinkPresentation.Presentation, fallback: Color) -> Color {
+        link.tint.map(ChatBadgePalette.color) ?? fallback
+    }
+
     static func iconText(_ icon: ChatLinkPresentation.Icon,
                          group: TFChatTypeGroup = .body,
                          color: Color = .tfText) -> Text {

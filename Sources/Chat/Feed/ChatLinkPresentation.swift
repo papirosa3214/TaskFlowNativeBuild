@@ -168,7 +168,7 @@ enum ChatLinkPresentation {
         guard let url = URL(string: trimmed), let scheme = url.scheme?.lowercased() else { return nil }
         if scheme == "taskflow" || scheme == "thread" {
             let label = hasOwnLabel(text, for: trimmed) ? text : "Открыть в TaskFlow"
-            return Presentation(kind: .thread, label: label, icon: .symbol("bubble.left"))
+            return Presentation(kind: .thread, label: label, icon: .symbol("bubble.left"), tint: .note)
         }
         guard scheme == "http" || scheme == "https", let rawHost = url.host?.lowercased() else {
             return nil

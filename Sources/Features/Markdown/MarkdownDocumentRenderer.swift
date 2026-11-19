@@ -149,7 +149,7 @@ struct StructuredDocumentBlockView: View {
                let link = ChatLinkPresentation.presentation(href: href, text: run.text) {
                 piece = RoleReplyMarkdown.iconText(link.icon,
                                                    group: chatGroup ?? style.chatGroup,
-                                                   color: .tfText)
+                                                   color: RoleReplyMarkdown.linkIconColor(link, fallback: .tfText))
                     + Text("\u{00A0}") + piece
             }
             return Text("\(result)\(piece)")
