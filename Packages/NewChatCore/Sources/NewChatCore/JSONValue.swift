@@ -438,3 +438,10 @@ public extension JSONValue {
         return String(number)
     }
 }
+
+/// Тип, который собирается из `JSONValue`. Общий для провода v1 чатов
+/// (раньше жил в SessionModels.swift, ушедшем в архив вместе с новыми
+/// сессиями 19.11.2026).
+public protocol JSONValueDecodable {
+    init?(json: JSONValue)
+}

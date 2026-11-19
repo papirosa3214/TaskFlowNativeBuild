@@ -66,7 +66,6 @@ Sources/Features/Projects/ProjectsScreen.swift	implicit-system-blue	Menu {
 Sources/Features/Projects/ProjectsScreen.swift	implicit-system-blue	Button {
 Sources/Features/Projects/KnowledgeDatasetPicker.swift	red-button	Button(isCreating ? "…" : "Создать") {
 Sources/Features/ServiceNotifications/NotificationTicketDetailSheet.swift	red-button	Button {
-Sources/Features/ServiceNotifications/ServiceTicketResolutionSheet.swift	red-button	TFButton(
 Sources/Features/Tasks/TaskArchiveScreen.swift	implicit-system-blue	Button("Восстановить", systemImage: "arrow.uturn.backward") {
 Sources/Features/Tasks/TaskArchiveScreen.swift	implicit-system-blue	Button("Удалить окончательно", systemImage: "trash", role: .destructive) {
 Sources/Features/Tasks/TaskArchiveScreen.swift	red-button	Button("Удалить окончательно", systemImage: "trash", role: .destructive) {

@@ -26,7 +26,15 @@ description: Запуск и проверка TaskFlow iOS в симулятор
 1. `mcp__xcode__XcodeListRunDestinations`: если `activeDestinationDisplayTitle`
    не `iPhone Air (27.0)` — `mcp__xcode__XcodeSwitchRunDestination` на него.
    После каждого `xcodegen generate` — обязательно.
-2. `mcp__xcode__RunProject` с `workspaceIdentifier`.
+   После `xcodegen generate` Xcode перечитывает проект и сбрасывает назначение
+   УЖЕ ПОСЛЕ переключения (19.11.2026: переключил сразу — сборка всё равно ушла
+   на iPhone 18 Pro). Поэтому после xcodegen: подождать перечитывания,
+   `XcodeListRunDestinations` → убедиться, что активен iPhone Air, и только
+   потом сборка. Удалили/переименовали файлы — xcodegen ДО первой сборки, а
+   не после ошибки «Build input files cannot be found».
+2. `mcp__xcode__RunProject` с `workspaceIdentifier` — ОДИН раз (владелец
+   19.11.2026: «опять как-то не так сборки делать»). Не собирать «на пробу»:
+   ошибки правленых файлов ловить до сборки.
 3. Хук `.claude/hooks/check_sim_target.py` после RunProject сам сверяет, на
    какой загруженный симулятор легла свежая сборка. Пришло предупреждение
    «Сборка ушла на …» — шаг 1 и RunProject заново; кадрам до этого не верить.

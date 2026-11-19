@@ -598,8 +598,8 @@ private struct HeatmapScene: View, Animatable {
                 }
                 let measure: (String) -> CGFloat = { text in
                     context.resolve(Text(text).font(canvasLabelFont))
-                        .measure(in: CGSize(width: .greatestFiniteMagnitude,
-                                            height: .greatestFiniteMagnitude)).width
+                        .measure(in: CGSize(width: CGFloat.greatestFiniteMagnitude,
+                                            height: CGFloat.greatestFiniteMagnitude)).width
                 }
                 let placements = HeatmapMonthLabels.placements(
                     HeatmapMonthLabels.candidates(months: weeks.map { values[$0 * 7].month },
