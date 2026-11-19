@@ -147,6 +147,10 @@ struct ChatV1ChatScreen: View {
 
     var body: some View {
         ZStack { feed }
+            // Владелец 19.11.2026: «убери только в самом уже чате, чтобы не
+            // крутились видеоролики» — аватарки маленькие, ролики жгли
+            // процессор. В открытом чате портреты ролей статичны.
+            .environment(\.tfAvatarAnimationAllowed, false)
             .keyboardDismissShield(isActive: composerFocused || keyboardUp) {
                 dismissComposerKeyboard()
             }
