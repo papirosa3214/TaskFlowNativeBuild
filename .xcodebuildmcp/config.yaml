@@ -6,6 +6,7 @@ enabledWorkflows: ["simulator", "ui-automation", "debugging"]
 sessionDefaults:
   projectPath: /Users/max/Проекты/TaskFlowNativeBuild/TaskFlow.xcodeproj
   scheme: TaskFlow
+  bundleId: com.maksim.taskflow.native
   simulatorId: 9FF78D89-EE84-4914-AA56-D0A72D1AF43A
 # derivedDataPath не задавать. Отдельный build_sim — вторая полная сборка
 # рядом с уже открытым Xcode и вторым SWBBuildService. Сборка агента идёт в свой
