@@ -6,7 +6,7 @@ import UIKit
 /// транспорт/редьюсер чата не переносится сюда и не объединяется с другим.
 @MainActor
 enum ChatLiveActivityService {
-    enum Source: String { case session, room }
+    enum Source: String { case room }
     private final class Entry {
         let source: Source
         let id: String
@@ -29,10 +29,6 @@ enum ChatLiveActivityService {
     private static var observers: [NSObjectProtocol] = []
     private static var background = false
 
-    static func showSession(id: String) {
-        let api = SessionAPIClient()
-        show(source: .session, id: id) { try await api.liveActivity(sessionID: id) }
-    }
     static func showRoom(id: String) {
         let api = APIClient()
         show(source: .room, id: id) {
@@ -72,7 +68,7 @@ enum ChatLiveActivityService {
                 continue
             }
             let id = activity.attributes.chatID
-            if source == .session { showSession(id: id) } else { showRoom(id: id) }
+            showRoom(id: id)
             guard let entry = entries["\(source.rawValue):\(id)"] else { continue }
             if entry.activity?.id == activity.id { continue }
             entry.visible = false

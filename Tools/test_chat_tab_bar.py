@@ -30,7 +30,6 @@ FILES = {
     "state": "Sources/Features/Roles/ChatSectionState.swift",
     "room": "Sources/Features/Roles/RoleChatRoomScreen.swift",
     "section": "Sources/Features/Roles/RoleChatsScreen.swift",
-    "session": "Sources/Features/Sessions/OwnerSessionScreen.swift",
     "taskchat": "Sources/Features/Tasks/TaskChatSheet.swift",
 }
 
@@ -70,7 +69,7 @@ def check(texts: dict[str, str]) -> list[str]:
         body = texts[key]
         if "ChatSectionState.shared.hold(" not in body or "ChatSectionState.shared.release(" not in body:
             problems.append(f"{label} не сообщает о себе нижней панели")
-    for key, label in (("section", "раздел «Чаты»"), ("session", "сессия владельца")):
+    for key, label in (("section", "раздел «Чаты»"),):
         if "ChatSectionState.shared.hold(" not in texts[key]:
             problems.append(f"{label} не держит скрытие панели")
 

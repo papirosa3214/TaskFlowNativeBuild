@@ -211,8 +211,7 @@ struct RootShellView: View {
                let kind = parts.queryItems?.first(where: { $0.name == "kind" })?.value {
                 selectedTab = .chat
                 paths[.chat] = NavigationPath()
-                if kind == "session" { paths[.chat, default: NavigationPath()].append(OwnerSessionRoute(id: id)) }
-                else if kind == "room" { paths[.chat, default: NavigationPath()].append(AppRoute.roleChat(id: id)) }
+                if kind == "room" { paths[.chat, default: NavigationPath()].append(AppRoute.roleChat(id: id)) }
             }
             if url.scheme == "taskflow", url.host == "voice", voiceSession.presentation.isActive {
                 voiceSession.expand()
@@ -552,7 +551,6 @@ struct RootShellView: View {
                     .overlay(alignment: .bottom) { rootTabControls }
             }
             .navigationDestination(for: AppRoute.self) { routeDestination($0, reservesTabBarSpace: false) }
-            .navigationDestination(for: OwnerSessionRoute.self) { OwnerSessionScreen(route: $0) }
         }
         // Системный таббар скрыт везде, где панели быть не должно: на пуше,
         // при открытой форме создания и внутри раздела «Чат». Раньше условие

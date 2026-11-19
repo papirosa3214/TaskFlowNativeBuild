@@ -10,9 +10,8 @@ import SwiftUI
 /// `RoleReplyMarkdown` исходный текст сам не раскладывает, и пустые куски
 /// рисовались ошибкой.
 ///
-/// В «Сессиях» это давно решено (`SessionReplyMarkdown`: разметки нет —
-/// показываем сам текст, а не заглушку). Здесь то же правило для окна роли:
-/// блоки сервера, если они есть, иначе текст одним абзацем.
+/// Правило окна роли: блоки сервера, если они есть, иначе текст одним
+/// абзацем — разметки нет, показываем сам текст, а не заглушку.
 private func roleLivePrepared(_ text: String, server: [ChatServerBlock]?) -> [ChatRichSegment] {
     if let blocks = server, !blocks.isEmpty {
         return ChatRichContent.segments(fromServer: blocks, key: text)
@@ -20,10 +19,8 @@ private func roleLivePrepared(_ text: String, server: [ChatServerBlock]?) -> [Ch
     return [.document([NoteBlock(kind: .paragraph, runs: [RichRun(text: text)])], chars: text.count)]
 }
 
-// ═══ СТАРАЯ ВЕРСИЯ ЧАТА: живой ход комнаты роли ═══
-// «Сессии (бета)» рисуют ход своей копией видов —
-// `Sources/Features/Sessions/SessionLiveTurnView.swift`; правки сессий — туда
-// (владелец 13.11.2026). Модели и механика проявления текста отсюда общие.
+// ═══ Живой ход комнаты роли ═══
+// Модели и механика проявления текста — здесь, одни на все чаты.
 // Живой ход роли в чате (владелец 27.09.2026, LOCK-229): пока роль отвечает,
 // окно чата показывает то же, что окно сессии Claude Code, — текст ответа
 // растёт по словам, между кусками текста идут шаги (что читает, что
