@@ -71,6 +71,39 @@ description: ЕДИНСТВЕННЫЙ способ работы с TaskFlow iOS 
   запускать ещё раз.
 - После сборки сообщать: команду, время, результат, оставшиеся процессы.
 
+## Источник — официальная документация Apple (прочитано 19.11.2026)
+
+- «Giving external agents access to Xcode» (`/documentation/Xcode/giving-external-agents-access-to-xcode`):
+  MCP Xcode подключается `claude mcp add --transport stdio xcode -- xcrun mcpbridge`,
+  в Xcode → Settings → Intelligence включено «Allow external agents to use Xcode
+  tools», проект открыт в Xcode. Поиск по документации — `mcp__xcode__DocumentationSearch`
+  с `frameworks: ["Xcode"]`.
+- Как работать с симулятором Apple описывает не в статье, а в своём навыке
+  агента **`device-interaction`** — он лежит в проекте:
+  `.agents/skills/device-interaction/SKILL.md` (копия Apple, обновлять
+  `xcrun agent skills export --output-dir <папка>`). Читать его перед работой.
+- Суть по Apple: сессия `DeviceInteractionStartWorkspaceSession`/`StartSession`
+  → `DeviceInteractionSynthesize` (пустая команда = снять экран; каждый вызов
+  отдаёт дерево с `identifier`, `label` и `hitPoint` у каждого элемента) →
+  `DeviceInteractionEndSession`. Нажимать только по `hitPoint` из дерева;
+  координаты со скриншота — только если нажатие по `hitPoint` не сработало.
+  Команды: `t x y`, `d x y`, свайп `t x1 y1 f x2 y2 0.3`, `drag`, `mt`
+  (мультитач), `sender keyboard kbd текст`, `b h`, `orientation …`.
+  Взаимодействие Apple велит вести СУБАГЕНТОМ, загрузившим `device-interaction`,
+  с ключом сессии; главный агент открывает и закрывает сессию.
+
+### Как это сочетается со сборкой (проверено 19.11.2026)
+
+- Собирать — `build_run_sim` XcodeBuildMCP (`-jobs 2`, свой постоянный кэш,
+  см. «Сборка»). `DeviceInteractionInstallAndRun` и `RunProject` собирают через
+  Xcode в ДРУГОЙ кэш и без `-jobs` — не использовать без слова владельца.
+- После `build_run_sim` — `DeviceInteractionStartSession` (без workspace, UDID
+  iPhone Air): приложение уже установлено и запущено. Проверено: дерево экрана
+  «Статистика» пришло с `identifier`/`hitPoint`, 97 строк.
+- Тот же результат даёт и XcodeBuildMCP (`snapshot_ui`/`tap` по `elementRef`,
+  раздел ниже) — им удобно, когда субагент не нужен. Оба канала — по дереву;
+  скриншотами не мерить.
+
 ## Работа с экраном — дерево элементов, не скриншоты (владелец 19.11.2026)
 
 Владелец: «не скриншотами всю эту херню мерить». Единственный штатный способ
