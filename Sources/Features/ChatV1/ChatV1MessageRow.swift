@@ -35,6 +35,13 @@ struct ChatV1ProjectedMessageRow: View {
     var stepDetailLoader: ((String) async -> RoleChatLiveStep?)? = nil
     /// Вставка изменённых файлов в композер из строки расхода хода.
     var onInsertCodeChanges: (String) -> Void = { _ in }
+    /// Раскрыт ли список трудностей хода («как шла работа»). Состояние
+    /// живёт на экране (`RoleFeedExpansion`): лента пересобирает строки.
+    var isTurnReviewExpanded = false
+    var onToggleTurnReview: () -> Void = {}
+    /// Запись хода как навыка. Сеть держит экран (тот же `APIClient`), а
+    /// ошибки — сама строка: 409 показывается тихо как «уже записан».
+    var onSaveSkill: (String) async throws -> Void = { _ in }
 
     var body: some View {
         rowContent
@@ -164,6 +171,13 @@ struct ChatV1ProjectedMessageRow: View {
                 TurnCodeChangesRow(changes: changes) { text in
                     onInsertCodeChanges(text)
                 }
+            }
+            if let review = saved.turnReviewPresentation, review.showsDifficulties {
+                ChatV1TurnReviewRow(
+                    presentation: review,
+                    isExpanded: isTurnReviewExpanded,
+                    onToggle: onToggleTurnReview
+                )
             }
             roleReplyFooter(saved)
         }
@@ -526,5 +540,87 @@ private struct ChatV1TextBlockView: View {
 
     var body: some View {
         RoleReplyMarkdown(text: content, isStreaming: isStreaming, checklist: checklist)
+    }
+}
+
+/// «Как шла работа» под ответом роли (19.11.2026).
+///
+/// Компактная строка со счётчиками хода; нажатие раскрывает трудности тем же
+/// механизмом, что прочие раскрытия ленты (`RoleFeedExpansion`). Решение о
+/// показе принято в `ChatV1TurnReviewPresentation`: строка только рисует, свой
+/// разбор она не держит («тонкий клиент без нагрева»).
+private struct ChatV1TurnReviewRow: View {
+    let presentation: ChatV1TurnReviewPresentation
+    let isExpanded: Bool
+    let onToggle: () -> Void
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: TFSpacing.xs) {
+            Button {
+                withAnimation(TFMotion.animation(TFMotion.standard, reduceMotion: reduceMotion)) {
+                    onToggle()
+                }
+            } label: {
+                HStack(spacing: TFSpacing.xs) {
+                    Image(systemName: "exclamationmark.triangle")
+                        .tfTypeFont(size: 11, weight: .medium)
+                        .foregroundStyle(Color.tfWarningText)
+                    Text(presentation.summary)
+                        .tfText(.caption)
+                        .foregroundStyle(Color.tfSub)
+                        .lineLimit(1)
+                    Image(systemName: isExpanded ? "chevron.down" : "chevron.right") // design-system-guard: ignore — раскрывающая пара под ответом, как в RoleCoordinationCard
+                        .tfTypeFont(size: 10, weight: .semibold)
+                        .foregroundStyle(Color.tfDim)
+                }
+                .frame(maxWidth: .infinity, minHeight: TFHitTarget.min, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("chat.turnReview")
+            .accessibilityLabel(presentation.summary)
+            .accessibilityHint(isExpanded ? "Свернуть трудности" : "Показать трудности")
+
+            if isExpanded {
+                VStack(alignment: .leading, spacing: TFSpacing.xs) {
+                    ForEach(Array(presentation.review.difficulties.enumerated()), id: \.offset) { _, difficulty in
+                        difficultyLine(difficulty)
+                    }
+                }
+                .padding(.leading, TFSpacing.md)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .overlay(alignment: .leading) {
+                    Rectangle()
+                        .fill(Color.tfStroke)
+                        .frame(width: 1)
+                }
+                .transition(.opacity)
+            }
+        }
+    }
+
+    private func difficultyLine(_ difficulty: RoleChatTurnDifficulty) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .firstTextBaseline, spacing: TFSpacing.xs) {
+                Text(difficulty.title)
+                    .tfText(.meta)
+                    .fontWeight(.semibold)
+                    .foregroundStyle(Color.tfWarningText)
+                if difficulty.count > 1 {
+                    Text("×\(difficulty.count)")
+                        .tfText(.caption)
+                        .monospacedDigit()
+                        .foregroundStyle(Color.tfDim)
+                }
+            }
+            if !difficulty.detail.isEmpty {
+                Text(difficulty.detail)
+                    .tfText(.caption)
+                    .foregroundStyle(Color.tfSub)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
     }
 }
