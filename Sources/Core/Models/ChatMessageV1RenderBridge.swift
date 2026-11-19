@@ -59,6 +59,9 @@ public struct ChatMessageV1RenderRow: Equatable, Sendable {
     /// ответ без разметки: такой текст раскладывается один раз со своим
     /// кэшем, а на живом ходе не раскладывается вовсе.
     public let serverBlocks: [ChatServerBlock]?
+    /// Хвост текста, которого в разметке ещё нет (`text_tail` сервера).
+    /// `nil` — сервер его не прислал; на живом ходе тогда рисуется сам текст.
+    public let serverTail: String?
     public let payload: Payload
 }
 
@@ -88,6 +91,7 @@ public enum ChatMessageV1RenderBridge {
                     block.textBlocks?.encoded(),
                     key: "\(message.conversationID)|\(message.messageID)|\(block.blockID)|\(block.revision)"
                 ),
+                serverTail: block.textTail,
                 payload: payload
             )
         }

@@ -143,6 +143,9 @@ public enum MessageReducerV1 {
             // Готовая разметка сервера (владелец 19.11.2026) приходит с дельтой
             // целиком и заменяет прежнюю. Без неё блок остаётся как был.
             let markup = delta.textBlocks ?? block.textBlocks
+            // Хвост после разметки растёт с каждой дельтой: прежний оставил бы
+            // конец ответа невидимым (`MessageBlockV1.textTail`).
+            let tail = delta.textTail ?? block.textTail
             if delta.revision > block.revision {
                 // Дельта несёт только приращение: пропуск ревизии — неполная
                 // дельта, восстановить текст можно лишь снимком.
@@ -155,12 +158,13 @@ public enum MessageReducerV1 {
                     revision: delta.revision,
                     status: block.status,
                     kind: appendedKind,
-                    textBlocks: markup
+                    textBlocks: markup,
+                    textTail: tail
                 )
-            } else if delta.textBlocks != nil {
+            } else if delta.textBlocks != nil || delta.textTail != nil {
                 // Ревизия не выше текущей: текст не откатывается, но показать
-                // готовую разметку можно — она относится ко всему блоку.
-                blocks[index] = block.with(textBlocks: markup)
+                // готовую разметку и хвост можно — они относятся ко всему блоку.
+                blocks[index] = block.with(textBlocks: markup, textTail: tail)
             }
 
             state.message = updated(current, blocks: blocks, event: event)

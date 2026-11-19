@@ -249,3 +249,51 @@ enum ChatV1ServerMarkup {
         }
     }
 }
+
+/// Как рисовать текст блока, когда сервер прислал готовую разметку.
+///
+/// Решение владельца 19.11.2026: телефон рисует серверные блоки, а хвост
+/// текста, которого в них ещё нет, — простым текстом сразу под ними. Хвост
+/// считает сервер (`text_tail`): разметка приходит не чаще раза в 300 мс, и
+/// без хвоста последние символы ответа оставались невидимыми навсегда.
+///
+/// Чистая функция без SwiftUI и без разбора Markdown — её поведение проверяет
+/// стенд `Tools/test_chatv1_blocks_tail.py`. Правило одно: ни один символ
+/// текста не должен пропасть из-за того, что разметка отстала.
+public enum ChatV1TextDrawing: Equatable {
+    /// Рисовать сам текст (нет разметки или доверять ей нельзя).
+    case plain
+    /// Рисовать только готовые блоки: они покрывают текст целиком.
+    case blocks
+    /// Блоки плюс хвост простым текстом под ними.
+    case blocksWithTail(String)
+}
+
+public enum ChatV1BlocksTail {
+    /// Что делать с текстом блока.
+    ///
+    /// - `blocks` нет или они пусты — текст рисуется сам, как раньше;
+    /// - на живом ходе (`isStreaming`) без хвоста разметке не доверяем: она
+    ///   заведомо отстала от текста, а старый сервер хвоста не присылает —
+    ///   иначе конец ответа пропал бы;
+    /// - хвост есть и действительно заканчивает текст — блоки плюс хвост;
+    /// - хвост не продолжает текст (рассинхрон) или он из одних пробелов —
+    ///   блоки: уже показанное второй раз не рисуем.
+    public static func drawing(
+        text: String,
+        blocks: [ChatServerBlock]?,
+        tail: String?,
+        isStreaming: Bool
+    ) -> ChatV1TextDrawing {
+        guard let blocks, !blocks.isEmpty else { return .plain }
+        let tailText = tail ?? ""
+        if tailText.isEmpty {
+            return isStreaming ? .plain : .blocks
+        }
+        guard text.hasSuffix(tailText) else { return .blocks }
+        guard tailText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false else {
+            return .blocks
+        }
+        return .blocksWithTail(tailText)
+    }
+}

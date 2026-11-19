@@ -12,17 +12,24 @@ public struct MessageBlockDeltaV1: Equatable, Sendable, JSONValueDecodable {
     public let appendText: String
     /// Готовая серверная разметка блока на этот момент, если пришла.
     public let textBlocks: JSONValue?
+    /// Хвост текста после разметки на этот момент (владелец 19.11.2026).
+    ///
+    /// Приходит с каждой дельтой, потому что растёт вместе с текстом: хвост от
+    /// прошлой дельты оставил бы последние символы ответа невидимыми.
+    public let textTail: String?
 
     public init(
         blockID: String,
         revision: Int,
         appendText: String,
-        textBlocks: JSONValue? = nil
+        textBlocks: JSONValue? = nil,
+        textTail: String? = nil
     ) {
         self.blockID = blockID
         self.revision = revision
         self.appendText = appendText
         self.textBlocks = textBlocks
+        self.textTail = textTail
     }
 
     public init?(json: JSONValue) {
@@ -36,12 +43,14 @@ public struct MessageBlockDeltaV1: Equatable, Sendable, JSONValueDecodable {
         if case let .array(items)? = object["text_blocks"], items.isEmpty == false {
             textBlocks = .array(items)
         }
+        let textTail = object["text_tail"]?.stringValue
 
         self.init(
             blockID: blockID,
             revision: revision,
             appendText: appendText,
-            textBlocks: textBlocks
+            textBlocks: textBlocks,
+            textTail: textTail
         )
     }
 }

@@ -560,6 +560,7 @@ private struct ChatV1BlockView: View {
                     content: content,
                     isStreaming: isStreaming,
                     serverBlocks: row.serverBlocks,
+                    serverTail: row.serverTail,
                     checklist: checklist
                 )
             }
@@ -604,6 +605,8 @@ private struct ChatV1TextBlockView: View {
     let isStreaming: Bool
     /// Готовая разметка этого текста от сервера; `nil` — её нет.
     let serverBlocks: [ChatServerBlock]?
+    /// Хвост текста, которого в разметке ещё нет (владелец 19.11.2026).
+    let serverTail: String?
     /// Контекст чек-листа сообщения. Сейчас в тексте виджетов нет: текст v1
     /// приходит одним Markdown-полем, а виджеты — отдельными блоками.
     /// Передаётся на случай, когда текст и виджет окажутся в одном блоке, —
@@ -611,27 +614,51 @@ private struct ChatV1TextBlockView: View {
     let checklist: ChecklistSyncContext?
 
     var body: some View {
-        if let serverBlocks, !serverBlocks.isEmpty {
-            // Штатный путь: сервер прислал блоки — рисуем их, текст не разбираем.
+        switch ChatV1BlocksTail.drawing(
+            text: content,
+            blocks: serverBlocks,
+            tail: serverTail,
+            isStreaming: isStreaming
+        ) {
+        case .blocks:
+            // Сервер прислал блоки на весь текст — рисуем их, текст не разбираем.
             RoleReplyMarkdown(
                 text: content,
                 isStreaming: isStreaming,
                 checklist: checklist,
                 serverBlocks: serverBlocks
             )
-        } else if isStreaming {
-            // Первый кадр блока (разметка приходит не позже 300 мс) или старый
-            // ход без блоков: показываем текст как есть. `MarkdownParser` здесь
-            // не вызывается: при `streaming` он обходит кэш и разбирает весь
-            // ответ на каждый тик — это и был нагрев («тонкий клиент»).
-            Text(verbatim: content)
-                .tfText(.body)
-                .foregroundStyle(Color.tfChatText)
-                .frame(maxWidth: .infinity, alignment: .leading)
-        } else {
-            // Готовый ответ без серверной разметки — старое сообщение. Один
-            // разбор со своим кэшем: `cached: true`, без streaming-пути.
-            RoleReplyMarkdown(text: content, isStreaming: false, checklist: checklist)
+        case let .blocksWithTail(tail):
+            // Разметка отстала от текста (приходит не чаще раза в 300 мс):
+            // её хвост дописываем простым текстом, без `MarkdownParser`.
+            // Иначе последние символы ответа не видел никто.
+            VStack(alignment: .leading, spacing: 0) {
+                RoleReplyMarkdown(
+                    text: content,
+                    isStreaming: isStreaming,
+                    checklist: checklist,
+                    serverBlocks: serverBlocks
+                )
+                Text(verbatim: tail)
+                    .tfText(.body)
+                    .foregroundStyle(Color.tfChatText)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        case .plain:
+            if isStreaming {
+                // Первый кадр блока (разметка приходит не позже 300 мс) или
+                // разметка без хвоста: показываем текст как есть. `MarkdownParser`
+                // здесь не вызывается: при `streaming` он обходит кэш и разбирает
+                // весь ответ на каждый тик — это и был нагрев («тонкий клиент»).
+                Text(verbatim: content)
+                    .tfText(.body)
+                    .foregroundStyle(Color.tfChatText)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                // Готовый ответ без серверной разметки — старое сообщение. Один
+                // разбор со своим кэшем: `cached: true`, без streaming-пути.
+                RoleReplyMarkdown(text: content, isStreaming: false, checklist: checklist)
+            }
         }
     }
 }

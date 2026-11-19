@@ -27,6 +27,13 @@ public struct MessageBlockV1: Equatable, Sendable, JSONValueDecodable {
     public let kind: MessageBlockKindV1
     /// Готовая серверная разметка текста (`ChatBlock[]` сервера), если пришла.
     public let textBlocks: JSONValue?
+    /// Хвост текста, которого в разметке ещё нет (владелец 19.11.2026).
+    ///
+    /// Разметку сервер присылает не чаще раза в 300 мс, а текст растёт каждым
+    /// куском: без хвоста телефон, рисуя только разметку, терял конец ответа.
+    /// `nil` — сервер хвоста не прислал (старый снимок): на живом ходе тогда
+    /// рисуется сам текст, а не разметка, чтобы ни один символ не пропал.
+    public let textTail: String?
 
     public init(
         blockID: String,
@@ -34,7 +41,8 @@ public struct MessageBlockV1: Equatable, Sendable, JSONValueDecodable {
         revision: Int,
         status: MessageBlockStatusV1,
         kind: MessageBlockKindV1,
-        textBlocks: JSONValue? = nil
+        textBlocks: JSONValue? = nil,
+        textTail: String? = nil
     ) {
         self.blockID = blockID
         self.type = type
@@ -42,6 +50,7 @@ public struct MessageBlockV1: Equatable, Sendable, JSONValueDecodable {
         self.status = status
         self.kind = kind
         self.textBlocks = textBlocks
+        self.textTail = textTail
     }
 
     /// Текстовый блок — обычный случай: текст есть всегда, пусть и пустой.
@@ -50,7 +59,8 @@ public struct MessageBlockV1: Equatable, Sendable, JSONValueDecodable {
         revision: Int,
         status: MessageBlockStatusV1,
         text: String,
-        textBlocks: JSONValue? = nil
+        textBlocks: JSONValue? = nil,
+        textTail: String? = nil
     ) {
         self.init(
             blockID: blockID,
@@ -58,19 +68,21 @@ public struct MessageBlockV1: Equatable, Sendable, JSONValueDecodable {
             revision: revision,
             status: status,
             kind: .text(format: "markdown", content: text),
-            textBlocks: textBlocks
+            textBlocks: textBlocks,
+            textTail: textTail
         )
     }
 
     /// Тот же блок с другой серверной разметкой: текст, вид и ревизия те же.
-    public func with(textBlocks: JSONValue?) -> MessageBlockV1 {
+    public func with(textBlocks: JSONValue?, textTail: String? = nil) -> MessageBlockV1 {
         MessageBlockV1(
             blockID: blockID,
             type: type,
             revision: revision,
             status: status,
             kind: kind,
-            textBlocks: textBlocks
+            textBlocks: textBlocks,
+            textTail: textTail
         )
     }
 
@@ -114,13 +126,21 @@ public struct MessageBlockV1: Equatable, Sendable, JSONValueDecodable {
             textBlocks = .array(items)
         }
 
+        // Хвост текста после разметки — только у текстового блока и только
+        // строкой: иначе поле считается отсутствующим, а не «почти хвостом».
+        var textTail: String? = nil
+        if type == "text", let tail = object["text_tail"]?.stringValue {
+            textTail = tail
+        }
+
         self.init(
             blockID: blockID,
             type: type,
             revision: revision,
             status: status,
             kind: kind,
-            textBlocks: textBlocks
+            textBlocks: textBlocks,
+            textTail: textTail
         )
     }
 }
