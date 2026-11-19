@@ -325,11 +325,17 @@ struct CoordinationStageSheet: View {
             run([ApiPlanOp(op: "update_step", slotKey: stage.id, instructions: task)])
             return
         }
-        guard let subtask = stage.subtask else { return }
+        guard let target = CardCommentTarget.make(
+            roleKey: stage.node.roleKey,
+            roleTitle: model.roleTitle(stage.node.roleKey),
+            subtaskID: stage.subtask?.id
+        ) else {
+            actionError = "У этапа нет роли — писать некому"
+            return
+        }
         Task {
             let sender = ExecutorWindowModel()
-            await sender.send(taskID: stage.node.taskId ?? taskID, subtaskID: subtask.id, text: text,
-                              executorID: subtask.agentId)
+            await sender.send(taskID: stage.node.taskId ?? taskID, target: target, text: text)
             actionError = sender.error
             onChanged()
         }
@@ -351,7 +357,8 @@ struct CoordinationStageSheet: View {
     }
 }
 
-/// Дописать задачу этапу. Текст объясняет, куда он уйдёт: в задание или сообщением.
+/// Дописать задачу этапу. Текст объясняет, куда он уйдёт: в задание или
+/// комментарием ленты карточки с адресатом роли.
 private struct CoordinationAppendSheet: View {
     let stage: CoordinationStage
     let onSend: (String) -> Void
@@ -371,7 +378,7 @@ private struct CoordinationAppendSheet: View {
                         .listRowSeparator(.hidden)
                     Text(stage.isPending
                          ? "Допишется в задание этапа. Роль получит его целиком, когда до неё дойдёт ход."
-                         : "Этап уже начат, поэтому текст уйдёт роли сообщением.")
+                         : "Этап уже начат, поэтому текст станет комментарием ленты карточки с адресатом роли — она получит его в работе.")
                         .tfText(.action)
                         .foregroundStyle(Color.tfSub)
                         .listRowSeparator(.hidden)

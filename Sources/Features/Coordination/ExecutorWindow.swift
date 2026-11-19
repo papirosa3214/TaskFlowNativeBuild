@@ -7,9 +7,9 @@ import Observation
 /// Зачем: владелец открыл «Координацию» и по факту ничего не мог — узлы
 /// показывали состояние, но не отвечали на вопрос «кто это делает, чего ждёт
 /// и что ему сказать» (владелец, 02.11.2026). Здесь ответ на все три: кто
-/// делает, чего ждёт, и кнопка «написать исполнителю» — сообщение уходит
-/// в тему задачи, адресованное его слоту, и сервер подмешивает его в работу
-/// роли, если та сейчас занята этим шагом.
+/// делает, чего ждёт, и кнопка «написать исполнителю» — комментарий ленты
+/// карточки с адресатом его роли: сервер подмешивает его в работу роли,
+/// а неработающую будит им (владелец, 19.11.2026: чатов задач больше нет).
 @MainActor @Observable
 final class ExecutorWindowModel {
     var summary: TaskExecutorSummary?
@@ -50,36 +50,16 @@ final class ExecutorWindowModel {
         summary?.executors.first { $0.subtaskId == subtaskID }
     }
 
-    /// Написать исполнителю: сообщение в тему задачи, адресованное его
-    /// слоту. Упоминание роли не нужно: адресата определяет сам слот
-    /// (сервер, `dispatchRoleReplies`), поэтому текст остаётся владельческим.
-    func send(taskID: String, subtaskID: String, text: String, executorID: String?) async {
-        let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !body.isEmpty, !sending else { return }
+    /// Написать исполнителю: комментарий ленты карточки с адресатом — его
+    /// ролью и шагом. Упоминание роли в тексте не нужно: адресата задаёт поле
+    /// `addressee`, по нему сервер доставляет сообщение в работу роли.
+    func send(taskID: String, target: CardCommentTarget, text: String) async {
+        guard let comment = CardCommentDraft(text: text, addressee: target), !sending else { return }
         sending = true
         defer { sending = false }
         do {
-            // Тема задачи — обычный путь. У задачи без проекта темы нет:
-            // тогда открываем личную комнату роли и привязываем её к задаче.
-            let chat: RoleChat
-            if let topic = try? await api.taskTopic(taskID: taskID) {
-                chat = topic
-            } else if let executorID {
-                chat = try await api.createRoleChat(
-                    title: "Шаг задачи",
-                    memberIDs: [executorID],
-                    taskID: taskID
-                )
-            } else {
-                throw APIError.routeMissing(message: "Нет темы задачи и не назначен исполнитель")
-            }
-            _ = try await api.sendRoleChatMessage(
-                chatID: chat.id,
-                text: body,
-                executionMode: .card,
-                recipientSubtaskID: subtaskID
-            )
-            sentText = body
+            _ = try await api.createComment(taskId: taskID, draft: comment)
+            sentText = comment.text
             error = nil
         } catch {
             self.error = error.localizedDescription
@@ -135,7 +115,6 @@ struct ExecutorWindow: View {
     let subtaskID: String
     @State private var model = ExecutorWindowModel()
     @State private var draft = ""
-    @State private var taskChatID: String?
     @Environment(\.dismiss) private var dismiss
 
     private var executor: TaskExecutor? { model.executor(subtaskID: subtaskID) }
@@ -161,7 +140,6 @@ struct ExecutorWindow: View {
                     if !executor.questions.isEmpty { questionsSection(executor) }
                     if !executor.messages.isEmpty { messagesSection(executor) }
                     composeSection(executor)
-                    taskChatSection
                 } else if model.loaded && !model.unsupported {
                     Section {
                         TFEmptyState(
@@ -181,12 +159,6 @@ struct ExecutorWindow: View {
             }
             .task { await model.load(taskID: taskID) }
             .refreshable { await model.load(taskID: taskID) }
-            .tfSheet(isPresented: Binding(
-                get: { taskChatID != nil },
-                set: { if !$0 { taskChatID = nil } }
-            )) {
-                if let taskChatID { TaskChatSheet(chatID: taskChatID) }
-            }
         }
     }
 
@@ -308,35 +280,24 @@ struct ExecutorWindow: View {
     private func composeSection(_ executor: TaskExecutor) -> some View {
         TFPlainSection("Написать исполнителю") {
             TFTextField("Что сказать исполнителю", text: $draft, icon: "bubble.left.and.bubble.right")
-            Text("Сообщение уходит в тему задачи и адресуется этому этапу. Роль увидит его в своей работе.").tfText(.action)
+            Text("Комментарий в ленту карточки — роль получит его в работе").tfText(.action)
             TFButton(
                 model.sentText.isEmpty ? "Отправить" : "Отправить ещё",
                 icon: "paperplane.fill",
                 variant: .primary,
                 isEnabled: !model.sending && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             ) {
+                guard let target = CardCommentTarget.make(
+                    roleKey: executor.role,
+                    roleTitle: executor.roleTitle,
+                    subtaskID: subtaskID
+                ) else {
+                    model.error = "У этапа нет роли — писать некому"
+                    return
+                }
                 let text = draft
                 draft = ""
-                Task {
-                    await model.send(
-                        taskID: taskID,
-                        subtaskID: subtaskID,
-                        text: text,
-                        executorID: executor.executorId
-                    )
-                }
-            }
-        }
-    }
-
-    private var taskChatSection: some View {
-        Section {
-            TFActionRow(title: "Открыть переписку по задаче", icon: "bubble.left.and.bubble.right") {
-                Task {
-                    if let chat = try? await APIClient().taskTopic(taskID: taskID) {
-                        taskChatID = chat.id
-                    }
-                }
+                Task { await model.send(taskID: taskID, target: target, text: text) }
             }
         }
     }

@@ -98,6 +98,8 @@ struct MissionControlScreen: View {
     @State private var selectedSlot: String?
     @State private var stageSlot: String?
     @State private var draft = ""
+    /// Кому из этапов адресован комментарий. nil — текущий этап.
+    @State private var commentSlot: String?
     @State private var sending = false
     @State private var sendError: String?
     @State private var isPromptExpanded = false
@@ -389,28 +391,74 @@ struct MissionControlScreen: View {
         .accessibilityIdentifier("mission.prompt")
     }
 
+    /// Этапы, которым можно написать: только с ролью.
+    private var commentStages: [CardCommentStage] {
+        stages.map {
+            CardCommentStage(
+                slotKey: $0.id,
+                roleKey: $0.node.roleKey,
+                roleTitle: board.roleTitle($0.node.roleKey),
+                subtaskID: $0.subtask?.id
+            )
+        }
+    }
+
     private func composer(_ stage: CoordinationStage) -> some View {
-        HStack(spacing: TFSpacing.sm) {
-            TFTextField("Написать: \(board.roleTitle(stage.node.roleKey))", text: $draft)
-                .accessibilityIdentifier("mission.composer")
-            TFIconButton("paperplane.fill", label: "Отправить") { send(to: stage) }
-                .disabled(sending || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        let target = CardCommentAddressing.target(
+            stages: commentStages,
+            currentSlot: stage.id,
+            chosenSlot: commentSlot
+        )
+        return VStack(spacing: TFSpacing.xs) {
+            if commentStages.count > 1 { addresseePicker(current: target) }
+            HStack(spacing: TFSpacing.sm) {
+                TFTextField("Написать: \(target?.roleTitle ?? board.roleTitle(stage.node.roleKey))", text: $draft)
+                    .accessibilityIdentifier("mission.composer")
+                TFIconButton("paperplane.fill", label: "Отправить") { send(to: stage, target: target) }
+                    .disabled(sending || target == nil || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+            Text("Комментарий в ленту карточки — роль получит его в работе").tfText(.action)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.horizontal, TFSpacing.screenHorizontal)
         .padding(.vertical, TFSpacing.sm)
         .tfScreenBackground()
     }
 
-    private func send(to stage: CoordinationStage) {
-        guard let subtask = stage.subtask else { return }
-        let text = draft
+    /// Кому писать: текущий этап по умолчанию, но владелец может выбрать
+    /// другой — этапов несколько.
+    private func addresseePicker(current: CardCommentTarget?) -> some View {
+        Menu {
+            ForEach(commentStages, id: \.slotKey) { item in
+                Button(item.roleTitle ?? board.roleTitle(item.roleKey ?? "")) { commentSlot = item.slotKey }
+            }
+        } label: {
+            HStack(spacing: TFSpacing.xs) {
+                Text("Кому: \(current?.roleTitle ?? "выберите этап")").tfText(.action)
+                Image(systemName: "chevron.up.chevron.down").tfText(.action)
+            }
+            .foregroundStyle(Color.tfDim)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("mission.comment.addressee")
+    }
+
+    private func send(to stage: CoordinationStage, target: CardCommentTarget?) {
+        guard let target, let comment = CardCommentDraft(text: draft, addressee: target) else { return }
         draft = ""
         sending = true
         Task {
-            let sender = ExecutorWindowModel()
-            await sender.send(taskID: stage.node.taskId ?? taskID, subtaskID: subtask.id, text: text, executorID: subtask.agentId)
-            sendError = sender.error
-            if sender.error != nil { draft = text }
+            do {
+                _ = try await APIClient().createComment(taskId: stage.node.taskId ?? taskID, draft: comment)
+                sendError = nil
+                // Комментарий сразу виден в ленте «Максим → роль».
+                await feed?.refresh()
+                await model.load(taskID: taskID, isOwner: isOwner)
+            } catch {
+                sendError = error.localizedDescription
+                draft = comment.text
+            }
             sending = false
         }
     }
