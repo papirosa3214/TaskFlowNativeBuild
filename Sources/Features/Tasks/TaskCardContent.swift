@@ -705,6 +705,21 @@ struct TaskCardContent: View {
                     .accessibilityIdentifier("task.title.content")
                     .listRowSeparator(.hidden)
                 }
+                // Вопрос владельцу — текстом рядом со статусом (владелец
+                // 19.11.2026): «ждёт ответа» без самого вопроса бесполезно.
+                if let question = viewModel.loadedTask.flatMap(TaskOwnerQuestion.question) {
+                    HStack(alignment: .top, spacing: TFSpacing.sm) {
+                        Image(systemName: TFAwaitingOwnerTag.icon)
+                            .tfText(.caption)
+                            .foregroundStyle(TFAwaitingOwnerTag.color)
+                        Text(question)
+                            .tfText(.body)
+                            .foregroundStyle(Color.tfText)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .accessibilityIdentifier("task.awaitingOwner.question")
+                    .listRowSeparator(.hidden)
+                }
             } header: {
                 HStack(spacing: TFSpacing.sm) {
                     Button {
@@ -769,6 +784,14 @@ struct TaskCardContent: View {
                     }
                     if attemptsExhausted, let ladder = viewModel.attemptLadder {
                         AttemptLadderView(ladder: ladder, agentState: viewModel.agentState)
+                    }
+                    // «Ждёт ответа владельца» — отдельная пометка рядом со
+                    // статусом, а не вместо него (владелец 19.11.2026).
+                    if let task = viewModel.loadedTask, TaskOwnerQuestion.showsStatus(task) {
+                        Label(TFAwaitingOwnerTag.text, systemImage: TFAwaitingOwnerTag.icon)
+                            .tfText(.caption)
+                            .foregroundStyle(TFAwaitingOwnerTag.color)
+                            .accessibilityIdentifier("task.awaitingOwner")
                     }
                     Spacer(minLength: 0)
                 }

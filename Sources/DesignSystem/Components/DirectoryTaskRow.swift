@@ -141,6 +141,15 @@ struct DirectoryTaskRow: View {
                 if task.needsResearch {
                     TFPill("Исследование", color: .tfSub, solidBackground: .tfCard)
                 }
+                // «Ждёт ответа владельца» — отдельной пометкой, не вместо
+                // статуса агента: задача ждёт ответа, а не заблокирована
+                // (владелец 19.11.2026).
+                if TaskOwnerQuestion.showsStatus(task) {
+                    Label(TFAwaitingOwnerTag.text, systemImage: TFAwaitingOwnerTag.icon)
+                        .foregroundStyle(TFAwaitingOwnerTag.color)
+                        .layoutPriority(-1)
+                        .accessibilityIdentifier("directory.task.awaitingOwner")
+                }
                 if let status = DirectoryAgentStateTag.text(task) {
                     Text(status).foregroundStyle(DirectoryAgentStateTag.color(task)).layoutPriority(-1)
                 }
