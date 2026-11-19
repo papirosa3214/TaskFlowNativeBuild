@@ -250,6 +250,11 @@ public struct RoleChatMessage: Decodable, Identifiable, Sendable {
     /// ответ — служебная строка, а не реплика роли в разговоре. nil — обычный
     /// ответ или старый сервер.
     public var serviceTurn: String? = nil
+    /// Обзор хода роли (`turn_review`, 19.11.2026): счётчики действий и
+    /// ошибок, длительность, трудности и признак навыка. Поле сервер кладёт
+    /// готовым — телефон только читает его. `nil` — обзора нет или сервер
+    /// старый.
+    public var turnReview: RoleChatTurnReview? = nil
     public var sequence: Int? = nil
     /// Сохранено или уже передано исполнителю (карточка b504958a, контракт §10).
     /// Признак несёт сообщение владельца, которому роль должна ответить; у
@@ -333,12 +338,67 @@ public struct RoleChatMessage: Decodable, Identifiable, Sendable {
         case blocks
         case question
         case serviceTurn = "service_turn"
+        case turnReview = "turn_review"
     }
 }
 
 /// Сообщение с быстрыми вариантами ответа — правило показа живёт отдельно
 /// (`ChatQuickReplyPolicy`, 26.10.2026).
 extension RoleChatMessage: QuickReplyMessage {}
+
+/// Обзор хода роли под ответом (19.11.2026, `turn_review`).
+///
+/// Формат целиком серверный: считать действия, ошибки и трудности на телефоне
+/// запрещено («тонкий клиент без нагрева»). Поля читаются терпимо: старый
+/// сервер без части ключей не роняет разбор всей строки ленты.
+public struct RoleChatTurnReview: Decodable, Sendable, Equatable {
+    /// Сколько действий (шагов) сделала роль за ход.
+    public let actions: Int
+    /// Сколько из них закончились ошибкой.
+    public let errors: Int
+    /// Длительность хода в миллисекундах; `nil` — сервер не сообщил.
+    public let durationMs: Int?
+    /// Трудности хода — по одной строке на вид.
+    public let difficulties: [RoleChatTurnDifficulty]
+    /// Ход годится в навык.
+    public let skillCandidate: Bool
+    /// Имя уже записанного навыка; `nil` — ещё не записан.
+    public let skillSaved: String?
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        actions = try container.decodeIfPresent(Int.self, forKey: .actions) ?? 0
+        errors = try container.decodeIfPresent(Int.self, forKey: .errors) ?? 0
+        durationMs = try container.decodeIfPresent(Int.self, forKey: .durationMs)
+        difficulties = try container.decodeIfPresent([RoleChatTurnDifficulty].self, forKey: .difficulties) ?? []
+        skillCandidate = try container.decodeIfPresent(Bool.self, forKey: .skillCandidate) ?? false
+        skillSaved = try container.decodeIfPresent(String.self, forKey: .skillSaved)
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case actions, errors, difficulties
+        case durationMs = "duration_ms"
+        case skillCandidate = "skill_candidate"
+        case skillSaved = "skill_saved"
+    }
+}
+
+/// Одна трудность хода: о чём споткнулась роль и сколько раз.
+public struct RoleChatTurnDifficulty: Decodable, Sendable, Equatable {
+    public let title: String
+    public let detail: String
+    /// Сколько раз встретилось; без значения — один случай.
+    public let count: Int
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        title = try container.decodeIfPresent(String.self, forKey: .title) ?? ""
+        detail = try container.decodeIfPresent(String.self, forKey: .detail) ?? ""
+        count = try container.decodeIfPresent(Int.self, forKey: .count) ?? 1
+    }
+
+    enum CodingKeys: String, CodingKey { case title, detail, count }
+}
 
 /// Отметка одного пункта checklist-виджета. Ключи те же, что и в самом
 /// виджете: `key`/`id` пункта, иначе его номер строкой — так сервер ищет
