@@ -30,6 +30,20 @@ public extension Color {
     /// (владелец 06.11.2026, образец карточки вопроса): на тон светлее
     /// `tfFieldDark`, без рамки.
     static let tfTile = dynamic(dark: "#1a1a1a", light: "#ececee")
+    // MARK: Карточка плана в списках (макет `task-plan-card.html`, 19.11.2026)
+
+    /// Дорожка полосы шага на карточке плана. Владелец 19.11.2026: дорожка
+    /// темнЕе подложки карточки (`tfCard`), чтобы полоса читалась как
+    /// углубление, а не как ещё одна плашка.
+    static let tfPlanTrack = dynamic(dark: "#1b1b1b", light: "#e6e6e9")
+    /// Заливка интервала захода: светло-серая полупрозрачная поверх тёмной
+    /// дорожки (владелец 19.11.2026, макет).
+    static let tfPlanFill = Color(uiColor: UIColor { trait in
+        trait.userInterfaceStyle == .dark
+            ? UIColor.white.withAlphaComponent(0.16)
+            : UIColor.black.withAlphaComponent(0.12)
+    })
+
     /// Кромка такого поля: тонкая тёмно-красная в тёмной теме.
     static let tfFieldBorder = dynamic(dark: "#5A241F", light: "#dcdcdc")
     /// Край кнопки и её окантовка: тёмно-красный (владелец 03.11.2026 —

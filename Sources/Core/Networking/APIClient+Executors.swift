@@ -43,7 +43,21 @@ public extension APIClient {
         public let waitingFor: String?
         /// Причина блокировки вместо времени в полосе.
         public let blockReason: String?
+        /// Сколько раз роль возвращалась к доработке (стрелка «↩2» рядом с кольцом).
+        public let reworkCount: Int?
+        /// Все заходы роли по времени — из них рисуется заливка отрезков.
+        public let intervals: [ExecutorIntervalSpan]?
         public var id: String { subtaskId ?? planNodeKey ?? UUID().uuidString }
+
+        public struct ExecutorIntervalSpan: Decodable, Sendable, Equatable {
+            public let startedAt: String?
+            public let endedAt: String?
+
+            enum CodingKeys: String, CodingKey {
+                case startedAt = "started_at"
+                case endedAt = "ended_at"
+            }
+        }
 
         enum CodingKeys: String, CodingKey {
             case subtaskId = "subtask_id"
@@ -60,6 +74,8 @@ public extension APIClient {
             case progress
             case waitingFor = "waiting_for"
             case blockReason = "block_reason"
+            case reworkCount = "rework_count"
+            case intervals
         }
     }
 

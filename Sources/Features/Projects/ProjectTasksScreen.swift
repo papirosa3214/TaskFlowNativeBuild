@@ -323,6 +323,9 @@ struct ProjectTasksScreen: View {
                             if isOpen { expandedIDs.remove(task.id) } else { expandedIDs.insert(task.id) }
                         }
                     },
+                    // Карточка плана передаётся любой строке — как в 4dcf2fab.
+                    // Набор строк списка при этом не менялся (владелец 19.11.2026:
+                    // фильтр не трогать, решение за владельцем).
                     planCard: planCards[task.id] ?? TaskPlanCardData(
                         planStatus: nil, steps: [], doneCount: 0, totalCount: 0, totalMinutes: nil
                     ),
@@ -419,7 +422,11 @@ struct ProjectTasksScreen: View {
                             position: step.position,
                             progress: step.progress,
                             waitingFor: step.waitingFor,
-                            blockReason: step.blockReason
+                            blockReason: step.blockReason,
+                            reworkCount: step.reworkCount ?? 0,
+                            spans: (step.intervals ?? []).map {
+                                TFPlanStepSpan(startedAt: $0.startedAt, endedAt: $0.endedAt)
+                            }
                         )
                     },
                     doneCount: card.doneCount ?? 0,
