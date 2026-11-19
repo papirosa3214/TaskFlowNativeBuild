@@ -1,4 +1,5 @@
 import SwiftUI
+import NewChatCore
 import AVFoundation
 import UniformTypeIdentifiers
 import PhotosUI
@@ -16,7 +17,8 @@ import QuickLook
 /// (надиктовка → карточка), но в списке он выглядит как обычный собеседник.
 /// Владелец 21.09.2026: «сделай его просто как отдельный вид участника», без
 /// подписей-подсказок.
-/// Аватар роли стоит слева у строки её чата. Отдельного ряда сверху нет.
+/// Аватар роли стоит слева у строки её чата. В корне раздела над полем поиска —
+/// ряд ролей, как истории в Telegram (`ChatStoriesHeader.swift`, владелец 12.11.2026).
 struct RoleChatsScreen: View {
     /// Экран, открытый переходом: у него системный возврат и своя область
     /// (роль или групповые чаты), корень раздела внутри него не живёт.
@@ -28,6 +30,7 @@ struct RoleChatsScreen: View {
     }
 
     @Environment(SessionStore.self) private var session
+    @Environment(\.scenePhase) private var scenePhase
     @State private var chats: [RoleChat] = []
     /// Панель «Комнаты» (владелец 21.10.2026): Общая, личные комнаты ролей и
     /// их лички. Раньше личный чат с Помощником стоял отдельным блоком над
@@ -38,6 +41,8 @@ struct RoleChatsScreen: View {
     @State private var selectedScopeRaw = ChatHomeScopeKey
     /// Раскладка корня раздела: список всех комнат, а не сразу чья-то роль.
     private static let ChatHomeScopeKey = "all"
+    /// Ключ держателя скрытия нижней панели для этого экрана.
+    private static let tabBarHoldKey = "chats.section"
     private var selectedScope: RoleSessionScope { RoleSessionScope(stored: selectedScopeRaw) }
     @AppStorage("chats.showClosed") private var showsClosed = false
     @State private var listRequestVersion = 0
@@ -47,10 +52,13 @@ struct RoleChatsScreen: View {
     @State private var errorMessage: String?
     @Environment(\.openRoute) private var openRoute
     @Environment(\.dismiss) private var dismiss
-    @State private var showingCreate = false
     /// Чат, выбранный для окончательного удаления: ждёт подтверждения,
     /// потому что вернуть его уже будет нельзя.
     @State private var pendingPurge: RoleChat?
+    /// Создание чата с ролью — шторка «Новый чат» режима ролей: одна роль
+    /// даёт личную комнату, несколько — групповую (прежняя логика, владелец
+    /// 14.11.2026).
+    @State private var showingCreate = false
     /// Свёрнутые папки проектов в каталоге «Групповые чаты»: свернул — комнаты
     /// задач этого проекта убраны, развернул — снова видны.
     @State private var openProjects: Set<String> = []
@@ -58,6 +66,21 @@ struct RoleChatsScreen: View {
     @State private var query = ""
     @State private var hits: [ChatSearchHit] = []
     @State private var isSearching = false
+    /// Ряд ролей над поиском: где сейчас лента (кадры полёта кружков) и
+    /// положение прокрутки, которым ряд прячут под шапку и раскрывают.
+    @State private var storiesMotion = ChatStoriesMotion()
+    @State private var storiesScroll = ScrollPosition(edge: .top)
+    /// Нижний отступ короткого списка: дотягивает ленту до «видимая часть плюс
+    /// ряд». Иначе при двух сессиях ленте не на что прокрутиться, ряд не
+    /// прячется под шапку и висит раскрытым (владелец 12.11.2026: «в обычном
+    /// состоянии аватарки должны быть в углу»). Ни `frame(minHeight:)`, ни
+    /// пустая вставка в конце размер прокрутки не меняли — проверено журналом;
+    /// `contentMargins` прокрутка учитывает.
+    @State private var storiesFiller: CGFloat = 0
+    @State private var chatSections: [ChatSection] = []
+    @AppStorage("chats.section") private var selectedChatSection = ""
+    @State private var editingChatSection: ChatSection?
+    @State private var showingChatSectionEditor = false
     /// Чат, у которого меняют название.
     @State private var renameTarget: RoleChat?
     @State private var renameText = ""
@@ -77,14 +100,79 @@ struct RoleChatsScreen: View {
     /// Список — сессии выбранного на панели пункта, ветки деревом под своей
     /// сессией. Лички ролей показаны отдельно, под сессиями роли.
     private var visibleRows: [(row: RoleSessionRow, chat: RoleChat)] {
+        sessionRows(for: selectedScope)
+    }
+
+    private func sessionRows(for scope: RoleSessionScope) -> [(row: RoleSessionRow, chat: RoleChat)] {
         guard isOwner else {
             return chats.filter { !$0.isPermanentRoom }.map { (RoleSessionRow(id: $0.id, lines: []), $0) }
         }
         let byID = Dictionary(chats.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        return RoleSessionList.rows(candidates, scope: selectedScope).compactMap { row in
+        return RoleSessionList.rows(candidates, scope: scope).compactMap { row in
             byID[row.id].map { (row, $0) }
         }
     }
+
+    /// Разделение владельца 14.11: страница комнат существует только в режиме ролей.
+    private var rolePersonalChatID: String? {
+        guard !isHome, case .role(let id) = selectedScope else { return nil }
+        return rooms?.role(id)?.personalChatID
+    }
+
+    @ViewBuilder
+    private var rolePage: some View {
+        if let personalID = rolePersonalChatID {
+            homeHeader("Постоянный личный чат")
+            if let personal = chats.first(where: { $0.id == personalID }) {
+                sessionLink(personal, isBranch: false)
+            } else {
+                NavigationLink("Открыть личный чат", value: AppRoute.roleChat(id: personalID))
+                    .padding(TFSpacing.screenHorizontal)
+            }
+            // По уточнению владельца: задачи не являются каталогом чата.
+            // Работа в слоте и обсуждение результата остаются в карточке.
+            let otherRows = visibleRows.filter {
+                $0.chat.id != personalID && $0.chat.taskID == nil && $0.chat.roomKind != "task"
+            }
+            if !otherRows.isEmpty {
+                homeHeader("Другие разговоры")
+                sessionList(otherRows)
+            }
+            colleaguesSection
+        }
+    }
+
+    /// Переписка выбранной роли с коллегами. Показывается и на странице роли,
+    /// и в прежнем списке: это свободные разговоры, а не комнаты задач
+    /// (уточнение владельца 14.11.2026).
+    @ViewBuilder
+    private var colleaguesSection: some View {
+        if !selectedRoleDMs.isEmpty {
+            Text("Переписка с коллегами")
+                .tfText(.meta)
+                .foregroundStyle(Color.tfDim)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, TFSpacing.screenHorizontal)
+                .padding(.top, TFSpacing.lg)
+                .padding(.bottom, TFSpacing.xs)
+                .accessibilityAddTraits(.isHeader)
+            ForEach(selectedRoleDMs) { dm in
+                NavigationLink(value: AppRoute.roleChat(id: dm.chatID)) {
+                    ChatListRow(title: rooms?.role(dm.peerID)?.name ?? "Роль",
+                                preview: dmPreview(dm.lastMessage),
+                                time: ChatListTime.label(dm.lastMessage?.createdAt),
+                                unread: 0, turn: dm.turn,
+                                member: rooms?.role(dm.peerID)?.member)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("chats.room.\(dm.chatID)")
+            }
+        }
+    }
+
+    /// Помощник — это сам чат, а не одна из ролей: корень вкладки — его
+    /// сессии (владелец 12.11.2026).
+    private static let assistantID = "u-secretary"
 
     /// Что список знает о каждом чате для раскладки по спискам.
     private var candidates: [RoleSessionCandidate] {
@@ -97,11 +185,12 @@ struct RoleChatsScreen: View {
         }
     }
 
-    /// Каталог «Групповые чаты» папками проектов (спецификация 08.11.2026, §3):
-    /// проект — папка комнат его задач, а не чат; комнаты без проекта лежат вне
-    /// папок.
+    /// Только свободные групповые разговоры. По уточнению владельца 14.11.2026
+    /// задачи обсуждаются в ленте карточки и не входят в каталог чатов.
     private var groupSections: [RoleSessionGroup] {
-        RoleSessionList.groups(candidates, scope: .groups)
+        RoleSessionList.groups(candidates.filter { candidate in
+            !chats.contains { $0.id == candidate.id && ($0.taskID != nil || $0.roomKind == "task") }
+        }, scope: .groups)
     }
     /// Переписка выбранной роли с коллегами: открывается только на чтение.
     private var selectedRoleDMs: [ChatRoomsSnapshot.DirectRoom] {
@@ -121,7 +210,7 @@ struct RoleChatsScreen: View {
     var body: some View {
         chatScroll
             .tfNativeHeader(headerTitle)
-            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Поиск по чатам")
+            .modifier(ChatsSystemSearch(enabled: openedScope != nil, text: $query))
             .tint(Color.tfText)
             .toolbar {
                 if isOwner, !isHome, openedScope == nil {
@@ -141,14 +230,38 @@ struct RoleChatsScreen: View {
                             .accessibilityIdentifier("chats.newSession")
                     }
                 }
+                if isOwner, isHome {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button { Task { await startChat(withRole: Self.assistantID) } } label: {
+                            Image(systemName: "square.and.pencil")
+                        }
+                        .accessibilityLabel("Новый чат")
+                        .accessibilityIdentifier("chats.newAssistantChat")
+                    }
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
+                        if rolePersonalChatID != nil, case .role(let id) = selectedScope,
+                           let key = rooms?.role(id)?.roleKey {
+                            Button { openRoute?(.agentProfile(id: key)) } label: {
+                                Label("Профиль", systemImage: "person.crop.circle")
+                            }
+                            .accessibilityIdentifier("chats.rolePage.profile")
+                        }
                         Button {
                             openRoute?(.chatArchive)
                         } label: {
                             Label("Архивные", systemImage: "archivebox")
                         }
                         .accessibilityIdentifier("chats.menu.archive")
+                        if isOwner {
+                            Menu {
+                                Button { editSection(nil) } label: { Label("Новый раздел", systemImage: "folder.badge.plus") }
+                                ForEach(chatSections) { section in
+                                    Button(section.name) { editSection(section) }
+                                }
+                            } label: { Label("Разделы чата", systemImage: "folder") }
+                        }
                         if let candidates = rooms?.externalCandidates, !candidates.isEmpty {
                             // Внешние агенты — без постоянной комнаты, пока владелец
                             // сам её не заведёт (21.10.2026).
@@ -162,8 +275,21 @@ struct RoleChatsScreen: View {
                     } label: { Image(systemName: "ellipsis") }
                         .accessibilityLabel("Меню чатов")
                         .accessibilityIdentifier("chats.menu")
+                        .hintAnchor(isOwner ? HintAnchorID.chatSections : "")
                 }
             }
+            .task(id: query) { await runSearch() }
+            .task {
+                // Только пока список на экране: тихое перечитывание своего API.
+                while !Task.isCancelled {
+                    if scenePhase == .active {
+                        await reloadSilently()
+                    }
+                    do { try await Task.sleep(for: .seconds(5)) }
+                    catch { return }
+                }
+            }
+            .tfSheet(isPresented: $showingChatSectionEditor) { chatSectionEditor }
             .tfSheet(isPresented: $showingCreate) {
                 CreateRoleChatScreen {
                     Task { await load() }
@@ -178,7 +304,6 @@ struct RoleChatsScreen: View {
                                      accountID: role.id)
                 }
             }
-            .task(id: query) { await runSearch() }
             .alert("Название чата", isPresented: renamePresented) {
                 TextField("Название", text: $renameText)
                 Button("Сохранить") { Task { await applyRename() } }
@@ -187,11 +312,15 @@ struct RoleChatsScreen: View {
             .task { await load() }
             .refreshable { await load() }
             // Внутри раздела нижней панели нет — только на главных экранах
-            // (владелец 08.11.2026). Групповые чаты ещё живут состоянием.
+            // (владелец 08.11.2026).
             .onChange(of: selectedScopeRaw, initial: true) { _, raw in
-                ChatSectionState.shared.setNested(raw != Self.ChatHomeScopeKey)
+                if raw == Self.ChatHomeScopeKey {
+                    ChatSectionState.shared.release(Self.tabBarHoldKey)
+                } else {
+                    ChatSectionState.shared.hold(Self.tabBarHoldKey)
+                }
             }
-            .onDisappear { ChatSectionState.shared.setNested(false) }
+            .onDisappear { ChatSectionState.shared.release(Self.tabBarHoldKey) }
             // Возврат из комнаты: бейдж непрочитанных считается на сервере от
             // отметки прочтения, а отпечаток списка от неё не зависит — с 304
             // локальная база вернула бы старый счётчик (владелец 08.11.2026:
@@ -244,13 +373,44 @@ struct RoleChatsScreen: View {
             }
     }
 
+    /// Список ленивый намеренно: строк может быть две сотни (боевая база —
+    /// 216 чатов), и `VStack` верстал их все в первом же кадре. Переход
+    /// «чаты → чаты роли» ждал эту вёрстку вместе с появлением поля поиска
+    /// в шапке (владелец 11.11.2026: «при переходе из чатов в чаты роли идёт
+    /// задержка с появлением списка и поля ввода»). `LazyVStack` строит только
+    /// то, что видно, — остальное достраивается по прокрутке.
+    private var sessionSearchGap: CGFloat { openedScope == nil ? 16 : 0 }
+    private var sessionSearchHeight: CGFloat { ChatStoriesLayout.searchHeight + sessionSearchGap }
+
     private var chatScroll: some View {
         ScrollView {
+            // Ряд и поиск — в обычном стеке над ленивым списком: внутри
+            // ленивого их высота пересчитывалась, когда ряд уходил за экран, и
+            // лента откатывалась на 76 точек (журнал 12.11.2026).
             VStack(spacing: 0) {
+            if openedScope == nil {
+                if storiesActive {
+                    ChatStoriesRow(stories: stories, motion: storiesMotion)
+                }
+                ChatsSearchField(topGap: sessionSearchGap, text: $query, motion: storiesMotion,
+                                 rowHeight: storiesActive ? ChatStoriesLayout.rowHeight : 0,
+                                 protectedCollapse: true)
+            }
+            // Полоска проектов — липкий заголовок списка: едет со списком,
+            // а дойдя до шапки, прилипает под ней; поиск над ней схлопывается
+            // (владелец 12.11.2026: «липкий подзаголовок»).
+            LazyVStack(spacing: 0, pinnedViews: [.sectionHeaders]) {
+              Section {
+               // Зазор до первой сессии от полоски проектов (владелец 13.11.2026).
+               Group {
                 if isSearchMode {
                     searchResults
                 } else if isHome {
                     chatsHome
+                } else if rolePersonalChatID != nil {
+                    rolePage
+                } else if selectedScope == .groups {
+                    groupsCatalog
                 } else if isLoading && chats.isEmpty {
                     TFLoading(.block)
                 } else if visibleRows.isEmpty && selectedRoleDMs.isEmpty {
@@ -260,47 +420,158 @@ struct RoleChatsScreen: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, TFSpacing.screenHorizontal)
                         .padding(.top, TFSpacing.xl)
-                } else if selectedScope == .groups {
-                    groupsCatalog
                 } else {
-                    let rows = visibleRows
-                    ForEach(Array(rows.enumerated()), id: \.element.row.id) { index, item in
-                        HStack(spacing: 0) {
-                            if !item.row.lines.isEmpty { SessionBranchLines(lines: item.row.lines) }
-                            sessionLink(item.chat, isBranch: !item.row.lines.isEmpty)
-                        }
-                        .fixedSize(horizontal: false, vertical: true)
-                        // Под сессией с ветками линии не прерываем разделителем.
-                        if index < rows.count - 1, rows[index + 1].row.lines.isEmpty {
-                            rowDivider(afterAvatar: rowMember(item.chat) != nil)
-                        }
-                    }
-                    if !selectedRoleDMs.isEmpty {
-                        Text("Переписка с коллегами")
-                            .tfText(.meta)
-                            .foregroundStyle(Color.tfDim)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, TFSpacing.screenHorizontal)
-                            .padding(.top, TFSpacing.lg)
-                            .padding(.bottom, TFSpacing.xs)
-                            .accessibilityAddTraits(.isHeader)
-                        ForEach(selectedRoleDMs) { dm in
-                            NavigationLink(value: AppRoute.roleChat(id: dm.chatID)) {
-                                ChatListRow(title: rooms?.role(dm.peerID)?.name ?? "Роль",
-                                            preview: dmPreview(dm.lastMessage),
-                                            time: ChatListTime.label(dm.lastMessage?.createdAt),
-                                            unread: 0, turn: dm.turn,
-                                            member: rooms?.role(dm.peerID)?.member)
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityIdentifier("chats.room.\(dm.chatID)")
-                        }
+                    sessionList(visibleRows)
+                    colleaguesSection
+                }
+                // Добор высоты короткого списка — последней строкой самого
+                // списка: ни рамка, ни вставка снаружи, ни `contentMargins`
+                // длину прокрутки не меняли (последний сужал видимую область,
+                // проверено журналом).
+                if storiesActive, storiesFiller > 0 {
+                    Color.clear.frame(height: storiesFiller)
+                }
+               }
+               .padding(.top, ChatStoriesLayout.listTopGap)
+              } header: {
+                if openedScope == nil, isOwner, isHome, !chatSections.isEmpty, !isSearchMode {
+                    ChatSectionsBar(sections: chatSections, selected: $selectedChatSection,
+                                    edit: { editSection($0) }, create: { editSection(nil) })
+                }
+              }
+            }
+            .padding(.bottom, TFSpacing.xl)
+            .contentShape(Rectangle())
+            }
+        }
+        .scrollIndicators(.hidden)
+        .scrollPosition($storiesScroll)
+        .scrollTargetBehavior(ChatStoriesSnap(deliberateSearch: openedScope == nil,
+                                              searchCommitFraction: 0.88, rowHeight: storiesActive ? ChatStoriesLayout.rowHeight : 0,
+                                              searchHeight: sessionSearchHeight,
+                                              limit: storiesActive && storiesFiller > 0
+                                                  ? ChatStoriesLayout.rowHeight + sessionSearchHeight : nil,
+                                              motion: storiesMotion))
+        // Упругость (владелец 13.11.2026): флик не утаскивает ряд ролей.
+        // Отметку «был раскрыт» берём на СТАРТЕ жеста и усиливаем, если
+        // палец дотянул ряд. Раньше в .interacting писали false, а true
+        // ставили только в .decelerating — `updateTarget` часто успевал
+        // раньше и схлопывал ряд (владелец 19.11.2026).
+        .onScrollPhaseChange { _, phase in
+            switch phase {
+            case .interacting:
+                storiesMotion.releasedExpanded = storiesMotion.progress >= 0.5
+            case .decelerating:
+                if storiesMotion.progress >= 0.5 {
+                    storiesMotion.releasedExpanded = true
+                }
+            default:
+                break
+            }
+        }
+        .onScrollGeometryChange(for: ChatStoriesGeometry.self) { geo in
+            ChatStoriesGeometry(offset: geo.contentOffset.y + geo.contentInsets.top,
+                                topInset: geo.contentInsets.top,
+                                container: geo.containerSize.height,
+                                content: geo.contentSize.height,
+                                spare: geo.contentSize.height + geo.contentInsets.top
+                                    + geo.contentInsets.bottom - geo.containerSize.height)
+        } action: { _, geo in
+            trackStories(geo)
+        }
+
+        .overlay {
+            if storiesActive {
+                ChatStoriesFlight(stories: stories, motion: storiesMotion, title: headerTitle) {
+                    withAnimation(TFMotion.standard) { storiesScroll.scrollTo(y: 0) }
+                }
+            }
+        }
+        .tfScreenBackground()
+    }
+
+    /// Ряд ролей есть только в корне раздела, на «Все чаты».
+    private var storiesActive: Bool {
+        openedScope == nil && isOwner && isHome && !stories.isEmpty
+    }
+
+    /// Владелец 15.11.2026: работающие роли — первыми, затем прежний порядок.
+    /// Среди неработающих — Помощник первым, как обычная роль, а затем
+    /// свои роли и внешние агенты (прежний порядок до 12.11.2026).
+    private var stories: [ChatStory] {
+        let roles = rooms?.roles.filter { $0.personalChatID != nil } ?? []
+        let secretary = roles.filter { $0.id == Self.assistantID }
+        let others = roles.filter { $0.id != Self.assistantID }
+        let internalRoles = others.filter { !RoleAvatarAsset.isExternalChatRole(roleKey: $0.roleKey, userID: $0.id) }
+        let externalRoles = others.filter { RoleAvatarAsset.isExternalChatRole(roleKey: $0.roleKey, userID: $0.id) }
+        let arranged = (secretary + internalRoles + externalRoles)
+        let working = Set(arranged.filter { $0.working || $0.personalTurn?.running == true }.map(\.id))
+        let ordered = ChatStoriesOrder.activeFirst(arranged.map(\.id), working: working)
+            .compactMap { id in arranged.first { $0.id == id } }
+        return ordered.map {
+            ChatStory(id: $0.id, name: $0.name, roleKey: $0.roleKey, member: $0.member,
+                      working: $0.working || $0.personalTurn?.running == true,
+                      personalChatID: $0.personalChatID,
+                      communicationLinks: $0.communicationLinks ?? [])
+        }
+    }
+
+    /// Кадр прокрутки → полёт кружков. Первый раз, когда список дорос до
+    /// высоты, при которой ряд можно спрятать, лента встаёт на высоту ряда:
+    /// в покое кружки лежат стопкой у заголовка.
+    private func trackStories(_ geo: ChatStoriesGeometry) {
+        storiesMotion.offset = geo.offset
+        storiesMotion.topInset = geo.topInset
+        if storiesActive {
+            // Считается от высоты экрана, а не от нижней вставки: отступ сам
+            // входит во вставку, и расчёт от неё замыкался (324 → 0 → 324).
+            // Нижняя панель вкладок в расчёт не входит — лишние точки внизу
+            // безвредны. +2: запас на дробные точки.
+            // Высота прокрутки сама уменьшается на нижний отступ (707 → 256 в
+            // журнале), поэтому берём наибольшую виденную — она от отступа не
+            // зависит, и расчёт не качается.
+            storiesMotion.fullHeight = max(storiesMotion.fullHeight, geo.container)
+            let base = geo.content - storiesFiller
+            // Наибольшее смещение = высота содержимого минус высота прокрутки,
+            // шапка в него не входит (журнал: при 737 содержимого лента
+            // упиралась в 30 вместо 106).
+            let need = max(0, storiesMotion.fullHeight + ChatStoriesLayout.rowHeight + sessionSearchHeight + 2 - base)
+            if abs(need - storiesFiller) > 1 {
+                storiesFiller = need
+                // Ленивый список сообщает новую высоту только при следующей
+                // прокрутке, поэтому к ряду едем сами, не дожидаясь события.
+                if !storiesMotion.placed {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+                        storiesScroll.scrollTo(y: ChatStoriesLayout.rowHeight)
                     }
                 }
             }
-            .padding(.bottom, TFSpacing.xl)
         }
-        .tfScreenBackground()
+        guard storiesActive, !storiesMotion.placed, geo.spare >= ChatStoriesLayout.rowHeight - 1 else { return }
+        // Отметка — только когда лента действительно встала на высоту ряда:
+        // прокрутка, данная в тот же кадр, что и нижний отступ, обрезалась до
+        // нуля, а повтора не было. Сама прокрутка — на следующем кадре.
+        if geo.offset >= ChatStoriesLayout.rowHeight - 1 {
+            storiesMotion.placed = true
+            return
+        }
+        DispatchQueue.main.async { storiesScroll.scrollTo(y: ChatStoriesLayout.rowHeight) }
+    }
+
+    /// Сессии деревом: ветки линиями под своей сессией.
+    @ViewBuilder
+    private func sessionList(_ rows: [(row: RoleSessionRow, chat: RoleChat)]) -> some View {
+        ForEach(Array(rows.enumerated()), id: \.element.row.id) { index, item in
+            HStack(spacing: 0) {
+                if !item.row.lines.isEmpty { SessionBranchLines(lines: item.row.lines) }
+                sessionLink(item.chat, isBranch: !item.row.lines.isEmpty)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            // Под сессией с ветками линии не прерываем разделителем.
+            if index < rows.count - 1, rows[index + 1].row.lines.isEmpty {
+                rowDivider(afterAvatar: rowMember(item.chat) != nil)
+            }
+        }
     }
 
     /// Поле поиска: пока введено что-то, вместо секций — выдача по всем чатам.
@@ -344,9 +615,26 @@ struct RoleChatsScreen: View {
     /// (владелец 08.11.2026: «раздел чата сразу на какой-то роли — странно»).
     private var isHome: Bool { selectedScopeRaw == Self.ChatHomeScopeKey }
 
+    /// Корень вкладки — режим ролей: Помощник и остальные роли строками,
+    /// внешние агенты и каталог групповых чатов.
     @ViewBuilder
     private var chatsHome: some View {
-        let pinned = chats.filter { pinnedIDs.contains($0.id) }
+        if let section = chatSections.first(where: { $0.id == selectedChatSection }) {
+            sectionSessions(section)
+        } else {
+            rolesHome
+        }
+    }
+
+    /// Дом режима ролей — прежняя логика до 12.11.2026 (владелец 14.11.2026:
+    /// «вернуть всю прежнюю логику режима ролей, а не только лички других
+    /// ролей»): Помощник — обычная роль со своей личной комнатой, ниже личные
+    /// комнаты остальных ролей, внешние агенты и каталог групповых чатов.
+    /// Данные комнат сервер отдаёт как прежде: `c12907ff` спрятал только этот
+    /// экран, ничего не удаляя. Режим новых сессий идёт мимо (`chatsHome`).
+    @ViewBuilder
+    private var rolesHome: some View {
+        let pinned = chats.filter { pinnedIDs.contains($0.id) && !$0.isPermanentRoom && $0.taskID == nil && $0.roomKind != "task" }
         if !pinned.isEmpty {
             homeHeader("Закреплённые")
             ForEach(Array(pinned.enumerated()), id: \.element.id) { index, chat in
@@ -354,31 +642,153 @@ struct RoleChatsScreen: View {
                 if index < pinned.count - 1 { rowDivider(afterAvatar: rowMember(chat) != nil) }
             }
         }
-        let roles = rooms?.roles.filter { $0.personalChatID != nil } ?? []
-        let secretary = roles.first { $0.id == "u-secretary" }
-        let others = roles.filter { $0.id != "u-secretary" }
-        if let secretary {
-            homeHeader("Помощник владельца")
-            homeRoleRow(secretary)
+        // Уточнение владельца 14.11.2026: личные комнаты — только по
+        // иконкам. Здесь остаются остальные разговоры, без списка ролей.
+        let byID = Dictionary(chats.filter { !$0.isPermanentRoom && $0.taskID == nil && $0.roomKind != "task" && !pinnedIDs.contains($0.id) }
+            .map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let ordinary = RoleSessionList.rows(candidates.filter { byID[$0.id] != nil }, scope: nil)
+            .compactMap { row in byID[row.id].map { (row: row, chat: $0) } }
+        if !ordinary.isEmpty {
+            homeHeader("Чаты")
+            sessionList(ordinary)
         }
-        let internalRoles = others.filter { !RoleAvatarAsset.isExternalChatRole(roleKey: $0.roleKey, userID: $0.id) }
-        let externalRoles = others.filter { RoleAvatarAsset.isExternalChatRole(roleKey: $0.roleKey, userID: $0.id) }
-        if !internalRoles.isEmpty {
-            homeHeader("Роли")
-            ForEach(Array(internalRoles.enumerated()), id: \.element.id) { index, role in
-                homeRoleRow(role)
-                if index < internalRoles.count - 1 { rowDivider(afterAvatar: true) }
+
+    }
+
+    /// Строка комнаты в корне: имя, последняя реплика и время — как в списке
+    /// чатов, тап открывает сессии этой роли. У внешнего агента кружок —
+    /// отдельная кнопка: тап ставит своё фото, строка справа открывает чат.
+    /// Подсказка на кружке больше не вешается: `externalAgentAvatar` теперь
+    /// про портрет в профиле роли (12.11.2026), чужая подсказка здесь врала бы.
+    @ViewBuilder
+    private func homeRoleRow(_ role: ChatRoomsSnapshot.RoleRoom, photoOnAvatar: Bool = false) -> some View {
+        let mine = chats.filter { $0.others(excluding: session.currentUser?.id).contains { $0.id == role.id } }
+        let unread = mine.reduce(0) { $0 + $1.unread }
+        // Считаем те же комнаты, что откроются внутри роли: не все чаты, где
+        // роль участник (владелец 11.11.2026: «написано 19 комнат,
+        // проваливаюсь — две»).
+        let roomCount = RoleSessionList.roomsCount(RoleSessionList.count(candidates, scope: .role(role.id)))
+        let preview = dmPreview(role.lastMessage)
+        let line = preview.isEmpty ? roomCount : "\(roomCount) · \(preview)"
+        // Переход, а не переключение состояния: нижняя панель прячется сама,
+        // а свайп слева направо работает системный — шаг назад, как везде в
+        // приложении (владелец 08.11.2026).
+        let personal = chats.first { $0.id == role.personalChatID }
+        let running = role.working || role.personalTurn?.running == true
+        let turn = role.personalTurn?.status == "blocked"
+            ? role.personalTurn
+            : running ? RoomTurn(running: true, status: "working") : role.personalTurn
+        if photoOnAvatar {
+            HStack(alignment: .center, spacing: 0) {
+                avatarPhotoButton(role)
+                NavigationLink(value: AppRoute.chatRole(id: role.id)) {
+                    ChatListRow(title: role.name,
+                                preview: line,
+                                time: ChatListTime.label(role.lastMessage?.createdAt),
+                                unread: unread,
+                                turn: turn,
+                                contextLabel: personal?.contextUsage?.label ?? "Контекст —",
+                                sessionModel: personal?.sessionModel,
+                                workingDirectory: personal?.workingDirectory ?? personal?.workspaceLabel,
+                                showsSessionDetails: true,
+                                member: nil,
+                                omitsAvatar: true)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("chats.rooms.\(role.id)")
             }
-        }
-        if !externalRoles.isEmpty {
-            homeHeader("Внешние агенты")
-            ForEach(Array(externalRoles.enumerated()), id: \.element.id) { index, role in
-                homeRoleRow(role, photoOnAvatar: true, hintAvatar: index == 0)
-                if index < externalRoles.count - 1 { rowDivider(afterAvatar: true) }
+        } else {
+            NavigationLink(value: AppRoute.chatRole(id: role.id)) {
+                ChatListRow(title: role.name,
+                            preview: line,
+                            time: ChatListTime.label(role.lastMessage?.createdAt),
+                            unread: unread,
+                            turn: turn,
+                            contextLabel: personal?.contextUsage?.label ?? "Контекст —",
+                            sessionModel: personal?.sessionModel,
+                            workingDirectory: personal?.workingDirectory ?? personal?.workspaceLabel,
+                            showsSessionDetails: true,
+                            member: role.member)
             }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("chats.rooms.\(role.id)")
         }
-        homeHeader("Групповые чаты")
-        groupsCatalog
+    }
+
+    /// Кружок внешнего агента. Не внутри ссылки на чат: иначе тап открывает
+    /// переписку и фото с телефона поставить нельзя.
+    private func avatarPhotoButton(_ role: ChatRoomsSnapshot.RoleRoom) -> some View {
+        Button {
+            avatarRoleID = role.id
+        } label: {
+            RoleMemberAvatar(member: role.member)
+                .environment(\.tfAvatarAnimationAllowed, false)
+                .id("\(role.id)-\(avatarEpoch)")
+                .padding(.leading, TFSpacing.screenHorizontal)
+                .padding(.trailing, TFSpacing.xs)
+                .padding(.vertical, TFSpacing.xs)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Поставить фото, \(role.name)")
+        .accessibilityIdentifier("chats.avatar.\(role.id)")
+    }
+
+    /// Кружок внешнего агента, которому открыт редактор фото.
+    private var avatarEdit: Binding<AvatarRoleBox?> {
+        Binding(
+            get: { avatarRoleID.map { AvatarRoleBox(id: $0) } },
+            set: { avatarRoleID = $0?.id }
+        )
+    }
+
+    /// Папки проектов и комнаты внутри них. Папка одной строкой, комнаты —
+    /// теми же строками списка, что и везде.
+    @ViewBuilder
+    private var groupsCatalog: some View {
+        let byID = Dictionary(chats.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let sections = groupSections
+        ForEach(Array(sections.enumerated()), id: \.offset) { index, section in
+            if let title = section.title {
+                folderRow(title: title, isOpen: openProjects.contains(title), count: section.ids.count)
+                rowDivider()
+            }
+            let isOpen = section.title.map { openProjects.contains($0) } ?? true
+            if isOpen {
+                let rooms = section.ids.compactMap { byID[$0] }
+                ForEach(Array(rooms.enumerated()), id: \.element.id) { position, chat in
+                    sessionLink(chat, isBranch: false)
+                    if position < rooms.count - 1 { rowDivider(afterAvatar: rowMember(chat) != nil) }
+                }
+            }
+            if index < sections.count - 1, sections[index + 1].title != nil, !isOpen { rowDivider() }
+        }
+    }
+
+    /// Строка папки проекта: название проекта и число комнат в нём.
+    private func folderRow(title: String, isOpen: Bool, count: Int) -> some View {
+        let row = Button {
+            withAnimation(TFMotion.standard) {
+                if isOpen { openProjects.remove(title) } else { openProjects.insert(title) }
+            }
+        } label: {
+            TFListRow(
+                icon: "folder",
+                iconStyle: .plain,
+                title: title,
+                subtitle: RoleSessionList.roomsCount(count),
+                trailing: isOpen
+                    ? AnyView(Image(systemName: "chevron.down").tfTypeFont(size: 13).foregroundStyle(Color.tfDim))
+                    : nil,
+                verticalPadding: TFSpacing.sm,
+                chevron: isOpen ? .hidden : .shown
+            )
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("chats.folder.\(title)")
+        .accessibilityValue(isOpen ? "Развёрнута" : "Свёрнута")
+        // Подсказка на папке снята вместе со сценарием `chatsProjectFolders`
+        // (12.11.2026); каталог вернулся — новая подсказка не выдумана.
+        return row
     }
 
     /// Подпись раздела по центру. Это подзаголовок: кегль и гарнитура —
@@ -419,82 +829,6 @@ struct RoleChatsScreen: View {
         }
     }
 
-    /// Кружок внешнего агента, которому открыт редактор фото.
-    private var avatarEdit: Binding<AvatarRoleBox?> {
-        Binding(
-            get: { avatarRoleID.map { AvatarRoleBox(id: $0) } },
-            set: { avatarRoleID = $0?.id }
-        )
-    }
-
-    /// Строка комнаты в корне: имя, последняя реплика и время — как в списке
-    /// чатов, тап открывает сессии этой роли. У внешнего агента кружок —
-    /// отдельная кнопка: тап ставит своё фото, строка справа открывает чат.
-    @ViewBuilder
-    private func homeRoleRow(_ role: ChatRoomsSnapshot.RoleRoom, photoOnAvatar: Bool = false, hintAvatar: Bool = false) -> some View {
-        let mine = chats.filter { $0.others(excluding: session.currentUser?.id).contains { $0.id == role.id } }
-        let unread = mine.reduce(0) { $0 + $1.unread }
-        let rooms = RoleSessionList.roomsCount(mine.count)
-        let preview = dmPreview(role.lastMessage)
-        let line = preview.isEmpty ? rooms : "\(rooms) · \(preview)"
-        // Переход, а не переключение состояния: нижняя панель прячется сама,
-        // а свайп слева направо работает системный — шаг назад, как везде в
-        // приложении (владелец 08.11.2026).
-        let running = role.working || role.personalTurn?.running == true
-        let turn = running ? RoomTurn(running: true) : role.personalTurn
-        if photoOnAvatar {
-            HStack(alignment: .center, spacing: 0) {
-                avatarPhotoButton(role, hinted: hintAvatar)
-                NavigationLink(value: AppRoute.chatRole(id: role.id)) {
-                    ChatListRow(title: role.name,
-                                preview: line,
-                                time: ChatListTime.label(role.lastMessage?.createdAt),
-                                unread: unread,
-                                turn: turn,
-                                member: nil,
-                                omitsAvatar: true)
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("chats.rooms.\(role.id)")
-            }
-        } else {
-            NavigationLink(value: AppRoute.chatRole(id: role.id)) {
-                ChatListRow(title: role.name,
-                            preview: line,
-                            time: ChatListTime.label(role.lastMessage?.createdAt),
-                            unread: unread,
-                            turn: turn,
-                            member: role.member)
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("chats.rooms.\(role.id)")
-        }
-    }
-
-    /// Кружок внешнего агента. Не внутри ссылки на чат: иначе тап открывает
-    /// переписку и фото с телефона поставить нельзя.
-    private func avatarPhotoButton(_ role: ChatRoomsSnapshot.RoleRoom, hinted: Bool) -> some View {
-        let button = Button {
-            avatarRoleID = role.id
-        } label: {
-            RoleMemberAvatar(member: role.member)
-                .id("\(role.id)-\(avatarEpoch)")
-                .padding(.leading, TFSpacing.screenHorizontal)
-                .padding(.trailing, TFSpacing.xs)
-                .padding(.vertical, TFSpacing.xs)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Поставить фото, \(role.name)")
-        .accessibilityIdentifier("chats.avatar.\(role.id)")
-        return Group {
-            if hinted {
-                button.hintAnchor(HintAnchorID.externalAgentAvatar)
-            } else {
-                button
-            }
-        }
-    }
-
     private func selectHome() {
         // Экран открыт переходом — «назад» один: системный возврат.
         if openedScope != nil {
@@ -505,61 +839,6 @@ struct RoleChatsScreen: View {
     }
 
     // MARK: - Строка сессии
-
-    /// Папки проектов и комнаты внутри них. Папка одной строкой, комнаты —
-    /// теми же строками списка, что и везде.
-    @ViewBuilder
-    private var groupsCatalog: some View {
-        let byID = Dictionary(chats.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        let sections = groupSections
-        ForEach(Array(sections.enumerated()), id: \.offset) { index, section in
-            if let title = section.title {
-                folderRow(title: title, isOpen: openProjects.contains(title), count: section.ids.count,
-                          isFirst: index == 0)
-                rowDivider()
-            }
-            let isOpen = section.title.map { openProjects.contains($0) } ?? true
-            if isOpen {
-                let rooms = section.ids.compactMap { byID[$0] }
-                ForEach(Array(rooms.enumerated()), id: \.element.id) { position, chat in
-                    sessionLink(chat, isBranch: false)
-                    if position < rooms.count - 1 { rowDivider(afterAvatar: rowMember(chat) != nil) }
-                }
-            }
-            if index < sections.count - 1, sections[index + 1].title != nil, !isOpen { rowDivider() }
-        }
-    }
-
-    /// Строка папки проекта: название проекта и число комнат в нём.
-    @ViewBuilder
-    private func folderRow(title: String, isOpen: Bool, count: Int, isFirst: Bool) -> some View {
-        let row = Button {
-            withAnimation(TFMotion.standard) {
-                if isOpen { openProjects.remove(title) } else { openProjects.insert(title) }
-            }
-        } label: {
-            TFListRow(
-                icon: "folder",
-                iconStyle: .plain,
-                title: title,
-                subtitle: RoleSessionList.roomsCount(count),
-                trailing: isOpen
-                    ? AnyView(Image(systemName: "chevron.down").tfTypeFont(size: 13).foregroundStyle(Color.tfDim))
-                    : nil,
-                verticalPadding: TFSpacing.sm,
-                chevron: isOpen ? .hidden : .shown
-            )
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("chats.folder.\(title)")
-        .accessibilityValue(isOpen ? "Развёрнута" : "Свёрнута")
-        // Подсказка вешается на первую папку: одна точка на весь каталог.
-        if isFirst {
-            row.hintAnchor(HintAnchorID.chatsProjectFolders)
-        } else {
-            row
-        }
-    }
 
     /// Разделитель отбит до начала текста: у строки с аватаром — за кружком.
     private func rowDivider(afterAvatar: Bool = false) -> some View {
@@ -583,6 +862,21 @@ struct RoleChatsScreen: View {
                       systemImage: pinnedIDs.contains(chat.id) ? "pin.slash" : "pin")
             }
             .accessibilityIdentifier("chats.row.pin")
+            if isOwner, !chatSections.isEmpty {
+                Menu {
+                    ForEach(chatSections) { section in
+                        Button {
+                            Task { await toggleChat(chat, in: section) }
+                        } label: {
+                            Label(section.name, systemImage: section.chatIDs.contains(chat.id) ? "checkmark" : "folder")
+                        }
+                    }
+                } label: { Label("Разделы чата", systemImage: "folder") }
+            }
+            Button { Task { await exportSession(chat) } } label: {
+                Label("Экспорт в Markdown", systemImage: "square.and.arrow.up")
+            }
+            .accessibilityIdentifier("chats.row.export")
             if isOwner && !chat.isPermanentRoom {
                 Button {
                     renameText = chat.title ?? ""
@@ -634,12 +928,21 @@ struct RoleChatsScreen: View {
         } catch { errorMessage = error.localizedDescription }
     }
 
+    /// Экспорт чата в Markdown: одна сессия одним файлом.
+    private func exportSession(_ chat: RoleChat) async {
+        do {
+            let messages = try await api.roleChatMessages(id: chat.id, projection: .full)
+            let transcript = RoleChatTranscript(title: rowTitle(chat, isBranch: false), messages: messages)
+            try RoleChatMarkdownExport.share(title: rowTitle(chat, isBranch: false), transcripts: [transcript])
+        } catch { errorMessage = error.localizedDescription }
+    }
+
     /// «Архивировать чат»: уходит из списка в «Архив», история остаётся и её
     /// можно вернуть.
     private func moveToArchive(_ chat: RoleChat) async {
         do {
             _ = try await api.archiveRoleChat(id: chat.id)
-            try? LocalStore.shared.hideChat(id: chat.id)
+            await hideLocalChat(id: chat.id)
             try await refreshList()
         } catch { errorMessage = error.localizedDescription }
     }
@@ -649,8 +952,56 @@ struct RoleChatsScreen: View {
     private func purge(_ chat: RoleChat) async {
         do {
             try await api.purgeRoleChat(id: chat.id)
-            try? LocalStore.shared.hideChat(id: chat.id)
+            await hideLocalChat(id: chat.id)
             try await refreshList()
+        } catch { errorMessage = error.localizedDescription }
+    }
+
+    private func editSection(_ section: ChatSection?) {
+        editingChatSection = section
+        showingChatSectionEditor = true
+    }
+
+    private var chatSectionEditor: some View {
+        ChatSectionEditor(section: editingChatSection,
+                          chats: chats.filter { $0.taskID == nil && $0.roomKind != "task" },
+                          save: { name, ids in
+            let saved = try await api.saveChatSection(id: editingChatSection?.id, name: name, chatIDs: ids)
+            chatSections.removeAll { $0.id == saved.id }
+            chatSections.append(saved)
+            chatSections.sort { $0.position < $1.position }
+            if let fresh = try? await api.chatSections() { chatSections = fresh }
+            selectedChatSection = saved.id
+        }, remove: editingChatSection == nil ? nil : {
+            guard let id = editingChatSection?.id else { return }
+            try await api.deleteChatSection(id: id)
+            chatSections.removeAll { $0.id == id }
+            if let fresh = try? await api.chatSections() { chatSections = fresh }
+            if selectedChatSection == id { selectedChatSection = "" }
+        })
+    }
+
+    @ViewBuilder
+    private func sectionSessions(_ section: ChatSection) -> some View {
+        let included = chats.filter { section.chatIDs.contains($0.id) && $0.taskID == nil && $0.roomKind != "task" }
+        if included.isEmpty {
+            Button("Добавить разговоры") { editSection(section) }
+                .tfText(.action)
+                .padding(TFSpacing.screenHorizontal)
+        } else {
+            ForEach(Array(included.enumerated()), id: \.element.id) { index, chat in
+                sessionLink(chat, isBranch: false)
+                if index < included.count - 1 { rowDivider(afterAvatar: rowMember(chat) != nil) }
+            }
+        }
+    }
+
+    private func toggleChat(_ chat: RoleChat, in section: ChatSection) async {
+        guard let current = chatSections.first(where: { $0.id == section.id }) else { return }
+        do {
+            let saved = try await api.setChatSectionMembership(id: current.id, chatID: chat.id,
+                                                               included: !current.chatIDs.contains(chat.id))
+            if let index = chatSections.firstIndex(where: { $0.id == saved.id }) { chatSections[index] = saved }
         } catch { errorMessage = error.localizedDescription }
     }
 
@@ -664,11 +1015,13 @@ struct RoleChatsScreen: View {
             unread: chat.unread + chats.filter { $0.parentChatID == chat.id }.reduce(0) { $0 + $1.unread },
             taskTitle: chat.taskTitle,
             turn: chat.turn,
-            contextLabel: selectedScope == .groups ? nil : chat.contextUsage?.label,
-            // В каталоге проект уже назван папкой, в строке он был бы повтором.
-            projectName: selectedScope == .groups
-                ? nil
-                : (chat.projectName == chat.title ? nil : chat.projectName),
+            // Одна форма у всех сессий (владелец 12.11.2026): контекст есть
+            // всегда — без замера «0%», — стадия приходит с сервера.
+            contextLabel: chat.contextUsage?.label ?? "Контекст —",
+            projectName: chat.projectName == chat.title ? nil : chat.projectName,
+            sessionModel: chat.sessionModel,
+            workingDirectory: chat.workingDirectory ?? chat.workspaceLabel,
+            showsSessionDetails: true,
             member: rowMember(chat)
         )
     }
@@ -677,8 +1030,12 @@ struct RoleChatsScreen: View {
     /// один кружок за всех не ставится.
     /// Внутри экрана конкретной роли кружка нет вовсе: роль названа заголовком,
     /// а одинаковый кружок у каждой сессии только шумит (владелец 11.11.2026).
-    /// Общий список чатов (`isHome`) и каталог групп аватар сохраняют.
+    /// В корне вкладки теперь сессии Помощника — у всех один и тот же кружок,
+    /// поэтому его тоже нет (владелец 12.11.2026: «тупо, когда все сессии с
+    /// одной аватаркой»).
     private func rowMember(_ chat: RoleChat) -> RoleChatMember? {
+        // В корне режима ролей кружок нужен: там строки ролей, внешних агентов
+        // и групповых комнат стоят вместе (прежний вид, владелец 14.11.2026).
         guard isHome || RoleSessionList.showsAvatar(in: selectedScope) else { return nil }
         let others = chat.others(excluding: session.currentUser?.id)
         return others.count == 1 ? others.first : nil
@@ -712,15 +1069,63 @@ struct RoleChatsScreen: View {
 
     // MARK: - Загрузка
 
+    /// Чтение локальной базы — в фоне, всегда.
+    ///
+    /// База на диске: двести с лишним чатов читаются и разбираются из JSON
+    /// заметное время. Ждали её на главном потоке — и переход с экрана чатов
+    /// в чаты роли вставал вместе со штатным полем поиска в шапке (владелец
+    /// 11.11.2026: «наверху поле ввода поиска… задержка какая-то идёт»).
+    /// `Task.detached` — не для порядка, а чтобы разбор шёл не там, где рисуют.
+    private func localChats(includeClosed: Bool) async -> [RoleChat]? {
+        await Task.detached(priority: .userInitiated) {
+            try? LocalStore.shared.chats(includeClosed: includeClosed)
+        }.value
+    }
+
+    /// Дисковый кэш ответов (`ResponseCache`) — тоже чтение файла; в фоне.
+    private func cachedChats(includeClosed: Bool) async -> [RoleChat]? {
+        await Task.detached(priority: .userInitiated) {
+            APIClient().cachedRoleChats(includeClosed: includeClosed)
+        }.value
+    }
+
+    private func cachedRooms() async -> ChatRoomsSnapshot? {
+        await Task.detached(priority: .userInitiated) {
+            APIClient().cachedChatRooms()
+        }.value
+    }
+
+    private func localETag() async -> String? {
+        await Task.detached(priority: .userInitiated) {
+            LocalStore.shared.syncState(SyncStateKeys.chatsETag)
+        }.value
+    }
+
+    /// Запись ответа сервера в локальную базу — тоже в фоне: это чтение всех
+    /// id, запись (upsert) и уборка лишнего в одной транзакции.
+    private func storeChats(_ data: Data, keeping ids: Set<String>, etag: String?) async {
+        await Task.detached(priority: .utility) {
+            try? LocalStore.shared.upsertChats(data)
+            try? LocalStore.shared.hideChats(notIn: ids)
+            LocalStore.shared.setSyncState(SyncStateKeys.chatsETag, etag)
+        }.value
+    }
+
+    private func hideLocalChat(id: String) async {
+        await Task.detached(priority: .utility) {
+            try? LocalStore.shared.hideChat(id: id)
+        }.value
+    }
+
     private func load() async {
         // Локальная база: список виден сразу, без сети. Это первое, что
         // рисуется, — сеть его только обновит.
-        if chats.isEmpty, let local = try? LocalStore.shared.chats(includeClosed: showsClosed), !local.isEmpty {
+        if chats.isEmpty, let local = await localChats(includeClosed: showsClosed), !local.isEmpty {
             chats = local
         }
         // Прошлый список из кэша — виден сразу, сеть его обновит.
-        if chats.isEmpty, let cached = api.cachedRoleChats(includeClosed: showsClosed) { chats = cached }
-        if rooms == nil, isOwner { rooms = api.cachedChatRooms() }
+        if chats.isEmpty, let cached = await cachedChats(includeClosed: showsClosed) { chats = cached }
+        if rooms == nil, isOwner { rooms = await cachedRooms() }
         isLoading = true
         defer { isLoading = false }
         do { try await refreshList(forceFull: true) }
@@ -745,31 +1150,36 @@ struct RoleChatsScreen: View {
         // С отпечатком: список чатов не менялся — сервер отвечает 304, и
         // список не качается заново. Отпечаток лежит в локальной базе,
         // поэтому перезапуск приложения его не теряет.
+        let etag = forceFull ? nil : await localETag()
         async let freshChats = api.roleChatsSync(
             includeClosed: showsClosed,
-            etag: forceFull ? nil : LocalStore.shared.syncState(SyncStateKeys.chatsETag)
+            etag: etag
         )
         let freshRooms: ChatRoomsSnapshot? = isOwner ? try? await api.chatRooms() : nil
+        let freshSections: [ChatSection]? = isOwner ? try? await api.chatSections() : nil
         let result = try await freshChats
         guard version == listRequestVersion, !Task.isCancelled else { return }
         if result.notModified {
             // Список не менялся — берём его из локальной базы.
-            if let local = try? LocalStore.shared.chats(includeClosed: showsClosed), !local.isEmpty {
+            if let local = await localChats(includeClosed: showsClosed), !local.isEmpty {
                 chats = local
             }
         } else {
             let envelope = try api.decode(APIClient.RoleChatsSyncEnvelope.self, from: result.data)
             chats = envelope.chats
-            // В базу — сырое тело ответа сервера.
-            try? LocalStore.shared.upsertChats(result.data)
-            // Полный список — это ровно то, что видит владелец: всё прочее в
-            // локальной таблице устарело (закрытые сессии, уборка, правки с
-            // другого устройства). Без этого «удалённая» сессия возвращалась
-            // из локальной базы после перезапуска.
-            try? LocalStore.shared.hideChats(notIn: Set(envelope.chats.map(\.id)))
-            if let etag = result.etag { LocalStore.shared.setSyncState(SyncStateKeys.chatsETag, etag) }
+            // В базу — сырое тело ответа сервера. Полный список — это ровно то,
+            // что видит владелец: всё прочее в локальной таблице устарело
+            // (закрытые сессии, уборка, правки с другого устройства). Без
+            // уборки «удалённая» сессия возвращалась из базы после перезапуска.
+            await storeChats(result.data, keeping: Set(envelope.chats.map(\.id)), etag: result.etag)
         }
         if let freshRooms { rooms = freshRooms }
+        if let freshSections {
+            chatSections = freshSections
+            if !selectedChatSection.isEmpty, !freshSections.contains(where: { $0.id == selectedChatSection }) {
+                selectedChatSection = ""
+            }
+        }
     }
 
     private func reloadSilently() async { try? await refreshList() }
@@ -823,4 +1233,18 @@ private struct SessionBranchLineShape: Shape {
 /// Обёртка для шторки фото: роль в списке — строка, `sheet(item:)` ждёт Identifiable.
 private struct AvatarRoleBox: Identifiable {
     let id: String
+}
+
+/// Что ряду ролей нужно знать о прокрутке списка.
+private struct ChatStoriesGeometry: Equatable {
+    /// Прокрутка от верха списка.
+    var offset: CGFloat
+    /// Строка состояния плюс шапка.
+    var topInset: CGFloat
+    /// Высота самой прокрутки.
+    var container: CGFloat
+    /// Высота содержимого ленты вместе с добором.
+    var content: CGFloat
+    /// На сколько список длиннее экрана.
+    var spare: CGFloat
 }

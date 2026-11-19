@@ -1,0 +1,82 @@
+import CoreGraphics
+
+/// Куда довести ленту чатов после отпускания пальца (владелец 13.11.2026:
+/// «должна быть упругость… аватарки отбивали поле поиска… а то сопротивление
+/// вообще нету и оно улетает всё резко»).
+///
+/// Ряд ролей и липкая полоска проектов не уезжают от одного флика: пока
+/// палец не протянул ряд за `expandedReturnFraction`, лента возвращается в
+/// раскрытое состояние, и ряд отбивается обратно к поиску. Задвигает его
+/// только осознанная протяжка пальцем — дальше обычное прежнее поведение по
+/// ближайшему краю.
+///
+/// Чистая логика без SwiftUI: считается и проверяется отдельно
+/// (`python3 Tools/test_chats_scroll.py`).
+struct ChatStoriesScrollPolicy {
+    /// Высота раскрытого ряда ролей.
+    var rowHeight: CGFloat
+    /// Высота поля поиска: оно тоже доводится — либо видно целиком, либо
+    /// сжато в ноль (как в Telegram, владелец 12.11.2026).
+    var searchHeight: CGFloat
+    /// Короткий список (добран пустым местом): дальше схлопнутого поиска он не
+    /// уезжает — строки не прячутся под полоску проектов (владелец 12.11.2026).
+    /// `nil` — список длинный, прокручивается как обычно.
+    var limit: CGFloat? = nil
+    /// Какая доля ряда должна уйти за верх, чтобы отпущенная лента его
+    /// задвинула. Меньше — ряд отбивается назад.
+    var expandedReturnFraction: CGFloat = 0.7
+    var searchCommitFraction: CGFloat = 0.88
+
+    /// Куда встанет лента, если её отпустить на смещении `y`.
+    /// - Parameter wasExpanded: в момент отпускания ряд был виден больше чем
+    ///   наполовину, то есть его ещё не задвинули пальцем.
+    func target(offset y: CGFloat, wasExpanded: Bool, searchStart: CGFloat? = nil, searchRelease: CGFloat? = nil) -> CGFloat {
+        // Состояние поиска определяет пройденное пальцем расстояние,
+        // а не рассчитанный системой инерционный конец прокрутки.
+        if let start = searchStart, let release = searchRelease, searchHeight > 0,
+           start >= rowHeight - 1 {
+            let end = rowHeight + searchHeight
+            if start < rowHeight + searchHeight / 2 {
+                return release >= rowHeight + searchHeight * searchCommitFraction ? end : rowHeight
+            }
+            if release < rowHeight + searchHeight * (1 - searchCommitFraction) { return rowHeight }
+            if release < end || y < end { return end }
+        }
+        if let limit, y > limit { return limit }
+        if y <= 0 { return 0 }
+        guard rowHeight > 0 else { return y }
+        if y < rowHeight {
+            // Флик не прячет ряд: его задвигает только палец, прошедший порог.
+            if wasExpanded, y < rowHeight * expandedReturnFraction { return 0 }
+            return y < rowHeight / 2 ? 0 : rowHeight
+        }
+        if y < rowHeight + searchHeight {
+            return y < rowHeight + searchHeight / 2 ? rowHeight : rowHeight + searchHeight
+        }
+        return y
+    }
+}
+
+
+/// Геометрия поиска вынесена из SwiftUI, чтобы проверить упор без симулятора.
+struct ChatSearchCompression {
+    let offset: CGFloat
+    let rowHeight: CGFloat
+    let topGap: CGFloat
+    var fieldHeight: CGFloat = 40
+    var collapseDistance: CGFloat = 60
+    private var travel: CGFloat { max(0, offset - rowHeight) }
+    var fraction: CGFloat { min(1, travel / max(1, collapseDistance)) }
+    // Сопротивление в начале, затем явное сплющивание: палец не уносит поле под шапку.
+    var visibleHeight: CGFloat { max(0, fieldHeight * (1 - fraction * fraction)) }
+    var translation: CGFloat { travel }
+    var opacity: Double { Double(min(1, max(0, (1 - fraction) / 0.2))) }
+}
+
+
+/// Порядок только верхнего ряда; статус работы приходит с сервера.
+struct ChatStoriesOrder {
+    static func activeFirst(_ ids: [String], working: Set<String>) -> [String] {
+        ids.filter { working.contains($0) } + ids.filter { !working.contains($0) }
+    }
+}
