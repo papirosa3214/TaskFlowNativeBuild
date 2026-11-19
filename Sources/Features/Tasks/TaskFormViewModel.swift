@@ -581,17 +581,26 @@ final class TaskFormViewModel {
     // MARK: - Лента: комментарии — перенесено буквально из
     // `TaskDetailViewModel.sendComment` (файлы к комментарию не переносил —
     // отдельный кусок с `fileImporter`, не входит в этот проход).
-    func sendComment() async {
-        guard let taskID else { return }
+    //
+    // `replyToId` — ответ на конкретный комментарий (владелец 19.11.2026):
+    // отправляется в `reply_to_id`, и в ленте у ответа появляется цитата.
+    // Возвращает, ушло ли: плашку ответа снимает экран, только если ушло.
+    @discardableResult
+    func sendComment(replyToId: String? = nil) async -> Bool {
+        guard let taskID else { return false }
         let text = commentText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return }
+        guard !text.isEmpty else { return false }
         do {
-            _ = try await apiClient.createComment(taskId: taskID, text: text, attachmentIds: [])
+            _ = try await apiClient.createComment(
+                taskId: taskID, text: text, attachmentIds: [], replyToId: replyToId
+            )
             commentText = ""
             await loadIfNeeded()
+            return true
         } catch {
             // Формулировка дословно из спеки §19.2.
             saveErrorMessage = "Не удалось отправить — попробуйте ещё раз"
+            return false
         }
     }
 

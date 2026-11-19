@@ -41,10 +41,18 @@ public extension APIClient {
     }
 
     /// Прикрепление ранее загруженных вложений — сначала `uploadRaw`
-    /// (`APIClient+Attachments`), затем их id сюда.
-    func createComment(taskId: String, text: String, attachmentIds: [String] = []) async throws -> ApiComment {
+    /// (`APIClient+Attachments`), затем их id сюда. `replyToId` — ответ на
+    /// конкретный комментарий (владелец 19.11.2026): сервер пишет его в
+    /// `reply_to_id` и будит автора вопроса.
+    func createComment(
+        taskId: String,
+        text: String,
+        attachmentIds: [String] = [],
+        replyToId: String? = nil
+    ) async throws -> ApiComment {
         var body: [String: JSONValue] = ["text": .string(text)]
         if !attachmentIds.isEmpty { body["attachment_ids"] = .strings(attachmentIds) }
+        if let replyToId, !replyToId.isEmpty { body["reply_to_id"] = .string(replyToId) }
         return try await request(.post, "/tasks/\(taskId)/comments", body: body)
     }
 

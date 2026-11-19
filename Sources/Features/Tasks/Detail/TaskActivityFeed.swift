@@ -6,8 +6,14 @@ import SwiftUI
 /// последние записи и переход сюда.
 ///
 /// На виду — комментарии: владельца и ответы ролей. Служебное — события
-/// задачи и переписка ролей между собой, пришедшая из чата, — сворачивается
-/// в одну строку «N служебных», раскрывается тапом.
+/// задачи — сворачивается в одну строку «N служебных», раскрывается тапом.
+/// Сообщений привязанных чатов здесь больше нет (сервер 19.11.2026 отдаёт
+/// в `comments` только комментарии), поэтому ветвления `source == "chat"`
+/// убраны.
+///
+/// Адресный комментарий роли к роли подписан «X → Y», ответ — цитатой
+/// «В ответ на: …», у комментария есть действие «Ответить» — та же
+/// плашка ответа над полем ввода, что в чате (владелец 19.11.2026).
 ///
 /// Строки перенесены из `TaskCardContent` без изменений вида (плоская строка,
 /// без аватарок: они тянули видео-портреты и вешали открытие карточки).
@@ -28,9 +34,19 @@ struct TaskActivityFeed: View {
     @State private var visibleCount = 50
     /// Раскрытые группы служебного (по id первой записи группы).
     @State private var openGroups: Set<String> = []
+    /// На какой комментарий отвечает владелец: следующая отправка уйдёт
+    /// с `reply_to_id`, а над полем ввода висит плашка «В ответ на».
+    @State private var replyTarget: ApiComment?
 
     var body: some View {
-        if mode == .full { composer }
+        if mode == .full {
+            if let target = replyTarget {
+                TFReplyDraftBar(excerpt: TaskFeedAuthor.excerpt(target.text) ?? "сообщение") {
+                    replyTarget = nil
+                }
+            }
+            composer
+        }
         let items = Self.fold(entries: shownEntries, ownerID: session.currentUser?.id)
         ForEach(items) { item in
             switch item {
@@ -75,7 +91,12 @@ struct TaskActivityFeed: View {
                 textColor: UIColor(colorScheme == .light ? Color.tfText : Color.tfSub)
             )
             .frame(maxWidth: .infinity, alignment: .leading)
-            Button("Отправить") { Task { await viewModel.sendComment() } }
+            Button("Отправить") {
+                Task {
+                    let sent = await viewModel.sendComment(replyToId: replyTarget?.id)
+                    if sent { replyTarget = nil }
+                }
+            }
                 .buttonStyle(.borderless)
                 .disabled(
                     !viewModel.isEditing
@@ -99,13 +120,12 @@ struct TaskActivityFeed: View {
         }
     }
 
-    /// Служебное — событие задачи или сообщение из чата не от владельца
-    /// (переписка ролей между собой).
+    /// Служебное — только события задачи. Комментарии, в том числе адресные
+    /// роли к роли, — на виду: владелец видит, кто кого спросил.
     static func isService(_ entry: TaskJournalEntry, ownerID: String?) -> Bool {
         switch entry {
         case .event: return true
-        case .comment(let comment):
-            return comment.isFromChat && comment.userId != ownerID
+        case .comment: return false
         }
     }
 
@@ -173,15 +193,9 @@ struct TaskActivityFeed: View {
     private func row(_ entry: TaskJournalEntry) -> some View {
         switch entry {
         case .comment(let comment):
-            // Сообщение привязанного чата открывает саму переписку
-            // (владелец 21.09.2026).
-            if comment.isFromChat, let chatID = comment.chatID {
-                NavigationLink(value: AppRoute.roleChat(id: chatID)) {
-                    commentContent(comment)
-                }
-            } else {
-                commentContent(comment)
-            }
+            // Лента карточки — только комментарии: открывать больше нечего
+            // (сервер 19.11.2026).
+            commentContent(comment)
         case .event(let event):
             // Кто сделал — обязательно (владелец 22.09.2026). Нет автора —
             // действие системы. Имя и действие разделены точкой, чтобы не
@@ -199,20 +213,34 @@ struct TaskActivityFeed: View {
         }
     }
 
+    /// Комментарии всей ленты: по ним цитата ответа находит свой вопрос.
+    private var feedComments: [ApiComment] {
+        viewModel.journalEntries.compactMap { entry -> ApiComment? in
+            if case .comment(let comment) = entry { return comment }
+            return nil
+        }
+    }
+
     @ViewBuilder
     private func commentContent(_ comment: ApiComment) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack {
-                Text(comment.userName?.isEmpty == false ? comment.userName! : "Система")
+                // «X → Y» — адресный комментарий роли к роли (владелец 19.11.2026).
+                Text(TaskFeedAuthor.line(comment))
                     .tfText(.body).fontWeight(.medium)
-                if comment.isFromChat {
-                    // Пометка нейтральная: синий акцент в приложении не используется.
-                    TFPill("из чата", color: Color.tfSub)
-                }
+                    .accessibilityIdentifier("task.feed.author")
                 Spacer()
                 if let date = comment.createdAtDate {
                     Text(TaskDateText.relativeTime(date)).tfText(.meta).foregroundStyle(Color.tfSub)
                 }
+            }
+            // Ответ на конкретный комментарий — та же цитата, что в чате.
+            if let quote = TaskFeedAuthor.replyQuote(comment, in: feedComments) {
+                Text(quote)
+                    .tfText(.meta)
+                    .foregroundStyle(Color.tfSub)
+                    .lineLimit(2)
+                    .accessibilityIdentifier("task.feed.replyQuote")
             }
             let isRole = comment.userId.map { author in
                 author == "u-secretary" || author.hasPrefix("role_") || viewModel.roles.contains { $0.accountID == author }
@@ -228,6 +256,15 @@ struct TaskActivityFeed: View {
                     }
                 }
                 .padding(.top, 4)
+            }
+        }
+        // «Ответить» — как пункт меню сообщения в чате (владелец 19.11.2026).
+        .contextMenu {
+            if mode == .full {
+                Button { replyTarget = comment } label: {
+                    Label("Ответить", systemImage: "arrowshape.turn.up.left")
+                }
+                .accessibilityIdentifier("task.feed.replyAction")
             }
         }
     }
