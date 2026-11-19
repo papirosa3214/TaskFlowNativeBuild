@@ -275,14 +275,6 @@ struct ChatV1ChatScreen: View {
                                 feedExpansion.toggle(
                                     RoleFeedExpansionKey.coordination(message: row.messageID))
                             },
-                            // Раскрытие трудностей хода — тот же механизм ленты.
-                            isTurnReviewExpanded: feedExpansion.isExpanded(
-                                RoleFeedExpansionKey.turnReview(message: row.messageID)
-                            ),
-                            onToggleTurnReview: {
-                                feedExpansion.toggle(
-                                    RoleFeedExpansionKey.turnReview(message: row.messageID))
-                            },
                             // Тело шага по id — прежний `messageStep`.
                             stepDetailLoader: { stepID in
                                 try? await api.messageStep(
@@ -292,6 +284,14 @@ struct ChatV1ChatScreen: View {
                             onInsertCodeChanges: { text in
                                 draft = draft.isEmpty ? text : draft + "\n\n" + text
                                 composerFocused = true
+                            },
+                            // Раскрытие трудностей хода — тот же механизм ленты.
+                            isTurnReviewExpanded: feedExpansion.isExpanded(
+                                RoleFeedExpansionKey.turnReview(message: row.messageID)
+                            ),
+                            onToggleTurnReview: {
+                                feedExpansion.toggle(
+                                    RoleFeedExpansionKey.turnReview(message: row.messageID))
                             },
                             // «Записать как навык» — сервер сам решает,
                             // записан ли навык (409 = уже записан); после
