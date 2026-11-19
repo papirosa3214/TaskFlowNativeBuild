@@ -21,6 +21,11 @@ final class ChatV1FeedRowState: Identifiable {
     /// Вопрос роли из той же сохранённой строки — метаданные вида (§4.9),
     /// а не часть сообщения. `nil` у строки без вопроса и у черновика.
     var question: ChatQuestion?
+    /// Поля сохранённой строки сверх живого текста: обращение роли к роли,
+    /// чип памяти, служебный ход, сдача этапа, шаги хода, «в ответ на» и
+    /// подпись автора (`ChatV1MessageSavedDetails`). `nil` у черновика и у
+    /// строки, где таких полей нет.
+    var saved: ChatV1MessageSavedDetails?
 
     nonisolated var id: String { messageID }
 
@@ -38,11 +43,15 @@ struct ChatV1FeedDecoding {
     var messages: ([LocalStore.FeedRow], String, Set<String>) -> [ChatMessageV1]
     var author: (Data) -> ChatV1MessageAuthor?
     var checklistState: (Data) -> [ChecklistItemState]
+    /// Поля сохранённой строки сверх живого текста. Один разбор на строку и
+    /// только когда её `payload` изменился.
+    var savedDetails: (Data) -> ChatV1MessageSavedDetails? = ChatV1MessageSavedDetails.decode(from:)
 
     static let production = ChatV1FeedDecoding(
         messages: { ChatV1Feed.messages(from: $0, chatID: $1, roleMemberIDs: $2) },
         author: ChatV1MessageAuthor.decode(from:),
-        checklistState: ChatV1HistoryLoading.checklistState(fromStoredPayload:)
+        checklistState: ChatV1HistoryLoading.checklistState(fromStoredPayload:),
+        savedDetails: ChatV1MessageSavedDetails.decode(from:)
     )
 }
 
@@ -70,6 +79,13 @@ final class ChatV1FeedProjection {
     private var lookup: [String: ChatV1FeedRowState] = [:]
     @ObservationIgnored
     private var streamingIDs: Set<String> = []
+    /// Тексты строк по id — для цитаты «В ответ на». Один проход по снимку,
+    /// а не поиск по всей ленте в каждой строке (как в прежней комнате).
+    /// Чтение этого словаря не подписывает вид на обновления: цитата
+    /// перерисовывается вместе со своей строкой, которая меняется по своему
+    /// отпечатку.
+    @ObservationIgnored
+    private var replyExcerpts: [String: String] = [:]
 
     private struct Fingerprint: Equatable {
         let payload: Data
@@ -88,6 +104,12 @@ final class ChatV1FeedProjection {
         if isWorking != working {
             isWorking = working
         }
+    }
+
+    /// Текст сообщения для цитаты «В ответ на»: тот же текст, что у прежней
+    /// комнаты — сохранённый, без разбора. `nil` — сообщения нет в окне.
+    func replyExcerpt(for messageID: String) -> String? {
+        replyExcerpts[messageID]
     }
 
     /// Применить снимок окна базы. Порядок — только входной snapshot.
@@ -135,6 +157,12 @@ final class ChatV1FeedProjection {
             let question = row.isDraft
                 ? nil
                 : ChatV1MessageQuestionMetadata.decode(from: row.payload).question
+            // Поля вида (обращение, память, служебный ход, сдача, шаги,
+            // «в ответ на», автор) — от того же `payload`. Сравнивать нечего:
+            // `RoleChatCoordination` не Equatable, а строка сюда попадает
+            // только при смене `payload`, то есть когда эти поля и правда
+            // могли измениться (повторный `chat:new` того же id).
+            let saved = row.isDraft ? nil : decoding.savedDetails(row.payload)
             let object: ChatV1FeedRowState
             if let existing = lookup[row.id] {
                 object = existing
@@ -142,6 +170,7 @@ final class ChatV1FeedProjection {
                 if existing.author != author { existing.author = author }
                 if existing.attachments != attachments { existing.attachments = attachments }
                 if existing.question != question { existing.question = question }
+                existing.saved = saved
             } else {
                 object = ChatV1FeedRowState(
                     messageID: row.id,
@@ -150,12 +179,24 @@ final class ChatV1FeedProjection {
                 )
                 object.attachments = attachments
                 object.question = question
+                object.saved = saved
                 lookup[row.id] = object
             }
             let metadata = ChatV1ComposerMessage.decode(row.payload)
             if object.composerMessage != metadata { object.composerMessage = metadata }
             let outgoing = ChatV1Outgoing.decode(row.payload)
             if object.outgoing != outgoing { object.outgoing = outgoing }
+            // Цитата «В ответ на» берёт текст строки из того же `payload`.
+            if row.isDraft {
+                replyExcerpts[row.id] = nil
+            } else if let saved {
+                let text = saved.row.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                replyExcerpts[row.id] = text.isEmpty ? "Вложение" : text
+            } else if let text = metadata?.text?.trimmingCharacters(in: .whitespacesAndNewlines) {
+                replyExcerpts[row.id] = text.isEmpty ? "Вложение" : text
+            } else {
+                replyExcerpts[row.id] = nil
+            }
             fingerprints[row.id] = stamp
             next.append(object)
         }
@@ -164,6 +205,7 @@ final class ChatV1FeedProjection {
         for id in Array(lookup.keys) where !kept.contains(id) {
             lookup[id] = nil
             fingerprints[id] = nil
+            replyExcerpts[id] = nil
         }
 
         if next.map(\.messageID) != rows.map(\.messageID) {

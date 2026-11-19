@@ -75,6 +75,10 @@ struct ChatV1ChatScreen: View {
     /// порядок и содержимое по-прежнему задаёт база. Живёт на объекте строки
     /// проекции, не отдельным словарём экрана.
     @State private var feedProjection = ChatV1FeedProjection()
+    /// Раскрытие карточки обращения роли к роли: состояние живёт на экране, а
+    /// не в строке (`RoleFeedExpansion` прежней комнаты): лента пересобирает
+    /// строки, и раскрытие в самой строке сбрасывалось бы.
+    @StateObject private var feedExpansion = RoleFeedExpansion()
     @State private var feedTask: Task<Void, Never>?
     @State private var feedReadFailed = false
     /// Сколько строк читает наблюдение базы. Начинается со страницы истории
@@ -257,7 +261,30 @@ struct ChatV1ChatScreen: View {
                             // — прежняя история, своей сетевой функции в экране
                             // нет (`ARCHITECTURE-v1.md` §4.9).
                             canAnswerQuestions: session.currentUser?.role == .owner,
-                            onQuestionAnswered: { _ = await reloadHistory() }
+                            onQuestionAnswered: { _ = await reloadHistory() },
+                            // «Остановить обращение» — тот же API, что у
+                            // прежней комнаты: карточка не держит своей сети.
+                            onStopCoordination: { messageID in
+                                try await api.stopRoleCoordination(
+                                    chatID: chat.id, messageID: messageID)
+                            },
+                            isCoordinationExpanded: feedExpansion.isExpanded(
+                                RoleFeedExpansionKey.coordination(message: row.messageID)
+                            ),
+                            onToggleCoordination: {
+                                feedExpansion.toggle(
+                                    RoleFeedExpansionKey.coordination(message: row.messageID))
+                            },
+                            // Тело шага по id — прежний `messageStep`.
+                            stepDetailLoader: { stepID in
+                                try? await api.messageStep(
+                                    chatID: chat.id, messageID: row.messageID, stepID: stepID)
+                            },
+                            // Вставка изменённых файлов — в ту же строку ввода.
+                            onInsertCodeChanges: { text in
+                                draft = draft.isEmpty ? text : draft + "\n\n" + text
+                                composerFocused = true
+                            }
                         )
                     }
                     if feedReadFailed {
@@ -771,7 +798,7 @@ struct ChatV1ChatScreen: View {
                     if chat.hasOwnSettings { await composerSession.controls.load(chat: chat) }
                     // Пришедшая строка несёт серверный номер — единственное,
                     // что ставит ответ роли на место в ленте.
-                    if chatID == chat.id, let message { await adoptArrivedRow(message.id) }
+                    if chatID == chat.id, let message { await adoptArrivedRow(message) }
                 case .unknown(let type, let raw):
                     let payloadChatID: String?
                     if case .object(let fields) = raw {
@@ -882,15 +909,25 @@ struct ChatV1ChatScreen: View {
     /// Пришедшую строку — в базу, вместо черновика живого ответа: черновик
     /// закрывается сохранённой строкой в одной транзакции (`commitSaved`).
     /// Так ответ роли встаёт на серверный номер сразу, а не после перезахода.
-    private func adoptArrivedRow(_ messageID: String) async {
-        // Только то, что ждёт замены: своё сообщение владельца уже легло
-        // номером ответа на отправку, чужие строки пишет история и SyncEngine.
-        guard let drafts = try? LocalStore.shared.v1Drafts(chatID: chat.id),
-              drafts.contains(where: { $0.messageID == messageID })
-        else { return }
+    ///
+    /// Карточка обращения переписывается на месте с тем же `id`: вопрос в
+    /// очереди → ответ получен. Прежняя комната показывала это сразу (строка
+    /// заменялась в памяти); лента v1 читается только из базы, поэтому такой
+    /// повторный `chat:new` кладётся в базу, и карточка перерисовывается
+    /// по своей строке (владелец 19.11.2026).
+    private func adoptArrivedRow(_ message: RoleChatMessage) async {
+        let messageID = message.id
         // Живой ответ ещё пишется: его строку заберём по концу хода, иначе
         // записанный черновик вернулся бы в конец ленты.
         if let status = store.message(id: messageID)?.status, status == .streaming { return }
+        let isDraft = (try? LocalStore.shared.v1Drafts(chatID: chat.id))?
+            .contains(where: { $0.messageID == messageID }) ?? false
+        // Только то, что ждёт замены: своё сообщение владельца уже легло
+        // номером ответа на отправку, чужие строки пишет история и SyncEngine.
+        // Обновлять базу нужно и для строк, которые сервер переписывает в той
+        // же строке: обращение роли к роли и чип памяти.
+        let rewritesInPlace = message.coordination != nil || message.memoryUpdate != nil
+        guard isDraft || rewritesInPlace else { return }
         do {
             guard let row = try await ChatV1HistoryLoading.savedTailRow(
                 messageID: messageID, chatID: chat.id, api: api)

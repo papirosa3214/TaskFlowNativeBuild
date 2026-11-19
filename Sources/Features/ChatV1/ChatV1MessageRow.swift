@@ -23,66 +23,222 @@ struct ChatV1ProjectedMessageRow: View {
     /// Перечитка истории после ответа. Своего сетевого вызова карточка не
     /// держит: она использует существующий `APIClient` (§4.9).
     var onQuestionAnswered: () async -> Void = {}
+    /// «Остановить обращение» в карточке роли к роли — тот же API, что у
+    /// прежней комнаты (`APIClient.stopRoleCoordination`). Сеть держит экран.
+    var onStopCoordination: (String) async throws -> Void = { _ in }
+    /// Раскрыта ли карточка обращения этого сообщения. Состояние живёт на
+    /// экране (`RoleFeedExpansion`), а не в строке: лента пересобирает строки.
+    var isCoordinationExpanded = false
+    var onToggleCoordination: () -> Void = {}
+    /// Тело шага по id для окна «Действия» — тот же `messageStep`, что у
+    /// прежней комнаты.
+    var stepDetailLoader: ((String) async -> RoleChatLiveStep?)? = nil
+    /// Вставка изменённых файлов в композер из строки расхода хода.
+    var onInsertCodeChanges: (String) -> Void = { _ in }
 
     var body: some View {
+        rowContent
+    }
+
+    /// Вид строки решает сохранённая строка, а не разметка: обращение роли к
+    /// роли, обновление памяти, метка сессии, служебный ход — каждый вид
+    /// заменяет строку целиком, как в прежней комнате
+    /// (`RoleChatRoomScreen.swift:2158`). Всё остальное — прежний пузырь v1.
+    @ViewBuilder
+    private var rowContent: some View {
+        let saved = row.saved
         let author = row.author
         let outgoing = row.outgoing
         let question = visibleQuestion
+        if let saved, saved.kind == .coordination, let coordination = saved.coordination {
+            // Карточка прежней комнаты как есть, без своей раскладки.
+            RoleCoordinationCard(
+                coordination: coordination,
+                stop: { try await onStopCoordination(row.messageID) },
+                isExpanded: isCoordinationExpanded,
+                onToggle: onToggleCoordination
+            )
+            .hintAnchor(HintAnchorID.chatCoordination)
+        } else if let saved, saved.kind == .memoryUpdate, let update = saved.memoryUpdate {
+            memoryUpdateChip(update)
+        } else if isSessionMarkerRow || saved?.kind == .sessionMarker {
+            // Метка «Новая сессия» — прежняя плашка вместо пузыря.
+            ChatV1SessionMarkerView()
+        } else if let saved, saved.kind == .serviceTurn, let service = saved.serviceTurn {
+            serviceTurnRow(service)
+        } else {
+            messageRow(saved: saved, author: author, outgoing: outgoing, question: question)
+        }
+    }
+
+    /// Обычная реплика: пузырь v1, а под ним — то, что сервер уже положил в
+    /// строку: сдача этапа, полоса работы, расход, изменённые файлы, подпись
+    /// «кто ответил, сколько думал». Виды прежней комнаты, без копий.
+    @ViewBuilder
+    private func messageRow(
+        saved: ChatV1MessageSavedDetails?,
+        author: ChatV1MessageAuthor?,
+        outgoing: ChatV1Outgoing?,
+        question: ChatQuestion?
+    ) -> some View {
+        let isOwn = author?.isOwn(currentUserID: currentUserID) ?? false
         VStack(alignment: .leading, spacing: TFSpacing.xs) {
-            if isSessionMarkerRow {
-                // Метка «Новая сессия» — прежняя плашка вместо пузыря.
-                ChatV1SessionMarkerView()
-            } else {
-                ChatV1MessageRow(
-                    message: row.message,
-                    attachments: row.attachments,
-                    // Расшифровка голосового — тот же сырой текст сохранённой
-                    // строки, что уже идёт в копирование и выделение.
-                    transcript: row.composerMessage?.text ?? "",
-                    // Открытый вопрос сервер пишет ещё и текстом — запасной
-                    // путь для Telegram и старых клиентов. Пока карточка
-                    // действительно показана, этот дубль не рисуется (§4.9).
-                    hidesQuestionText: question != nil,
-                    checklist: checklist,
-                    isOwnMessage: author?.isOwn(currentUserID: currentUserID) ?? false,
-                    authorName: author?.name
+            ChatV1MessageRow(
+                message: row.message,
+                attachments: row.attachments,
+                // Расшифровка голосового — тот же сырой текст сохранённой
+                // строки, что уже идёт в копирование и выделение.
+                transcript: row.composerMessage?.text ?? "",
+                // Открытый вопрос сервер пишет ещё и текстом — запасной
+                // путь для Telegram и старых клиентов. Пока карточка
+                // действительно показана, этот дубль не рисуется (§4.9).
+                hidesQuestionText: question != nil,
+                checklist: checklist,
+                isOwnMessage: isOwn,
+                authorName: author?.name,
+                // Цитата «В ответ на» — внутри пузыря, как в прежней
+                // комнате: сверху текста, до самих блоков.
+                quote: quote(saved)
+            )
+            .equatable()
+            .opacity(outgoing.map { $0.failed ? 1 : 0.6 } ?? 1)
+            // Меню сохранённого сообщения: «Ответить», «Скопировать текст»,
+            // «Выделить текст». Своё состояние и шторка — в
+            // `ChatV1MessageTextActions`, экран о них не знает.
+            .chatV1MessageTextActions(
+                text: savedText,
+                reply: savedReply,
+                onReply: onReply
+            )
+            if let question {
+                // Прежняя карточка как есть, без своей раскладки. Только
+                // владельцу, только сохранённой строке и только открытому
+                // вопросу — у остальных остаётся имеющийся текст.
+                ChatV1QuestionCardView(
+                    chatID: row.message.conversationID,
+                    question: question,
+                    onAnswered: onQuestionAnswered
                 )
-                .equatable()
-                .opacity(outgoing.map { $0.failed ? 1 : 0.6 } ?? 1)
-                // Меню сохранённого сообщения: «Ответить», «Скопировать текст»,
-                // «Выделить текст». Своё состояние и шторка — в
-                // `ChatV1MessageTextActions`, экран о них не знает.
-                .chatV1MessageTextActions(
-                    text: savedText,
-                    reply: savedReply,
-                    onReply: onReply
-                )
-                if let question {
-                    // Прежняя карточка как есть, без своей раскладки. Только
-                    // владельцу, только сохранённой строке и только открытому
-                    // вопросу — у остальных остаётся имеющийся текст.
-                    ChatV1QuestionCardView(
-                        chatID: row.message.conversationID,
-                        question: question,
-                        onAnswered: onQuestionAnswered
-                    )
+            }
+            if let outgoing, outgoing.failed {
+                HStack(spacing: TFSpacing.sm) {
+                    Label("Не отправлено", systemImage: "exclamationmark.circle")
+                        .foregroundStyle(Color.tfRed)
+                    Button("Повторить") { onRetry(outgoing) }.disabled(isSending)
                 }
-                if let outgoing, outgoing.failed {
-                    HStack(spacing: TFSpacing.sm) {
-                        Label("Не отправлено", systemImage: "exclamationmark.circle")
-                            .foregroundStyle(Color.tfRed)
-                        Button("Повторить") { onRetry(outgoing) }.disabled(isSending)
-                    }
-                    .tfText(.meta)
-                    .frame(maxWidth: .infinity, alignment: .trailing)
-                }
-                if !isReadOnly, let metadata = row.composerMessage,
-                   let replies = ChatQuickReplyPolicy.replies(
-                    for: metadata, in: feed.rows.compactMap(\.composerMessage), ownerID: currentUserID) {
-                    quickReplyRow(replies)
-                }
+                .tfText(.meta)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+            }
+            if !isReadOnly, let metadata = row.composerMessage,
+               let replies = ChatQuickReplyPolicy.replies(
+                for: metadata, in: feed.rows.compactMap(\.composerMessage), ownerID: currentUserID) {
+                quickReplyRow(replies)
+            }
+            if let saved, !isOwn, outgoing == nil, row.message.role == .assistant {
+                savedReplyDetails(saved)
             }
         }
+    }
+
+    /// Всё, что прежняя комната рисовала под ответом роли: сдача этапа,
+    /// свёрнутая работа хода, расход токенов и ресурсов, изменённые файлы и
+    /// подпись автора. Берётся из тех же полей строки (`steps`, `handoff`,
+    /// `from_user_name`), поэтому после перезахода ничего не пропадает.
+    @ViewBuilder
+    private func savedReplyDetails(_ saved: ChatV1MessageSavedDetails) -> some View {
+        VStack(alignment: .leading, spacing: TFSpacing.sm) {
+            if let handoff = saved.handoff {
+                ChatHandoffCard(handoff: handoff)
+            }
+            if let steps = saved.steps,
+               RoleWorkFooter.shouldShowWork(hasDetails: steps.hasDetails, isSelecting: false) {
+                RoleWorkBar(message: saved.row, stepDetailLoader: stepDetailLoader)
+            }
+            if let usage = saved.steps?.usage {
+                RoleTurnUsageRow(usage: usage)
+            }
+            if let usage = saved.steps?.resourceUsage {
+                RoleTurnResourceUsageRow(usage: usage)
+            }
+            if let changes = saved.steps?.codeChanges {
+                TurnCodeChangesRow(changes: changes) { text in
+                    onInsertCodeChanges(text)
+                }
+            }
+            roleReplyFooter(saved)
+        }
+    }
+
+    /// Подпись ответа роли: иконка, имя, сколько думала, время — прежний вид
+    /// (`RoleChatRoomScreen.swift:2582`).
+    private func roleReplyFooter(_ saved: ChatV1MessageSavedDetails) -> some View {
+        HStack(spacing: TFSpacing.xs) {
+            RoleChatAvatar(message: saved.row, size: .sm)
+            Text(saved.row.fromUserName ?? "Участник")
+                .tfText(.caption)
+            if let ms = saved.steps?.durationMs, ms > 0 {
+                Text("· \(ChatV1MessageSavedDetails.turnDuration(ms))")
+                    .tfText(.caption)
+            }
+            if let time = ChatMessageTime.label(raw: saved.row.createdAt) {
+                Text("· \(time)")
+                    .tfText(.caption)
+                    .opacity(0.7)
+            }
+        }
+        .lineLimit(1)
+    }
+
+    /// Цитата «В ответ на»: текст родителя из окна ленты, а пока его нет —
+    /// прежняя подпись с именем автора (`RoleChatRoomScreen.swift:2186`).
+    private func quote(_ saved: ChatV1MessageSavedDetails?) -> String? {
+        guard let saved, let id = saved.replyToMessageID else { return nil }
+        if let excerpt = feed.replyExcerpt(for: id) {
+            return "В ответ на: " + excerpt
+        }
+        return "В ответ на сообщение" + (saved.replyToSenderName.map { " · " + $0 } ?? "")
+    }
+
+    /// Тихий чип наблюдателя памяти — тот же вид, что в прежней комнате.
+    private func memoryUpdateChip(_ update: RoleChatMemoryUpdate) -> some View {
+        HStack {
+            Spacer()
+            TFPill(surface: .tfCard, capsule: true) {
+                HStack(spacing: TFSpacing.xs) {
+                    Image(systemName: "brain")
+                        .tfTypeFont(size: 12, weight: .medium)
+                    Text(update.chipLabel)
+                        .tfText(.caption)
+                        .lineLimit(1)
+                }
+                .foregroundStyle(Color.tfDim)
+                .padding(.horizontal, TFSpacing.md)
+                .padding(.vertical, 4)
+            }
+            .accessibilityIdentifier("chat.memoryUpdateChip")
+            .accessibilityLabel(update.chipLabel)
+            Spacer()
+        }
+    }
+
+    /// Служебный ответ сторожа: тихо, мелко, без имён и расхода токенов.
+    private func serviceTurnRow(_ text: String) -> some View {
+        HStack(spacing: TFSpacing.xs) {
+            Image(systemName: "gearshape")
+                .tfTypeFont(size: 11, weight: .regular)
+            Text("Служебный ответ")
+                .tfText(.caption)
+            if !text.isEmpty {
+                Text("· " + text.replacingOccurrences(of: "\n", with: " "))
+                    .tfText(.caption)
+                    .lineLimit(2)
+                    .opacity(0.8)
+            }
+            Spacer(minLength: 0)
+        }
+        .foregroundStyle(Color.tfDim)
+        .padding(.vertical, 2)
+        .accessibilityIdentifier("chat.serviceTurn")
     }
 
     /// Вопрос, который рисуется карточкой. Только доступному владельцу
@@ -169,6 +325,7 @@ struct ChatV1MessageRow: View, Equatable {
             && lhs.hidesQuestionText == rhs.hidesQuestionText
             && lhs.isOwnMessage == rhs.isOwnMessage
             && lhs.authorName == rhs.authorName
+            && lhs.quote == rhs.quote
     }
 
     let message: ChatMessageV1
@@ -198,6 +355,10 @@ struct ChatV1MessageRow: View, Equatable {
     var isOwnMessage: Bool = false
     /// Имя отправителя из той же сохранённой строки. `nil` — подписи нет.
     var authorName: String? = nil
+    /// Цитата «В ответ на» построена из `reply_to_message_id` сохранённой
+    /// строки: текст родителя или его автор. Рисуется внутри пузыря сверху,
+    /// как в прежней комнате.
+    var quote: String? = nil
 
     var body: some View {
         if isOwnMessage {
@@ -235,6 +396,14 @@ struct ChatV1MessageRow: View, Equatable {
                 Text(authorName)
                     .tfText(.meta)
                     .foregroundStyle(Color.tfSub)
+            }
+            if let quote {
+                // Цитата прежней комнаты: без своего оттенка и кегля.
+                Text(quote)
+                    .tfText(.meta)
+                    .foregroundStyle(Color.tfSub)
+                    .lineLimit(2)
+                    .accessibilityIdentifier("chat.replyToMessage")
             }
             ForEach(renderRows, id: \.id) { row in
                 ChatV1BlockView(row: row, message: message, checklist: checklist)
