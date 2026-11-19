@@ -87,7 +87,7 @@
 
 ## Проверки: только логика, симулятор не трогать
 
-> **Работа в симуляторе — только навыком `taskflow-sim-run`** (`.claude/skills/taskflow-sim-run/SKILL.md`, копия для Codex — `.agents/skills/`; основан на официальном навыке Apple `device-interaction`, он лежит рядом): инкрементальная сборка в общий DerivedData без clean, навигация и проверка по дереву элементов XcodeBuildMCP (`wait_for_ui` / `snapshot_ui` / `tap` по `elementRef`), журнал и LLDB вместо серий скриншотов. Владелец 19.11.2026. Разрешение на симулятор по-прежнему даёт только прямое поручение.
+> **Работа в симуляторе — только навыком `taskflow-sim-run`** (`.claude/skills/taskflow-sim-run/SKILL.md`, копия для Codex — `.agents/skills/`): официальный путь Apple из Xcode — навык `device-interaction` и инструменты `mcp__xcode__DeviceInteraction*` (сессия → `DeviceInteractionInstallAndRun` → субагент с `DeviceInteractionSynthesize` по `hitPoint` из дерева → `DeviceInteractionEndSession`). XcodeBuildMCP, `simctl`-тапы и скриншоты для проверки не использовать. Сборка — только инкрементальная, без clean. Владелец 19.11.2026. Разрешение на симулятор по-прежнему даёт только прямое поручение.
 
 **Прямое указание Максима от 25.10.2026. Действует для всех агентов и заменяет прежнее требование кадра в симуляторе.**
 
