@@ -1,0 +1,1062 @@
+{
+ "id": "2d86599a-093e-4068-aa04-773b41bfdc82",
+ "title": "Автослияние стоит: конфликт или красные тесты дольше 72 ч, автор не разобрал: kb-triag",
+ "description": "## Что случилось\nСторож автослияния нашёл, что очередь переноса веток ролей в main не работает как должна.\n\n## Причины\n- конфликт или красные тесты дольше 72 ч, автор не разобрал: kb-triag\n\n## Что сломано\nПринятые результаты ролей не попадают в main: шаг интеграции сдан, а перенос не\nпроисходит. Копии и ветки не убираются, хвост на диске растёт.\n\n## Что делать\n- Очередь: `sqlite3 -column server/taskflow.db \"SELECT task_id, state, error, updated_at FROM worktree_merge_queue\"`.\n- Журнал: `tail ~/.local/state/taskflow-runs/worktrees/merge-journal.log`.\n- Грязный main — закоммитить или убрать чужие правки в `~/Проекты/New-Todoist`: как только main станет чистым, эти строки вернутся в очередь сами (проход обслуживания ходит каждые несколько минут).\n- Грязная копия роли — закоммитить в самой копии, строка вернётся в очередь сама.\n- Конфликт / красные тесты — работа уже вернулась автору шагом плана; нет шага — смотреть событие merge_return_failed.\n- main не доехал до хоста — `~/.local/state/taskflow-runs/worktrees/push-status.json`; после починки `~/infra-ops/git-sync/git-sync.sh ~/Проекты/New-Todoist`. Расхождение без слова владельца не форсить.\n- Ветка роли не закрыта на хосте — `~/.local/state/taskflow-runs/worktrees/branch-cleanup.json`: там причина по каждому хосту. Отказ прав (Permission denied) снимается доступом, а «коммиты вне main» — ручным разбором: ветку с неслитой работой сервер не удаляет намеренно.",
+ "due_date": null,
+ "project_id": null,
+ "priority": 2,
+ "assignee_id": "role_infra_engineer",
+ "creator_id": "u1",
+ "status": "active",
+ "created_at": "2026-11-14 17:37:28",
+ "updated_at": "2026-11-14 18:50:58",
+ "completed_at": null,
+ "agent_state": "blocked",
+ "agent_heartbeat_at": "2026-11-14 20:19:26",
+ "position": null,
+ "agent_session_id": null,
+ "start_time": null,
+ "duration_min": null,
+ "pinned": 0,
+ "parent_id": null,
+ "current_revision": 1,
+ "ready_for_pickup": 1,
+ "ready_set_at": "2026-11-14 17:37:28",
+ "ready_set_by": "u1",
+ "current_attempt_id": null,
+ "needs_clarification": 0,
+ "clarification_question": null,
+ "owner_selected_role": "infra_engineer",
+ "dispatched_role": null,
+ "dispatched_at": null,
+ "requires_reviewer_review": 0,
+ "needs_research": 0,
+ "recurrence_spawned": 0,
+ "agent_stale": false,
+ "critic_approved": false,
+ "run_repeat": "none",
+ "repeat_until": null,
+ "awaiting_owner": false,
+ "title_document": {
+  "type": "doc",
+  "content": [
+   {
+    "type": "paragraph",
+    "content": [
+     {
+      "type": "text",
+      "text": "Автослияние стоит: конфликт или красные тесты дольше 72 ч, автор не разобрал: kb-triag"
+     }
+    ]
+   }
+  ]
+ },
+ "description_document": {
+  "type": "doc",
+  "content": [
+   {
+    "type": "heading",
+    "attrs": {
+     "level": 2
+    },
+    "content": [
+     {
+      "type": "text",
+      "text": "Что случилось"
+     }
+    ]
+   },
+   {
+    "type": "paragraph",
+    "content": [
+     {
+      "type": "text",
+      "text": "Сторож автослияния нашёл, что очередь переноса веток ролей в main не работает как должна."
+     }
+    ]
+   },
+   {
+    "type": "heading",
+    "attrs": {
+     "level": 2
+    },
+    "content": [
+     {
+      "type": "text",
+      "text": "Причины"
+     }
+    ]
+   },
+   {
+    "type": "bulletList",
+    "content": [
+     {
+      "type": "listItem",
+      "content": [
+       {
+        "type": "paragraph",
+        "content": [
+         {
+          "type": "text",
+          "text": "конфликт или красные тесты дольше 72 ч, автор не разобрал: kb-triag"
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "type": "heading",
+    "attrs": {
+     "level": 2
+    },
+    "content": [
+     {
+      "type": "text",
+      "text": "Что сломано"
+     }
+    ]
+   },
+   {
+    "type": "paragraph",
+    "content": [
+     {
+      "type": "text",
+      "text": "Принятые результаты ролей не попадают в main: шаг интеграции сдан, а перенос не"
+     }
+    ]
+   },
+   {
+    "type": "paragraph",
+    "content": [
+     {
+      "type": "text",
+      "text": "происходит. Копии и ветки не убираются, хвост на диске растёт."
+     }
+    ]
+   },
+   {
+    "type": "heading",
+    "attrs": {
+     "level": 2
+    },
+    "content": [
+     {
+      "type": "text",
+      "text": "Что делать"
+     }
+    ]
+   },
+   {
+    "type": "bulletList",
+    "content": [
+     {
+      "type": "listItem",
+      "content": [
+       {
+        "type": "paragraph",
+        "content": [
+         {
+          "type": "text",
+          "text": "Очередь: "
+         },
+         {
+          "type": "text",
+          "text": "sqlite3 -column server/taskflow.db \"SELECT task_id, state, error, updated_at FROM worktree_merge_queue\"",
+          "marks": [
+           {
+            "type": "code"
+           }
+          ]
+         },
+         {
+          "type": "text",
+          "text": "."
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "type": "listItem",
+      "content": [
+       {
+        "type": "paragraph",
+        "content": [
+         {
+          "type": "text",
+          "text": "Журнал: "
+         },
+         {
+          "type": "text",
+          "text": "tail ~/.local/state/taskflow-runs/worktrees/merge-journal.log",
+          "marks": [
+           {
+            "type": "code"
+           }
+          ]
+         },
+         {
+          "type": "text",
+          "text": "."
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "type": "listItem",
+      "content": [
+       {
+        "type": "paragraph",
+        "content": [
+         {
+          "type": "text",
+          "text": "Грязный main — закоммитить или убрать чужие правки в "
+         },
+         {
+          "type": "text",
+          "text": "~/Проекты/New-Todoist",
+          "marks": [
+           {
+            "type": "code"
+           }
+          ]
+         },
+         {
+          "type": "text",
+          "text": ": как только main станет чистым, эти строки вернутся в очередь сами (проход обслуживания ходит каждые несколько минут)."
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "type": "listItem",
+      "content": [
+       {
+        "type": "paragraph",
+        "content": [
+         {
+          "type": "text",
+          "text": "Грязная копия роли — закоммитить в самой копии, строка вернётся в очередь сама."
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "type": "listItem",
+      "content": [
+       {
+        "type": "paragraph",
+        "content": [
+         {
+          "type": "text",
+          "text": "Конфликт / красные тесты — работа уже вернулась автору шагом плана; нет шага — смотреть событие merge_return_failed."
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "type": "listItem",
+      "content": [
+       {
+        "type": "paragraph",
+        "content": [
+         {
+          "type": "text",
+          "text": "main не доехал до хоста — "
+         },
+         {
+          "type": "text",
+          "text": "~/.local/state/taskflow-runs/worktrees/push-status.json",
+          "marks": [
+           {
+            "type": "code"
+           }
+          ]
+         },
+         {
+          "type": "text",
+          "text": "; после починки "
+         },
+         {
+          "type": "text",
+          "text": "~/infra-ops/git-sync/git-sync.sh ~/Проекты/New-Todoist",
+          "marks": [
+           {
+            "type": "code"
+           }
+          ]
+         },
+         {
+          "type": "text",
+          "text": ". Расхождение без слова владельца не форсить."
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "type": "listItem",
+      "content": [
+       {
+        "type": "paragraph",
+        "content": [
+         {
+          "type": "text",
+          "text": "Ветка роли не закрыта на хосте — "
+         },
+         {
+          "type": "text",
+          "text": "~/.local/state/taskflow-runs/worktrees/branch-cleanup.json",
+          "marks": [
+           {
+            "type": "code"
+           }
+          ]
+         },
+         {
+          "type": "text",
+          "text": ": там причина по каждому хосту. Отказ прав (Permission denied) снимается доступом, а «коммиты вне main» — ручным разбором: ветку с неслитой работой сервер не удаляет намеренно."
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ "description_blocks": [
+  {
+   "type": "doc",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "heading",
+      "attrs": {
+       "level": 2
+      },
+      "content": [
+       {
+        "type": "text",
+        "text": "Что случилось"
+       }
+      ]
+     },
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "Сторож автослияния нашёл, что очередь переноса веток ролей в main не работает как должна."
+       }
+      ]
+     },
+     {
+      "type": "heading",
+      "attrs": {
+       "level": 2
+      },
+      "content": [
+       {
+        "type": "text",
+        "text": "Причины"
+       }
+      ]
+     },
+     {
+      "type": "bulletList",
+      "content": [
+       {
+        "type": "listItem",
+        "content": [
+         {
+          "type": "paragraph",
+          "content": [
+           {
+            "type": "text",
+            "text": "конфликт или красные тесты дольше 72 ч, автор не разобрал: kb-triag"
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "type": "heading",
+      "attrs": {
+       "level": 2
+      },
+      "content": [
+       {
+        "type": "text",
+        "text": "Что сломано"
+       }
+      ]
+     },
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "Принятые результаты ролей не попадают в main: шаг интеграции сдан, а перенос не"
+       }
+      ]
+     },
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "происходит. Копии и ветки не убираются, хвост на диске растёт."
+       }
+      ]
+     },
+     {
+      "type": "heading",
+      "attrs": {
+       "level": 2
+      },
+      "content": [
+       {
+        "type": "text",
+        "text": "Что делать"
+       }
+      ]
+     },
+     {
+      "type": "bulletList",
+      "content": [
+       {
+        "type": "listItem",
+        "content": [
+         {
+          "type": "paragraph",
+          "content": [
+           {
+            "type": "text",
+            "text": "Очередь: "
+           },
+           {
+            "type": "text",
+            "text": "sqlite3 -column server/taskflow.db \"SELECT task_id, state, error, updated_at FROM worktree_merge_queue\"",
+            "marks": [
+             {
+              "type": "code"
+             }
+            ]
+           },
+           {
+            "type": "text",
+            "text": "."
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "listItem",
+        "content": [
+         {
+          "type": "paragraph",
+          "content": [
+           {
+            "type": "text",
+            "text": "Журнал: "
+           },
+           {
+            "type": "text",
+            "text": "tail ~/.local/state/taskflow-runs/worktrees/merge-journal.log",
+            "marks": [
+             {
+              "type": "code"
+             }
+            ]
+           },
+           {
+            "type": "text",
+            "text": "."
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "listItem",
+        "content": [
+         {
+          "type": "paragraph",
+          "content": [
+           {
+            "type": "text",
+            "text": "Грязный main — закоммитить или убрать чужие правки в "
+           },
+           {
+            "type": "text",
+            "text": "~/Проекты/New-Todoist",
+            "marks": [
+             {
+              "type": "code"
+             }
+            ]
+           },
+           {
+            "type": "text",
+            "text": ": как только main станет чистым, эти строки вернутся в очередь сами (проход обслуживания ходит каждые несколько минут)."
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "listItem",
+        "content": [
+         {
+          "type": "paragraph",
+          "content": [
+           {
+            "type": "text",
+            "text": "Грязная копия роли — закоммитить в самой копии, строка вернётся в очередь сама."
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "listItem",
+        "content": [
+         {
+          "type": "paragraph",
+          "content": [
+           {
+            "type": "text",
+            "text": "Конфликт / красные тесты — работа уже вернулась автору шагом плана; нет шага — смотреть событие merge_return_failed."
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "listItem",
+        "content": [
+         {
+          "type": "paragraph",
+          "content": [
+           {
+            "type": "text",
+            "text": "main не доехал до хоста — "
+           },
+           {
+            "type": "text",
+            "text": "~/.local/state/taskflow-runs/worktrees/push-status.json",
+            "marks": [
+             {
+              "type": "code"
+             }
+            ]
+           },
+           {
+            "type": "text",
+            "text": "; после починки "
+           },
+           {
+            "type": "text",
+            "text": "~/infra-ops/git-sync/git-sync.sh ~/Проекты/New-Todoist",
+            "marks": [
+             {
+              "type": "code"
+             }
+            ]
+           },
+           {
+            "type": "text",
+            "text": ". Расхождение без слова владельца не форсить."
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "listItem",
+        "content": [
+         {
+          "type": "paragraph",
+          "content": [
+           {
+            "type": "text",
+            "text": "Ветка роли не закрыта на хосте — "
+           },
+           {
+            "type": "text",
+            "text": "~/.local/state/taskflow-runs/worktrees/branch-cleanup.json",
+            "marks": [
+             {
+              "type": "code"
+             }
+            ]
+           },
+           {
+            "type": "text",
+            "text": ": там причина по каждому хосту. Отказ прав (Permission denied) снимается доступом, а «коммиты вне main» — ручным разбором: ветку с неслитой работой сервер не удаляет намеренно."
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "chars": 1430
+  }
+ ],
+ "labels": [],
+ "subtasks": [
+  {
+   "id": "0a68050c-de69-42d9-b2a9-58c78a298818",
+   "task_id": "2d86599a-093e-4068-aa04-773b41bfdc82",
+   "title": "Выполненный результат задачи",
+   "done": true,
+   "position": 1,
+   "agent_state": null,
+   "agent_id": null,
+   "agent_heartbeat_at": null,
+   "result": "Причина найдена: единственная застрявшая строка очереди (kb-triage-mwbmlaqd) висит в «конфликте» из-за гонки — main ушёл вперёд за время тестов, а её работа уже в main. Правку против повтора передал Разработчику шагом плана (builder_2); ручной возврат строки — решение владельца.",
+   "agent_session_id": null,
+   "current_attempt_id": "942b6b20-5ffa-40ad-85b9-2f4cbd027f2e",
+   "collaboration_plan_id": "tcp_e5c17d2c-8308-4799-bf81-14805afe648e",
+   "plan_node_key": "executor",
+   "model": null,
+   "block_type": null,
+   "blocked_at": null,
+   "admission_fingerprint": "ab9e5fd8a14a14a18bd1130efa790ca4",
+   "admission_cycle": 1,
+   "host_id": null,
+   "slot_number": 1,
+   "title_document": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "Выполненный результат задачи"
+       }
+      ]
+     }
+    ]
+   },
+   "agent_stale": false,
+   "display_result_blocks": [
+    {
+     "type": "doc",
+     "doc": {
+      "type": "doc",
+      "content": [
+       {
+        "type": "paragraph",
+        "content": [
+         {
+          "type": "text",
+          "text": "Причина найдена: единственная застрявшая строка очереди (kb-triage-mwbmlaqd) висит в «конфликте» из-за гонки — main ушёл вперёд за время тестов, а её работа уже в main. Правку против повтора передал Разработчику шагом плана (builder_2); ручной возврат строки — решение владельца."
+         }
+        ]
+       }
+      ]
+     },
+     "chars": 280
+    }
+   ],
+   "state": "done"
+  },
+  {
+   "id": "5e5a144c-4ac8-4c19-a7ff-6fe351049130",
+   "task_id": "2d86599a-093e-4068-aa04-773b41bfdc82",
+   "title": "Очередь автослияния сама разрешает гонку: если `git merge --ff-only integration/<task>` в main не прошёл потому, что main ушёл вперёд за время тестов (main не предок ветки интеграции, конфликта в файлах нет), строка уходит обратно в `queued` (счётчик attempts, предел), а не в `conflict`. Строки, чья ветка по факту уже в main (patch-id / cherry-pick equivalent), сторож и проход обслуживания переоформляют в `merged` и убирают копию и ветку, а не держат тревогу. Проверено точечными unit-тестами без симулятора сервера: гонка → queued, повторный проход → merged, настоящий конфликт файлов по-прежнему → conflict.",
+   "done": true,
+   "position": 2,
+   "agent_state": null,
+   "agent_id": null,
+   "agent_heartbeat_at": null,
+   "result": "Гонка с main больше не выглядит конфликтом: строка уходит в очередь со счётчиком попыток, а строки, чья работа уже в main, переоформляются в «слито» с уборкой копии и ветки — и сторож по ним молчит. Проверено пятью новыми точечными тестами, до правки они падали; коммиты b331687c и 06522b7c.",
+   "agent_session_id": null,
+   "current_attempt_id": "0e7ce640-6cb2-41d8-bdcb-c7701a78de0d",
+   "collaboration_plan_id": "tcp_e5c17d2c-8308-4799-bf81-14805afe648e",
+   "plan_node_key": "builder_2",
+   "model": null,
+   "block_type": null,
+   "blocked_at": null,
+   "admission_fingerprint": "50aff7e2b7cc5816e7c9bb624f12005b",
+   "admission_cycle": 1,
+   "host_id": null,
+   "slot_number": 1,
+   "title_document": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "Очередь автослияния сама разрешает гонку: если "
+       },
+       {
+        "type": "text",
+        "text": "git merge --ff-only integration/<task>",
+        "marks": [
+         {
+          "type": "code"
+         }
+        ]
+       },
+       {
+        "type": "text",
+        "text": " в main не прошёл потому, что main ушёл вперёд за время тестов (main не предок ветки интеграции, конфликта в файлах нет), строка уходит обратно в "
+       },
+       {
+        "type": "text",
+        "text": "queued",
+        "marks": [
+         {
+          "type": "code"
+         }
+        ]
+       },
+       {
+        "type": "text",
+        "text": " (счётчик attempts, предел), а не в "
+       },
+       {
+        "type": "text",
+        "text": "conflict",
+        "marks": [
+         {
+          "type": "code"
+         }
+        ]
+       },
+       {
+        "type": "text",
+        "text": ". Строки, чья ветка по факту уже в main (patch-id / cherry-pick equivalent), сторож и проход обслуживания переоформляют в "
+       },
+       {
+        "type": "text",
+        "text": "merged",
+        "marks": [
+         {
+          "type": "code"
+         }
+        ]
+       },
+       {
+        "type": "text",
+        "text": " и убирают копию и ветку, а не держат тревогу. Проверено точечными unit-тестами без симулятора сервера: гонка → queued, повторный проход → merged, настоящий конфликт файлов по-прежнему → conflict."
+       }
+      ]
+     }
+    ]
+   },
+   "agent_stale": false,
+   "display_result_blocks": [
+    {
+     "type": "doc",
+     "doc": {
+      "type": "doc",
+      "content": [
+       {
+        "type": "paragraph",
+        "content": [
+         {
+          "type": "text",
+          "text": "Гонка с main больше не выглядит конфликтом: строка уходит в очередь со счётчиком попыток, а строки, чья работа уже в main, переоформляются в «слито» с уборкой копии и ветки — и сторож по ним молчит. Проверено пятью новыми точечными тестами, до правки они падали; коммиты b331687c и 06522b7c."
+         }
+        ]
+       }
+      ]
+     },
+     "chars": 292
+    }
+   ],
+   "state": "done"
+  }
+ ],
+ "children": [],
+ "ancestors": [],
+ "comments": [
+  {
+   "id": "f02d4bfd-e0ff-40c0-b3d9-c70ea6ba9700",
+   "task_id": "2d86599a-093e-4068-aa04-773b41bfdc82",
+   "user_id": "role_critic_verifier",
+   "text": "Ревьюер вернул на доработку: 1. Живой сценарий из карточки не воспроизведён: строка kb-triage-mwbmlaqd по-прежнему в состоянии conflict (attempts=1, updated_at 2026-11-11 17:37), ветка roles/kb-triage-mwbmlaqd и копия на диске не убраны — тревога «автослияние стоит» жива.\n2. Правка не доехала до main: main на 9a30bf49, коммит b331687c есть только в ветке roles/2d86599a-…; ни переноса в main, ни перезапуска сервера не было, поэтому новое поведение очереди на .110 не работает.\n3. В плане карточки нет шага «перенести ветку в main и перезапустить сервер» — снятие тревоги не назначено никому. Критерий карточки — чтобы очередь перестала стоять, а не чтобы появилась ветка с патчем.\n4. Замечание по существу правки (не блокер по критерию, но возможна потеря работы): branchWorkAlreadyInMain считает работу доставленной по patch-id (git cherry «-»); если такая же правка пришла в main и позже была откачена, ветка будет помечена merged и удалена через branch -D — неслитая работа исчезнет (server/src/lib/worktree/inspect.ts:100, server/src/lib/worktree/cleanup.ts:91). Стоит сверять содержимое файлов или не удалять ветку сразу.",
+   "created_at": "2026-11-14 18:42:42",
+   "addressee_id": null,
+   "reply_to_id": null,
+   "user_name": "Критик-проверяющий",
+   "user_color": "#FF7A8A",
+   "user_avatar_url": "/api/avatars/7d875c54-7f21-4af8-9853-b84b6b5483a5.png",
+   "user_initials": "CV",
+   "addressee_name": null,
+   "addressee_role": null,
+   "text_blocks": [
+    {
+     "type": "doc",
+     "doc": {
+      "type": "doc",
+      "content": [
+       {
+        "type": "paragraph",
+        "content": [
+         {
+          "type": "text",
+          "text": "Ревьюер вернул на доработку: 1. Живой сценарий из карточки не воспроизведён: строка kb-triage-mwbmlaqd по-прежнему в состоянии conflict (attempts=1, updated_at 2026-11-11 17:37), ветка roles/kb-triage-mwbmlaqd и копия на диске не убраны — тревога «автослияние стоит» жива."
+         }
+        ]
+       },
+       {
+        "type": "orderedList",
+        "content": [
+         {
+          "type": "listItem",
+          "content": [
+           {
+            "type": "paragraph",
+            "content": [
+             {
+              "type": "text",
+              "text": "Правка не доехала до main: main на 9a30bf49, коммит b331687c есть только в ветке roles/2d86599a-…; ни переноса в main, ни перезапуска сервера не было, поэтому новое поведение очереди на .110 не работает."
+             }
+            ]
+           }
+          ]
+         },
+         {
+          "type": "listItem",
+          "content": [
+           {
+            "type": "paragraph",
+            "content": [
+             {
+              "type": "text",
+              "text": "В плане карточки нет шага «перенести ветку в main и перезапустить сервер» — снятие тревоги не назначено никому. Критерий карточки — чтобы очередь перестала стоять, а не чтобы появилась ветка с патчем."
+             }
+            ]
+           }
+          ]
+         },
+         {
+          "type": "listItem",
+          "content": [
+           {
+            "type": "paragraph",
+            "content": [
+             {
+              "type": "text",
+              "text": "Замечание по существу правки (не блокер по критерию, но возможна потеря работы): branchWorkAlreadyInMain считает работу доставленной по patch-id (git cherry «-»); если такая же правка пришла в main и позже была откачена, ветка будет помечена merged и удалена через branch -D — неслитая работа исчезнет (server/src/lib/worktree/inspect.ts:100, server/src/lib/worktree/cleanup.ts:91). Стоит сверять содержимое файлов или не удалять ветку сразу."
+             }
+            ]
+           }
+          ]
+         }
+        ],
+        "attrs": {
+         "start": 2
+        }
+       }
+      ]
+     },
+     "chars": 1130
+    }
+   ],
+   "attachments": []
+  }
+ ],
+ "events": [
+  {
+   "id": "8db81f7c-8d06-4736-9003-d20aca909ac7",
+   "task_id": "2d86599a-093e-4068-aa04-773b41bfdc82",
+   "actor_id": "u1",
+   "kind": "task_created",
+   "field": "task",
+   "from_value": null,
+   "to_value": "Автослияние стоит: конфликт или красные тесты дольше 72 ч, автор не разобрал: kb-triag",
+   "created_at": "2026-11-14 17:37:28",
+   "actor_name": "Максим",
+   "actor_color": "#35B8A3",
+   "actor_initials": "М"
+  },
+  {
+   "id": "b1d54b98-372c-43f4-ac82-cf05b5d18a43",
+   "task_id": "2d86599a-093e-4068-aa04-773b41bfdc82",
+   "actor_id": null,
+   "kind": "ready_flag_changed",
+   "field": "ready_for_pickup",
+   "from_value": "0",
+   "to_value": "1",
+   "created_at": "2026-11-14 17:37:28",
+   "actor_name": null,
+   "actor_color": null,
+   "actor_initials": null
+  },
+  {
+   "id": "c609bc8e-6491-41bf-a53f-9841833fa1d8",
+   "task_id": "2d86599a-093e-4068-aa04-773b41bfdc82",
+   "actor_id": "taskflow_system",
+   "kind": "single_executor_plan_proposed",
+   "field": "revision:1",
+   "from_value": null,
+   "to_value": "infra_engineer",
+   "created_at": "2026-11-14 17:37:28",
+   "actor_name": "Система",
+   "actor_color": "#A6A6A6",
+   "actor_initials": "С"
+  },
+  {
+   "id": null,
+   "task_id": "2d86599a-093e-4068-aa04-773b41bfdc82",
+   "actor_id": null,
+   "kind": "chat_session_bump",
+   "field": "6848a89b-04fe-4015-bb1c-61b03782c378:92213010-2d48-4473-86c7-845e9397990f",
+   "from_value": "gen=1",
+   "to_value": "gen=2; reason=owner_purge",
+   "created_at": "2026-11-14 18:31:21",
+   "actor_name": null,
+   "actor_color": null,
+   "actor_initials": null
+  },
+  {
+   "id": null,
+   "task_id": "2d86599a-093e-4068-aa04-773b41bfdc82",
+   "actor_id": null,
+   "kind": "chat_session_bump",
+   "field": "role_builder:92213010-2d48-4473-86c7-845e9397990f",
+   "from_value": "gen=1",
+   "to_value": "gen=2; reason=owner_purge",
+   "created_at": "2026-11-14 18:31:21",
+   "actor_name": null,
+   "actor_color": null,
+   "actor_initials": null
+  },
+  {
+   "id": null,
+   "task_id": "2d86599a-093e-4068-aa04-773b41bfdc82",
+   "actor_id": null,
+   "kind": "chat_session_bump",
+   "field": "role_infra_engineer:92213010-2d48-4473-86c7-845e9397990f",
+   "from_value": "gen=1",
+   "to_value": "gen=2; reason=owner_purge",
+   "created_at": "2026-11-14 18:31:21",
+   "actor_name": null,
+   "actor_color": null,
+   "actor_initials": null
+  }
+ ],
+ "chats": [],
+ "attachments": [],
+ "attempt_ladder": {
+  "current_step": 0,
+  "total_steps": 3,
+  "current_model": null,
+  "history": []
+ },
+ "attempts": [
+  {
+   "id": "d5dfce36-4a87-490f-8e91-bb7b1f9fdda1",
+   "task_id": "2d86599a-093e-4068-aa04-773b41bfdc82",
+   "subtask_id": "155c4147-8eb2-47f1-947c-fdd704b67bf6",
+   "executor_id": "role_infra_engineer",
+   "runner": null,
+   "model": "deepseek-v4.1-flash",
+   "started_at": "2026-11-14 19:41:42",
+   "ended_at": "2026-11-14 19:53:31",
+   "heartbeat_at": "2026-11-14 19:52:53",
+   "outcome": "released",
+   "reason": "Всё проверено: 4 коммита ветки в main не попали, конфликта файлов нет, выложен a8ff790b без нового кода очереди, строка kb-triage-mwbmlaqd не тронута. Сам влить не могу: у tfrole нет прав на refs/heads/main и ключа к github/origin. Нужен один запуск от maksim.",
+   "reason_code": null,
+   "consultation_suggested_reasons": null
+  },
+  {
+   "id": "3163a2fe-c2b3-4ebe-9b59-485d7eee997a",
+   "task_id": "2d86599a-093e-4068-aa04-773b41bfdc82",
+   "subtask_id": "155c4147-8eb2-47f1-947c-fdd704b67bf6",
+   "executor_id": "role_infra_engineer",
+   "runner": null,
+   "model": null,
+   "started_at": "2026-11-14 19:41:30",
+   "ended_at": "2026-11-14 19:41:42",
+   "heartbeat_at": "2026-11-14 19:41:30",
+   "outcome": "auto_restarted",
+   "reason": "авто-перезапуск после 21 минут без событий хода",
+   "reason_code": null,
+   "consultation_suggested_reasons": null
+  },
+  {
+   "id": "c3bfcc85-ffce-4209-8f53-3682925c8580",
+   "task_id": "2d86599a-093e-4068-aa04-773b41bfdc82",
+   "subtask_id": "155c4147-8eb2-47f1-947c-fdd704b67bf6",
+   "executor_id": "role_infra_engineer",
+   "runner": null,
+   "model": "deepseek-v4.1-flash",
+   "started_at": "2026-11-14 18:50:58",
+   "ended_at": "2026-11-14 19:20:14",
+   "heartbeat_at": "2026-11-14 19:19:35",
+   "outcome": "released",
+   "reason": "Доставка в main из сессии роли невозможна: у tfrole закрыты refs/heads/main (git merge/update-ref — отказ), нет ssh-ключей (github и origin — Permission denied), нет шины systemctl. Это защита, а не поломка. Подготовил скрипт и одну команду для владельца: bash /home/tfrole/taskflow/roles/infra_engineer/scripts/merge-role-branch-to-main.sh 2d86599a-093e-4068-aa04-773b41bfdc82 --deploy",
+   "reason_code": null,
+   "consultation_suggested_reasons": null
+  },
+  {
+   "id": "45923ee2-d9f5-44a5-8e32-4baba9a411d1",
+   "task_id": "2d86599a-093e-4068-aa04-773b41bfdc82",
+   "subtask_id": "85e0dd7c-05e7-4e9f-8652-6cbd6dc287f5",
+   "executor_id": "role_builder",
+   "runner": null,
+   "model": "deepseek-v4.1-flash",
+   "started_at": "2026-11-14 18:42:36",
+   "ended_at": "2026-11-14 19:26:37",
+   "heartbeat_at": "2026-11-14 18:50:35",
+   "outcome": "interrupted",
+   "reason": "перезапуск сервера",
+   "reason_code": null,
+   "consultation_suggested_reasons": null
+  },
+  {
+   "id": "0e7ce640-6cb2-41d8-bdcb-c7701a78de0d",
+   "task_id": "2d86599a-093e-4068-aa04-773b41bfdc82",
+   "subtask_id": "5e5a144c-4ac8-4c19-a7ff-6fe351049130",
+   "executor_id": "role_builder",
+   "runner": null,
+   "model": "deepseek-v4.1-flash",
+   "started_at": "2026-11-14 18:12:50",
+   "ended_at": "2026-11-14 19:26:37",
+   "heartbeat_at": "2026-11-14 18:39:55",
+   "outcome": "interrupted",
+   "reason": "перезапуск сервера",
+   "reason_code": null,
+   "consultation_suggested_reasons": null
+  },
+  {
+   "id": "942b6b20-5ffa-40ad-85b9-2f4cbd027f2e",
+   "task_id": "2d86599a-093e-4068-aa04-773b41bfdc82",
+   "subtask_id": "0a68050c-de69-42d9-b2a9-58c78a298818",
+   "executor_id": "role_infra_engineer",
+   "runner": null,
+   "model": "deepseek-v4.1-flash",
+   "started_at": "2026-11-14 17:37:28",
+   "ended_at": "2026-11-14 19:26:37",
+   "heartbeat_at": "2026-11-14 18:12:36",
+   "outcome": "interrupted",
+   "reason": "перезапуск сервера",
+   "reason_code": null,
+   "consultation_suggested_reasons": null
+  }
+ ],
+ "agent_started_at": null
+}
