@@ -173,7 +173,9 @@ struct ChatComposerPill: View {
         return views
     }
 
-    /// «Работает» или, в сессиях, словечко кубика на этот момент.
+    /// «Работает» или, когда ход идёт, словечко кубика на этот момент.
+    /// Список слов и перебор — `TFActivityWords`, секундомер —
+    /// `ChatComposerWorkStatus` (чистая логика, проверяется на хосте).
     private func workingTitle(at date: Date) -> String {
         guard let seed = workingWordSeed else { return "Работает" }
         return TFActivityStatus.word(at: date, seed: seed) + "…"
@@ -216,8 +218,7 @@ struct ChatComposerPill: View {
     }
 
     static func clock(from start: Date, to now: Date) -> String {
-        let total = max(0, Int(now.timeIntervalSince(start)))
-        return String(format: "%d:%02d", total / 60, total % 60)
+        ChatComposerWorkStatus.clock(from: start, to: now)
     }
 
     /// Ярлычок отложенных сообщений: значок и счётчик; тап открывает окошко

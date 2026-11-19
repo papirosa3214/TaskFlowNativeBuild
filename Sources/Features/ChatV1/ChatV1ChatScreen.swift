@@ -121,6 +121,10 @@ struct ChatV1ChatScreen: View {
     /// Отметки чек-листов ленты: состояние из истории, оптимистичные нажатия
     /// и запросы в пути. Одно место на экран — `ChatV1ChecklistStore`.
     @State private var checklist = ChatV1ChecklistStore()
+    /// Начало текущего хода роли для секундомера пилюли. У строки ответа своей
+    /// отметки начала нет, пока ход идёт, поэтому время считается от местного
+    /// мгновения, когда ход начался, — как в новых сессиях.
+    @State private var workStartedAt: Date?
     private let api = APIClient()
 
     init(chat: RoleChat) {
@@ -154,6 +158,11 @@ struct ChatV1ChatScreen: View {
                 withAnimation(TFMotion.standard) {
                     feedPosition.scrollTo(edge: .bottom)
                 }
+            }
+            // Секундомер пилюли: ход начался — запоминаем мгновение, кончился —
+            // отпускаем.
+            .onChange(of: feedProjection.isWorking) { _, working in
+                workStartedAt = working ? Date() : nil
             }
         .tfScreenBackground()
         // Голосовые сохранённой строки рисует прежний пузырь, который берёт
@@ -373,8 +382,16 @@ struct ChatV1ChatScreen: View {
                     onStop: feedProjection.isWorking ? { Task { await stopTurn() } } : nil,
                     showsScrollDown: !isNearBottom,
                     onScrollDown: { scrollDownTick += 1 },
-                    isWorking: feedProjection.isWorking
+                    isWorking: feedProjection.isWorking,
+                    // Секундомер и словечки хода — как в новых сессиях
+                    // (владелец 13.11.2026): время идёт от местного начала
+                    // хода, у каждого хода своё первое слово.
+                    workStartedAt: workStartedAt,
+                    workingWordSeed: workStartedAt.map(ChatComposerWorkStatus.seed(for:))
                 )
+                // Пилюля стояла слишком высоко у поля ввода: небольшой отступ
+                // сверху (владелец 19.11.2026).
+                .padding(.top, TFSpacing.xs)
                 .hintAnchor(HintAnchorID.chatLiveActivity)
             }
             if !isReadOnlyDirectRoom, !typedMentionCandidates.isEmpty {

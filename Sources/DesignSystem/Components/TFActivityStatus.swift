@@ -28,19 +28,14 @@ struct TFActivityStatus: View {
         .accessibilityLabel(phase.label)
     }
 
-    static let wordPeriod: TimeInterval = 3.5
+    /// Как часто меняется словечко. Список слов живёт в `TFActivityWords`
+    /// (чистая логика, проверяется на хосте).
+    static let wordPeriod: TimeInterval = TFActivityWords.period
 
     /// Словечки хода — по-русски, в духе Claude Code.
-    static let words = [
-        "Кумекаю", "Колдую", "Шуршу", "Мозгую", "Соображаю", "Прикидываю",
-        "Ворожу", "Шаманю", "Стряпаю", "Мастерю", "Докапываюсь", "Раскладываю",
-        "Перебираю", "Разгадываю", "Плету", "Взвешиваю", "Варю мысль", "Чешу репу",
-        "Распутываю", "Сверяю", "Подкручиваю", "Нащупываю",
-    ]
+    static let words = TFActivityWords.all
 
     static func word(at date: Date, seed: Int) -> String {
-        let tick = Int(date.timeIntervalSinceReferenceDate / wordPeriod)
-        let index = ((tick + seed) % words.count + words.count) % words.count
-        return words[index]
+        TFActivityWords.word(at: date, seed: seed)
     }
 }
