@@ -84,7 +84,32 @@ struct ApiAttentionTicket: Decodable, Identifiable {
     let created_at: String
     let question: ChatQuestion?
 
+    private enum CodingKeys: String, CodingKey {
+        case id, kind, title, body, role, role_id, task_id, chat_id, context_title, project, created_at, question
+    }
+
+    /// Терпимый разбор (владелец 19.11.2026): сервер добавляет новые виды
+    /// обращений (`blocked`, `alert` и следующие), и неизвестный вид не должен
+    /// ронять весь список — он просто рисуется как «Нужно решение» без
+    /// действия. Отсутствующие строки тоже не ошибка декодирования.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = (try? c.decode(String.self, forKey: .id)) ?? UUID().uuidString
+        kind = (try? c.decode(String.self, forKey: .kind)) ?? ""
+        title = (try? c.decode(String.self, forKey: .title)) ?? ""
+        body = (try? c.decode(String.self, forKey: .body)) ?? ""
+        role = try? c.decodeIfPresent(String.self, forKey: .role)
+        role_id = try? c.decodeIfPresent(String.self, forKey: .role_id)
+        task_id = try? c.decodeIfPresent(String.self, forKey: .task_id)
+        chat_id = try? c.decodeIfPresent(String.self, forKey: .chat_id)
+        context_title = try? c.decodeIfPresent(String.self, forKey: .context_title)
+        project = try? c.decodeIfPresent(String.self, forKey: .project)
+        created_at = (try? c.decode(String.self, forKey: .created_at)) ?? ""
+        question = try? c.decodeIfPresent(ChatQuestion.self, forKey: .question)
+    }
+
     var createdDate: Date? {
+        guard !created_at.isEmpty else { return nil }
         let normalized = created_at.contains("T") ? created_at : created_at.replacingOccurrences(of: " ", with: "T") + "Z"
         return try? Date(normalized, strategy: .iso8601)
     }
@@ -108,9 +133,15 @@ struct ApiAttentionTicket: Decodable, Identifiable {
         switch kind {
         case "question": "Вопрос"
         case "approval": "Согласование"
+        case "blocked": "Блокировка"
+        case "alert": "Тревога TaskFlow"
         default: "Нужно решение"
         }
     }
+
+    /// Системная тревога TaskFlow: автослияние, очередь ролей, выкладка,
+    /// доставка. Пишет её сервер, чинят внешние агенты (владелец 19.11.2026).
+    var isAlert: Bool { kind == "alert" }
 
     /// The same brief for every ticket. Source names and full text live at the destination.
     var cardTitle: String {
@@ -118,6 +149,8 @@ struct ApiAttentionTicket: Decodable, Identifiable {
         case "question": "Нужен ответ"
         case "approval": id.hasPrefix("plan-op:") ? "Изменить план" : "Согласовать план"
         case "decision": "Ход заблокирован"
+        case "blocked": "Работа остановлена"
+        case "alert": "Тревога TaskFlow"
         default: "Нужно решение"
         }
     }
@@ -138,11 +171,18 @@ struct ApiAttentionTicket: Decodable, Identifiable {
         if kind == "approval" { candidates = [body] }
         else if kind == "question" {
             candidates = (question?.questions.map(\.question) ?? []) + [title, body]
+        } else if kind == "alert" {
+            // Тревога: суть лежит в теле, а не в заголовке (владелец 19.11.2026:
+            // пункт Входящих показывает «что случилось / что делать»).
+            candidates = [body, title]
         } else { candidates = [title, body] }
         let boilerplate: Set<String> = [
             cardTitle, "Нужно решение", "Вопрос", "Согласование", "Согласовать план работы",
             "Согласовать изменение плана", "Требуется уточнение задачи",
-            "Нужно ваше решение для продолжения работы", "Агент ждёт ваших данных или решения"
+            "Нужно ваше решение для продолжения работы", "Агент ждёт ваших данных или решения",
+            "Работа остановлена — нужно ваше участие",
+            // Подзаголовки разбора тревоги: это не суть, а рубрики.
+            "Что случилось", "Что делать", "Причина", "Что сломано", "Что не работает"
         ]
         let context = context_title.map(Self.previewLine)
         for candidate in candidates {
@@ -179,7 +219,8 @@ struct ApiAttentionTicket: Decodable, Identifiable {
         case .task:
             return kind == "approval" ? "Рассмотреть план" :
                 kind == "question" ? "Ответить в задаче" :
-                kind == "decision" ? "Разобрать блокировку" : "Открыть задачу"
+                (kind == "decision" || kind == "blocked") ? "Разобрать блокировку" :
+                kind == "alert" ? "Открыть карточку" : "Открыть задачу"
         case nil: return "Обращение недоступно"
         }
     }
@@ -240,6 +281,7 @@ struct AttentionTicketSection: Identifiable {
         switch tickets.first?.kind {
         case "question": "questionmark.bubble"
         case "approval": "checkmark.shield"
+        case "blocked": "pause.circle"
         default: "exclamationmark.triangle"
         }
     }

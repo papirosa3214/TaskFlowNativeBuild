@@ -180,6 +180,9 @@ struct AttentionScreen: View {
         case "question": .tfPurple
         case "approval": .tfTeal
         case "decision": .tfOrange
+        // Тревога TaskFlow — красный (поломка самого сервиса), блокировка — оранжевый.
+        case "alert": .tfRed
+        case "blocked": .tfOrange
         default: .tfSub
         }
     }

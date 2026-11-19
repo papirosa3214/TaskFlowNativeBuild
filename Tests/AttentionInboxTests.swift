@@ -70,6 +70,69 @@ final class AttentionInboxTests: XCTestCase {
                        "31 дек. 2025")
     }
 
+    // Владелец 19.11.2026: во «Входящие» приходят три вида — вопрос роли,
+    // заблокированная задача и системная тревога TaskFlow.
+    func testBlockedTicketShowsReasonNotBoilerplate() {
+        let json = """
+        {"id":"blocked:t1","kind":"blocked","title":"Нужен доступ к роутеру",
+         "body":"Работа остановлена — нужно ваше участие","role":"Разработчик",
+         "task_id":"t1","created_at":"2026-11-19T08:00:00Z"}
+        """
+        let ticket = try! JSONDecoder().decode(ApiAttentionTicket.self, from: Data(json.utf8))
+        XCTAssertEqual(ticket.cardTitle, "Работа остановлена")
+        XCTAssertEqual(ticket.cardSummary, "Нужен доступ к роутеру")
+        XCTAssertEqual(ticket.action, .task("t1"))
+        XCTAssertEqual(ticket.actionTitle, "Разобрать блокировку")
+    }
+
+    func testAlertTicketShowsWhatHappenedAndLinksCard() {
+        let json = """
+        {"id":"alert:a1","kind":"alert",
+         "title":"Автослияние стоит: ветка роли не закрыта",
+         "body":"## Что случилось\\nВетка висит три дня.\\n\\n## Что делать\\nСлить ветку в main.",
+         "role":"TaskFlow","task_id":"card1","created_at":"2026-11-19T08:00:00Z"}
+        """
+        let ticket = try! JSONDecoder().decode(ApiAttentionTicket.self, from: Data(json.utf8))
+        XCTAssertTrue(ticket.isAlert)
+        XCTAssertEqual(ticket.cardTitle, "Тревога TaskFlow")
+        // Суть — из тела: сначала «что случилось», подзаголовки не вытаскиваем.
+        XCTAssertEqual(ticket.cardSummary, "Ветка висит три дня.")
+        XCTAssertEqual(ticket.action, .task("card1"))
+        XCTAssertEqual(ticket.actionTitle, "Открыть карточку")
+    }
+
+    func testAlertWithoutCardHasNoAction() {
+        let json = """
+        {"id":"alert:a2","kind":"alert","title":"Очередь ролей стоит","body":"## Что делать\\nРазобрать очередь."}
+        """
+        let ticket = try! JSONDecoder().decode(ApiAttentionTicket.self, from: Data(json.utf8))
+        XCTAssertNil(ticket.action)
+        XCTAssertNil(ticket.createdDate)
+        XCTAssertEqual(ticket.cardSummary, "Разобрать очередь.")
+    }
+
+    // Неизвестный вид от нового сервера не должен ломать весь список.
+    func testUnknownKindDecodesAndRendersNeutral() {
+        let json = """
+        {"id":"next:x","kind":"что-то новое","title":"Новый вид обращения","body":"Текст"}
+        """
+        let ticket = try! JSONDecoder().decode(ApiAttentionTicket.self, from: Data(json.utf8))
+        XCTAssertEqual(ticket.kindTitle, "Нужно решение")
+        XCTAssertEqual(ticket.cardTitle, "Нужно решение")
+        XCTAssertEqual(ticket.cardSummary, "Новый вид обращения")
+    }
+
+    // Заголовки групп и иконки для новых видов.
+    func testSectionsKnowNewKinds() {
+        let alert = try! JSONDecoder().decode(ApiAttentionTicket.self, from: Data(
+            #"{"id":"alert:a","kind":"alert","title":"Т","body":""}"#.utf8))
+        let blocked = try! JSONDecoder().decode(ApiAttentionTicket.self, from: Data(
+            #"{"id":"blocked:b","kind":"blocked","title":"Т","body":""}"#.utf8))
+        XCTAssertEqual(AttentionTicketSection.grouping([alert]).first?.title, "Тревога TaskFlow")
+        XCTAssertEqual(AttentionTicketSection.grouping([alert]).first?.symbol, "exclamationmark.triangle")
+        XCTAssertEqual(AttentionTicketSection.grouping([blocked]).first?.symbol, "pause.circle")
+    }
+
     private func ticket(_ id: String) -> ApiAttentionTicket {
         // Разбор настоящего ответа сервера: модель не должна «придумывать» поля.
         let json = """
