@@ -71,10 +71,17 @@ struct DirectoryTaskRow: View {
     /// время закрытия — главное, ради чего список сгруппирован по дням.
     var timestamp: String? = nil
 
-    /// Полосы плана под строкой — только список активных задач проекта
-    /// (спека `note://2b6bbb9a-4dc3-428c-af46-af4b445f2401`). `nil` или пусто —
-    /// строка прежняя: архив, «Активность» и остальные списки не меняются.
-    var planSteps: [TaskPlanStepLine]? = nil
+    /// Карточка плана вместо обычной строки задачи (решение владельца
+    /// 19.11.2026, макет `task-plan-card.html`). Заполнено — рисуем карточку с
+    /// шапкой и блоком «Команда»; `nil` — прежняя строка для всех остальных
+    /// списков (архив, «Активность», «Требует внимания»).
+    var planCard: TaskPlanCardData? = nil
+
+    /// Название проекта-категории для плашки в шапке карточки. `nil` — плашки нет.
+    var categoryName: String? = nil
+
+    /// Раскрыты ли дочерние задачи — для шеврона карточки.
+    var isExpanded: Bool = false
 
     @State private var confirmDelete = false
 
@@ -121,6 +128,16 @@ struct DirectoryTaskRow: View {
         Button {
             onOpen()
         } label: {
+            if let planCard {
+                TaskPlanCardBody(
+                    task: task,
+                    categoryName: categoryName,
+                    card: planCard,
+                    showsDisclosure: onAvatarTap != nil,
+                    isExpanded: isExpanded,
+                    onDisclosureTap: onAvatarTap
+                )
+            } else {
             VStack(alignment: .leading, spacing: 0) {
             TFTaskRowContent(title: task.title, description: task.description, isDone: strikesDoneTitle ?? (task.status == .completed)) {
                 if showsAvatar, let initials = task.rowAvatarInitials {
@@ -173,18 +190,12 @@ struct DirectoryTaskRow: View {
                     TFLabelPill(label.name, color: Color(hex: label.color ?? TFHexDefault.unassigned)).layoutPriority(-1)
                 }
             }
-                if let planSteps, !planSteps.isEmpty {
-                    TFPlanStepRows(lines: planSteps)
-                        .padding(.horizontal, TFSpacing.lg)
-                        .padding(.bottom, 9)
-                }
+            }
             }
         }
         .buttonStyle(TFTapRowStyle())
         .accessibilityIdentifier("directory.task.\(task.id)")
     }
-
-
 }
 
 /// Статус агента плоским текстом — дубль `TodayAgentStateTag` (`Features/Planner/PlannerFilters.swift`,

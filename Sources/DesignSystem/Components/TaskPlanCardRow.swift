@@ -1,0 +1,202 @@
+import SwiftUI
+
+// Карточка задачи на карточке плана — она заменяет строку задачи во всех
+// списках задач (решение владельца 19.11.2026, макет `task-plan-card.html`).
+//
+// Шапка: название, ниже плашка категории (проект задачи), дата создания и номер
+// задачи справа. Дальше блок «Команда»:
+//   • плана нет — блока нет совсем;
+//   • план сформирован, но не утверждён — только роли (кружок + имя), без
+//     времени, без ганта, без колец и шкалы;
+//   • план утверждён — полосы как в макете, со шкалой времени снизу.
+// Статус самой карточки здесь не показывается — его нет ни в одном состоянии.
+
+/// Всё, что карточке нужно знать о плане задачи. `planStatus` различает
+/// черновик и утверждение, остальное приходит готовым с сервера.
+struct TaskPlanCardData: Equatable {
+    let planStatus: String?
+    let steps: [TaskPlanStepLine]
+    let doneCount: Int
+    let totalCount: Int
+    let totalMinutes: Int?
+
+    var isDraft: Bool { planStatus == "draft" }
+    var isApproved: Bool { planStatus == "approved" }
+    /// План есть (черновой или утверждённый) — только тогда рисуем «Команду».
+    var hasPlan: Bool { planStatus != nil }
+}
+
+/// Сама карточка: шапка и блок «Команда».
+struct TaskPlanCardBody: View {
+    let task: ApiTask
+    /// Название проекта-категории (смысл/область задачи). `nil` — плашки нет.
+    let categoryName: String?
+    let card: TaskPlanCardData?
+    /// У задачи есть дочерние: слева от названия шеврон раскрытия.
+    var showsDisclosure: Bool = false
+    var isExpanded: Bool = false
+    var onDisclosureTap: (() -> Void)? = nil
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            title
+            meta.padding(.top, 5)
+            if let card, card.hasPlan, !card.steps.isEmpty {
+                planBlock(card)
+                    .padding(.top, 10)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.top, 12)
+        .padding(.bottom, 10)
+        .background {
+            RoundedRectangle(cornerRadius: TFRadius.xl)
+                .fill(Color.tfCard)
+                .overlay {
+                    RoundedRectangle(cornerRadius: TFRadius.xl)
+                        .strokeBorder(stroke, lineWidth: TFBorder.width)
+                }
+        }
+        .padding(.horizontal, TFSpacing.lg)
+        .padding(.vertical, 4)
+    }
+
+    private var stroke: Color {
+        colorScheme == .dark ? Color.white.opacity(0.09) : Color.primary.opacity(0.08)
+    }
+
+    private var title: some View {
+        // Это не строка списка, а шапка карточки: шеврон раскрывает дочерние.
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            if showsDisclosure {
+                Image(systemName: "chevron.right") // design-system-guard: ignore
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Color.tfSub)
+                    .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                    .contentShape(Rectangle())
+                    .highPriorityGesture(TapGesture().onEnded { onDisclosureTap?() })
+                    .accessibilityLabel(isExpanded ? "Свернуть подзадачи" : "Показать подзадачи")
+            }
+            Text(task.title)
+                .tfText(.listTitle)
+                .foregroundStyle(Color.tfText)
+                .strikethrough(task.status == .completed, color: Color.tfSub)
+                .lineLimit(2)
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private var meta: some View {
+        HStack(spacing: 8) {
+            if let categoryName, !categoryName.isEmpty {
+                HStack(spacing: 5) {
+                    Circle()
+                        .fill(Color.tfPurple)
+                        .frame(width: 5, height: 5)
+                    Text(categoryName)
+                        .tfText(.micro)
+                        .fontWeight(.semibold)
+                        .foregroundStyle(Color.tfPurple)
+                        .lineLimit(1)
+                }
+                .padding(.horizontal, 8)
+                .frame(height: 20)
+                .background(Color.tfPurple.opacity(0.16))
+                .clipShape(Capsule())
+            }
+            Text(Self.createdText(task.createdAt))
+                .tfText(.micro)
+                .monospacedDigit()
+                .foregroundStyle(Color.tfDim)
+                .lineLimit(1)
+            Spacer(minLength: 0)
+            Text(TaskNumber.text(forCreatedAt: task.createdAt) ?? "")
+                .tfText(.micro)
+                .monospacedDigit()
+                .foregroundStyle(Color.tfDim)
+                .lineLimit(1)
+        }
+    }
+
+    /// «Команда»: заголовок со счётом (только у утверждённого плана), строки
+    /// ролей и шкала времени.
+    private func planBlock(_ card: TaskPlanCardData) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text("КОМАНДА")
+                    .tfText(.micro)
+                    .fontWeight(.semibold)
+                    .foregroundStyle(Color.tfDim)
+                Spacer(minLength: 0)
+                if card.isApproved {
+                    Text(Self.countText(card))
+                        .tfText(.micro)
+                        .fontWeight(.semibold)
+                        .monospacedDigit()
+                        .foregroundStyle(Color.tfSub)
+                        .lineLimit(1)
+                }
+            }
+            .padding(.bottom, 6)
+            if card.isApproved {
+                TFPlanStepRows(lines: card.steps)
+            } else {
+                // Черновик: только роли — время и гант появятся после утверждения.
+                VStack(spacing: 3) {
+                    ForEach(card.steps) { line in
+                        HStack(spacing: 8) {
+                            TFPlanRoleDot(title: TFPlanStepRow.title(for: line, roleTitle: { _ in nil }), tint: TFPlanStepRow.tint(for: line))
+                                .frame(width: 16, height: 16)
+                            Text(TFPlanStepRow.title(for: line, roleTitle: { _ in nil }))
+                                .tfText(.meta)
+                                .fontWeight(.semibold)
+                                .foregroundStyle(Color.tfText)
+                                .lineLimit(1)
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.horizontal, 8)
+                        .frame(height: 30)
+                    }
+                }
+            }
+        }
+        .padding(.top, 8)
+        .overlay(alignment: .top) {
+            Rectangle()
+                .fill(stroke)
+                .frame(height: 1)
+        }
+    }
+
+    /// Счёт блока: «2 из 5 · 1 ч 26 мин». Минуты — только когда есть что считать.
+    static func countText(_ card: TaskPlanCardData) -> String {
+        let base = "\(card.doneCount) из \(card.totalCount)"
+        guard let minutes = card.totalMinutes, minutes > 0 else { return base }
+        let hours = minutes / 60
+        let rest = minutes % 60
+        let duration: String
+        if hours > 0 && rest > 0 {
+            duration = "\(hours) ч \(rest) мин"
+        } else if hours > 0 {
+            duration = "\(hours) ч"
+        } else {
+            duration = "\(rest) мин"
+        }
+        return "\(base) · \(duration)"
+    }
+
+    /// Дата создания как в макете: «15 ноя, 18:26» по Москве.
+    static func createdText(_ raw: String?) -> String {
+        guard let date = DateFormats.sqliteUTC(raw) else { return "" }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Europe/Moscow") ?? .current
+        let comps = calendar.dateComponents([.day, .month, .hour, .minute], from: date)
+        guard let day = comps.day, let month = comps.month, let hour = comps.hour, let minute = comps.minute else {
+            return ""
+        }
+        let monthName = DirectoryDate.monthsShort[max(0, min(11, month - 1))]
+        return String(format: "%d %@, %02d:%02d", day, monthName, hour, minute)
+    }
+}

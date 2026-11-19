@@ -33,6 +33,16 @@ public extension APIClient {
         public let skipped: Bool
         public let startedAt: String?
         public let endedAt: String?
+        /// Номер шага в плане, с 1 — стоит в пустом кольце ожидания.
+        public let position: Int
+        /// `draft` — план сформирован, но не утверждён; `nil` — плана нет.
+        public let planStatus: String?
+        /// Доля готовых пунктов работы роли 0..1; `nil` — пунктов сервер не знает.
+        public let progress: Double?
+        /// Кого шаг ждёт: имя роли-предшественника по связям плана.
+        public let waitingFor: String?
+        /// Причина блокировки вместо времени в полосе.
+        public let blockReason: String?
         public var id: String { subtaskId ?? planNodeKey ?? UUID().uuidString }
 
         enum CodingKeys: String, CodingKey {
@@ -45,14 +55,24 @@ public extension APIClient {
             case done, skipped
             case startedAt = "started_at"
             case endedAt = "ended_at"
+            case position
+            case planStatus = "plan_status"
+            case progress
+            case waitingFor = "waiting_for"
+            case blockReason = "block_reason"
         }
     }
 
     struct TaskExecutorIntervals: Decodable, Sendable, Equatable {
         public let taskId: String
+        /// Статус плана карточки: `draft`, `approved` или `nil`, если плана нет.
+        public let planStatus: String?
+        public let doneCount: Int?
+        public let totalCount: Int?
+        public let totalMinutes: Int?
         public let steps: [ExecutorIntervalStep]
 
-        enum CodingKeys: String, CodingKey { case taskId = "task_id", steps }
+        enum CodingKeys: String, CodingKey { case taskId = "task_id", planStatus = "plan_status", doneCount = "done_count", totalCount = "total_count", totalMinutes = "total_minutes", steps }
     }
 
     struct ExecutorIntervalsResponse: Decodable, Sendable, Equatable {
