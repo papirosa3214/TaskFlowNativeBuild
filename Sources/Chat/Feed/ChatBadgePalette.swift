@@ -25,7 +25,9 @@ enum ChatBadgePalette {
         case .pdf: return hex(light: 0x8A4B1E, dark: 0xD08A55)
         case .image: return hex(light: 0x7A5AF8, dark: 0xA992FF)
         case .video: return hex(light: 0xB07A1E, dark: 0xE0AC4A)
-        case .web: return hex(light: 0x4E7A2A, dark: 0x8FC160)
+        // Ссылка, которая уводит в браузер, — светло-сиреневая: подпись и
+        // значок одним цветом, не красным и не белым (владелец 19.11.2026).
+        case .web: return hex(light: 0x8B6FD6, dark: 0xC8B6FF)
         case .docs: return hex(light: 0x2F6FEB, dark: 0x6EA8FF)
         case .note: return hex(light: 0x0A84C8, dark: 0x5BC0F0)
         case .file: return hex(light: 0x6E7681, dark: 0xA8B0BA)

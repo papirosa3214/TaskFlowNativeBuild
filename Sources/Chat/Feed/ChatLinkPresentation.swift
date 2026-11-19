@@ -34,7 +34,7 @@ enum ChatLinkPresentation {
         /// Подпись: то, что видно вместо длинного адреса.
         let label: String
         let icon: Icon
-        /// Цвет подписи — у файла по языку, у остальных ссылок нет.
+        /// Цвет подписи — у файла по языку, у внешней ссылки сиреневый, у остальных нет.
         var tint: Tint? = nil
     }
 
@@ -176,11 +176,11 @@ enum ChatLinkPresentation {
         let host = rawHost.hasPrefix("www.") ? String(rawHost.dropFirst(4)) : rawHost
         if let asset = brandIcons[host] {
             let label = hasOwnLabel(text, for: trimmed) ? text : repositoryLabel(url: url, host: host)
-            return Presentation(kind: .external(host: host), label: label, icon: .asset(asset))
+            return Presentation(kind: .external(host: host), label: label, icon: .asset(asset), tint: .web)
         }
         let label = hasOwnLabel(text, for: trimmed) ? text : externalLabel(url: url, host: host)
         return Presentation(kind: .external(host: host), label: label,
-                            icon: .symbol("arrow.up.right.square"))
+                            icon: .symbol("arrow.up.right.square"), tint: .web)
     }
 
     /// Подпись осмысленная: не пустая, не сам адрес, не «голый» URL и не длиннее 60 знаков.

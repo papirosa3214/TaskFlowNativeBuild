@@ -17,6 +17,12 @@ final class ChatLinkPresentationTests: XCTestCase {
         XCTAssertEqual(link?.kind, .external(host: "github.com"))
     }
 
+    @objc func testExternalLinkIsLilac() {
+        // Ссылка в браузер — сиреневая (владелец 19.11.2026): и брендовая, и обычная.
+        XCTAssertEqual(ChatLinkPresentation.presentation(href: "https://github.com/o/r/pull/1", text: "PR")?.tint, .web)
+        XCTAssertEqual(ChatLinkPresentation.presentation(href: "http://192.168.1.110:8768/x.html", text: "Макет")?.tint, .web)
+    }
+
     @objc func testGitHubIssueGetsNumber() {
         let link = present("https://github.com/o/r/issues/7")
         XCTAssertEqual(link?.label, "o/r#7")
@@ -139,10 +145,6 @@ final class ChatLinkPresentationTests: XCTestCase {
 
     @objc func testUnknownExtensionFallsBackToDefault() {
         XCTAssertEqual(present("config/settings.qwerty")?.icon, .asset("file-default"))
-    }
-
-    @objc func testExternalLinkHasNoTint() {
-        XCTAssertNil(present("https://github.com/o/r")?.tint)
     }
 
     @objc func testMailtoIsNotShownAsLink() {

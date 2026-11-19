@@ -302,9 +302,10 @@ struct RoleReplyMarkdown: View, Equatable {
             if let link = piece.link {
                 // Иконка не отрывается от слова: неразрывный пробел (U+00A0)
                 // запрещает перенос между ними (владелец 10.11.2026).
+                // Значок внешней ссылки — цветом её подписи (владелец 19.11.2026).
                 text = Self.iconText(link.icon,
                                      group: Self.pieceLinkGroup(piece, textGroup: textGroup),
-                                     color: color)
+                                     color: link.tint == .web ? ChatBadgePalette.color(.web) : color)
                     + Text("\u{00A0}") + text
             }
             return Text("\(result)\(text)")
