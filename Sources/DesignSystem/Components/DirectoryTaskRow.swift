@@ -71,6 +71,11 @@ struct DirectoryTaskRow: View {
     /// время закрытия — главное, ради чего список сгруппирован по дням.
     var timestamp: String? = nil
 
+    /// Полосы плана под строкой — только список активных задач проекта
+    /// (спека `note://2b6bbb9a-4dc3-428c-af46-af4b445f2401`). `nil` или пусто —
+    /// строка прежняя: архив, «Активность» и остальные списки не меняются.
+    var planSteps: [TaskPlanStepLine]? = nil
+
     @State private var confirmDelete = false
 
     var body: some View {
@@ -116,6 +121,7 @@ struct DirectoryTaskRow: View {
         Button {
             onOpen()
         } label: {
+            VStack(alignment: .leading, spacing: 0) {
             TFTaskRowContent(title: task.title, description: task.description, isDone: strikesDoneTitle ?? (task.status == .completed)) {
                 if showsAvatar, let initials = task.rowAvatarInitials {
                     TFAvatar(size: .taskList, initials: initials, tint: Color(hex: task.assigneeColor ?? TFHexDefault.unassigned), userID: task.rowAvatarID, teamIDs: task.rowAvatarTeam, urlPath: task.rowAvatarURL, teamURLs: task.rowAvatarTeamURLs, portrait: task.rowAvatarPortrait)
@@ -165,6 +171,12 @@ struct DirectoryTaskRow: View {
                 }
                 ForEach(task.labels, id: \.id) { label in
                     TFLabelPill(label.name, color: Color(hex: label.color ?? TFHexDefault.unassigned)).layoutPriority(-1)
+                }
+            }
+                if let planSteps, !planSteps.isEmpty {
+                    TFPlanStepRows(lines: planSteps)
+                        .padding(.horizontal, TFSpacing.lg)
+                        .padding(.bottom, 9)
                 }
             }
         }

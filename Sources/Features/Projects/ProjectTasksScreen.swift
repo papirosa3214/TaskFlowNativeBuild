@@ -24,6 +24,11 @@ struct ProjectTasksScreen: View {
     @Environment(TaskStore.self) private var taskStore
     @Environment(SessionStore.self) private var session
     @State private var relationshipTasks: [ApiTask] = []
+    /// Полосы плана по id карточки: один пакет `GET /api/coordination/executors?ids=…`
+    /// на экран, не по запросу на строку (спецификация
+    /// `note://2b6bbb9a-4dc3-428c-af46-af4b445f2401`, контракт батча —
+    /// `server/src/routes/coordination.ts:733`).
+    @State private var planSteps: [String: [TaskPlanStepLine]] = [:]
 
     private let apiClient = APIClient()
     private let logger = Logger(subsystem: "com.taskflow.apiclient", category: "project-tasks")
@@ -316,7 +321,8 @@ struct ProjectTasksScreen: View {
                         withAnimation(.snappy) {
                             if isOpen { expandedIDs.remove(task.id) } else { expandedIDs.insert(task.id) }
                         }
-                    }
+                    },
+                    planSteps: task.hasCollaborationPlan ? planSteps[task.id] : nil
                 )
                 if isOpen {
                     ForEach(kids, id: \.id) { kid in
@@ -372,6 +378,39 @@ struct ProjectTasksScreen: View {
         // В «Все задачи» — и служебные задачи под поломку: они встают под
         // подзаголовок «Состояние системы» (владелец 13.11.2026).
         relationshipTasks = (try? await apiClient.tasks(includeChildren: true, service: showsAllProjects)) ?? []
+        await loadPlanSteps()
+    }
+
+    /// Полосы плана на все активные карточки экрана разом. Больше 50 карточек
+    /// сервер не примет — идём пачками по 50. Ошибка сети не ломает список:
+    /// просто нет полос, строка остаётся прежней.
+    private func loadPlanSteps() async {
+        let ids = tasks
+            .filter { $0.hasCollaborationPlan && $0.status == .active }
+            .map(\.id)
+        guard !ids.isEmpty else {
+            if !planSteps.isEmpty { planSteps = [:] }
+            return
+        }
+        var fresh: [String: [TaskPlanStepLine]] = [:]
+        for chunk in stride(from: 0, to: ids.count, by: 50).map({ Array(ids[$0..<min($0 + 50, ids.count)]) }) {
+            guard let batch = try? await apiClient.executorIntervals(taskIds: chunk) else { continue }
+            for card in batch {
+                fresh[card.taskId] = card.steps.map { step in
+                    TaskPlanStepLine(
+                        id: step.subtaskId ?? step.planNodeKey ?? "\(card.taskId)-\(step.role ?? "step")",
+                        roleKey: step.role,
+                        roleTitle: step.roleTitle,
+                        state: step.state,
+                        done: step.done,
+                        skipped: step.skipped,
+                        startedAt: step.startedAt,
+                        endedAt: step.endedAt
+                    )
+                }
+            }
+        }
+        planSteps = fresh
     }
 
     private var notFoundView: some View {
