@@ -122,6 +122,8 @@ targets:
           - $(SRCROOT)/Tools/screen-heading-guard.py
           - $(SRCROOT)/Tools/screen-heading-scopes.json
           - $(SRCROOT)/Tools/design-system-baseline.txt
+          # Сторож «тонкого клиента» (владелец 19.11.2026) вызывается отсюда же.
+          - $(SRCROOT)/Tools/chat-thin-client-guard.py
         script: |
           /usr/bin/python3 "$SRCROOT/Tools/design-system-guard.py" --folder
     info:

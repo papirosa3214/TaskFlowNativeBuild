@@ -49,6 +49,9 @@ public extension MessageBlockV1 {
         case let .text(format, content):
             object["format"] = .string(format)
             object["content"] = .string(content)
+            // Готовая серверная разметка текста едет в черновик вместе с
+            // блоком: после перезапуска лента строится тем же декодером.
+            if let textBlocks { object["text_blocks"] = textBlocks }
 
         case let .table(table):
             object["header"] = .array(table.header.map { .string($0) })

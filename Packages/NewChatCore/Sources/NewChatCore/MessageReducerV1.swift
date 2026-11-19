@@ -140,6 +140,9 @@ public enum MessageReducerV1 {
             else { return enterSnapshotRecovery(&state) }
 
             var blocks = current.blocks
+            // Готовая разметка сервера (владелец 19.11.2026) приходит с дельтой
+            // целиком и заменяет прежнюю. Без неё блок остаётся как был.
+            let markup = delta.textBlocks ?? block.textBlocks
             if delta.revision > block.revision {
                 // Дельта несёт только приращение: пропуск ревизии — неполная
                 // дельта, восстановить текст можно лишь снимком.
@@ -151,10 +154,14 @@ public enum MessageReducerV1 {
                     type: block.type,
                     revision: delta.revision,
                     status: block.status,
-                    kind: appendedKind
+                    kind: appendedKind,
+                    textBlocks: markup
                 )
+            } else if delta.textBlocks != nil {
+                // Ревизия не выше текущей: текст не откатывается, но показать
+                // готовую разметку можно — она относится ко всему блоку.
+                blocks[index] = block.with(textBlocks: markup)
             }
-            // Ревизия не выше текущей: содержимое не откатывается.
 
             state.message = updated(current, blocks: blocks, event: event)
             state.lastSequence = event.seq

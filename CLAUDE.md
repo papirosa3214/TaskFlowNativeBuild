@@ -31,6 +31,10 @@
   раза в 300 мс; хвост — в `message_end` (сессии: `server/src/runtime/ownerSessionEvents.ts`). Телефон
   разметку не пересчитывает, а берёт из реестра `ChatLiveBlockRegistry`.
 - **Ход печатается один раз:** напечатанный живой ход не подменяется итоговым ответом.
+- **В ChatV1 разметка живого хода приходит готовой:** поле `text_blocks` текстового блока v1 (сервер —
+  `src/runtime/chatV1Live.ts`, не чаще раза в 300 мс, хвост в `block.complete`) → `ChatMessageV1RenderRow.serverBlocks`
+  → `RoleReplyMarkdown(serverBlocks:)`; на телефоне `MarkdownParser` в `Sources/Features/ChatV1/**` запрещён, сторож —
+  `python3 Tools/chat-thin-client-guard.py` (он же внутри сторожа дизайн-системы и шага сборки).
 - Отменить что-то из этого — только прямым словом владельца и строкой
   `Отмена решения владельца: …` в коммите.
 

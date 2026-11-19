@@ -10,29 +10,38 @@ public enum MessageBlockStatusV1: String, Equatable, Sendable {
 
 /// Блок сообщения v1: `block_id`, `type`, `revision`, `status` и ровно одна
 /// нагрузка по виду блока (`ARCHITECTURE-v1.md` §3). `text` — единственная
-/// форма текста на проводе: канонический Markdown сервера, который телефон
-/// раскладывает своим единственным рендерером. Готовой раскладки в блоке нет.
-/// Незнакомый тип сохраняется целиком в `data` без исполнения; лишние ключи, в
-/// том числе снятый `render_blocks`, принимаются и отбрасываются.
+/// форма текста на проводе: канонический Markdown сервера в `content`.
+///
+/// Готовая серверная раскладка этого текста (`text_blocks`, решение владельца
+/// 19.11.2026 «разметку готовит сервер, телефон только рисует») едет рядом с
+/// `content` как есть, деревом JSON: телефон не разбирает Markdown на живом
+/// ходу, а рисует эти блоки. Поле необязательное — снимок без разметки
+/// допустим, и тогда текст раскладывается один раз со своим кэшем.
+/// Незнакомый тип сохраняется целиком в `data` без исполнения; снятый
+/// `render_blocks` принимается и отбрасывается.
 public struct MessageBlockV1: Equatable, Sendable, JSONValueDecodable {
     public let blockID: String
     public let type: String
     public let revision: Int
     public let status: MessageBlockStatusV1
     public let kind: MessageBlockKindV1
+    /// Готовая серверная разметка текста (`ChatBlock[]` сервера), если пришла.
+    public let textBlocks: JSONValue?
 
     public init(
         blockID: String,
         type: String,
         revision: Int,
         status: MessageBlockStatusV1,
-        kind: MessageBlockKindV1
+        kind: MessageBlockKindV1,
+        textBlocks: JSONValue? = nil
     ) {
         self.blockID = blockID
         self.type = type
         self.revision = revision
         self.status = status
         self.kind = kind
+        self.textBlocks = textBlocks
     }
 
     /// Текстовый блок — обычный случай: текст есть всегда, пусть и пустой.
@@ -40,14 +49,28 @@ public struct MessageBlockV1: Equatable, Sendable, JSONValueDecodable {
         blockID: String,
         revision: Int,
         status: MessageBlockStatusV1,
-        text: String
+        text: String,
+        textBlocks: JSONValue? = nil
     ) {
         self.init(
             blockID: blockID,
             type: "text",
             revision: revision,
             status: status,
-            kind: .text(format: "markdown", content: text)
+            kind: .text(format: "markdown", content: text),
+            textBlocks: textBlocks
+        )
+    }
+
+    /// Тот же блок с другой серверной разметкой: текст, вид и ревизия те же.
+    public func with(textBlocks: JSONValue?) -> MessageBlockV1 {
+        MessageBlockV1(
+            blockID: blockID,
+            type: type,
+            revision: revision,
+            status: status,
+            kind: kind,
+            textBlocks: textBlocks
         )
     }
 
@@ -84,6 +107,20 @@ public struct MessageBlockV1: Equatable, Sendable, JSONValueDecodable {
 
         guard let kind = MessageBlockKindV1(type: type, json: json) else { return nil }
 
-        self.init(blockID: blockID, type: type, revision: revision, status: status, kind: kind)
+        // Разметка сервера — только у текстового блока и только списком: иначе
+        // поле считается отсутствующим, а не «почти разметкой».
+        var textBlocks: JSONValue? = nil
+        if type == "text", case let .array(items)? = object["text_blocks"], items.isEmpty == false {
+            textBlocks = .array(items)
+        }
+
+        self.init(
+            blockID: blockID,
+            type: type,
+            revision: revision,
+            status: status,
+            kind: kind,
+            textBlocks: textBlocks
+        )
     }
 }

@@ -1,23 +1,28 @@
 import Foundation
 
-/// Дельта текстового блока v1: только приращение текста. Разметки в событии
-/// нет — текст на проводе существует в одном виде, Markdown (`content`
-/// блока), и раскладывает его по строкам единственный рендерер телефона.
-/// Лишние ключи, в том числе снятый `render_blocks`, принимаются и
-/// отбрасываются: они не делают дельту недопустимой.
+/// Дельта текстового блока v1: приращение текста (`append_text`) и, не чаще
+/// раза в 300 мс, готовая серверная разметка всего накопленного текста блока
+/// (`text_blocks`; владелец 19.11.2026 — «тонкий клиент без нагрева»). Разметка
+/// приходит целиком, а не куском: телефон заменяет ею показанное, ничего не
+/// склеивая. Без неё дельта выглядит ровно как раньше. Лишние ключи
+/// принимаются и отбрасываются: недопустимой дельту не делают.
 public struct MessageBlockDeltaV1: Equatable, Sendable, JSONValueDecodable {
     public let blockID: String
     public let revision: Int
     public let appendText: String
+    /// Готовая серверная разметка блока на этот момент, если пришла.
+    public let textBlocks: JSONValue?
 
     public init(
         blockID: String,
         revision: Int,
-        appendText: String
+        appendText: String,
+        textBlocks: JSONValue? = nil
     ) {
         self.blockID = blockID
         self.revision = revision
         self.appendText = appendText
+        self.textBlocks = textBlocks
     }
 
     public init?(json: JSONValue) {
@@ -27,6 +32,16 @@ public struct MessageBlockDeltaV1: Equatable, Sendable, JSONValueDecodable {
               let appendText = object["append_text"]?.stringValue
         else { return nil }
 
-        self.init(blockID: blockID, revision: revision, appendText: appendText)
+        var textBlocks: JSONValue? = nil
+        if case let .array(items)? = object["text_blocks"], items.isEmpty == false {
+            textBlocks = .array(items)
+        }
+
+        self.init(
+            blockID: blockID,
+            revision: revision,
+            appendText: appendText,
+            textBlocks: textBlocks
+        )
     }
 }

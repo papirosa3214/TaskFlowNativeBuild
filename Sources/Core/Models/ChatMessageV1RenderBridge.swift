@@ -52,6 +52,13 @@ public struct ChatMessageV1RenderRow: Equatable, Sendable {
     public let status: NewChatCore.MessageBlockStatusV1
     /// Revision блока отдельным полем: тождество строки от него не зависит.
     public let revision: Int
+    /// Готовая серверная разметка текста блока (`text_blocks`), если пришла.
+    ///
+    /// Решение владельца 19.11.2026 («тонкий клиент без нагрева»): раскладку
+    /// готовит сервер, телефон её только рисует. `nil` — старый снимок или
+    /// ответ без разметки: такой текст раскладывается один раз со своим
+    /// кэшем, а на живом ходе не раскладывается вовсе.
+    public let serverBlocks: [ChatServerBlock]?
     public let payload: Payload
 }
 
@@ -67,7 +74,7 @@ public struct ChatMessageV1RenderRow: Equatable, Sendable {
 /// Никакого реестра по тексту, кэша, SwiftUI, сети или записи на диск здесь нет.
 public enum ChatMessageV1RenderBridge {
     public static func rows(for message: NewChatCore.ChatMessageV1) -> [ChatMessageV1RenderRow] {
-        message.blocks.compactMap { block in
+        message.blocks.compactMap { block -> ChatMessageV1RenderRow? in
             guard let payload = payload(for: block) else { return nil }
             return ChatMessageV1RenderRow(
                 id: .init(conversationID: message.conversationID,
@@ -77,6 +84,10 @@ public enum ChatMessageV1RenderBridge {
                 format: block.format,
                 status: block.status,
                 revision: block.revision,
+                serverBlocks: ChatV1ServerMarkup.blocks(
+                    block.textBlocks?.encoded(),
+                    key: "\(message.conversationID)|\(message.messageID)|\(block.blockID)|\(block.revision)"
+                ),
                 payload: payload
             )
         }
@@ -142,3 +153,4 @@ public enum ChatMessageV1RenderBridge {
         #endif
     }
 }
+

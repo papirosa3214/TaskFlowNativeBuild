@@ -208,3 +208,44 @@ public extension ChatServerBlock {
         return text
     }
 }
+
+enum ChatV1ServerMarkup {
+    private static let lock = NSLock()
+    private static var cache: [String: [ChatServerBlock]] = [:]
+    private static let cacheLimit = 96
+
+    /// Готовые блоки сервера; `nil` — разметки в блоке нет или она битая.
+    static func blocks(_ data: Data?, key: String) -> [ChatServerBlock]? {
+        guard let data, !data.isEmpty else { return nil }
+
+        lock.lock()
+        let cached = cache[key]
+        lock.unlock()
+        if let cached { return cached }
+
+        guard let decoded = decode(data) else { return nil }
+
+        lock.lock()
+        if cache.count >= cacheLimit { cache.removeAll(keepingCapacity: true) }
+        cache[key] = decoded
+        lock.unlock()
+        return decoded
+    }
+
+    private static func decode(_ data: Data) -> [ChatServerBlock]? {
+        guard let raw = try? JSONDecoder().decode([LenientBlock].self, from: data) else { return nil }
+        let blocks = raw.compactMap(\.block)
+        return blocks.isEmpty ? nil : blocks
+    }
+
+    /// Один неизвестный телефону блок (новый вид на сервере, битое поле) не
+    /// должен отменять остальную разметку: тогда живой текст съехал бы назад на
+    /// разбор Markdown на телефоне — ровно то, что правило и запрещает.
+    private struct LenientBlock: Decodable {
+        let block: ChatServerBlock?
+
+        init(from decoder: Decoder) throws {
+            block = try? ChatServerBlock(from: decoder)
+        }
+    }
+}

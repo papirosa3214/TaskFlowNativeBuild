@@ -817,6 +817,26 @@ def render(findings, baseline=None):
     return 1 if errors else 0
 
 
+def thin_client_gate(root: str) -> int:
+    """Сторож «тонкого клиента» в живом чате роли (владелец 19.11.2026).
+
+    Отдельный модуль `Tools/chat-thin-client-guard.py`: чат роли рисует готовую
+    разметку сервера, и разбор Markdown на телефоне в живом ходе — ошибка
+    сборки, а не замечание. Здесь он вызывается теми же кругами, что и сторож
+    дизайн-системы (сборка `--folder` и ручной запуск), чтобы не звать его
+    отдельной командой.
+    """
+    path = os.path.join(root, "Tools", "chat-thin-client-guard.py")
+    if not os.path.exists(path):
+        return 0
+    spec = importlib.util.spec_from_file_location("chat_thin_client_guard", path)
+    if spec is None or spec.loader is None:
+        return 0
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.gate(root)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Сторож дизайн-системы TaskFlow")
     parser.add_argument("--root", default=os.environ.get("SRCROOT") or os.getcwd())
@@ -882,7 +902,7 @@ def main() -> int:
         for path in sorted(walk_sources(root)):
             findings.extend(scan_file(path))
         findings.extend(scan_screen_headings(root))
-        return render(findings, baseline)
+        return max(render(findings, baseline), thin_client_gate(root))
 
     if args.diff is not None:
         added, untracked = diff_added_lines(root, args.diff)
@@ -917,7 +937,7 @@ def main() -> int:
     for path in sorted(walk_sources(root)):
         findings.extend(scan_file(path))
     findings.extend(scan_screen_headings(root))
-    return render(findings, baseline)
+    return max(render(findings, baseline), thin_client_gate(root))
 
 
 if __name__ == "__main__":

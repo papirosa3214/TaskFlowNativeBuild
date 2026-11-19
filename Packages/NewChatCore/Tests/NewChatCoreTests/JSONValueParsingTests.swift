@@ -68,6 +68,9 @@ final class JSONValueParsingTests: XCTestCase {
         XCTAssertThrowsError(try JSONValue.parse(""))
     }
 
+    /// Раньше здесь разбирался снимок сессий (`SessionSnapshot`); сессии сняты
+    /// в архив (владелец 19.11.2026), и проверка осталась на голом дереве:
+    /// она про глубину парсера, а не про вид документа.
     /// Дерево Pi — цепочка \`children\`, по два контейнера на запись.
     /// \`JSONDecoder\` на Darwin отказывается разбирать глубже 512 контейнеров,
     /// а на глубокой цепочке ещё и рвёт стек; свой парсер обязан тянуть дальше.
@@ -77,13 +80,12 @@ final class JSONValueParsingTests: XCTestCase {
         // Тот же документ для стороннего парсера неподъёмный — это и был дефект.
         XCTAssertThrowsError(try JSONSerialization.jsonObject(with: Data(body.utf8)))
 
-        let snapshot = try XCTUnwrap(SessionSnapshot(json: try JSONValue.parse(body)))
+        let root = try JSONValue.parse(body)
+        XCTAssertEqual(root["id"]?.stringValue, "deep")
+        XCTAssertEqual(root["entries"]?.arrayValue?.count, 1200)
+        XCTAssertEqual(root["tree"]?.arrayValue?.count, 1)
 
-        XCTAssertEqual(snapshot.id, "deep")
-        XCTAssertEqual(snapshot.entries.count, 1200)
-        XCTAssertEqual(snapshot.tree.count, 1)
-
-        var node = try XCTUnwrap(snapshot.tree.first)
+        var node = try XCTUnwrap(root["tree"]?.arrayValue?.first)
         var depth = 0
         while let child = node["children"]?.arrayValue?.first, child["entry"] != nil {
             node = child
