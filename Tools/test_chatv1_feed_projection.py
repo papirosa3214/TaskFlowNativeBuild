@@ -55,6 +55,7 @@ OLDER_PAGE = 'Sources/Features/ChatV1/ChatV1OlderPage.swift'
 APP_JSON_VALUE = 'Sources/Core/Common/JSONValue.swift'
 ATTACHMENT = 'Sources/Core/Models/Attachment.swift'
 CHAT_QUESTION = 'Sources/Core/Models/ChatQuestion.swift'
+SAVED_DETAILS = 'Sources/Features/ChatV1/ChatV1MessageSavedDetails.swift'
 QUESTION_METADATA = 'Sources/Features/ChatV1/ChatV1MessageQuestionMetadata.swift'
 ATTACHMENT_METADATA = 'Sources/Features/ChatV1/ChatV1MessageAttachmentMetadata.swift'
 ATTACHMENTS_VIEW = 'Sources/Features/ChatV1/ChatV1MessageAttachmentsView.swift'
@@ -64,6 +65,30 @@ SCREEN = 'Sources/Features/ChatV1/ChatV1ChatScreen.swift'
 ROW = 'Sources/Features/ChatV1/ChatV1MessageRow.swift'
 
 SOURCES = ['Sources/Features/ChatV1/ChatV1ComposerMessage.swift', 'Sources/Features/ChatV1/ChatV1Outgoing.swift', 'Sources/Core/Models/ChatQuickReplyPolicy.swift', ATTACHMENT, CHAT_QUESTION, ATTACHMENT_METADATA, QUESTION_METADATA, PROJECTION, FEED, LOADING, AUTHOR, OLDER_PAGE, APP_JSON_VALUE, TESTS]
+
+# Поля сохранённой строки разбирает `ChatV1MessageSavedDetails` моделями прежней
+# комнаты (`RoleChatMessage` и то, что он тянет). Файлы ниже — те же
+# production-файлы, без копий моделей в стенде.
+SAVED_DETAILS_SOURCES = [
+    'Sources/Core/Models/RoleChat.swift',
+    'Sources/Core/Models/ChatExecutionMode.swift',
+    'Sources/Core/Models/ChatMessageDeliveryState.swift',
+    'Sources/Core/Models/ChatMessageInterruption.swift',
+    'Sources/Core/Models/ChatServerBlock.swift',
+    'Sources/Core/Models/AgentComponent.swift',
+    'Sources/Chat/Feed/ChatRichContent.swift',
+    'Sources/Core/Models/NoteDocument.swift',
+    'Sources/Core/Common/ParsedValueCache.swift',
+    'Sources/Core/Common/DateFormats.swift',
+    'Sources/Core/Models/RoleChatStartAnew.swift',
+    'Sources/Core/Common/CalendarDateMath.swift',
+    'Sources/Core/Models/RoleSessionList.swift',
+    'Sources/Core/Models/ChatComposerControls.swift',
+    'Sources/Core/Models/ChatRooms.swift',
+    'Sources/Core/Models/TaskCodeChanges.swift',
+    SAVED_DETAILS,
+]
+SOURCES += SAVED_DETAILS_SOURCES
 
 NAIVE_APPLY = '''
         let decoded = decoding.messages(snapshot, chatID, roleMemberIDs)
@@ -111,18 +136,15 @@ final class LocalStore {
         let isDraft: Bool
     }
     func upsertMessages(chatID: String, payload: Data) throws {}
+    func setSyncState(_ key: String, _ value: String) {}
 }
 
-struct ChecklistItemState: Decodable, Equatable, Sendable {
-    let widgetKey: String
-    let itemKey: String
-    let done: Bool
-    enum CodingKeys: String, CodingKey {
-        case widgetKey = "widget_key"
-        case itemKey = "item_key"
-        case done
-    }
+enum SyncStateKeys {
+    static let chatsPaging = "chats.paging"
 }
+// `ChecklistItemState` в стенде больше нет: его привозит
+// `Sources/Core/Models/RoleChat.swift` — тот же файл, которым приложение
+// разбирает сохранённую строку.
 '''
 
 
