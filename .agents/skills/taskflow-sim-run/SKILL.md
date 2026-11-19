@@ -23,21 +23,21 @@ description: ЕДИНСТВЕННЫЙ способ работы с TaskFlow iOS 
 
 ## Порядок — каждый раз
 
-1. `mcp__xcode__XcodeListRunDestinations`: если `activeDestinationDisplayTitle`
-   не `iPhone Air (27.0)` — `mcp__xcode__XcodeSwitchRunDestination` на него.
-   После каждого `xcodegen generate` — обязательно.
-   После `xcodegen generate` Xcode перечитывает проект и сбрасывает назначение
-   УЖЕ ПОСЛЕ переключения (19.11.2026: переключил сразу — сборка всё равно ушла
-   на iPhone 18 Pro). Поэтому после xcodegen: подождать перечитывания,
-   `XcodeListRunDestinations` → убедиться, что активен iPhone Air, и только
-   потом сборка. Удалили/переименовали файлы — xcodegen ДО первой сборки, а
-   не после ошибки «Build input files cannot be found».
-2. `mcp__xcode__RunProject` с `workspaceIdentifier` — ОДИН раз (владелец
-   19.11.2026: «опять как-то не так сборки делать»). Не собирать «на пробу»:
-   ошибки правленых файлов ловить до сборки.
-3. Хук `.Codex/hooks/check_sim_target.py` после RunProject сам сверяет, на
-   какой загруженный симулятор легла свежая сборка. Пришло предупреждение
-   «Сборка ушла на …» — шаг 1 и RunProject заново; кадрам до этого не верить.
+1. `mcp__XcodeBuildMCP__session_show_defaults` — убедиться, что
+   `simulatorId` = UDID iPhone Air выше. Назначение Xcode здесь не участвует:
+   XcodeBuildMCP собирает прямо на этот UDID.
+2. `mcp__XcodeBuildMCP__build_run_sim` с `extraArgs: ["-jobs","2"]` — ОДИН
+   раз: собирает, ставит, запускает и сам пишет журнал приложения (путь в
+   ответе). Не собирать «на пробу» (владелец 19.11.2026: «опять как-то не так
+   сборки делать»). Перезапуск без сборки — `stop_app_sim` + `launch_app_sim`
+   (там же `env` для `TASKFLOW_DEBUG_ROUTE`).
+3. `mcp__xcode__RunProject` — не использовать: у Xcode свой кэш сборки, а у
+   XcodeBuildMCP свой, и чередование = две полные сборки. Если всё же пришлось
+   (владелец попросил через Xcode) — сначала `XcodeListRunDestinations` /
+   `XcodeSwitchRunDestination` на `iPhone Air (27.0)` (после `xcodegen`
+   Xcode сбрасывает назначение на iPhone 18 Pro — проверить ещё раз перед
+   сборкой), а хук `.Codex/hooks/check_sim_target.py` сверит, куда легла
+   сборка.
 4. Смотреть и управлять — **по дереву интерфейса, а не по скриншотам**
    (раздел ниже «Работа с экраном»). Не `xcrun simctl` для тапов, не тап по
    координатам, пересчитанным со скриншота.
@@ -48,11 +48,15 @@ description: ЕДИНСТВЕННЫЙ способ работы с TaskFlow iOS 
 
 Владелец: «постоянная сборка, не пересборка с нуля всех компонентов».
 
-- Собирается только изменённое: один общий DerivedData Xcode. В
-  `.xcodebuildmcp/config.yaml` `derivedDataPath` нарочно не задан — сборки
-  `build_run_sim`/`build_sim` и `RunProject` ложатся в один кэш. Не задавать
-  свой `derivedDataPath`, не создавать `build_sim`/временные каталоги — это
-  сборка всего проекта с нуля.
+- Собирается только изменённое: один постоянный кэш XcodeBuildMCP
+  `~/Library/Developer/XcodeBuildMCP/workspaces/TaskFlowNativeBuild-*/DerivedData`
+  (проверено 19.11.2026: это НЕ DerivedData Xcode). Поэтому все сборки — только
+  через `build_run_sim`/`build_sim`; не задавать `derivedDataPath`, не
+  смешивать с `RunProject` и голым `xcodebuild` — у них свой кэш.
+- Замер 19.11.2026: `build_run_sim` после недели чужих коммитов — 80 с;
+  повторная `build_sim` без правок — 21,6 с и ноль перекомпилированных файлов
+  (в журнале только `SwiftEmitModule`). Предупреждения в ответе — повтор из
+  кэша, а не признак пересборки.
 - `mcp__XcodeBuildMCP__clean`, `clean build`, удаление DerivedData,
   «пересобрать на всякий случай» — никогда.
 - `xcodegen generate` — только если менялся `project.yml` или
@@ -60,8 +64,9 @@ description: ЕДИНСТВЕННЫЙ способ работы с TaskFlow iOS 
   сбрасывает кэш и ведёт к полной пересборке (и сбивает назначение, шаг 1).
 - Одна сборка за раз: перед ней `pgrep -fl 'xcodebuild|xctest|XCTRunner'`;
   `RunProject` и `build_run_sim` одновременно не запускать.
-- Правка в коде → снова та же команда сборки: Xcode пересоберёт только
-  затронутые файлы. Долгая сборка после мелкой правки (минуты вместо десятков
+- Правка в коде → снова та же команда сборки: пересоберутся только
+  затронутые файлы. Пересобралось ли лишнее — `rg -c 'SwiftCompile normal'`
+  по `buildLogPath` из ответа. Долгая сборка после мелкой правки (минуты вместо десятков
   секунд) — признак сброса кэша: остановиться и сказать владельцу, а не
   запускать ещё раз.
 - После сборки сообщать: команду, время, результат, оставшиеся процессы.
@@ -86,10 +91,15 @@ iPhone Air, UDID выше). Перед первым вызовом — `session_
 | Состояние в коде | `debug_attach_sim(bundleId)` → `debug_variables`, `debug_stack`, `debug_lldb_command` (`v`, `p`, не `po`); в конце `debug_detach` |
 | Видео анимации/жеста | `record_sim_video` |
 
-Порядок: маршрут → `wait_for_ui settled` → `snapshot_ui` → проверка по тексту,
+Порядок: маршрут → `wait_for_ui settled` (уже возвращает дерево — отдельный
+`snapshot_ui` после него не нужен) → проверка по тексту,
 значению и наличию элементов → `tap`/`batch` по `elementRef` → после каждого
 перехода/прокрутки/листа снова `wait_for_ui` (он и даёт свежее дерево).
 `elementRef` после навигации устаревают — не переиспользовать.
+`tap` тоже сам возвращает дерево нового экрана; `screenHash` не изменился —
+нажатие ничего не открыло.
+Список `targets` в ответе обрезан (~64 элемента): нужный элемент искать
+`wait_for_ui` с `identifier`/`label`, а не листать дерево.
 
 Запасной канал — Xcode MCP: `DeviceInteractionStartWorkspaceSession` →
 `DeviceInteractionInstallAndRun` → `DeviceInteractionSynthesize` (каждое
