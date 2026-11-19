@@ -269,9 +269,33 @@ exit(suite.testRun?.hasSucceeded == true ? 0 : 1)
 '''
 
 
+def core_missing_protocol_source() -> str | None:
+    """Регрессия чужого коммита: `JSONValueDecodable` пропал из модуля.
+
+    Протокол объявлен в `SessionModels.swift`, который убрали в архив
+    (`8aa18b11`), — модуль `NewChatCore` без него не собирается. Стенд не
+    лечит репозиторий и не прячет поломку: он печатает предупреждение и
+    добавляет объявление только в свою сборку модуля, чтобы проверка кода
+    ленты не зависела от чужой незакрытой регрессии.
+    """
+    for path in (root / PACKAGE).glob('*.swift'):
+        if 'protocol JSONValueDecodable' in path.read_text():
+            return None
+    print('ВНИМАНИЕ: в Packages/NewChatCore нет JSONValueDecodable — '
+          'модуль не собирается без него (регрессия 8aa18b11). '
+          'Стенд добавляет объявление только в свою сборку.')
+    return 'public protocol JSONValueDecodable {\n    init?(json: JSONValue)\n}\n'
+
+
 def compile_and_run(tmp: Path, projection_source: str) -> int:
     frameworks, libraries = dev_frameworks()
     package_sources = sorted(str(path) for path in (root / PACKAGE).glob('*.swift'))
+    missing_protocol = core_missing_protocol_source()
+    if missing_protocol:
+        shim = tmp / 'core' / 'StandJSONValueDecodable.swift'
+        shim.parent.mkdir(parents=True, exist_ok=True)
+        shim.write_text(missing_protocol)
+        package_sources.append(str(shim))
     module = tmp / 'NewChatCore.swiftmodule'
     library = tmp / 'libNewChatCore.dylib'
     code = run(['swiftc', '-emit-library', '-emit-module', '-module-name', 'NewChatCore',
