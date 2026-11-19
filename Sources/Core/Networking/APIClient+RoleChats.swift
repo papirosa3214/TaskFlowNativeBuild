@@ -301,6 +301,14 @@ public extension APIClient {
         let _: Result = try await request(.post, "/chats/\(chatID)/coordination/\(messageID)/stop", body: [String: String]())
     }
 
+    /// Записать ход роли как навык (19.11.2026). Сервер отвечает `202 {ok:true}`,
+    /// а если навык уже записан или запрошен — `409` (`APIError.conflict`):
+    /// что показать, решает строка ленты, разбора здесь нет.
+    func saveRoleChatSkill(chatID: String, messageID: String) async throws {
+        let _: APIOkResponse = try await request(
+            .post, "/chats/\(chatID)/messages/\(messageID)/save-skill", body: [String: String]())
+    }
+
     /// Сервер использует тот же raw-upload, что `/chat/attachments`.
     func uploadRoleChatAttachment(fileName: String, data: Data, mime: String) async throws -> ApiChatAttachment {
         struct Envelope: Decodable { let attachment: ApiChatAttachment }

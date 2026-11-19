@@ -292,6 +292,13 @@ struct ChatV1ChatScreen: View {
                             onInsertCodeChanges: { text in
                                 draft = draft.isEmpty ? text : draft + "\n\n" + text
                                 composerFocused = true
+                            },
+                            // «Записать как навык» — сервер сам решает,
+                            // записан ли навык (409 = уже записан); после
+                            // ответа — та же перечитка истории.
+                            onSaveSkill: { messageID in
+                                try await api.saveRoleChatSkill(chatID: chat.id, messageID: messageID)
+                                _ = await reloadHistory()
                             }
                         )
                     }

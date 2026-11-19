@@ -42,6 +42,11 @@ struct ChatV1ProjectedMessageRow: View {
     /// Запись хода как навыка. Сеть держит экран (тот же `APIClient`), а
     /// ошибки — сама строка: 409 показывается тихо как «уже записан».
     var onSaveSkill: (String) async throws -> Void = { _ in }
+    /// Состояние запроса навыка у этой строки: покой, запрошен, уже записан.
+    /// Имя записанного навыка сюда не дублируется — оно приходит полем
+    /// строки (`skill_saved`) после перечитки истории.
+    private enum SkillRequest { case idle, requested, alreadySaved }
+    @State private var skillRequest: SkillRequest = .idle
 
     var body: some View {
         rowContent
@@ -172,14 +177,73 @@ struct ChatV1ProjectedMessageRow: View {
                     onInsertCodeChanges(text)
                 }
             }
-            if let review = saved.turnReviewPresentation, review.showsDifficulties {
-                ChatV1TurnReviewRow(
-                    presentation: review,
-                    isExpanded: isTurnReviewExpanded,
-                    onToggle: onToggleTurnReview
-                )
+            if let review = saved.turnReviewPresentation {
+                if review.showsDifficulties {
+                    ChatV1TurnReviewRow(
+                        presentation: review,
+                        isExpanded: isTurnReviewExpanded,
+                        onToggle: onToggleTurnReview
+                    )
+                }
+                skillLine(review)
             }
             roleReplyFooter(saved)
+        }
+    }
+
+    /// Запись хода как навыка. Показывается только по решению
+    /// `ChatV1TurnReviewPresentation` (кандидат без записанного навыка).
+    /// 409 — тот же ответ, что «уже записан»: сервер сам знает, что навык
+    /// записан или запрошен, телефон это не вычисляет.
+    @ViewBuilder
+    private func skillLine(_ review: ChatV1TurnReviewPresentation) -> some View {
+        if let name = review.savedSkillName {
+            Label("Навык: \(name)", systemImage: "bookmark.fill")
+                .tfText(.meta)
+                .foregroundStyle(Color.tfSub)
+                .accessibilityIdentifier("chat.skillSaved")
+        } else if skillRequest == .alreadySaved {
+            Label("Навык уже записан", systemImage: "bookmark.fill")
+                .tfText(.meta)
+                .foregroundStyle(Color.tfSub)
+                .accessibilityIdentifier("chat.skillSaved")
+        } else if skillRequest == .requested {
+            Label("Записываю навык…", systemImage: "bookmark")
+                .tfText(.meta)
+                .foregroundStyle(Color.tfSub)
+                .accessibilityIdentifier("chat.skillSaving")
+        } else if review.showsSkillButton {
+            Button {
+                saveSkill()
+            } label: {
+                Label("Записать как навык", systemImage: "bookmark")
+                    .tfText(.meta)
+                    .foregroundStyle(Color.tfSub)
+                    .frame(minHeight: TFHitTarget.min, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("chat.saveSkill")
+        }
+    }
+
+    /// Запрос навыка: после 202 — «Записываю навык…» до тех пор, пока сервер
+    /// не отдаст `skill_saved` в строке истории (имя подставит `skillLine`).
+    private func saveSkill() {
+        guard skillRequest == .idle else { return }
+        skillRequest = .requested
+        Task {
+            do {
+                try await onSaveSkill(row.messageID)
+            } catch let apiError as APIError {
+                if case .conflict = apiError {
+                    skillRequest = .alreadySaved
+                } else {
+                    skillRequest = .idle
+                }
+            } catch {
+                skillRequest = .idle
+            }
         }
     }
 

@@ -113,6 +113,14 @@ def static_checks() -> list[str]:
     expect('stopRoleCoordination' in screen, '«Остановить обращение» — прежний API')
     expect('api.messageStep' in screen, 'тело шага — прежний API')
     expect('RoleFeedExpansion' in screen, 'раскрытие карточки живёт на экране')
+    expect('RoleFeedExpansionKey.turnReview(message:' in screen,
+           'раскрытие трудностей хода — тот же механизм ленты')
+    expect('ChatV1TurnReviewRow(' in row, 'плашка «как шла работа» — своя строка ленты')
+    expect('chat.saveSkill' in row and 'Записать как навык' in row,
+           'кнопка навыка — нативная в строке')
+    expect('Записываю навык…' in row, 'после 202 — «Записываю навык…»')
+    expect('Навык уже записан' in row, '409 — тихо «уже записан»')
+    expect('api.saveRoleChatSkill' in screen, 'запись навыка — тот же APIClient')
     expect('message.coordination != nil || message.memoryUpdate != nil' in screen,
            'повторный chat:new переписывает строку в базе и для строк без черновика')
     return failures
