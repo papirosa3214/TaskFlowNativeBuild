@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct CompletionDay: Identifiable {
     var id: Date { date }
@@ -41,6 +42,61 @@ enum CompletionCalendar {
         return dates.map { date in
             CompletionDay(date: date, count: counts[date, default: 0], maxCount: maxCount, now: now, calendar: calendar)
         }
+    }
+}
+
+/// Подписи месяцев на карте: соседние не слипаются в «MayJun».
+///
+/// Граница месяца может попасть на две соседние недели (неделя начинается
+/// 30 апреля и подписана «апр», следующая — 7 мая и подписана «май»): шаг
+/// недели ~14 pt, а подпись месяца шире. Поэтому подпись ставится на неделю,
+/// с которой месяц начинается, а не на его последнюю неделю, и пропускается,
+/// если её место занято соседкой. Шрифт и шкала карты не меняются.
+enum HeatmapMonthLabels {
+    struct Candidate: Equatable {
+        let week: Int
+        let text: String
+        /// Место подписи вдоль оси недель (pt) — используется только для
+        /// проверки, влезает ли подпись до следующей.
+        let position: CGFloat
+    }
+
+    struct Placement: Equatable {
+        let week: Int
+        let text: String
+    }
+
+    /// Кандидаты — недели, где месяц отличается от предыдущего.
+    static func candidates(months: [Int], labels: [String],
+                           position: (Int) -> CGFloat) -> [Candidate] {
+        var result: [Candidate] = []
+        for week in 0..<min(months.count, labels.count) {
+            let previous = week == 0 ? -1 : months[week - 1]
+            guard months[week] != previous else { continue }
+            result.append(Candidate(week: week, text: labels[week], position: position(week)))
+        }
+        return result
+    }
+
+    /// Соседние недели — конец прошлого месяца и начало нового: оставляем
+    /// начало месяца (вторую подпись), иначе май получил бы подпись на своей
+    /// последней неделе, а июня не было бы видно четыре недели.
+    /// Дальше подпись пропускается, если не помещается до следующей.
+    static func placements(_ candidates: [Candidate], gap: CGFloat = 4,
+                           width: (String) -> CGFloat) -> [Placement] {
+        var kept: [Candidate] = []
+        for (index, candidate) in candidates.enumerated() {
+            if index + 1 < candidates.count, candidates[index + 1].week == candidate.week + 1 { continue }
+            kept.append(candidate)
+        }
+        var result: [Placement] = []
+        var rightEdge = -CGFloat.greatestFiniteMagnitude
+        for candidate in kept {
+            guard candidate.position >= rightEdge + gap else { continue }
+            result.append(Placement(week: candidate.week, text: candidate.text))
+            rightEdge = candidate.position + width(candidate.text)
+        }
+        return result
     }
 }
 
@@ -110,6 +166,24 @@ struct CompletionHeatmap: View {
     @State private var days = CompletionCalendar.initialDays
     @State private var archiveError = false
     @State private var historyLoaded = false
+    @Environment(\.tfTypeSettingsEnabled) private var typeSettingsEnabled
+    /// Кегль подписи месяца в плоском режиме — тот же `.micro`
+    /// (ступень `.caption2`, 11 pt на дефолтном размере текста).
+    @ScaledMetric(relativeTo: .caption2) private var monthLabelSize: CGFloat = 11
+
+    /// Ширина подписи месяца так, как её нарисует `.tfText(.micro)`: кегль
+    /// ступени с поправкой на «Настройки → Шрифт» плюс трекинг. Нужна только
+    /// чтобы не ставить подписи вплотную (владелец 19.11.2026: «MayJun»).
+    private func monthLabelWidth(_ text: String) -> CGFloat {
+        let size = typeSettingsEnabled ? monthLabelSize * TFTypeGroup.tertiary.multiplier : monthLabelSize
+        let face = typeSettingsEnabled ? TFTypeFace.saved(for: .app, group: TFTypeGroup.tertiary.rawValue) : .system
+        let font = face.names
+            .flatMap { UIFont(name: $0.regular, size: size) }
+            ?? UIFont.systemFont(ofSize: size, weight: .medium)
+        return (text as NSString).size(withAttributes: [.font: font]).width
+            + CGFloat(text.count) * TFFont.microTracking
+    }
+
     private var historyRevision: String {
         "\(realtime.connectionRevision):" + realtime.taskRevisions.sorted { $0.key < $1.key }.map { "\($0.key):\($0.value)" }.joined(separator: ",")
     }
@@ -180,14 +254,15 @@ struct CompletionHeatmap: View {
         VStack(alignment: .leading, spacing: 10) {
             GeometryReader { geometry in
                 let pitch = (geometry.size.width + 3) / 26
-                ForEach(0..<26, id: \.self) { week in
-                    let month = values[week * 7].month
-                    let previous = week == 0 ? -1 : values[(week - 1) * 7].month
-                    if month != previous {
-                        Text(values[week * 7].monthLabel)
-                            .tfText(.micro).foregroundStyle(Color.tfSub)
-                            .fixedSize().offset(x: CGFloat(week) * pitch)
-                    }
+                let placements = HeatmapMonthLabels.placements(
+                    HeatmapMonthLabels.candidates(months: values.map(\.month),
+                                                  labels: values.map(\.monthLabel),
+                                                  position: { CGFloat($0) * pitch }),
+                    width: monthLabelWidth)
+                ForEach(placements, id: \.week) { placement in
+                    Text(placement.text)
+                        .tfText(.micro).foregroundStyle(Color.tfSub)
+                        .fixedSize().offset(x: CGFloat(placement.week) * pitch)
                 }
             }.frame(height: 16 * (1 - HeatmapExpansion.cameraEase(depth)))
                 .opacity(1 - HeatmapExpansion.cameraEase(depth))
@@ -497,6 +572,14 @@ private struct HeatmapScene: View, Animatable {
             }
             let labelOpacity = HeatmapExpansion.cameraEase(depth)
             if labelOpacity > 0.001 {
+                // Подписи идут по нижнему краю карты: место каждой — её точка
+                // вдоль края. Соседние недели на границе месяца не делят край
+                // пополам, поэтому проверяем не номер недели, а расстояние.
+                var weeks: [Int] = []
+                var points: [CGPoint] = []
+                var angles: [CGFloat] = []
+                var distances: [CGFloat] = []
+                var travelled: CGFloat = 0
                 for week in 0..<26 {
                     let month = values[week * 7].month
                     let previous = week == 0 ? -1 : values[(week - 1) * 7].month
@@ -505,11 +588,31 @@ private struct HeatmapScene: View, Animatable {
                     let edge = cell.base[3]
                     let dx = cell.base[2].x - edge.x, dy = cell.base[2].y - edge.y
                     let length = max(1, hypot(dx, dy))
+                    let point = CGPoint(x: edge.x + dx / length * 5 - dy / length * 7,
+                                        y: edge.y + dy / length * 5 + dx / length * 7)
+                    if let last = points.last { travelled += hypot(point.x - last.x, point.y - last.y) }
+                    weeks.append(week)
+                    points.append(point)
+                    angles.append(atan2(dy, dx))
+                    distances.append(travelled)
+                }
+                let measure: (String) -> CGFloat = { text in
+                    context.resolve(Text(text).font(canvasLabelFont))
+                        .measure(in: CGSize(width: .greatestFiniteMagnitude,
+                                            height: .greatestFiniteMagnitude)).width
+                }
+                let placements = HeatmapMonthLabels.placements(
+                    HeatmapMonthLabels.candidates(months: weeks.map { values[$0 * 7].month },
+                                                  labels: weeks.map { values[$0 * 7].monthLabel },
+                                                  position: { distances[$0] }),
+                    width: measure)
+                for placement in placements {
+                    guard let index = weeks.firstIndex(of: placement.week) else { continue }
                     var labelContext = context
                     labelContext.opacity = labelOpacity
-                    labelContext.translateBy(x: edge.x + dx / length * 5 - dy / length * 7, y: edge.y + dy / length * 5 + dx / length * 7)
-                    labelContext.rotate(by: .radians(Double(atan2(dy, dx))))
-                    labelContext.draw(Text(values[week * 7].monthLabel)
+                    labelContext.translateBy(x: points[index].x, y: points[index].y)
+                    labelContext.rotate(by: .radians(Double(angles[index])))
+                    labelContext.draw(Text(placement.text)
                         .font(canvasLabelFont).foregroundStyle(Color.tfSub), at: .zero, anchor: .topLeading)
                 }
             }
