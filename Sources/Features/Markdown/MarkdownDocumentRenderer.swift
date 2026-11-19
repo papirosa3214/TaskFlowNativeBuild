@@ -133,7 +133,15 @@ struct StructuredDocumentBlockView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Color.tfCard, in: RoundedRectangle(cornerRadius: TFRadius.md))
         case .table(let rows):
-            DocumentTableView(rows: rows, chatGroup: chatGroup)
+            // Таблица в чате (владелец 19.11.2026) — тем же `ChatTableView`,
+            // что и виджет-таблица: тёмная подложка карточки, линии
+            // `tfFieldBorder`, шапка колонок, скругление. Заметки (chatGroup
+            // nil) остаются на прежней светлой сетке `DocumentTableView`.
+            if let chatGroup {
+                ChatMarkdownTableView(rows: rows, chatGroup: chatGroup)
+            } else {
+                DocumentTableView(rows: rows, chatGroup: nil)
+            }
         case .horizontalRule:
             Divider()
         }
@@ -182,6 +190,38 @@ struct StructuredDocumentBlockView: View {
         }
     }
 
+}
+
+/// Таблица Markdown в чате: тот же `ChatTableView`, что рисует виджет-таблицу
+/// (`Sources/Chat/Widgets/WidgetTable.swift`) и блок `table` конверта
+/// (`ChatV1TableBlockView`). Своего вида здесь нет — только приведение строк
+/// `NoteTableRow` к `ChatTable` с сохранением серверной разметки ячеек: цвет,
+/// линии, подложка, скругление и шрифты берутся из `ChatTableView`.
+/// Виджетом таблица не становится: разбор Markdown и модель `ChatTable` не
+/// меняются, блок остаётся таблицей текста.
+private struct ChatMarkdownTableView: View {
+    let rows: [NoteTableRow]
+    let chatGroup: TFChatTypeGroup
+
+    var body: some View {
+        ChatTableView(table: table, color: .tfChatText, textGroup: chatGroup)
+    }
+
+    /// Шапка — первая строка, как её отдаёт разбор Markdown (`MarkdownParser`
+    /// помечает её `isHeader`).
+    private var table: ChatTable {
+        guard let header = rows.first else {
+            return ChatTable(header: [], alignments: [], rows: [])
+        }
+        let bodyRows = rows.dropFirst()
+        return ChatTable(
+            header: header.cells.map(\.plainText),
+            alignments: Array(repeating: .leading, count: header.cells.count),
+            rows: bodyRows.map { $0.cells.map(\.plainText) },
+            headerRuns: header.cells.map(\.runs),
+            rowRuns: bodyRows.map { $0.cells.map(\.runs) }
+        )
+    }
 }
 
 /// Рисует исходные runs ячеек напрямую: повторно разбирать их как Markdown
