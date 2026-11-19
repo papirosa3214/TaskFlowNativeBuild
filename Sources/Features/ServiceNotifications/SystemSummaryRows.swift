@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// One visible row per problem/check. Explicit incident keys and task IDs join
-/// the two sources; a coincidentally equal count or similar title is not a link.
+/// Одна строка на поломку TaskFlow. Источник один — `GET /api/system-state`:
+/// проверки инфра-сервиса `.110:5198` в сводку больше не входят (владелец
+/// 19.11.2026: «Состояние системы» показывает только поломки самого TaskFlow).
 struct SystemSummaryItem: Identifiable {
     enum Kind: Int, CaseIterable {
         case broken, warning, repaired, normal
@@ -39,61 +40,17 @@ struct SystemSummaryItem: Identifiable {
     let kind: Kind
     let taskID: String?
 
-    /// `closedIncidents` — поломки, закрытые архивом карточки починки
-    /// (сервер отдаёт их в `GET /api/system-state` отдельным списком).
-    /// Строка проверки, привязанная только к закрытой поломке, не рисуется:
-    /// починка не нужна, показывать нечего (владелец 20.10.2026).
-    static func compose(checks: [ServiceTicketCheck],
-                        incidents: [SystemState.Incident],
-                        closedIncidents: [SystemState.Closed] = []) -> [Self] {
-        var represented = Set<String>()
-        var rows: [Self] = []
-        for (index, check) in checks.enumerated() {
-            let incident = incidents.first {
-                $0.key == check.incidentKey || check.diagnosticTaskIDs?.contains($0.id) == true
-            }
-            if let incident, !represented.insert(incident.id).inserted { continue }
-            // Живая поломка важнее закрытой: если та же поломка возникла
-            // снова, у неё новая карточка — строка возвращается. Закрытая
-            // поломка без живой — строку убираем.
-            if incident == nil, isClosed(check: check, closedIncidents: closedIncidents) { continue }
-            // Свою карточку поломки проверка уже представлена — её состояние
-            // и есть факт, статус проверки вторичен.
-            let kind: Kind
-            if let incident { kind = incident.fixed ? .repaired : .broken }
-            else if check.status == "error" { kind = .broken }
-            else if check.status != "ok" { kind = .warning }
-            // `status: ok` с текстом об отказе (за 12–16.10 это «Проверка
-            // сервиса»: вчера error, сегодня ok при том же тексте). Помещать
-            // в «Работает в штатном режиме» значит показать зелёную галочку на
-            // противоречии; в «Тревоги» — потому что формально прошла, а
-            // фактически нет, и почему пока не ясно.
-            else if ServiceTicketPresentation.contradictsSuccess(check.message) { kind = .warning }
-            else { kind = check.recovered == true ? .repaired : .normal }
-            let status = incident.map { "\($0.statusLine)" + ($0.workLine.map { "\n" + $0 } ?? "") }
-            let message = ([ServiceTicketPresentation.readable(check), status].compactMap { $0 }
-                .joined(separator: "\n"))
-            rows.append(Self(id: incident?.id ?? "check-\(index)", title: check.name,
-                             area: ServiceTicketPresentation.readableArea(check), message: message,
-                             kind: kind, taskID: incident?.id ?? check.diagnosticTaskIDs?.first))
+    /// Поломки TaskFlow из `GET /api/system-state`. Закрытые архивом карточки
+    /// починки сервер в `incidents` не отдаёт, поэтому отдельный список
+    /// `closed` здесь не нужен: скрывать из `incidents` нечего.
+    static func compose(incidents: [SystemState.Incident]) -> [Self] {
+        incidents.map { incident in
+            Self(id: incident.id, title: incident.title,
+                 area: "Работа по устранению неисправности",
+                 message: [incident.statusLine, incident.workLine].compactMap { $0 }
+                    .joined(separator: "\n"),
+                 kind: incident.fixed ? .repaired : .broken, taskID: incident.id)
         }
-        for incident in incidents where !represented.contains(incident.id) {
-            rows.append(Self(id: incident.id, title: incident.title, area: "Работа по устранению неисправности",
-                             message: [incident.statusLine, incident.workLine].compactMap { $0 }.joined(separator: "\n"),
-                             kind: incident.fixed ? .repaired : .broken, taskID: incident.id))
-        }
-        return rows
-    }
-
-    /// Привязана ли проверка к поломке, которая уже закрыта архивом карточки
-    /// починки. Связь — по ключу поломки (`incident_key`) или по id карточки
-    /// в `diagnostic_task_ids`.
-    private static func isClosed(check: ServiceTicketCheck, closedIncidents: [SystemState.Closed]) -> Bool {
-        guard !closedIncidents.isEmpty else { return false }
-        if let key = check.incidentKey, closedIncidents.contains(where: { $0.key == key }) { return true }
-        if let ids = check.diagnosticTaskIDs,
-           closedIncidents.contains(where: { ids.contains($0.id) }) { return true }
-        return false
     }
 }
 

@@ -19,15 +19,8 @@ struct NotificationsScreen: View {
     @State private var markAllErrorMessage: String?
     @State private var rowErrors: [String: String] = [:]
 
-    @State private var serviceTickets: [ServiceTicketSummary] = []
-    @State private var serviceTicketDetails: [String: ServiceTicketDetail] = [:]
-    @State private var serviceTicketsError: String?
-    @State private var isLoadingServiceTickets = false
-    @State private var resolutionSheetItem: ServiceTicketResolutionItem?
-    @State private var resolutionSheetTaskId: String?
     @State private var openTaskError: String?
     @State private var systemState: SystemState?
-    @State private var dayCounts: (total: Int, alarms: Int)?
     @State private var systemStateError: String?
     @State private var isLoadingSystemState = false
     @State private var incidentFilter: IncidentFilter?
@@ -45,15 +38,12 @@ struct NotificationsScreen: View {
             }
         }
     }
-    private let serviceClient = ServiceNotificationsClient()
-
     private let apiClient = APIClient()
 
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: TFSpacing.sm) {
                 TFErrorBanner(systemStateError, variant: .inline)
-                TFErrorBanner(serviceTicketsError, variant: .inline)
                 TFErrorBanner(openTaskError, variant: .inline)
 
                 TFCard(padding: 0) {
@@ -63,16 +53,12 @@ struct NotificationsScreen: View {
                 }
                 .accessibilityIdentifier("system-state.summary")
                 .hintAnchor(HintAnchorID.systemSummary)
-                if isLoadingServiceTickets && dailySummary == nil {
-                    TFLoading(.inline)
-                }
-
             }
             .padding(.horizontal, TFSpacing.screenHorizontal)
             .padding(.top, TFSpacing.md)
             .padding(.bottom, TFSpacing.xl)
         }
-        .refreshable { await loadSystemState(); await loadServiceTickets() }
+        .refreshable { await loadSystemState() }
         .tfScreenBackground()
         // Владелец 12.10.2026: «это уже не уведомление, а состояние системы».
         // Первый экран — сводка за сегодня, поток уведомлений — внутри.
@@ -80,14 +66,9 @@ struct NotificationsScreen: View {
         // Карточек работ здесь больше нет: владелец 08.11.2026 — это обычные
         // задачи, их место в «Все задачи» под подзаголовком «Карточки работ»,
         // «а искать их в каких-то других отделах» не надо.
-        .tfSheet(item: $resolutionSheetItem) { item in
-            ServiceTicketResolutionSheet(item: item, taskId: resolutionSheetTaskId ?? "", onSubmitted: {
-                resolutionSheetItem = nil; resolutionSheetTaskId = nil
-            })
-        }
         .taskCardNavigation(route: $route)
         .navigationDestination(item: $incidentFilter) { incidentsPage($0) }
-        .task { await loadSystemState(); await loadServiceTickets() }
+        .task { await loadSystemState() }
         // Карточка починки ушла в архив — поломка закрыта. Сводку и ленту
         // уведомлений перечитываем сразу, иначе запись поломки осталась бы
         // висеть до ручного обновления (владелец 20.10.2026).
@@ -97,13 +78,7 @@ struct NotificationsScreen: View {
     }
 
     private var summaryItems: [SystemSummaryItem] {
-        SystemSummaryItem.compose(checks: dailySummary?.checks ?? [],
-                                  incidents: systemState?.incidents ?? [],
-                                  closedIncidents: systemState?.closed ?? [])
-    }
-
-    private var dailySummary: ServiceTicketSummary? {
-        serviceTickets.first { $0.id.hasPrefix("digest/") }
+        SystemSummaryItem.compose(incidents: systemState?.incidents ?? [])
     }
 
     private func sectionTitle(_ text: String) -> some View {
@@ -317,7 +292,7 @@ struct NotificationsScreen: View {
         }
     }
 
-    /// Переход по ссылке на задачу из сводки тикета. Та же проверка
+    /// Переход по ссылке на карточку починки из сводки поломок. Та же проверка
     /// существования, что и в `open(_:)` для обычного уведомления
     /// (владелец 27.09.2026): не создана — остаёмся на странице и говорим
     /// об этом баннером, вместо перехода в карточку, которой нет.
@@ -350,46 +325,6 @@ struct NotificationsScreen: View {
             systemState = try await apiClient.systemState(from: Calendar.current.startOfDay(for: Date()))
         } catch {
             systemStateError = "Не удалось загрузить состояние системы"
-        }
-        // Счётчики потока — с отдельного сервиса; его сбой не должен прятать
-        // поломки, поэтому ошибка здесь только оставляет прочерки.
-        dayCounts = try? await serviceClient.fetchDayCounts(date: ServiceTicketDate.localDayString())
-    }
-
-    private func loadServiceTickets() async {
-        // `.task` (первичная загрузка) и `.refreshable` (pull-to-refresh) оба
-        // зовут этот метод — без гварда они бы мутировали одни и те же
-        // `@State`-массивы одновременно (найдено финальным ревью LOCK-227,
-        // Minor: "нет in-flight guard").
-        guard !isLoadingServiceTickets else { return }
-        isLoadingServiceTickets = true
-        defer { isLoadingServiceTickets = false }
-
-        serviceTicketsError = nil
-        // Локальный календарный день устройства, НЕ UTC — иначе ночью по
-        // Москве (UTC+3) сегодняшние тикеты запрашиваются как "вчера" (см.
-        // `ServiceTicketDate.localDayString`, Critical #1 финального ревью).
-        let today = ServiceTicketDate.localDayString()
-        do {
-            let list = try await serviceClient.fetchInbox(date: today)
-            serviceTickets = list
-            for summary in list where serviceTicketDetails[summary.id] == nil {
-                // Сбой ОДНОГО тикета не должен обрывать загрузку деталей для
-                // всех остальных и показывать общий баннер ошибки поверх уже
-                // отрисованного списка — карточка и так падает на fallback
-                // `summary.snippet`, когда `detail` не пришёл (Important #2
-                // финального ревью).
-                do {
-                    let raw = try await serviceClient.fetchRaw(path: summary.path)
-                    if let detail = ServiceTicketMarkdownParser.parse(raw) {
-                        serviceTicketDetails[summary.id] = detail
-                    }
-                } catch {
-                    continue
-                }
-            }
-        } catch {
-            serviceTicketsError = "Не удалось загрузить сводки сторонних сервисов"
         }
     }
 

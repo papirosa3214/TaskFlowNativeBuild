@@ -1,13 +1,13 @@
 import XCTest
 @testable import TaskFlow
 
-/// Карточка 6dee5bc3: поломка, чью карточку починки отправили в архив,
-/// обязана исчезнуть из «Состояния системы» — из строк сводки и из ленты
-/// уведомлений, — и не возвращаться, пока та же поломка не возникнет снова.
+/// Строки «Состояния системы» — только поломки самого TaskFlow
+/// (`GET /api/system-state`, владелец 19.11.2026). Проверки инфра-сервиса
+/// `.110:5198` в сводку больше не входят.
 ///
-/// Сторона сервера отдаёт закрытые поломки отдельным списком (`closed` в
-/// `GET /api/system-state`): архивные поломки из `incidents` исключены, и
-/// без этого списка клиент не понимает, что строку проверки пора убрать.
+/// Карточка 6dee5bc3: поломка, чью карточку починки отправили в архив,
+/// исчезает из сводки. Держит это сервер: архивные поломки в `incidents`
+/// не попадают, `closed` остаётся в ответе (разбор проверяем ниже).
 final class SystemSummaryClosedIncidentTests: XCTestCase {
 
     // Живой ответ `GET /api/system-state`: одна живая поломка и одна
@@ -38,10 +38,6 @@ final class SystemSummaryClosedIncidentTests: XCTestCase {
                              work_seconds: 0, workers: [])
     }
 
-    private func closedIncident() -> SystemState.Closed {
-        SystemState.Closed(id: "closed-1", key: "automerge-dirty")
-    }
-
     // MARK: - Разбор ответа сервера
 
     func test_closedIncidentsAreDecoded() throws {
@@ -58,55 +54,42 @@ final class SystemSummaryClosedIncidentTests: XCTestCase {
 
     // MARK: - Строки сводки
 
-    /// Строка проверки, привязанная к закрытой поломке по ключу, не рисуется.
-    func test_checkOfClosedIncidentIsNotDrawn() {
-        let check = ServiceTicketCheck(name: "Автослияние стоит", area: "Сервер", status: "error",
-                                       message: "main грязный дольше 6 часов",
-                                       incidentKey: "automerge-dirty")
-        let rows = SystemSummaryItem.compose(checks: [check], incidents: [],
-                                             closedIncidents: [closedIncident()])
-        XCTAssertTrue(rows.isEmpty)
-    }
-
-    /// Та же строка, привязанная к закрытой поломке по id карточки.
-    func test_checkLinkedToClosedIncidentByCardIDIsNotDrawn() {
-        let check = ServiceTicketCheck(name: "Автослияние стоит", area: "Сервер", status: "error",
-                                       message: "main грязный дольше 6 часов",
-                                       diagnosticTaskIDs: ["closed-1"])
-        let rows = SystemSummaryItem.compose(checks: [check], incidents: [],
-                                             closedIncidents: [closedIncident()])
-        XCTAssertTrue(rows.isEmpty)
-    }
-
-    /// Поломка возникла снова: у неё новая карточка, строка возвращается.
-    func test_liveIncidentWinsOverClosedOne() {
-        let check = ServiceTicketCheck(name: "Автослияние стоит", area: "Сервер", status: "error",
-                                       message: "main грязный дольше 6 часов",
-                                       incidentKey: "automerge-dirty")
-        let rows = SystemSummaryItem.compose(checks: [check], incidents: [liveIncident()],
-                                             closedIncidents: [closedIncident()])
+    /// Владелец 19.11.2026: «Состояние системы» — только поломки самого
+    /// TaskFlow. Строки идут из `incidents` ответа `GET /api/system-state`
+    /// один к одному, без списка проверок инфра-сервиса.
+    func test_rowsComeOnlyFromIncidents() throws {
+        let state = try decode(stateJSON)
+        let rows = SystemSummaryItem.compose(incidents: state.incidents)
         XCTAssertEqual(rows.count, 1)
+        XCTAssertEqual(rows.first?.id, "live-1")
+        XCTAssertEqual(rows.first?.title, "Автослияние стоит")
         XCTAssertEqual(rows.first?.kind, .broken)
         XCTAssertEqual(rows.first?.taskID, "live-1")
     }
 
-    /// Чужая проверка без связи с поломкой остаётся на месте.
-    func test_unrelatedCheckStaysVisible() {
-        let check = ServiceTicketCheck(name: "Проверка сервиса", area: "Сервер", status: "ok",
-                                       message: "Работает")
-        let rows = SystemSummaryItem.compose(checks: [check], incidents: [],
-                                             closedIncidents: [closedIncident()])
-        XCTAssertEqual(rows.count, 1)
-        XCTAssertEqual(rows.first?.kind, .normal)
+    /// Поломка, чью карточку починки отправили в архив, из сводки исчезает:
+    /// сервер исключает её из `incidents`, а список `closed` строк не даёт.
+    func test_closedIncidentDoesNotProduceARow() throws {
+        let state = try decode(stateJSON)
+        XCTAssertEqual(state.closed.first?.id, "closed-1")
+        let rows = SystemSummaryItem.compose(incidents: state.incidents)
+        XCTAssertFalse(rows.contains { $0.taskID == "closed-1" })
     }
 
-    /// Без списка закрытых поломок поведение прежнее: строка на месте.
-    func test_withoutClosedListNothingIsHidden() {
-        let check = ServiceTicketCheck(name: "Автослияние стоит", area: "Сервер", status: "error",
-                                       message: "main грязный дольше 6 часов",
-                                       incidentKey: "automerge-dirty")
-        let rows = SystemSummaryItem.compose(checks: [check], incidents: [])
-        XCTAssertEqual(rows.count, 1)
+    /// Починенная поломка остаётся в сводке отдельной строкой «Починено».
+    func test_fixedIncidentIsAReplacedRow() {
+        let fixed = SystemState.Incident(id: "live-2", key: "automerge-dirty",
+                                         title: "Автослияние стоит", fixed: true, state: nil,
+                                         assignee_name: nil, work_seconds: 0, workers: [])
+        let rows = SystemSummaryItem.compose(incidents: [liveIncident(), fixed])
+        XCTAssertEqual(rows.map(\.kind), [.broken, .repaired])
+        XCTAssertEqual(rows.map(\.taskID), ["live-1", "live-2"])
+    }
+
+    /// Пустое состояние — пустая сводка: строк проверок больше неоткуда взять.
+    func test_emptyStateGivesNoRows() throws {
+        let state = try decode(oldStateJSON)
+        XCTAssertTrue(SystemSummaryItem.compose(incidents: state.incidents).isEmpty)
     }
 
     // MARK: - Реакция на архив
