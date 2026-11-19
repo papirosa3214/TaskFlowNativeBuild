@@ -12,7 +12,8 @@
     правка коммитится до сборки, diff пустой, и гейт молчал бы;
   • хук Claude Code (`.claude/hooks/guard_design_system.py`) — режимы
     `--fragment` / `--new-file`, блокирует правку до записи;
-  • вручную — `python3 Tools/design-system-guard.py` (отчёт по всему коду).
+  • вручную — `python3 Tools/design-system-guard.py` (отчёт по всему коду;
+    записи базового снимка печатаются как известные, роняет только новое).
 
 Базовый снимок `Tools/design-system-baseline.txt` — нарушения, которые были
 в коде на момент включения. Их гейт не роняет сборку (иначе проект стал бы
@@ -21,7 +22,7 @@
 его строку.
 
 Режимы:
-  (без флагов)        отчёт по всему `Sources/`
+  (без флагов)        отчёт по всему `Sources/` с базовым снимком
   --paths F [F ...]   только перечисленные файлы
   --folder            вся локальная папка `Sources/` (то, что зовёт сборка)
   --diff [REV]        только строки, добавленные относительно REV (по умолчанию
@@ -907,11 +908,16 @@ def main() -> int:
         findings.extend(scan_screen_headings(root, affected={os.path.abspath(path if os.path.isabs(path) else os.path.join(root, path)) for path in args.paths}))
         return render(findings)
 
+    # Отчёт по всему коду — тот же круг, что у `--folder`: записи базового
+    # снимка печатаются как известные, «ошибками» считаются только новые.
+    # Раньше ручной запуск шёл без снимка и объявлял старые нарушения новыми
+    # («Сборка не пройдёт» на пустом месте).
+    baseline = load_baseline(root, args.baseline)
     findings = []
     for path in sorted(walk_sources(root)):
         findings.extend(scan_file(path))
     findings.extend(scan_screen_headings(root))
-    return render(findings)
+    return render(findings, baseline)
 
 
 if __name__ == "__main__":
