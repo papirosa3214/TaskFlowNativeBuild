@@ -28,6 +28,7 @@ final class ChatV1FeedProjectionTests: XCTestCase {
         var changed = false
         var neighbor = false
         var working = false
+        var quickReplyBuilds = 0
     }
 
     private func decoding(_ probe: Probe) -> ChatV1FeedDecoding {
@@ -37,7 +38,11 @@ final class ChatV1FeedProjectionTests: XCTestCase {
                 return ChatV1Feed.messages(from: rows, chatID: chatID, roleMemberIDs: roles)
             },
             author: ChatV1MessageAuthor.decode(from:),
-            checklistState: ChatV1HistoryLoading.checklistState(fromStoredPayload:)
+            checklistState: ChatV1HistoryLoading.checklistState(fromStoredPayload:),
+            quickReplies: { messages, ownerID in
+                probe.quickReplyBuilds += 1
+                return ChatQuickReplyPolicy.repliesByMessage(in: messages, ownerID: ownerID)
+            }
         )
     }
 
@@ -64,7 +69,8 @@ final class ChatV1FeedProjectionTests: XCTestCase {
         checklist: String = "[]",
         attachments: String? = nil,
         blocks: String? = nil,
-        question: String? = nil
+        question: String? = nil,
+        quickReplies: String? = nil
     ) -> LocalStore.FeedRow {
         let escaped = text
             .replacingOccurrences(of: "\\", with: "\\\\")
@@ -74,9 +80,10 @@ final class ChatV1FeedProjectionTests: XCTestCase {
         let blocksJSON = blocks ?? "[\(block)]"
         let attachmentsJSON = attachments.map { ",\"attachments\":\($0)" } ?? ""
         let questionJSON = question.map { ",\"question\":\($0)" } ?? ""
+        let repliesJSON = quickReplies.map { ",\"quick_replies\":\($0)" } ?? ""
         let json = "{\"id\":\"\(id)\",\"chat_id\":\"\(chatID)\",\"from_user_id\":\"\(from)\","
             + "\"from_user_name\":\"\(name)\",\"kind\":\"assistant\",\"text\":\"\(escaped)\","
-            + "\"is_session_marker\":false,\"sequence\":\(sequence)\(questionJSON)\(attachmentsJSON),"
+            + "\"is_session_marker\":false,\"sequence\":\(sequence)\(questionJSON)\(repliesJSON)\(attachmentsJSON),"
             + "\"blocks_v1\":\(blocksJSON),\"checklist_state\":\(checklist)}"
         return LocalStore.FeedRow(id: id, sequence: sequence, payload: Data(json.utf8), isDraft: false)
     }
@@ -560,5 +567,38 @@ final class ChatV1FeedProjectionTests: XCTestCase {
         XCTAssertFalse(probe.parent)
         XCTAssertTrue(probe.changed, "смена статуса обновляет ту же строку")
         XCTAssertFalse(probe.neighbor)
+    }
+
+    /// Быстрые варианты ответа считаются один раз на снимок, а не в каждой
+    /// строке ленты (аудит 19.11.2026: было O(n²) на проход).
+    func testQuickRepliesAreBuiltOncePerSnapshot() {
+        let probe = Probe()
+        let feed = feed(probe)
+        let question = saved(id: "q-1", text: "Вопрос", sequence: 1, from: roleID,
+                             quickReplies: "[\"Да\",\"Нет\"]")
+        let second = saved(id: "q-2", text: "Второй", sequence: 2, from: roleID,
+                           quickReplies: "[\"1\",\"2\",\"3\",\"4\"]")
+        apply(feed, [question, second], probe: probe)
+
+        XCTAssertEqual(feed.quickReplies(for: "q-1", ownerID: "owner-1"), ["Да", "Нет"])
+        XCTAssertEqual(feed.quickReplies(for: "q-2", ownerID: "owner-1"), ["1", "2", "3"],
+                       "не больше трёх вариантов")
+        XCTAssertNil(feed.quickReplies(for: "нет-такой", ownerID: "owner-1"))
+        XCTAssertEqual(probe.quickReplyBuilds, 1, "набор на снимок считается один раз")
+
+        // Повторное чтение того же снимка не пересчитывает набор.
+        _ = feed.quickReplies(for: "q-1", ownerID: "owner-1")
+        _ = feed.quickReplies(for: "q-2", ownerID: "owner-1")
+        XCTAssertEqual(probe.quickReplyBuilds, 1)
+
+        // Новый снимок — новый набор.
+        apply(feed, [question, second], probe: probe)
+        _ = feed.quickReplies(for: "q-1", ownerID: "owner-1")
+        XCTAssertEqual(probe.quickReplyBuilds, 2)
+
+        // Свой ответ владельца снимает варианты у прежних сообщений.
+        apply(feed, [question, second, saved(id: "o-1", text: "Ответ", sequence: 3)], probe: probe)
+        XCTAssertNil(feed.quickReplies(for: "q-1", ownerID: "owner-1"))
+        XCTAssertNil(feed.quickReplies(for: "q-2", ownerID: "owner-1"))
     }
 }

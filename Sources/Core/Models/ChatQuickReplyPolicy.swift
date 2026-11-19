@@ -49,4 +49,30 @@ public enum ChatQuickReplyPolicy {
         }
         return Array(replies.prefix(maxReplies))
     }
+
+    /// Те же варианты сразу для всей ленты: `[id сообщения: варианты]`.
+    ///
+    /// Лента спрашивает варианты для каждой строки, и прежняя функция на
+    /// каждый запрос просматривала всю ленту — O(n²) на снимок (аудит
+    /// 19.11.2026). Здесь один проход с конца: как только встретился ответ
+    /// владельца, у всех более ранних сообщений варианты уже сняты.
+    ///
+    /// Правило то же, что у `replies(for:in:ownerID:)`, — сообщения без
+    /// вариантов в набор не попадают.
+    public static func repliesByMessage(in visibleMessages: [some QuickReplyMessage],
+                                        ownerID: String?) -> [String: [String]] {
+        var result: [String: [String]] = [:]
+        result.reserveCapacity(visibleMessages.count)
+        var ownerRepliedLater = false
+        for message in visibleMessages.reversed() {
+            if message.fromUserID == ownerID {
+                ownerRepliedLater = true
+                continue
+            }
+            guard !ownerRepliedLater,
+                  let replies = message.quickReplies, !replies.isEmpty else { continue }
+            result[message.id] = Array(replies.prefix(maxReplies))
+        }
+        return result
+    }
 }

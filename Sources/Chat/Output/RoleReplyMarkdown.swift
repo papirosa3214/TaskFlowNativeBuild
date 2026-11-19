@@ -365,14 +365,15 @@ struct RoleReplyMarkdown: View, Equatable {
     ///
     /// `id` блока детерминирован от содержимого узла и его места
     /// (`ChatRichContent.documentBlocks`), поэтому неизменённые абзацы на
-    /// каждой дельте живого хода получают те же `id` и куски берутся отсюда;
-    /// пересобирается только растущий хвост. Ключ — `id` блока: он меняется
-    /// вместе с содержимым, поэтому однозначно задаёт и куски.
+    /// каждой дельте живого хода занимают те же места; пересобирается только
+    /// растущий хвост. Ключ — содержимое прогонов, а не `id` блока: парсер
+    /// даёт новый `id` на каждый разбор, и ключ по `id` промахивался всегда
+    /// (аудит 19.11.2026).
     private static let runPieces = ParsedValueCache<[RunPiece]>(limit: 64)
 
-    /// Куски текста блока — из кэша, если блок уже собирался.
+    /// Куски текста блока — из кэша, если такой текст уже собирался.
     static func pieces(for block: NoteBlock) -> [RunPiece] {
-        let key = block.id.uuidString
+        let key = block.runs.markupCacheKey
         if let cached = runPieces.value(for: key) { return cached }
         let built = block.runs.map { run in
             RunPiece(attributed: attributed([run]), bold: run.bold, code: run.code,
@@ -458,30 +459,81 @@ struct ChatTableView: View {
     /// Выше — таблица листается внутри своего окошка, а не растягивает ленту.
     private static let maxHeight: CGFloat = 360
     @State private var bodyHeight: CGFloat = 0
+    /// Содержимое одной таблицы, готовое к показу: отпечаток, ширины колонок и
+    /// размеченные ячейки. Прежде ключ кэша ячеек склеивался из текста всей
+    /// таблицы на каждый проход `body` — на большой таблице это давало сотни
+    /// склеек строк за кадр (аудит 19.11.2026).
+    private final class PreparedTable {
+        struct Grid {
+            let header: [AttributedString]
+            let rows: [[AttributedString]]
+        }
+
+        let table: ChatTable
+        let fingerprint: Int
+        private var grids: [String: Grid] = [:]
+
+        init(table: ChatTable, fingerprint: Int) {
+            self.table = table
+            self.fingerprint = fingerprint
+        }
+
+        /// Ячейки под настройки вида: ступень шрифта, кегль, группа.
+        func grid(for key: String, build: () -> Grid) -> Grid {
+            if let grid = grids[key] { return grid }
+            let grid = build()
+            grids[key] = grid
+            return grid
+        }
+    }
+
+    private struct WidthKey: Hashable {
+        let content: Int
+        let size: Int
+        let face: String
+    }
+
+    private static let preparedTables = LRUCache<Int, PreparedTable>(limit: 32)
     /// Высота тела по содержимому, кеглю и ширинам колонок: пересозданная
     /// `LazyVStack` вьюха сразу получает высоту, без второго прохода.
     private static let heightCache = ParsedValueCache<CGFloat>(limit: 128)
-    /// Размеченные ячейки по прогонам, группе и ступени шрифта: сборка
-    /// `AttributedString` не повторяется на каждом проходе `body`.
-    private static let cellCache = ParsedValueCache<AttributedString>(limit: 1024)
     /// Ширины колонок — по содержимому и кеглю, один раз на всю жизнь таблицы.
     /// Измерение текста через NSString.size дорогое, а `LazyVStack` пересоздаёт
     /// вьюху на каждой прокрутке, поэтому кэш общий, а не `@State` (владелец
     /// 08.11.2026: «тонкий клиент, телефон не должен считать на кадр»).
-    private static let widthCache = ParsedValueCache<[CGFloat]>(limit: 128)
+    private static let widthCache = LRUCache<WidthKey, [CGFloat]>(limit: 128)
     /// Кегль ячейки — из той же шкалы, что и `.tfText(.body)` (15, растёт от
     /// «Настройки → Шрифт»). Зашитое 15 разъехалось бы с нарисованным текстом.
     @ScaledMetric(relativeTo: .subheadline) private var bodySize: CGFloat = 15
 
+    /// Готовая таблица на содержимое: отпечаток считается один раз за проход,
+    /// сама сборка `ChatTable` и ячеек больше не повторяется.
+    private var preparedTable: PreparedTable {
+        let fingerprint = Self.fingerprint(table)
+        if let cached = Self.preparedTables.value(for: fingerprint), cached.table == table {
+            return cached
+        }
+        let prepared = PreparedTable(table: table, fingerprint: fingerprint)
+        Self.preparedTables.set(prepared, for: fingerprint)
+        return prepared
+    }
+
+    /// Отпечаток содержимого — в модели (`ChatTable.contentFingerprint`).
+    static func fingerprint(_ table: ChatTable) -> Int { table.contentFingerprint }
+
     /// Ширины колонок для этой таблицы: из кэша или один раз мерятся здесь.
     /// Кегль входит в ключ — при смене «Настройки → Шрифт» таблица меряется заново.
-    private func widths() -> [CGFloat] {
+    private func widths(_ prepared: PreparedTable) -> [CGFloat] {
         // Ключ — тем же шрифтом, каким ячейка рисуется: гарнитура и кегли
         // чата (владелец 13.11.2026: последняя буква уезжала на новую строку).
         let face = TFTypeFace.saved(for: .chat, group: TFChatTypeGroup.body.rawValue)
-        let key = Self.cacheKey(table, size: TFChatTypeGroup.body.size * 10 + TFChatTypeGroup.heading.size) + "\u{1C}" + face.rawValue
+        let key = WidthKey(
+            content: prepared.fingerprint,
+            size: Int((TFChatTypeGroup.body.size * 10 + TFChatTypeGroup.heading.size).rounded()),
+            face: face.rawValue
+        )
         if let cached = Self.widthCache.value(for: key) { return cached }
-        let measured = measuredWidths()
+        let measured = measuredWidths(prepared.table)
         Self.widthCache.set(measured, for: key)
         return measured
     }
@@ -495,16 +547,7 @@ struct ChatTableView: View {
         return UIFont.systemFont(ofSize: group.size, weight: bold ? .semibold : .regular)
     }
 
-    /// Ключ кэша — содержимое таблицы и кегль, без хеширования всего текста:
-    /// строки склеиваются разделителями, которые в ячейках не встречаются.
-    private static func cacheKey(_ table: ChatTable, size: CGFloat) -> String {
-        var key = String(Int(size.rounded())) + "\u{1F}"
-        key += table.header.joined(separator: "\u{1E}")
-        for row in table.rows { key += "\u{1D}" + row.joined(separator: "\u{1E}") }
-        return key
-    }
-
-    private func measuredWidths() -> [CGFloat] {
+    private func measuredWidths(_ table: ChatTable) -> [CGFloat] {
         // Мерить тем же шрифтом, каким ячейка рисуется (`.tfText(.body)` в чате
         // = шрифт чата группы body, шапка — heading полужирным). Раньше мерили
         // системным 15 pt, а рисовали шрифтом чата — колонка выходила на долю
@@ -534,19 +577,30 @@ struct ChatTableView: View {
     // вертикально листаются только строки — шапка стоит на месте.
     var body: some View {
         let _ = typeRevision
+        // Всё, что считается по содержимому, считается один раз за проход:
+        // ширины, отпечаток, размеченные ячейки.
+        let prepared = preparedTable
         // Ширины берутся один раз за проход и раздаются всем строкам: считать
         // их внутри каждой ячейки — это повторный проход по всей таблице.
-        let widths = widths()
-        let heightKey = Self.cacheKey(table, size: bodySize) + "\u{1C}" + widths.map { String(Double($0)) }.joined(separator: ",")
+        let widths = widths(prepared)
+        let cellGroup: TFChatTypeGroup = textGroup == .thinking ? .thinking : .body
+        // Ключ высоты — отпечаток содержимого, кегль и ширины: склейка
+        // короткая, текста таблицы в ней нет.
+        let heightKey = "\(prepared.fingerprint)\u{1F}\(Int(bodySize.rounded()))\u{1C}"
+            + widths.map { String(Double($0)) }.joined(separator: ",")
         let knownHeight = bodyHeight > 0 ? bodyHeight : (Self.heightCache.value(for: heightKey) ?? 0)
+        let gridKey = "\(typeRevision)\u{1F}\(Int(bodySize.rounded()))\u{1F}\(cellGroup.rawValue)"
+        let grid = prepared.grid(for: gridKey) {
+            Self.buildGrid(table, chatGroup: cellGroup)
+        }
         return TFCard(padding: 0, surface: .dark, radius: TFRadius.lg) {
             ScrollView(.horizontal, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 0) {
-                    headerRow(widths)
+                    headerRow(widths, grid: grid)
                     ScrollView(.vertical, showsIndicators: false) {
                         VStack(alignment: .leading, spacing: 0) {
-                            ForEach(Array(table.rows.enumerated()), id: \.offset) { rowIndex, row in
-                                bodyRow(row, rowIndex: rowIndex, isLast: rowIndex == table.rows.count - 1, widths: widths)
+                            ForEach(Array(grid.rows.enumerated()), id: \.offset) { rowIndex, _ in
+                                bodyRow(rowIndex: rowIndex, isLast: rowIndex == grid.rows.count - 1, widths: widths, grid: grid)
                             }
                         }
                         .fixedSize(horizontal: false, vertical: true)
@@ -573,10 +627,10 @@ struct ChatTableView: View {
         }
     }
 
-    private func headerRow(_ widths: [CGFloat]) -> some View {
+    private func headerRow(_ widths: [CGFloat], grid: PreparedTable.Grid) -> some View {
         HStack(alignment: .top, spacing: 0) {
-            ForEach(Array(table.header.enumerated()), id: \.offset) { column, title in
-                cell(title, runs: headerRuns(column), isHeader: true, column: column, width: widths[column])
+            ForEach(Array(grid.header.enumerated()), id: \.offset) { column, title in
+                cell(title, isHeader: true, column: column, width: widths[column])
             }
         }
         .frame(minHeight: TFHitTarget.min, alignment: .top)
@@ -588,11 +642,11 @@ struct ChatTableView: View {
         }
     }
 
-    private func bodyRow(_ row: [String], rowIndex: Int, isLast: Bool, widths: [CGFloat]) -> some View {
+    private func bodyRow(rowIndex: Int, isLast: Bool, widths: [CGFloat], grid: PreparedTable.Grid) -> some View {
         HStack(alignment: .top, spacing: 0) {
-            ForEach(Array(row.enumerated()), id: \.offset) { column, value in
+            ForEach(Array(grid.rows[rowIndex].enumerated()), id: \.offset) { column, value in
                 if column < widths.count {
-                    cell(value, runs: rowRuns(rowIndex, column), column: column, width: widths[column])
+                    cell(value, column: column, width: widths[column])
                 }
             }
         }
@@ -624,35 +678,27 @@ struct ChatTableView: View {
         .allowsHitTesting(false)
     }
 
-    /// Разметка ячейки — из кэша. Ступень шрифта (`typeRevision`) и кегль в
-    /// ключе: смена «Настройки → Шрифт» размечает ячейки заново.
-    private func cellAttributed(_ runs: [RichRun], chatGroup: TFChatTypeGroup) -> AttributedString {
-        var key = "\(typeRevision)\u{1F}\(Int(bodySize.rounded()))\u{1F}\(chatGroup.rawValue)"
-        for run in runs {
-            key += "\u{1D}" + run.text + "\u{1E}"
-            key += [run.bold, run.italic, run.underline, run.strike, run.highlight, run.code].map { $0 ? "1" : "0" }.joined()
-            key += "\u{1E}" + (run.linkHref ?? "")
+    /// Размеченные ячейки всей таблицы: разбор прогонов идёт один раз на
+    /// настройки вида, а не на каждый проход `body`.
+    private static func buildGrid(_ table: ChatTable, chatGroup: TFChatTypeGroup) -> PreparedTable.Grid {
+        let header = table.header.indices.map { column -> AttributedString in
+            let runs = table.headerRuns.flatMap { $0.indices.contains(column) ? $0[column] : nil }
+                ?? [RichRun(text: table.header[column])]
+            return RoleReplyMarkdown.attributed(runs, chatGroup: chatGroup)
         }
-        if let cached = Self.cellCache.value(for: key) { return cached }
-        let built = RoleReplyMarkdown.attributed(runs, chatGroup: chatGroup)
-        Self.cellCache.set(built, for: key)
-        return built
+        let rows = table.rows.indices.map { row in
+            table.rows[row].indices.map { column -> AttributedString in
+                let runs = table.rowRuns.flatMap { allRows in
+                    allRows.indices.contains(row) && allRows[row].indices.contains(column) ? allRows[row][column] : nil
+                } ?? [RichRun(text: table.rows[row][column])]
+                return RoleReplyMarkdown.attributed(runs, chatGroup: chatGroup)
+            }
+        }
+        return PreparedTable.Grid(header: header, rows: rows)
     }
 
-    private func headerRuns(_ column: Int) -> [RichRun]? {
-        guard let runs = table.headerRuns, runs.indices.contains(column) else { return nil }
-        return runs[column]
-    }
-
-    private func rowRuns(_ row: Int, _ column: Int) -> [RichRun]? {
-        guard let rows = table.rowRuns, rows.indices.contains(row), rows[row].indices.contains(column) else { return nil }
-        return rows[row][column]
-    }
-
-    private func cell(_ text: String, runs: [RichRun]?, chatGroup: TFChatTypeGroup = .body, isHeader: Bool = false, column: Int, width: CGFloat) -> some View {
+    private func cell(_ attributed: AttributedString, isHeader: Bool = false, column: Int, width: CGFloat) -> some View {
         let alignment = column < table.alignments.count ? table.alignments[column] : .leading
-        // Ячейка приходит с сервера уже размеченной; локального разбора нет.
-        let attributed = cellAttributed(runs ?? [RichRun(text: text)], chatGroup: textGroup == .thinking ? .thinking : chatGroup)
         let content = Text(attributed)
             .foregroundStyle(color)
             .multilineTextAlignment(alignment == .trailing ? .trailing : alignment == .center ? .center : .leading)

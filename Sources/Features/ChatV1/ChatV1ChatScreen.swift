@@ -828,9 +828,11 @@ struct ChatV1ChatScreen: View {
                     // не должен замереть недописанным.
                     if !store.recoveryMessageIDs.isEmpty { await recoverSnapshots() }
                 case let .roleChatMessage(chatID, message):
-                    // Новая строка могла сдвинуть план. Сохранение строки
-                    // обслуживает SyncEngine; здесь — прежнее окно контекста.
-                    workPlanRevision += 1
+                    // Сохранение строки обслуживает SyncEngine; здесь — прежнее
+                    // окно контекста. План перечитывается по своему событию
+                    // (`chromeSignal` → `.workPlan`), а не на каждое сообщение:
+                    // было `workPlanRevision += 1` на строку, и каждое
+                    // сообщение тянуло GET work-plans (аудит 19.11.2026).
                     if chat.hasOwnSettings { await composerSession.controls.load(chat: chat) }
                     // Пришедшая строка несёт серверный номер — единственное,
                     // что ставит ответ роли на место в ленте.
@@ -848,7 +850,10 @@ struct ChatV1ChatScreen: View {
                     case .reloadStatus:
                         await reloadComposerStatus()
                     case .workPlan:
+                        // Единственный случай, когда план перечитывается: сервер
+                        // сам сказал, что план изменился.
                         workPlanEvent = raw
+                        workPlanRevision += 1
                     case nil:
                         break
                     }

@@ -61,10 +61,13 @@ ATTACHMENT_METADATA = 'Sources/Features/ChatV1/ChatV1MessageAttachmentMetadata.s
 ATTACHMENTS_VIEW = 'Sources/Features/ChatV1/ChatV1MessageAttachmentsView.swift'
 ATTACHMENT_PREVIEW = 'Sources/Features/ChatV1/ChatV1AttachmentPreview.swift'
 TESTS = 'Tests/ChatV1FeedProjectionTests.swift'
+# Правило быстрых вариантов ответа проверяется тем же стендом: оно теперь
+# считается на снимок целиком (`repliesByMessage`), а не по строке.
+POLICY_TESTS = 'Tests/ChatQuickReplyPolicyTests.swift'
 SCREEN = 'Sources/Features/ChatV1/ChatV1ChatScreen.swift'
 ROW = 'Sources/Features/ChatV1/ChatV1MessageRow.swift'
 
-SOURCES = ['Sources/Features/ChatV1/ChatV1ComposerMessage.swift', 'Sources/Features/ChatV1/ChatV1Outgoing.swift', 'Sources/Core/Models/ChatQuickReplyPolicy.swift', ATTACHMENT, CHAT_QUESTION, ATTACHMENT_METADATA, QUESTION_METADATA, PROJECTION, FEED, LOADING, AUTHOR, OLDER_PAGE, APP_JSON_VALUE, TESTS]
+SOURCES = ['Sources/Features/ChatV1/ChatV1ComposerMessage.swift', 'Sources/Features/ChatV1/ChatV1Outgoing.swift', 'Sources/Core/Models/ChatQuickReplyPolicy.swift', ATTACHMENT, CHAT_QUESTION, ATTACHMENT_METADATA, QUESTION_METADATA, PROJECTION, FEED, LOADING, AUTHOR, OLDER_PAGE, APP_JSON_VALUE, POLICY_TESTS, TESTS]
 
 # Поля сохранённой строки разбирает `ChatV1MessageSavedDetails` моделями прежней
 # комнаты (`RoleChatMessage` и то, что он тянет). Файлы ниже — те же
@@ -247,25 +250,33 @@ def static_checks(source_root: Path) -> list[str]:
 
 def main_source(test_filter: str | None) -> str:
     header = 'import Foundation\nimport XCTest\n'
+    # `defaultTestSuite` отдаёт новый объект на каждый вызов — держим один и тот же.
+    suites = 'let suites = [ChatV1FeedProjectionTests.defaultTestSuite, ChatQuickReplyPolicyTests.defaultTestSuite]'
     if not test_filter:
         return header + (
-            'let suite = ChatV1FeedProjectionTests.defaultTestSuite\n'
-            'suite.run()\n'
-            'exit(suite.testRun?.hasSucceeded == true ? 0 : 1)\n'
+            f'{suites}\n'
+            'for suite in suites { suite.run() }\n'
+            'exit(suites.allSatisfy { $0.testRun?.hasSucceeded == true } ? 0 : 1)\n'
         )
     names = ', '.join(f'"{name.strip()}"' for name in test_filter.split(',') if name.strip())
     return header + f'''let wanted = [{names}]
-let all = ChatV1FeedProjectionTests.defaultTestSuite
-let suite = XCTestSuite(name: "Filtered")
-for test in all.tests where wanted.contains(where: {{ test.name.contains($0) }}) {{
-    suite.addTest(test)
+var matched = 0
+var failed = false
+for all in suites {{
+    let suite = XCTestSuite(name: "Filtered")
+    for test in all.tests where wanted.contains(where: {{ test.name.contains($0) }}) {{
+        suite.addTest(test)
+        matched += 1
+    }}
+    if suite.tests.isEmpty {{ continue }}
+    suite.run()
+    if suite.testRun?.hasSucceeded != true {{ failed = true }}
 }}
-if suite.tests.isEmpty {{
+if matched == 0 {{
     print("ОШИБКА: ни один тест не совпал с --filter")
     exit(2)
 }}
-suite.run()
-exit(suite.testRun?.hasSucceeded == true ? 0 : 1)
+exit(failed ? 1 : 0)
 '''
 
 

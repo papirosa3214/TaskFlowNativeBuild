@@ -27,7 +27,10 @@ struct ChatWidgetView: View {
 
     var body: some View {
         Group {
-            if let data = WidgetData.parse(json) {
+            // Разбор — из кэша по тексту JSON: `body` пересобирается на
+            // каждом кадре проявления живого ответа, а разбор JSON там ни при
+            // чём (аудит 19.11.2026).
+            if let data = WidgetData.cached(json) {
                 widget(for: data)
             } else {
                 WidgetTextFallback(json: json, note: "Блок не разобран")
@@ -236,6 +239,17 @@ struct ChatWidgetView: View {
 /// Обёртка над JSON-объектом с мягкими геттерами.
 struct WidgetData {
     let raw: [String: Any]
+
+    /// Один разбор на один и тот же текст JSON. Неудачный разбор не
+    /// запоминается: текст может ещё дописаться (живой ответ).
+    private static let parsed = ParsedValueCache<WidgetData>(limit: 64)
+
+    static func cached(_ json: String) -> WidgetData? {
+        if let value = parsed.value(for: json) { return value }
+        guard let value = parse(json) else { return nil }
+        parsed.set(value, for: json)
+        return value
+    }
 
     static func parse(_ json: String) -> WidgetData? {
         guard let data = json.data(using: .utf8),

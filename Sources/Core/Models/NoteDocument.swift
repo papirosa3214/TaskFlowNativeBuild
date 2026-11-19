@@ -176,7 +176,7 @@ struct NoteTableCell: Identifiable, Equatable {
 
 /// Прогон инлайн-текста с марками — Swift-эквивалент text-узла TipTap с
 /// массивом `marks`. Имена булевых полей = имена марок в схеме буквально.
-struct RichRun: Equatable {
+struct RichRun: Equatable, Hashable {
     var text: String
     var bold = false
     var italic = false
@@ -199,8 +199,51 @@ struct RichRun: Equatable {
     }
 }
 
-// MARK: - Декодирование: JSON-строка (`user_notes.content`) → NoteDocument
+extension Array where Element == RichRun {
+    /// Ключ кэша собранной разметки — по СОДЕРЖИМОМУ прогонов.
+    ///
+    /// Парсер создаёт новый `NoteBlock.id` на каждый разбор, а блок с тем же
+    /// текстом после разбора — уже другой `id`: кэш по `id` промахивался в
+    /// 100% случаев (аудит 19.11.2026). Текст и марки повторный разбор
+    /// переживают — по ним и строится ключ. Разделители — непечатаемые
+    /// символы, чтобы разные наборы прогонов не склеивались в один ключ.
+    var markupCacheKey: String {
+        var key = "n\(count)"
+        for run in self {
+            key += "\u{1D}" + run.text + "\u{1E}"
+            key += run.bold ? "b" : "-"
+            key += run.italic ? "i" : "-"
+            key += run.underline ? "u" : "-"
+            key += run.strike ? "s" : "-"
+            key += run.highlight ? "h" : "-"
+            key += run.code ? "c" : "-"
+            if let href = run.linkHref { key += "\u{1F}" + href }
+        }
+        return key
+    }
+}
 
+extension Array where Element == NoteTableRow {
+    /// Отпечаток содержимого таблицы — по СОДЕРЖИМОМУ ячеек.
+    ///
+    /// Строки таблицы приходят из разбора новыми объектами, а `NoteTableRow.id`
+    /// у них новый: сравнивать и кэшировать таблицу надо по тексту и разметке
+    /// (аудит 19.11.2026). Хеш-значение проверяется сверкой самих строк.
+    var tableContentFingerprint: Int {
+        var hasher = Hasher()
+        hasher.combine(count)
+        for row in self {
+            hasher.combine(row.cells.count)
+            for cell in row.cells {
+                hasher.combine(cell.isHeader)
+                hasher.combine(cell.runs)
+            }
+        }
+        return hasher.finalize()
+    }
+}
+
+// MARK: - Декодирование: JSON-строка (`user_notes.content`) → NoteDocument
 extension NoteDocument {
     /// `jsonString` — то, что лежит в `ApiNote.content.stringValue` (сервер
     /// хранит TipTap JSON КАК СТРОКУ в TEXT-колонке, отдаёт как есть). Пустая

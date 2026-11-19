@@ -487,7 +487,7 @@ struct WidgetTextFallback: View {
     }
 
     private var summary: String? {
-        guard let data = WidgetData.parse(json) else { return nil }
+        guard let data = WidgetData.cached(json) else { return nil }
         return WidgetFallback.text(for: data.string("type") ?? "", data: data)
     }
 }

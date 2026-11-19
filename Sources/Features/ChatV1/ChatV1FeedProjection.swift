@@ -46,6 +46,11 @@ struct ChatV1FeedDecoding {
     /// Поля сохранённой строки сверх живого текста. Один разбор на строку и
     /// только когда её `payload` изменился.
     var savedDetails: (Data) -> ChatV1MessageSavedDetails? = ChatV1MessageSavedDetails.decode(from:)
+    /// Быстрые варианты ответа на всю ленту за один проход (правило —
+    /// `ChatQuickReplyPolicy.repliesByMessage`). Один подсчёт на снимок.
+    var quickReplies: ([ChatV1ComposerMessage], String?) -> [String: [String]] = {
+        ChatQuickReplyPolicy.repliesByMessage(in: $0, ownerID: $1)
+    }
 
     static let production = ChatV1FeedDecoding(
         messages: { ChatV1Feed.messages(from: $0, chatID: $1, roleMemberIDs: $2) },
@@ -86,6 +91,19 @@ final class ChatV1FeedProjection {
     /// отпечатку.
     @ObservationIgnored
     private var replyExcerpts: [String: String] = [:]
+    /// Быстрые варианты ответа по id строки. Лента спрашивает их в каждой
+    /// строке, а правило зависит от всей ленты — поэтому набор считается
+    /// один раз на снимок (аудит 19.11.2026: было O(n²)).
+    @ObservationIgnored
+    private var quickReplyMap: [String: [String]] = [:]
+    @ObservationIgnored
+    private var quickReplyOwner: String?
+    @ObservationIgnored
+    private var quickReplyGeneration = -1
+    /// Номер применённого снимка. Набор вариантов принадлежит снимку: без
+    /// смены снимка он не пересчитывается.
+    @ObservationIgnored
+    private var snapshotGeneration = 0
 
     private struct Fingerprint: Equatable {
         let payload: Data
@@ -110,6 +128,17 @@ final class ChatV1FeedProjection {
     /// комнаты — сохранённый, без разбора. `nil` — сообщения нет в окне.
     func replyExcerpt(for messageID: String) -> String? {
         replyExcerpts[messageID]
+    }
+
+    /// Быстрые варианты ответа для строки. Набор готовится один раз на
+    /// снимок ленты и владельца, а не в каждой строке.
+    func quickReplies(for messageID: String, ownerID: String?) -> [String]? {
+        if quickReplyGeneration != snapshotGeneration || quickReplyOwner != ownerID {
+            quickReplyMap = decoding.quickReplies(rows.compactMap(\.composerMessage), ownerID)
+            quickReplyOwner = ownerID
+            quickReplyGeneration = snapshotGeneration
+        }
+        return quickReplyMap[messageID]
     }
 
     /// Применить снимок окна базы. Порядок — только входной snapshot.
@@ -212,6 +241,7 @@ final class ChatV1FeedProjection {
             rows = next
         }
         refreshWorking(from: next)
+        snapshotGeneration &+= 1
         // END APPLY
     }
 }

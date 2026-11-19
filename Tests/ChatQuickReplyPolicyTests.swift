@@ -1,5 +1,7 @@
 import XCTest
+#if canImport(TaskFlow)
 @testable import TaskFlow
+#endif
 
 /// Правило показа быстрых вариантов ответа (26.10.2026).
 ///
@@ -69,6 +71,46 @@ final class ChatQuickReplyPolicyTests: XCTestCase {
         let question = message("q", "role_secretary", ["1", "2", "3", "4"])
         XCTAssertEqual(ChatQuickReplyPolicy.replies(for: question, in: [question], ownerID: "u1"),
                        ["1", "2", "3"])
+    }
+
+    /// Быстрые ответы на всю ленту за один проход (владелец 19.11.2026).
+    /// Прежняя проверка на каждую строку просматривала всю ленту — O(n²).
+    /// Набор тот же, что у `replies(for:in:ownerID:)`, по каждому сообщению.
+    func testMapMatchesPerMessageRule() {
+        let q1 = message("q1", "role_secretary", ["Да"])
+        let r1 = message("r1", "role_secretary", nil)
+        let q2 = message("q2", "role_secretary", ["1", "2", "3", "4"])
+        let own = message("o", "u1", ["Нет"])
+        let q3 = message("q3", "role_secretary", ["Первый"])
+        let feed = [q1, r1, q2, own, q3]
+        let map = ChatQuickReplyPolicy.repliesByMessage(in: feed, ownerID: "u1")
+        XCTAssertNil(map["q1"], "ответ владельца позже снимает варианты")
+        XCTAssertNil(map["r1"])
+        XCTAssertNil(map["q2"], "ответ владельца позже снимает варианты")
+        XCTAssertNil(map["o"])
+        XCTAssertEqual(map["q3"], ["Первый"], "после своего ответа варианты живые")
+        for item in feed {
+            XCTAssertEqual(map[item.id], ChatQuickReplyPolicy.replies(for: item, in: feed, ownerID: "u1"))
+        }
+        // Без своего ответа варианты есть у каждого сообщения с вариантами.
+        let open = [q1, r1, q2]
+        let openMap = ChatQuickReplyPolicy.repliesByMessage(in: open, ownerID: "u1")
+        XCTAssertEqual(openMap["q1"], ["Да"])
+        XCTAssertEqual(openMap["q2"], ["1", "2", "3"], "не больше трёх вариантов")
+        XCTAssertNil(openMap["r1"])
+        for item in open {
+            XCTAssertEqual(openMap[item.id], ChatQuickReplyPolicy.replies(for: item, in: open, ownerID: "u1"))
+        }
+    }
+
+    /// Без владельца (неизвестный пользователь) правило то же, что в одиночной
+    /// проверке: сообщение «ни от кого» своё и вариантов не даёт.
+    func testMapWithoutOwnerMatchesSingleRule() {
+        let question = message("q", "role_secretary", ["Да", "Нет"])
+        let anon = message("a", nil, ["Да"])
+        let map = ChatQuickReplyPolicy.repliesByMessage(in: [question, anon], ownerID: nil)
+        XCTAssertNil(map["q"], "сообщение «ни от кого» считается своим и снимает варианты")
+        XCTAssertNil(map["a"])
     }
 
     func testOwnMessageAndEmptyVariantsShowNothing() {

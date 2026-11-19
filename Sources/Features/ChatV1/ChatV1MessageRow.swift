@@ -141,9 +141,10 @@ struct ChatV1ProjectedMessageRow: View {
                 .tfText(.meta)
                 .frame(maxWidth: .infinity, alignment: .trailing)
             }
-            if !isReadOnly, let metadata = row.composerMessage,
-               let replies = ChatQuickReplyPolicy.replies(
-                for: metadata, in: feed.rows.compactMap(\.composerMessage), ownerID: currentUserID) {
+            // Готовый набор снимка ленты: строка не просматривает всю
+            // ленту на каждый проход (аудит 19.11.2026).
+            if !isReadOnly, row.composerMessage != nil,
+               let replies = feed.quickReplies(for: row.messageID, ownerID: currentUserID) {
                 quickReplyRow(replies)
             }
             if let saved, !isOwn, outgoing == nil, row.message.role == .assistant {
@@ -558,6 +559,7 @@ private struct ChatV1BlockView: View {
                 ChatV1TextBlockView(
                     content: content,
                     isStreaming: isStreaming,
+                    serverBlocks: row.serverBlocks,
                     checklist: checklist
                 )
             }
@@ -592,18 +594,45 @@ private struct ChatV1BlockView: View {
     }
 }
 
-/// Текстовый блок: Markdown сервера, разложенный единственным рендерером.
+/// Текстовый блок рисуется готовой разметкой сервера.
+///
+/// Правило владельца 13.11.2026 («тонкий клиент без нагрева», уточнено
+/// 19.11.2026): раскладку текста готовит сервер (`text_blocks` блока v1), а
+/// телефон только рисует. Своего разбора Markdown в живом ходе нет.
 private struct ChatV1TextBlockView: View {
     let content: String
     let isStreaming: Bool
+    /// Готовая разметка этого текста от сервера; `nil` — её нет.
+    let serverBlocks: [ChatServerBlock]?
     /// Контекст чек-листа сообщения. Сейчас в тексте виджетов нет: текст v1
-    /// приходит одним Markdown-полем и раскладывается `MarkdownParser`, а
-    /// виджеты приходят отдельными блоками. Передаётся на случай, когда текст
-    /// и виджет окажутся в одном блоке, — второго пути отрисовки он не заводит.
+    /// приходит одним Markdown-полем, а виджеты — отдельными блоками.
+    /// Передаётся на случай, когда текст и виджет окажутся в одном блоке, —
+    /// второго пути отрисовки он не заводит.
     let checklist: ChecklistSyncContext?
 
     var body: some View {
-        RoleReplyMarkdown(text: content, isStreaming: isStreaming, checklist: checklist)
+        if let serverBlocks, !serverBlocks.isEmpty {
+            // Штатный путь: сервер прислал блоки — рисуем их, текст не разбираем.
+            RoleReplyMarkdown(
+                text: content,
+                isStreaming: isStreaming,
+                checklist: checklist,
+                serverBlocks: serverBlocks
+            )
+        } else if isStreaming {
+            // Первый кадр блока (разметка приходит не позже 300 мс) или старый
+            // ход без блоков: показываем текст как есть. `MarkdownParser` здесь
+            // не вызывается: при `streaming` он обходит кэш и разбирает весь
+            // ответ на каждый тик — это и был нагрев («тонкий клиент»).
+            Text(verbatim: content)
+                .tfText(.body)
+                .foregroundStyle(Color.tfChatText)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            // Готовый ответ без серверной разметки — старое сообщение. Один
+            // разбор со своим кэшем: `cached: true`, без streaming-пути.
+            RoleReplyMarkdown(text: content, isStreaming: false, checklist: checklist)
+        }
     }
 }
 

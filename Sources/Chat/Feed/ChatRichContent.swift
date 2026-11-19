@@ -19,7 +19,7 @@ enum ChatPendingKind: Equatable {
 }
 
 struct ChatTable: Equatable {
-    enum Alignment: Equatable { case leading, center, trailing }
+    enum Alignment: Equatable, Hashable { case leading, center, trailing }
     var header: [String]
     var alignments: [Alignment]
     var rows: [[String]]
@@ -28,6 +28,21 @@ struct ChatTable: Equatable {
     var rowRuns: [[[RichRun]]]? = nil
 
     var columnCount: Int { header.count }
+}
+
+extension ChatTable {
+    /// Отпечаток содержимого таблицы: текст, выравнивания и серверная разметка.
+    /// Сравнивать `ChatTable` целиком на каждом проходе `body` слишком дорого, а
+    /// отпечаток считается один раз и переиспользуется в кэшах (аудит 19.11.2026).
+    var contentFingerprint: Int {
+        var hasher = Hasher()
+        hasher.combine(header)
+        hasher.combine(alignments)
+        hasher.combine(rows)
+        if let headerRuns { hasher.combine(headerRuns) }
+        if let rowRuns { hasher.combine(rowRuns) }
+        return hasher.finalize()
+    }
 }
 
 enum ChatRichContent {

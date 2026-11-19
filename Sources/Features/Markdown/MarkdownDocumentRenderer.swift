@@ -78,9 +78,12 @@ struct StructuredDocumentBlocksView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: TFSpacing.sm) {
+        // Номера пунктов считаются один раз до `ForEach`: внутри вью они
+        // пересобирались на каждый элемент (аудит 19.11.2026).
+        let numbers = orderedNumbers
+        return VStack(alignment: .leading, spacing: TFSpacing.sm) {
             ForEach(Array(blocks.enumerated()), id: \.offset) { index, block in
-                StructuredDocumentBlockView(block: block, orderedNumber: orderedNumbers[index] ?? 1, chatGroup: chatGroup)
+                StructuredDocumentBlockView(block: block, orderedNumber: numbers[index] ?? 1, chatGroup: chatGroup)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -203,13 +206,36 @@ private struct ChatMarkdownTableView: View {
     let rows: [NoteTableRow]
     let chatGroup: TFChatTypeGroup
 
+    /// Готовая `ChatTable` на содержимое: прежде она собиралась заново на
+    /// каждый проход `body` (аудит 19.11.2026). Ключ — отпечаток ячеек,
+    /// строки хранятся для сверки (хеш может совпасть).
+    private struct Prepared {
+        let rows: [NoteTableRow]
+        let table: ChatTable
+    }
+
+    private static let preparedTables = LRUCache<Int, Prepared>(limit: 64)
+
     var body: some View {
         ChatTableView(table: table, color: .tfChatText, textGroup: chatGroup)
     }
 
+    private var table: ChatTable {
+        let fingerprint = Self.fingerprint(rows)
+        if let cached = Self.preparedTables.value(for: fingerprint), cached.rows == rows {
+            return cached.table
+        }
+        let table = Self.makeTable(rows)
+        Self.preparedTables.set(Prepared(rows: rows, table: table), for: fingerprint)
+        return table
+    }
+
+    /// Отпечаток содержимого — в модели (`Array<NoteTableRow>.tableContentFingerprint`).
+    private static func fingerprint(_ rows: [NoteTableRow]) -> Int { rows.tableContentFingerprint }
+
     /// Шапка — первая строка, как её отдаёт разбор Markdown (`MarkdownParser`
     /// помечает её `isHeader`).
-    private var table: ChatTable {
+    private static func makeTable(_ rows: [NoteTableRow]) -> ChatTable {
         guard let header = rows.first else {
             return ChatTable(header: [], alignments: [], rows: [])
         }
