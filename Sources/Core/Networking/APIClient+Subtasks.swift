@@ -56,6 +56,13 @@ public extension APIClient {
         return try await request(.post, "/tasks/\(taskId)/comments", body: body)
     }
 
+    /// Комментарий ленты, адресованный исполнителю этапа (владелец,
+    /// 19.11.2026): чатов задач нет, доставка идёт через `addressee`. Сервер
+    /// вставляет его в текущий ход роли, а неработающую — будит им.
+    func createComment(taskId: String, draft: CardCommentDraft) async throws -> ApiComment {
+        try await request(.post, "/tasks/\(taskId)/comments", body: draft.body)
+    }
+
     /// Правка 9: выбрать машину выполнения шага. nil — вернуть на сервер.
     /// Отдельный маршрут, а не PATCH: те же правила доступа и запрет после
     /// старта шага, что и у выбора модели (см. owner-controls.ts).
