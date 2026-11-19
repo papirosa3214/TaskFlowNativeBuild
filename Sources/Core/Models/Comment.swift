@@ -15,12 +15,15 @@ public struct ApiComment: Codable, Identifiable, Sendable, Hashable {
     public let userAvatarUrl: String?
     public let userInitials: String?
     public let attachments: [ApiAttachment]?
-    /// Запись пришла из чата, привязанного к задаче (`source == "chat"`) —
-    /// сервер отдаёт сообщения чата в общем списке `comments`
-    /// (`routes/tasks.ts`, LOCK-195). У обычного комментария поля нет.
-    public let source: String?
-    /// Чат, из которого пришло сообщение: по нему лента открывает переписку.
-    public let chatID: String?
+    /// Кому адресован комментарий (владелец 19.11.2026, сервер `bc01e176`):
+    /// роль спросила роль. Сервер JOIN'ит пользователя-адресата. У обычного
+    /// комментария поля нет — терпимо декодируем в `nil`.
+    public let addresseeId: String?
+    public let addresseeName: String?
+    public let addresseeRole: String?
+    /// На какой комментарий это ответ (по нему лента рисует цитату
+    /// «В ответ на: …»). У обычного комментария — `nil`.
+    public let replyToId: String?
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -34,12 +37,11 @@ public struct ApiComment: Codable, Identifiable, Sendable, Hashable {
         case userAvatarUrl = "user_avatar_url"
         case userInitials = "user_initials"
         case attachments
-        case source
-        case chatID = "chat_id"
+        case addresseeId = "addressee_id"
+        case addresseeName = "addressee_name"
+        case addresseeRole = "addressee_role"
+        case replyToId = "reply_to_id"
     }
 
     public var createdAtDate: Date? { DateFormats.sqliteUTC(createdAt) }
-
-    /// Сообщение чата, а не комментарий, написанный прямо в задаче.
-    public var isFromChat: Bool { source == "chat" }
 }

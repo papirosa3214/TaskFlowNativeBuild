@@ -201,6 +201,13 @@ public struct ApiTask: Codable, Identifiable, Sendable, Hashable {
     /// раздачи. Отдельно от `effectiveRole`: её показывает только карточка
     /// черновика в чате — там исполнитель виден ещё до запуска.
     public let machineSelectedRole: String?
+    /// «Ждёт ответа владельца» (владелец 19.11.2026, сервер `bc01e176`): роль
+    /// задала вопрос комментарием и стоит. Отдельный статус, НЕ `blocked`:
+    /// работа не сломалась. Списки отдают его числом `0|1`, карточка —
+    /// булевым; старые ответы поля не содержат (`decodeIntBool` → false).
+    public let awaitingOwner: Bool
+    /// Текст вопроса владельцу рядом со статусом (только карточка).
+    public let clarificationQuestion: String?
 
     /// Роль для показа/выбора: зафиксированная диспетчером важнее выбора
     /// владельца, но если обе пусты — `nil`. Падать на вычисленное `role` не
@@ -276,6 +283,8 @@ public struct ApiTask: Codable, Identifiable, Sendable, Hashable {
         case ownerSelectedRole = "owner_selected_role"
         case dispatchedRole = "dispatched_role"
         case machineSelectedRole = "machine_selected_role"
+        case awaitingOwner = "awaiting_owner"
+        case clarificationQuestion = "clarification_question"
     }
 
     public init(from decoder: Decoder) throws {
@@ -359,6 +368,9 @@ public struct ApiTask: Codable, Identifiable, Sendable, Hashable {
         dispatchedRole = (dispatched?.isEmpty == false) ? dispatched : nil
         let machine = try c.decodeIfPresent(String.self, forKey: .machineSelectedRole)
         machineSelectedRole = (machine?.isEmpty == false) ? machine : nil
+        awaitingOwner = try c.decodeIntBool(forKey: .awaitingOwner)
+        let question = try c.decodeIfPresent(String.self, forKey: .clarificationQuestion)
+        clarificationQuestion = (question?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false) ? question : nil
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -432,6 +444,8 @@ public struct ApiTask: Codable, Identifiable, Sendable, Hashable {
         try c.encodeIfPresent(ownerSelectedRole, forKey: .ownerSelectedRole)
         try c.encodeIfPresent(dispatchedRole, forKey: .dispatchedRole)
         try c.encodeIfPresent(machineSelectedRole, forKey: .machineSelectedRole)
+        try c.encode(awaitingOwner ? 1 : 0, forKey: .awaitingOwner)
+        try c.encodeIfPresent(clarificationQuestion, forKey: .clarificationQuestion)
     }
 
     // MARK: Удобные вычисляемые даты (raw-строки остаются полями — см. DateFormats)
