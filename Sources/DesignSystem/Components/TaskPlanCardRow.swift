@@ -9,7 +9,8 @@ import SwiftUI
 //   • план сформирован, но не утверждён — только роли (кружок + имя), без
 //     времени, без ганта, без колец и шкалы;
 //   • план утверждён — полосы как в макете, со шкалой времени снизу.
-// Статус самой карточки здесь не показывается — его нет ни в одном состоянии.
+// Статусы (ждёт ответа владельца, состояние агента, слияние) — отдельной строкой
+// под шапкой, только когда они есть (владелец 20.11.2026).
 
 /// Всё, что карточке нужно знать о плане задачи. `planStatus` различает
 /// черновик и утверждение, остальное приходит готовым с сервера.
@@ -45,6 +46,7 @@ struct TaskPlanCardBody: View {
         VStack(alignment: .leading, spacing: 0) {
             title
             meta.padding(.top, 5)
+            if hasStatus { statusLine.padding(.top, 5) }
             if let card, card.hasPlan, !card.steps.isEmpty {
                 planBlock(card)
                     .padding(.top, 10)
@@ -98,6 +100,39 @@ struct TaskPlanCardBody: View {
         }
     }
 
+    /// Статусы карточки (владелец 20.11.2026: «куда мы все статусы потеряли»):
+    /// ждёт ответа владельца, состояние агента, слияние как у pull request.
+    /// В старой строке задачи они были, карточка плана их не рисовала.
+    private var hasStatus: Bool {
+        TaskOwnerQuestion.showsStatus(task)
+            || DirectoryAgentStateTag.text(task) != nil
+            || TFMergeStatusTag.style(task.mergeStatus) != nil
+    }
+
+    private var statusLine: some View {
+        HStack(spacing: 10) {
+            if TaskOwnerQuestion.showsStatus(task) {
+                Label(TFAwaitingOwnerTag.text, systemImage: TFAwaitingOwnerTag.icon)
+                    .foregroundStyle(TFAwaitingOwnerTag.color)
+                    .accessibilityIdentifier("directory.task.awaitingOwner")
+            }
+            if let status = DirectoryAgentStateTag.text(task) {
+                Text(status)
+                    .foregroundStyle(DirectoryAgentStateTag.color(task))
+                    .accessibilityIdentifier("directory.task.agentState")
+            }
+            if let merge = TFMergeStatusTag.style(task.mergeStatus) {
+                Label(merge.text, systemImage: merge.icon)
+                    .foregroundStyle(merge.color)
+                    .accessibilityIdentifier("directory.task.mergeStatus")
+            }
+            Spacer(minLength: 0)
+        }
+        .tfText(.micro)
+        .fontWeight(.semibold)
+        .lineLimit(1)
+    }
+
     private var meta: some View {
         HStack(spacing: 8) {
             if let categoryName, !categoryName.isEmpty {
@@ -121,17 +156,6 @@ struct TaskPlanCardBody: View {
                 .monospacedDigit()
                 .foregroundStyle(Color.tfDim)
                 .lineLimit(1)
-            // Статус слияния как у pull request (владелец 20.11.2026): зелёный
-            // «Сливается» → фиолетовый «Влито в main». Карточка плана заменила
-            // строку задачи, поэтому статус виден здесь.
-            if let merge = TFMergeStatusTag.style(task.mergeStatus) {
-                Label(merge.text, systemImage: merge.icon)
-                    .tfText(.micro)
-                    .fontWeight(.semibold)
-                    .foregroundStyle(merge.color)
-                    .lineLimit(1)
-                    .accessibilityIdentifier("directory.task.mergeStatus")
-            }
             Spacer(minLength: 0)
             Text(TaskNumber.text(forCreatedAt: task.createdAt) ?? "")
                 .tfText(.micro)
