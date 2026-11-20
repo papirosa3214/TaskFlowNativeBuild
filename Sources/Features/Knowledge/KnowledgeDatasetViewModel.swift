@@ -13,6 +13,12 @@ public final class KnowledgeDatasetViewModel {
     private let datasetId: String
 
     public private(set) var documents: [ApiKnowledgeDocument] = []
+    /// Сколько документов в наборе всего — сервер отдаёт страницами по 50.
+    public private(set) var total = 0
+    public private(set) var isLoadingMore = false
+    private var loadedPages = 1
+    private let pageSize = 50
+    public var hasMore: Bool { documents.count < total }
     /// Ход разбора по `ragflow_id` — только для документов в работе.
     public private(set) var statuses: [String: KnowledgeDocumentStatus] = [:]
     public private(set) var isLoading = false
@@ -78,12 +84,45 @@ public final class KnowledgeDatasetViewModel {
         isLoading = true
         defer { isLoading = false }
         do {
-            documents = try await api.knowledgeDatasetDocuments(datasetId: datasetId)
+            try await reloadDocuments()
             errorMessage = nil
         } catch {
             errorMessage = error.localizedDescription
         }
         await refreshStatuses()
+    }
+
+    /// Заново прочитать уже открытые страницы (после разбора или загрузки), чтобы
+    /// список не схлопывался до первых 50.
+    private func reloadDocuments() async throws {
+        var all: [ApiKnowledgeDocument] = []
+        var total = 0
+        for page in 1...max(loadedPages, 1) {
+            let result = try await api.knowledgeDatasetDocumentsPage(datasetId: datasetId, page: page, pageSize: pageSize)
+            all += result.documents
+            total = result.total
+            if result.documents.count < pageSize { break }
+        }
+        documents = all
+        self.total = total
+    }
+
+    /// Подгрузить следующую страницу, когда экран дошёл до конца списка.
+    public func loadMore() async {
+        guard hasMore, !isLoadingMore, !isLoading else { return }
+        isLoadingMore = true
+        defer { isLoadingMore = false }
+        do {
+            let result = try await api.knowledgeDatasetDocumentsPage(
+                datasetId: datasetId, page: loadedPages + 1, pageSize: pageSize
+            )
+            let known = Set(documents.map(\.id))
+            documents += result.documents.filter { !known.contains($0.id) }
+            total = result.total
+            loadedPages += 1
+        } catch {
+            errorMessage = error.localizedDescription
+        }
     }
 
     /// Один заход по документам в работе. Экран зовёт повторно, пока в
@@ -107,7 +146,7 @@ public final class KnowledgeDatasetViewModel {
         if updated.values.contains(where: \.isIndexed) {
             // Документ дошёл до DONE — перечитываем список, чтобы он перестал
             // считаться документом «в работе».
-            documents = (try? await api.knowledgeDatasetDocuments(datasetId: datasetId)) ?? documents
+            try? await reloadDocuments()
         }
     }
 
@@ -121,7 +160,7 @@ public final class KnowledgeDatasetViewModel {
             )
             uploadMessage = "«\(name)» отправлен на разбор"
             errorMessage = nil
-            documents = try await api.knowledgeDatasetDocuments(datasetId: datasetId)
+            try await reloadDocuments()
             await refreshStatuses()
             return true
         } catch {

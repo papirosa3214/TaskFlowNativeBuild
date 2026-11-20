@@ -219,6 +219,16 @@ public struct KnowledgeDatasetScreen: View {
         Section {
             ForEach(viewModel.documents) { document in
                 documentRow(document)
+                    .onAppear {
+                        if document.id == viewModel.documents.last?.id { Task { await viewModel.loadMore() } }
+                    }
+            }
+            if viewModel.isLoadingMore { TFLoading(.inline) }
+        } footer: {
+            if viewModel.total > 0 {
+                Text("Показано \(viewModel.documents.count) из \(viewModel.total)")
+                    .tfText(.meta)
+                    .foregroundStyle(Color.tfSub)
             }
         }
     }

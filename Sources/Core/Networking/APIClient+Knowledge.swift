@@ -165,6 +165,21 @@ public extension APIClient {
         return response.documents
     }
 
+    /// Страница документов вместе с общим числом в наборе (`total` отдаёт сервер).
+    func knowledgeDatasetDocumentsPage(
+        datasetId: String, page: Int, pageSize: Int = 50
+    ) async throws -> (documents: [ApiKnowledgeDocument], total: Int) {
+        struct Response: Decodable { let documents: [ApiKnowledgeDocument]; let total: Int? }
+        let response: Response = try await request(
+            .get, "/knowledge/datasets/\(datasetId)/documents",
+            query: [
+                URLQueryItem(name: "page", value: String(page)),
+                URLQueryItem(name: "page_size", value: String(pageSize)),
+            ]
+        )
+        return (response.documents, response.total ?? response.documents.count)
+    }
+
     /// Загрузка файла в датасет. Байты идут как есть — сервер сам ставит
     /// документ на разбор и отвечает его идентификатором.
     func uploadKnowledgeDocument(
