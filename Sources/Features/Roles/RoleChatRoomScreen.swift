@@ -2128,7 +2128,11 @@ struct RoleChatRoomScreen: View {
         guard let roleID = selectedRoleID ?? chat.others(excluding: session.currentUser?.id).first?.id else { return }
         do {
             let marker = try await api.newRoleChatSession(chatID: chat.id, roleID: roleID)
-            if !messages.contains(where: { $0.id == marker.id }) { messages.append(marker) }
+            // «Новая сессия» чистит ленту (владелец 20.11.2026): на экране остаётся
+            // одна метка, прежние сообщения и их локальная копия убираются. На
+            // сервере они целы, сервер и отдаёт ленту уже с этой метки.
+            messages = [marker]
+            try? LocalStore.shared.deleteAllMessages(chatID: chat.id)
             await composerControls.load(chat: chat)
         } catch { errorMessage = error.localizedDescription }
     }
