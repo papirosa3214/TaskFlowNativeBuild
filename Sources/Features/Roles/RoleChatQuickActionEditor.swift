@@ -47,6 +47,7 @@ struct RoleChatQuickActionEditor: View {
                 } footer: {
                     Text("Название видно на карточке, промпт подставляется в поле ввода. Пустые поля вернут штатный вариант.")
                 }
+                .listRowBackground(Color.tfFieldDark)
                 Section {
                     Button("Вернуть штатный вариант") {
                         onReset()
@@ -57,6 +58,7 @@ struct RoleChatQuickActionEditor: View {
                 } footer: {
                     Text("Штатно: «\(stockCommand.title)»")
                 }
+                .listRowBackground(Color.tfFieldDark)
             }
             .tfScreenBackground()
             .tint(.primary)

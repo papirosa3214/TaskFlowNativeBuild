@@ -59,7 +59,7 @@ struct AttentionScreen: View {
             .padding(.horizontal, TFSpacing.screenHorizontal)
             .padding(.vertical, TFSpacing.md)
         }
-        .tfNativeHeader("Входящие", displayMode: .inline)
+        .tfNativeHeader("Входящие", displayMode: .large, caps: true)
         .tfScreenBackground()
         .tint(Color.tfText)
         .hintAnchor(HintAnchorID.inboxTickets)

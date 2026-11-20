@@ -166,6 +166,7 @@ struct PlanStepDetailSheet: View {
                         }
                     }
                 }
+                .listRowBackground(Color.tfFieldDark)
                 Section {
                     if !assignmentLines.isEmpty {
                         detailRow("Задание", lines: assignmentLines)
@@ -183,6 +184,7 @@ struct PlanStepDetailSheet: View {
                         detailRow("Пропущен", lines: [reason])
                     }
                 }
+                .listRowBackground(Color.tfFieldDark)
                 if let subtaskID = node.sourceSubtaskId ?? subtask?.id {
                     Section {
                         DisclosureGroup("Рабочие этапы исполнителя") {
@@ -190,10 +192,12 @@ struct PlanStepDetailSheet: View {
                         }
                         .accessibilityIdentifier("plan-step.work-plan-toggle")
                     }
+                    .listRowBackground(Color.tfFieldDark)
                 }
                 Section("Ход работы") {
                     AgentTraceView(taskID: node.taskId ?? plan.taskId, subtaskID: node.sourceSubtaskId ?? subtask?.id)
                 }
+                .listRowBackground(Color.tfFieldDark)
                 if let result = subtask?.result, !result.isEmpty, !node.isSkipped {
                     Section {
                         HStack {
@@ -241,6 +245,7 @@ struct PlanStepDetailSheet: View {
                             .accessibilityIdentifier("plan-result-report")
                         }
                     }
+                    .listRowBackground(Color.tfFieldDark)
                     .onChange(of: result) { copiedResult = false }
                 }
                 if let onControl, subtask != nil {
@@ -257,6 +262,7 @@ struct PlanStepDetailSheet: View {
                         Text("Ручной запуск возобновляет выбранный шаг, даже после сбоя или завершения.")
                             .foregroundStyle(Color.tfSub)
                     }
+                    .listRowBackground(Color.tfFieldDark)
                 }
                 if let onRework, subtask?.done == true, !node.isSkipped {
                     Section {
@@ -268,6 +274,7 @@ struct PlanStepDetailSheet: View {
                         Text("Роль получит новый шаг с вашим замечанием. Сданный результат остаётся в истории; шаги, которые ещё не начаты, подождут доработку.")
                             .foregroundStyle(Color.tfSub)
                     }
+                    .listRowBackground(Color.tfFieldDark)
                 }
                 if isEditable {
                     Section {
@@ -293,6 +300,7 @@ struct PlanStepDetailSheet: View {
                         Text("Шаг ещё не начат — его можно менять. Порядок сохранится: те, кто ждал этот шаг, будут ждать его предшественников.")
                             .foregroundStyle(Color.tfSub)
                     }
+                    .listRowBackground(Color.tfFieldDark)
                 }
             }
             .tfScreenBackground()
@@ -439,6 +447,7 @@ struct PlanStepEditorSheet: View {
                         .tfText(.input)
                         .lineLimit(2...8)
                 }
+                .listRowBackground(Color.tfFieldDark)
                 if !otherNodes.isEmpty {
                     Section {
                         ForEach(otherNodes) { node in
@@ -456,6 +465,7 @@ struct PlanStepEditorSheet: View {
                         Text("Ничего не выбрано — шаг начнётся сразу, параллельно остальным.")
                             .foregroundStyle(Color.tfSub)
                     }
+                    .listRowBackground(Color.tfFieldDark)
                 }
                 if mode == .add {
                     let candidates = otherNodes.filter { pendingSlots.contains($0.slotKey) && !after.contains($0.slotKey) }
@@ -476,6 +486,7 @@ struct PlanStepEditorSheet: View {
                             Text("Эти шаги дождутся нового. Например, дизайнер между аналитиком и разработчиком.")
                             .foregroundStyle(Color.tfSub)
                         }
+                        .listRowBackground(Color.tfFieldDark)
                     }
                 }
             }

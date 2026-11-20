@@ -22,6 +22,7 @@ struct CreateRoleChatScreen: View {
                 Section("Название") {
                     TextField("Необязательно", text: $title)
                 }
+                .listRowBackground(Color.tfFieldDark)
                 Section {
                     if isLoadingRoles {
                         TFLoading(.inline).frame(maxWidth: .infinity)
@@ -51,6 +52,7 @@ struct CreateRoleChatScreen: View {
                 } footer: {
                     Text("Одна роль — персональный чат, несколько — групповой.")
                 }
+                .listRowBackground(Color.tfFieldDark)
             }
             .tfScreenBackground()
             .navigationTitle("Новый чат")

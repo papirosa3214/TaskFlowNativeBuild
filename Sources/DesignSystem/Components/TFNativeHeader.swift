@@ -43,8 +43,8 @@ enum TFNavBarTitleFont {
     /// `multiplier` / `face` — группа «Заголовок» из «Внешний вид». Шапка
     /// экрана — хром приложения, не лента чата: даже под `.tfChatTypography()`
     /// берём шкалу настроек (владелец 03.11.2026: «Чаты» ≠ другим вкладкам).
-    static func title(_ title: String, multiplier: CGFloat = 1, face: TFTypeFace = .system) -> some View {
-        Text(title.uppercased())
+    static func title(_ title: String, caps: Bool = true, multiplier: CGFloat = 1, face: TFTypeFace = .system) -> some View {
+        Text(caps ? title.uppercased() : title)
             .font(face == .system
                   ? .custom(family, size: 22 * multiplier).weight(.bold)
                   : face.font(size: 22 * multiplier, weight: .bold))
@@ -86,8 +86,11 @@ extension View {
     /// и не влияет на отрисовку. Режим при этом задаём всегда `.inline`: без
     /// него система оставляла под шапкой пустое место под большой заголовок —
     /// зазор на всех экранах (жалоба владельца 12.10.2026).
-    func tfNativeHeader(_ title: String, displayMode: ToolbarTitleDisplayMode = .inline) -> some View {
-        modifier(TFNativeHeaderModifier(title: title))
+    func tfNativeHeader(_ title: String, displayMode: ToolbarTitleDisplayMode = .inline, caps: Bool = false) -> some View {
+        // Капс — только у заголовка главного раздела (`caps: true`: «Входящие»);
+        // на всех вложенных экранах заголовок обычным регистром (владелец 20.11.2026:
+        // «только один раздел главный чаты капс, остальные нет, входящие капс»).
+        modifier(TFNativeHeaderModifier(title: title, caps: caps))
     }
 
     /// Единый размер tappable-области для управляющих элементов «Планирования».
@@ -143,6 +146,7 @@ extension View {
 /// хром вкладок, поэтому всегда читает настройки (владелец 03.11.2026).
 private struct TFNativeHeaderModifier: ViewModifier {
     let title: String
+    let caps: Bool
 
     @AppStorage(TFTypeScale.revisionKey) private var typeRevision = 0
 
@@ -155,6 +159,7 @@ private struct TFNativeHeaderModifier: ViewModifier {
                 ToolbarItem(placement: .principal) {
                     TFNavBarTitleFont.title(
                         title,
+                        caps: caps,
                         multiplier: TFTypeGroup.heading.multiplier,
                         face: TFTypeFace.saved
                     )

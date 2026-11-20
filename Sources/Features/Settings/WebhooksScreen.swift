@@ -218,6 +218,7 @@ private struct WebhookEditor: View {
                 } footer: {
                     Text("Укажи URL сервиса, который принимает HTTP-запросы. Общий ключ нужен, если приёмник проверяет подпись.")
                 }
+                .listRowBackground(Color.tfFieldDark)
                 Section {
                     ForEach(events, id: \.0) { event in
                         HStack {
@@ -235,6 +236,7 @@ private struct WebhookEditor: View {
                 } footer: {
                     Text("При каждом выбранном событии TaskFlow отправит отдельный запрос этому приёмнику.")
                 }
+                .listRowBackground(Color.tfFieldDark)
                 Section {
                     TextField("ID чата", text: $threadID)
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
@@ -245,6 +247,7 @@ private struct WebhookEditor: View {
                 } footer: {
                     Text("Если указан ID чата, событие дополнительно передаётся в эту ветку Codex. По умолчанию уже введён ID чата — проверь, что это нужный чат.")
                 }
+                .listRowBackground(Color.tfFieldDark)
                 Section {
                     Picker("Проект", selection: $projectID) {
                         Text("Все проекты").tag("")
@@ -259,6 +262,7 @@ private struct WebhookEditor: View {
                 } footer: {
                     Text("По умолчанию выбран TaskFlow - NewTodoist. «Все проекты» отправляет события из любого проекта.")
                 }
+                .listRowBackground(Color.tfFieldDark)
             }
             .navigationTitle(hook == nil ? "Добавить вебхук" : "Изменить вебхук")
             .navigationBarTitleDisplayMode(.inline)

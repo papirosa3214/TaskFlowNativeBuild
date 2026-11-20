@@ -32,6 +32,7 @@ struct ChatSectionEditor: View {
                         .tfText(.input)
                         .accessibilityIdentifier("chats.section.name")
                 }
+                .listRowBackground(Color.tfFieldDark)
                 Section("Разговоры") {
                     ForEach(chats) { chat in
                         HStack {
@@ -50,6 +51,7 @@ struct ChatSectionEditor: View {
                         }
                     }
                 }
+                .listRowBackground(Color.tfFieldDark)
                 if let error { Text(error).foregroundStyle(Color.tfRed) }
                 if remove != nil {
                     Button("Удалить раздел", role: .destructive) { confirmRemoval = true }

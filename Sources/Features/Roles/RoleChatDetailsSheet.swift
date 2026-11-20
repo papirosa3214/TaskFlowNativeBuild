@@ -78,6 +78,7 @@ struct RoleChatDetailsSheet: View {
                             .foregroundStyle(Color.tfSub)
                     }
                 }
+                .listRowBackground(Color.tfFieldDark)
                 Section {
                     ForEach(chat.members) { member in
                         memberRow(member)
@@ -97,6 +98,7 @@ struct RoleChatDetailsSheet: View {
                         : "Групповой чат: выберите собеседника через @.")
                         .accessibilityIdentifier("chat.details.addressing")
                 }
+                .listRowBackground(Color.tfFieldDark)
                 // Одна настройка на все чаты (владелец 14.10.2026).
                 Section {
                     Picker("Показ работы роли", selection: $workDetailLevel) {
@@ -111,6 +113,7 @@ struct RoleChatDetailsSheet: View {
                 } footer: {
                     Text(workDetailLevel.explanation)
                 }
+                .listRowBackground(Color.tfFieldDark)
                 Section {
                     HStack {
                         Text("Переводить работу ролей сразу")
@@ -122,6 +125,7 @@ struct RoleChatDetailsSheet: View {
                 } footer: {
                     Text("Английские реплики ролей показываются по-русски. Переводит iPhone, без сервера; кнопка «Перевести» в ленте работает и без этой настройки.")
                 }
+                .listRowBackground(Color.tfFieldDark)
             }
             .tfScreenBackground()
             .navigationTitle("Чат")

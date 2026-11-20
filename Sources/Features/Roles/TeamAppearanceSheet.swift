@@ -89,6 +89,7 @@ struct TeamAppearanceSheet: View {
                 } footer: {
                     Text("Выключено — везде статичные картинки. Включено — портреты ролей комплекта «Гравюра» играют зацикленный ролик.")
                 }
+                .listRowBackground(Color.tfFieldDark)
 
                 // Портретов у Помощника владельца в «Гравюре» два — прежний и новый.
                 // Выбор один на всё приложение, видим только у этого комплекта:
@@ -133,6 +134,7 @@ struct TeamAppearanceSheet: View {
                         Text("Помощник владельца")
                     }
                 }
+                .listRowBackground(Color.tfFieldDark)
 
             }
             .tfScreenBackground()

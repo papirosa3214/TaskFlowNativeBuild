@@ -83,6 +83,7 @@ struct EscalationStepEditor: View {
                 } footer: {
                     if hoursTaken { Text("Шаг с таким временем уже есть").foregroundStyle(Color.tfCoral) }
                 }
+                .listRowBackground(Color.tfFieldDark)
                 Section {
                     Picker("Для задач", selection: $step.priorityMax) {
                         ForEach(1...4, id: \.self) { value in
@@ -100,11 +101,13 @@ struct EscalationStepEditor: View {
                 } footer: {
                     Text("В приложении напоминание приходит всегда.")
                 }
+                .listRowBackground(Color.tfFieldDark)
                 if index != nil {
                     Section {
                         Button("Удалить шаг", role: .destructive) { save { draft.deleteStep(from: &$0) } }
                             .accessibilityIdentifier("escalation-step-delete")
                     }
+                    .listRowBackground(Color.tfFieldDark)
                 }
             }
             .tfScreenBackground()

@@ -68,6 +68,7 @@ struct RoleRulesScreen: View {
                 }
                 .pickerStyle(.menu)
             }
+            .listRowBackground(Color.tfFieldDark)
             if viewModel.errorMessage != nil {
                 Section { TFErrorBanner(viewModel.errorMessage, variant: .block) }
             }
@@ -78,6 +79,7 @@ struct RoleRulesScreen: View {
                 Section("Действуют") {
                     ForEach(active) { row($0) }
                 }
+                .listRowBackground(Color.tfFieldDark)
             }
             if !inactive.isEmpty {
                 Section {
@@ -87,6 +89,7 @@ struct RoleRulesScreen: View {
                 } footer: {
                     Text("Эти правила роли сейчас не получают — кандидаты на удаление или включение")
                 }
+                .listRowBackground(Color.tfFieldDark)
             }
         }
         .tfScreenBackground()
@@ -162,9 +165,11 @@ struct RoleRuleDetailSheet: View {
                 Text(explanation(rule))
                     .foregroundStyle(rule.explanation == nil ? Color.tfSub : Color.tfText)
             }
+            .listRowBackground(Color.tfFieldDark)
             Section("Текст правила") {
                 Text(rule.text).textSelection(.enabled)
             }
+            .listRowBackground(Color.tfFieldDark)
             Section("Где действует") {
                 if let place = rule.where, !place.isEmpty {
                     Text(place)
@@ -177,6 +182,7 @@ struct RoleRuleDetailSheet: View {
                     LabeledContent("Категория", value: category)
                 }
             }
+            .listRowBackground(Color.tfFieldDark)
             Section {
                 LabeledContent("Рекомендовано всем") {
                     TFToggle(isOn: Binding(
@@ -186,6 +192,7 @@ struct RoleRuleDetailSheet: View {
                     .accessibilityLabel("Рекомендовано всем")
                 }
             }
+            .listRowBackground(Color.tfFieldDark)
             Section("Кому") {
                 LabeledContent("Все роли") {
                     TFToggle(isOn: Binding(
@@ -213,6 +220,7 @@ struct RoleRuleDetailSheet: View {
                     }
                 }
             }
+            .listRowBackground(Color.tfFieldDark)
         }
         .tfScreenBackground()
         .listStyle(.insetGrouped)
