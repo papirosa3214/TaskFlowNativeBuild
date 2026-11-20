@@ -468,6 +468,17 @@ final class LocalStore: @unchecked Sendable {
 
     /// Лента чата из базы прямо сейчас: окно сохранённых строк по `sequence`,
     /// затем черновики.
+    /// Сколько раз окно сохранённых строк ленты читалось из базы целиком.
+    /// Только для проверки: запись черновика не должна его перечитывать.
+    static let savedWindowReads = ReadCounter()
+
+    final class ReadCounter: @unchecked Sendable {
+        private let lock = NSLock()
+        private var count = 0
+        var value: Int { lock.withLock { count } }
+        func increment() { lock.withLock { count += 1 } }
+    }
+
     func v1FeedNow(chatID: String, limit: Int = LocalStore.v1MessageWindow) throws -> [FeedRow] {
         try queue.read { db in try Self.fetchFeedWindow(db, chatID: chatID, limit: limit) }
     }
@@ -568,6 +579,7 @@ final class LocalStore: @unchecked Sendable {
     /// черновики. Сохранённая строка с тем же `id`, что у черновика, появиться
     /// здесь не может: `commitSavedRow` удаляет черновик в той же транзакции.
     private static func fetchFeedWindow(_ db: Database, chatID: String, limit: Int) throws -> [FeedRow] {
+        savedWindowReads.increment()
         let saved = try fetchRawWindow(db, chatID: chatID, limit: limit, beforeSequence: nil)
         let drafts = try fetchDrafts(db, chatID: chatID)
         let savedIDs = Set(saved.map(\.id))

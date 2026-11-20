@@ -276,6 +276,42 @@ final class ChatV1LocalFeedTests: XCTestCase {
         task.cancel()
     }
 
+    /// Запись черновика (раз в 150 мс во время хода) не перечитывает из базы
+    /// окно сохранённых строк — меняется одна строка, а не история
+    /// (владелец 19.11.2026). Правка сохранённой строки на месте — перечитывает.
+    func testDraftWritesDoNotRereadSavedWindow() async throws {
+        try writeSaved((1...50).map { savedRow(id: "s\($0)", text: "Строка \($0)", sequence: $0) })
+        let observation = LocalStore.shared.v1FeedUpdates(chatID: conversation)
+        let lastDraft = expectation(description: "последний черновик дошёл")
+        let rewritten = expectation(description: "правка сохранённой строки дошла")
+        let task = Task { @MainActor in
+            var draftSeen = false
+            for try await rows in observation {
+                let text = rows.last.map { String(decoding: $0.payload, as: UTF8.self) } ?? ""
+                if !draftSeen, text.contains("Дельта 5") { draftSeen = true; lastDraft.fulfill() }
+                if rows.first(where: { $0.id == "s3" }).map({ String(decoding: $0.payload, as: UTF8.self).contains("Переписано") }) == true {
+                    rewritten.fulfill()
+                    return
+                }
+            }
+        }
+        try await Task.sleep(for: .milliseconds(150))
+        let before = LocalStore.savedWindowReads.value
+
+        for step in 1...5 {
+            try LocalStore.shared.upsertV1Draft(
+                chatID: conversation, messageID: messageID, payload: draft(text: "Дельта \(step)"))
+            try await Task.sleep(for: .milliseconds(30))
+        }
+        await fulfillment(of: [lastDraft], timeout: 5)
+        XCTAssertEqual(LocalStore.savedWindowReads.value, before, "черновик перечитал окно истории")
+
+        try writeSaved([savedRow(id: "s3", text: "Переписано", sequence: 3)])
+        await fulfillment(of: [rewritten], timeout: 5)
+        XCTAssertGreaterThan(LocalStore.savedWindowReads.value, before)
+        task.cancel()
+    }
+
     /// Перезапуск посреди хода: текст остаётся в базе, а не в памяти экрана.
     func testRestartMidTurnKeepsText() throws {
         try LocalStore.shared.upsertV1Draft(
