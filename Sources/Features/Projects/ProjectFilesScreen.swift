@@ -82,9 +82,19 @@ struct ProjectFileTextScreen: View {
     @State private var errorMessage: String?
     private let apiClient = APIClient()
 
+    private var isMarkdown: Bool {
+        let lower = path.lowercased()
+        return lower.hasSuffix(".md") || lower.hasSuffix(".markdown")
+    }
+
     var body: some View {
         ScrollView {
-            if let text = content?.text {
+            if let text = content?.text, isMarkdown {
+                // Markdown-файл рисуется тем же рендером документов, что читалка базы знаний.
+                MarkdownDocumentRenderer(markdown: text)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding()
+            } else if let text = content?.text {
                 Text(text)
                     .tfText(.caption)
                     .textSelection(.enabled)
