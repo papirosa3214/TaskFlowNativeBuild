@@ -167,7 +167,10 @@ struct TFPlanStepRow: View {
             let nameLimit = max(48, width / 2 - 76)
             ZStack {
                 ZStack(alignment: .leading) {
-                    RoundedRectangle(cornerRadius: TFRadius.md).fill(Color.tfPlanTrack)
+                    // Общего фона у строки нет (владелец 20.11.2026): рисуется только
+                    // пилюля времени работы роли. Прозрачная область держит размер
+                    // строки, иначе пилюли теряют точку отсчёта и уезжают.
+                    Color.clear
                     ForEach(Array(bars.enumerated()), id: \.offset) { _, bar in
                         RoundedRectangle(cornerRadius: TFRadius.md)
                             .fill(fill(state))
@@ -208,7 +211,7 @@ struct TFPlanStepRow: View {
                 Text(TFPlanStepTime.text(line, state: state))
                     .tfText(.caption)
                     .monospacedDigit()
-                    .foregroundStyle(state == .blocked ? Color.tfRed : Color.tfText)
+                    .foregroundStyle(state == .blocked ? Color.tfOrange : Color.tfText)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
                     .frame(width: width, alignment: .center)
@@ -282,7 +285,7 @@ struct TFPlanStepRing: View {
     private var color: Color {
         switch state {
         case .done, .working: .tfGreen
-        case .blocked: .tfRed
+        case .blocked: .tfOrange
         case .waiting, .skipped: .tfSub
         }
     }
