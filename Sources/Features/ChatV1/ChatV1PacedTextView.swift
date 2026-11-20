@@ -43,7 +43,7 @@ struct ChatV1PacedTextView: View {
                 )
             }
         }
-        .sensoryFeedback(.impact(weight: .light, intensity: 0.55), trigger: visible) { old, new in
+        .sensoryFeedback(.impact(weight: .light, intensity: 0.8), trigger: visible) { old, new in
             new > old
         }
         .task(id: blocks.count) {

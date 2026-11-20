@@ -95,7 +95,7 @@ private struct ChatV1ActionsGroupBody: View {
                 ChatV1ActivityBlockView(row: row)
             }
         }
-        .sensoryFeedback(.impact(weight: .light, intensity: 0.55), trigger: pulse) { _, _ in
+        .sensoryFeedback(.impact(weight: .light, intensity: 0.8), trigger: pulse) { _, _ in
             isLive
         }
     }
