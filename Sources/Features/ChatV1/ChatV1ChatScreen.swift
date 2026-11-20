@@ -372,7 +372,7 @@ struct ChatV1ChatScreen: View {
                 event: workPlanEvent
             ) { plans, deletePlan in
                 ChatComposerPill(
-                    plans: plans,
+                    plans: ownRolePlans(plans),
                     members: chat.members,
                     status: composerStatus,
                     onDeletePlan: deletePlan,
@@ -391,7 +391,11 @@ struct ChatV1ChatScreen: View {
                     // (владелец 13.11.2026): время идёт от местного начала
                     // хода, у каждого хода своё первое слово.
                     workStartedAt: workStartedAt,
-                    workingWordSeed: workStartedAt.map(ChatComposerWorkStatus.seed(for:))
+                    workingWordSeed: workStartedAt.map(ChatComposerWorkStatus.seed(for:)),
+                    // Владелец 20.11.2026: отступ до поля ввода вдвое меньше,
+                    // линии под чек-листом нет.
+                    bottomGap: TFSpacing.xs,
+                    showsPlanTrailingDivider: false
                 )
                 // Пилюля стояла слишком высоко у поля ввода: небольшой отступ
                 // сверху (владелец 19.11.2026).
@@ -430,6 +434,10 @@ struct ChatV1ChatScreen: View {
 
     private var composer: some View {
         VStack(spacing: TFSpacing.sm) {
+            // Сообщения над полем держат свой боковой отступ. Сама панель ввода
+            // стоит без него: у `ChatVoiceComposer` уже есть свой, и два
+            // подряд сжимали карточку (владелец 20.11.2026: «на всю ширину»).
+            Group {
             if chat.isAssistantOnly, let error = composerSession.modelChoice.errorText {
                 Text(error).tfText(.meta)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -482,6 +490,8 @@ struct ChatV1ChatScreen: View {
                     }
                 }
             }
+            }
+            .padding(.horizontal, TFSpacing.screenHorizontal)
             if isReadOnlyDirectRoom {
                 // Личка двух ролей: владелец читает, пишет — в личной комнате роли.
                 Text("Личная переписка ролей — только чтение")
@@ -526,7 +536,6 @@ struct ChatV1ChatScreen: View {
                 )
             }
         }
-        .padding(.horizontal, TFSpacing.screenHorizontal)
         .padding(.vertical, TFSpacing.sm)
         .fileImporter(isPresented: $isFileImporterPresented, allowedContentTypes: [.item]) { result in
             handleFileImport(result)
@@ -980,6 +989,15 @@ struct ChatV1ChatScreen: View {
     }
 
     /// Пилюля над полем: ошибка или 404 — частей «отложено» и «работают» нет.
+    /// Чек-лист родителя (владелец 20.11.2026): пока владелец в личном чате
+    /// роли, в пилюле план этой роли; планы её субагентов видны в их чатах.
+    /// Групповой чат — как раньше, все планы.
+    private func ownRolePlans(_ plans: [ChatWorkPlan]) -> [ChatWorkPlan] {
+        guard chat.hasOwnSettings else { return plans }
+        let owner = composerSession.contextRoleID(for: chat)
+        return plans.filter { $0.roleID == owner }
+    }
+
     private func reloadComposerStatus() async {
         await reloadComposerStatus { try await api.chatComposerStatus(chatID: chat.id) }
     }

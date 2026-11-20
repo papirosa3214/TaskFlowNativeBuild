@@ -24,6 +24,9 @@ struct WidgetStateGalleryScreen: View {
                 if kind == "workplan" {
                     workPlanSamples
                 }
+                if kind == "pill" {
+                    pillGallery
+                }
             }
             .padding(TFSpacing.lg)
         }
@@ -65,6 +68,90 @@ struct WidgetStateGalleryScreen: View {
                 ChatInterruptionBadge(interruption: .ownerInterrupt, isPartial: true)
                 ChatInterruptionBadge(interruption: .failed, isPartial: false)
             }
+        }
+    }
+
+    // MARK: - Пилюля над полем ввода: все виды (владелец 20.11.2026)
+
+    /// Одна пилюля в заданном составе и ширине. Нажатия живые: сегмент плана,
+    /// «Работает» и «N роли» раскрывают панель, «N сообщение» — окошко очереди.
+    private func pillCase(
+        _ title: String,
+        width: CGFloat? = nil,
+        plans: [ChatWorkPlan] = [],
+        status: ChatComposerStatus = .empty,
+        working: Bool = false,
+        started: Date? = nil,
+        seed: Int? = nil,
+        stop: Bool = false,
+        scrollDown: Bool = false
+    ) -> some View {
+        let stopAction: (() -> Void)? = stop ? { } : nil
+        return VStack(alignment: .leading, spacing: TFSpacing.xs) {
+            Text(title).tfText(.meta).foregroundStyle(Color.tfDim)
+            ChatComposerPill(
+                plans: plans, members: workPlanMembers, status: status,
+                onDeletePlan: { _ in }, onOpenChat: { _ in },
+                onSendNow: { _ in }, onRemove: { _ in },
+                onStop: stopAction, showsScrollDown: scrollDown,
+                isWorking: working, workStartedAt: started, workingWordSeed: seed,
+                // Как в новом чате (`ChatV1ChatScreen`): отступ вдвое меньше,
+                // линии под чек-листом нет.
+                bottomGap: TFSpacing.xs, showsPlanTrailingDivider: false
+            )
+            .frame(width: width)
+            .frame(maxWidth: .infinity)
+        }
+    }
+
+    private var pillQueued: [ChatComposerStatus.Queued] {
+        [
+            .init(messageID: "q1", text: "Сначала проверь отступ у пилюли, потом берись за ширину поля ввода.", createdAt: nil),
+            .init(messageID: "q2", text: "И ещё: после правки собери и покажи в симуляторе.", createdAt: nil),
+            .init(messageID: "q3", text: "Третье отложенное сообщение.", createdAt: nil),
+        ]
+    }
+
+    private var pillRunning: [ChatComposerStatus.Running] {
+        [
+            .init(chatID: "c1", roleID: "role_builder", name: "Разработчик", title: "Правка пилюли", state: .working),
+            .init(chatID: "c2", roleID: "role_qa", name: "Критик-проверяющий", title: "Проверка отступа", state: .waiting),
+        ]
+    }
+
+    private var pillDonePlans: [ChatWorkPlan] {
+        [
+            ChatWorkPlan(chatID: "preview", roleID: "role_builder", revision: 3,
+                         items: [
+                            .init(id: "a", title: "Прочитать контракт", state: .done, result: "Готово."),
+                            .init(id: "b", title: "Сделать правку", state: .done, result: "Готово."),
+                         ],
+                         updatedAt: "2026-10-25T05:00:00Z"),
+        ]
+    }
+
+    private var pillGallery: some View {
+        let started = Date().addingTimeInterval(-42)
+        let everything = ChatComposerStatus(queued: pillQueued, running: pillRunning)
+        return VStack(alignment: .leading, spacing: TFSpacing.lg) {
+            Text("Нажимайте на сегменты: план, «Работает», «роли» раскрывают панель, «сообщение» открывает очередь.")
+                .tfText(.meta).foregroundStyle(Color.tfSub)
+            pillCase("1. Пусто — пилюля не рисуется, места не занимает")
+            pillCase("2. Пусто, но лента не внизу — только кружок «вниз»", scrollDown: true)
+            pillCase("3. Идёт ход: «Работает · 0:42» + «Стоп»", working: true, started: started, stop: true)
+            pillCase("4. Идёт ход без секундомера, без «Стоп»", working: true)
+            pillCase("5. Словечко хода вместо «Работает» — как в новом чате", working: true, started: started, seed: 3, stop: true)
+            pillCase("6. Работают роли-исполнители (2)", status: ChatComposerStatus(running: pillRunning))
+            pillCase("7. Чек-лист: выполнено 1 из 5", plans: workPlanPreviews)
+            pillCase("8. Чек-лист: всё выполнено", plans: pillDonePlans)
+            pillCase("9. Отложено: 1 сообщение", status: ChatComposerStatus(queued: [pillQueued[0]]))
+            pillCase("10. Отложено: 3 сообщения", status: ChatComposerStatus(queued: pillQueued))
+            pillCase("11. Всё сразу, ширина 388 pt", width: 388, plans: workPlanPreviews, status: everything,
+                     working: true, started: started, stop: true, scrollDown: true)
+            pillCase("12. Всё сразу, ширина 340 pt", width: 340, plans: workPlanPreviews, status: everything,
+                     working: true, started: started, stop: true, scrollDown: true)
+            pillCase("13. Всё сразу, ширина 300 pt — всё значками и цифрами", width: 300, plans: workPlanPreviews,
+                     status: everything, working: true, started: started, stop: true, scrollDown: true)
         }
     }
 

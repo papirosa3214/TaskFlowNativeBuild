@@ -30,10 +30,22 @@ struct ChatComposerPill: View {
     /// Сессии (бета): вместо «Работает» — словечко кубика хода («Канитель…»),
     /// синхронно с ним (тот же `seed`). nil — как было, «Работает».
     var workingWordSeed: Int? = nil
+    /// Зазор от пилюли до поля ввода. По умолчанию прежний; новый чат
+    /// ставит вдвое меньше (владелец 20.11.2026).
+    var bottomGap: CGFloat = TFSpacing.sm
+    /// Линия под чек-листом в раскрытой панели. Новый чат её не рисует,
+    /// когда под чек-листом нет секции «Работают» (владелец 20.11.2026).
+    var showsPlanTrailingDivider = true
 
-    @State private var expanded = false
+    /// Какая часть панели открыта. Каждый сегмент открывает своё (владелец
+    /// 20.11.2026): план — планы, «роли» — работающих, «Работает» — всё, как раньше.
+    private enum PanelPart { case all, plans, running }
+    @State private var openPart: PanelPart? = nil
+    private var expanded: Bool { openPart != nil }
     @Namespace private var glassNamespace
     @State private var showsQueued = false
+    /// Какое отложенное сообщение показано в окошке очереди: по одному.
+    @State private var queuedIndex = 0
 
     private var running: [ChatComposerStatus.Running] { status.activeRunning }
     private var planTotal: Int { plans.reduce(0) { $0 + $1.items.count } }
@@ -42,6 +54,27 @@ struct ChatComposerPill: View {
     /// свой размер, пара «пилюля + кружок» стоит по центру (владелец 11.11.2026).
     private var stretches: Bool { false }
     private var isEmpty: Bool { !isWorking && plans.isEmpty && running.isEmpty && status.queued.isEmpty }
+    /// В панели есть что показать. Без этого раскрытая панель — пустая
+    /// плашка с отступами, тонкая полоска на месте пилюли (владелец
+    /// 20.11.2026: чек-лист выполнен и закрылся — осталась полоска).
+    private var showsPlansPart: Bool { (openPart == .all || openPart == .plans) && !plans.isEmpty }
+    private var showsRunningPart: Bool { (openPart == .all || openPart == .running) && !running.isEmpty }
+    private var openPartHasContent: Bool { showsPlansPart || showsRunningPart }
+
+    /// Нажатие на сегмент: открыть его часть панели или закрыть. Части без
+    /// содержимого не открываются — иначе остаётся пустая плашка-полоска.
+    private func togglePart(_ part: PanelPart) {
+        withAnimation(TFMotion.standard) {
+            if openPart == part { openPart = nil; return }
+            let hasContent: Bool
+            switch part {
+            case .all: hasContent = !plans.isEmpty || !running.isEmpty
+            case .plans: hasContent = !plans.isEmpty
+            case .running: hasContent = !running.isEmpty
+            }
+            openPart = hasContent ? part : nil
+        }
+    }
 
     var body: some View {
         if isEmpty {
@@ -62,7 +95,7 @@ struct ChatComposerPill: View {
             // плашки над пилюлей (владелец 11.11.2026: «пилюля должна сразу
             // раскрывать чек-лист… а не плашка, на которую надо нажать»).
             TFGlassGroup(spacing: TFSpacing.sm) {
-                if expanded {
+                if openPartHasContent {
                     panel
                         .tfGlassID("pill", in: glassNamespace)
                 } else {
@@ -86,10 +119,16 @@ struct ChatComposerPill: View {
             .animation(TFMotion.standard, value: stretches)
             .animation(TFMotion.standard, value: showsScrollDown)
             .animation(TFMotion.standard, value: segmentKey)
+            // Содержимое панели исчезло (план выполнен и убран, роли закончили):
+            // забываем «раскрыто», иначе панель раскроется пустой или сама
+            // выскочит открытой при следующем плане.
+            .onChange(of: openPartHasContent) { _, has in
+                if !has { openPart = nil }
+            }
             .frame(maxWidth: .infinity, alignment: .center)
             .padding(.horizontal, TFSpacing.lg)
             // Зазор до поля ввода (владелец 15.11.2026: «чуть-чуть побольше»).
-            .padding(.bottom, TFSpacing.sm)
+            .padding(.bottom, bottomGap)
         }
     }
 
@@ -147,7 +186,7 @@ struct ChatComposerPill: View {
         if !running.isEmpty {
             views.append(AnyView(segment(symbol: "person.2",
                                          text: compact ? "\(running.count)" : Self.runningText(running.count),
-                                         id: "running", label: Self.runningText(running.count))))
+                                         id: "running", part: .running, label: Self.runningText(running.count))))
         }
         if let onStop {
             views.append(AnyView(
@@ -165,7 +204,7 @@ struct ChatComposerPill: View {
         }
         if !plans.isEmpty {
             views.append(AnyView(segment(symbol: planDone == planTotal ? "checkmark.square.fill" : "checklist",
-                                         text: "\(planDone)/\(planTotal)", id: "plan")))
+                                         text: "\(planDone)/\(planTotal)", id: "plan", part: .plans)))
         }
         if !status.queued.isEmpty {
             views.append(AnyView(queuedSegment(compact: compact)))
@@ -185,7 +224,7 @@ struct ChatComposerPill: View {
     /// только здесь — лента и остальная пилюля не перерисовываются.
     private func workingSegment(compact: Bool) -> some View {
         Button {
-            withAnimation(TFMotion.standard) { expanded.toggle() }
+            togglePart(.all)
         } label: {
             HStack(spacing: TFSpacing.xs) {
                 // В сессиях вместо значка — только словечко (владелец 13.11.2026).
@@ -246,20 +285,52 @@ struct ChatComposerPill: View {
         .onChange(of: status.queued.isEmpty) { _, empty in if empty { showsQueued = false } }
     }
 
+    /// Отложенные сообщения по одному: «1 из 3» и стрелки между ними
+    /// (владелец 20.11.2026). Стрелки — не строка списка, а листание.
     private var queuedSheet: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: TFSpacing.md) {
-                ForEach(status.queued) { item in queuedRow(item) }
+        let items = status.queued
+        let index = min(queuedIndex, max(0, items.count - 1))
+        return VStack(alignment: .leading, spacing: TFSpacing.xs) {
+            if items.count > 1 {
+                HStack {
+                    Button { queuedIndex = max(0, index - 1) } label: {
+                        Image(systemName: "chevron.left") // design-system-guard: ignore
+                            .frame(width: TFHitTarget.min, height: TFHitTarget.min)
+                    }
+                    .disabled(index == 0)
+                    .accessibilityLabel("Предыдущее")
+                    Spacer(minLength: 0)
+                    Text("\(index + 1) из \(items.count)")
+                        .tfText(.meta)
+                        .foregroundStyle(Color.tfSub)
+                    Spacer(minLength: 0)
+                    Button { queuedIndex = min(items.count - 1, index + 1) } label: {
+                        Image(systemName: "chevron.right") // design-system-guard: ignore
+                            .frame(width: TFHitTarget.min, height: TFHitTarget.min)
+                    }
+                    .disabled(index >= items.count - 1)
+                    .accessibilityLabel("Следующее")
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(Color.tfText)
+                .padding(.horizontal, TFSpacing.sm)
+                .accessibilityIdentifier("chat.composerPill.queuedPager")
             }
-            .padding(.vertical, TFSpacing.sm)
+            ScrollView {
+                if items.indices.contains(index) { queuedRow(items[index]) }
+            }
+            // Несколько сообщений: высота окошка одна, стрелки не уезжают
+            // между короткими и длинными текстами. Одно сообщение — по тексту.
+            .frame(height: items.count > 1 ? 130 : nil)
         }
+        .padding(.vertical, TFSpacing.sm)
         .frame(minWidth: 280, idealWidth: 320, maxHeight: 360)
     }
 
     /// Сегмент-кнопка: нажатие раскрывает и сворачивает панель.
-    private func segment(symbol: String?, text: String, id: String, label: String? = nil) -> some View {
+    private func segment(symbol: String?, text: String, id: String, part: PanelPart, label: String? = nil) -> some View {
         Button {
-            withAnimation(TFMotion.standard) { expanded.toggle() }
+            togglePart(part)
         } label: {
             HStack(spacing: TFSpacing.xs) {
                 if let symbol { Image(systemName: symbol).accessibilityHidden(true) }
@@ -275,7 +346,7 @@ struct ChatComposerPill: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label ?? text)
-        .accessibilityValue(expanded ? "Раскрыто" : "Свёрнуто")
+        .accessibilityValue(openPart == part ? "Раскрыто" : "Свёрнуто")
         .accessibilityIdentifier("chat.composerPill.\(id)")
     }
 
@@ -294,17 +365,18 @@ struct ChatComposerPill: View {
 
     private var panel: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if !plans.isEmpty {
+            if showsPlansPart {
                 // Чек-лист открыт сразу; нажатие на строку плана сворачивает
                 // всё обратно в пилюлю.
                 ChatWorkPlanRows(plans: plans, members: members,
                                  initiallyExpanded: true,
                                  onDelete: onDeletePlan,
                                  onHeaderTap: collapse,
-                                 headerText: planHeader)
+                                 headerText: planHeader,
+                                 trailingDivider: showsPlanTrailingDivider || showsRunningPart)
             }
-            if !running.isEmpty {
-                if plans.isEmpty {
+            if showsRunningPart {
+                if !showsPlansPart {
                     Button(action: collapse) {
                         HStack {
                             section("Работают")
@@ -336,7 +408,7 @@ struct ChatComposerPill: View {
     }
 
     private func collapse() {
-        withAnimation(TFMotion.standard) { expanded = false }
+        withAnimation(TFMotion.standard) { openPart = nil }
     }
 
     private func section(_ title: String) -> some View {
@@ -364,7 +436,8 @@ struct ChatComposerPill: View {
             HStack(spacing: TFSpacing.sm) {
                 Button("Отправить сейчас") { onSendNow(item) }
                     .tfText(.meta)
-                    .foregroundStyle(Color.tfBlue)
+                    // Белым, как обычный текст (владелец 20.11.2026), не синим.
+                    .foregroundStyle(Color.tfText)
                     .accessibilityIdentifier("chat.composerPill.sendNow.\(item.messageID)")
                 Spacer(minLength: 0)
                 Button { onRemove(item) } label: {

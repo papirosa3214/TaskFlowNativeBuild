@@ -92,6 +92,10 @@ struct ChatWorkPlanRows: View {
     /// Своя строка заголовка — у сессий членов ролей нет, а имя «Список дел»
     /// важнее общего «План · Роль». Пункты, кружки и разворот те же.
     var headerText: ((ChatWorkPlan) -> String)? = nil
+    /// Линия под последним планом. Выключена, когда под чек-листом ничего нет:
+    /// лишняя линия торчала под ним и оставалась полоской при схлопывании
+    /// (владелец 20.11.2026).
+    var trailingDivider: Bool = true
     @State private var expanded: Set<String> = []
 
     var body: some View {
@@ -114,7 +118,7 @@ struct ChatWorkPlanRows: View {
                 if !divided && index > 0 { TFDivider() }
                 row(plan)
                 if expanded.contains(plan.roleID) { items(plan) }
-                if divided { TFDivider() }
+                if divided, trailingDivider || index < plans.count - 1 { TFDivider() }
             }
         }
         .onAppear {
