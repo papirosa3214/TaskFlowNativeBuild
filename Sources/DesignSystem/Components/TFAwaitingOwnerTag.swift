@@ -4,14 +4,14 @@ import SwiftUI
 /// шапки карточки и строк списка (владелец 19.11.2026).
 ///
 /// Это не «заблокировано»: работа не сломалась, роль задала вопрос и стоит.
-/// Поэтому не красный и не оранжевый, а свой цвет палитры (`tfPurple`) и
+/// Поэтому не красный и не оранжевый, а свой цвет палитры (`tfTeal`, бирюзовый — владелец 20.11.2026) и
 /// вопрос в значке. Сам выбор «показывать ли» живёт в
 /// `TaskOwnerQuestion.showsStatus` — он же проверяется тестами.
 public enum TFAwaitingOwnerTag {
     public static let text = TaskOwnerQuestion.statusText
     /// Вопрос в облачке — тот же смысл, что у значка обращения роли к роли.
     public static let icon = "questionmark.bubble"
-    public static let color = Color.tfPurple
+    public static let color = Color.tfTeal
 }
 
 /// Статус слияния карточки — как у pull request на GitHub (владелец 20.11.2026):
