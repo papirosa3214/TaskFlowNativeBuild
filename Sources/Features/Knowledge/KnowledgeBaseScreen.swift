@@ -53,7 +53,7 @@ public struct KnowledgeBaseScreen: View {
         .tfScreenBackground()
         .tint(Color.tfText)
         .refreshable { await viewModel.load() }
-        .tfNativeHeader("База знаний", displayMode: .large)
+        .tfNativeHeader("База знаний", displayMode: .inline)
         .searchable(
             text: $query,
             placement: .navigationBarDrawer(displayMode: .always),
