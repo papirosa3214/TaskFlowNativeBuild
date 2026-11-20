@@ -9,7 +9,7 @@ import SwiftUI
 //
 // Уточнение того же решения (19.11.2026): строка — на узел плана, а не на заход.
 // Повторные заходы узла строк не добавляют: сервер собирает их в `intervals`, а
-// число возвратов отдаёт в `rework_count` (жёлтая стрелка «↩2» у кольца). Время
+// число возвратов отдаёт в `rework_count` (жёлтая стрелка назад и число у кольца; доработка — не новый участник). Время
 // стоит строго по центру карточки, имя обрезается до него, кольцо — справа.
 
 /// Один заход роли по времени: из этих отрезков рисуется заливка дорожки.
@@ -187,12 +187,19 @@ struct TFPlanStepRow: View {
                         .frame(maxWidth: nameLimit, alignment: .leading)
                     Spacer(minLength: 0)
                     if line.reworkCount > 0 {
-                        Text("↩\(line.reworkCount)")
-                            .tfText(.caption)
-                            .monospacedDigit()
-                            .foregroundStyle(Color.tfYellow)
-                            .lineLimit(1)
-                            .accessibilityLabel("доработок: \(line.reworkCount)")
+                        // Возврат — системная стрелка назад, а не символ «↩»: тот на
+                        // iOS рисуется цветным эмодзи (владелец 20.11.2026).
+                        HStack(spacing: 2) {
+                            Image(systemName: "arrow.uturn.backward") // design-system-guard: ignore
+                                .font(.system(size: 10, weight: .semibold))
+                            Text("\(line.reworkCount)")
+                                .tfText(.caption)
+                                .monospacedDigit()
+                        }
+                        .foregroundStyle(Color.tfYellow)
+                        .lineLimit(1)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel("доработок: \(line.reworkCount)")
                     }
                     TFPlanStepRing(line: line, state: state)
                         .frame(width: 16, height: 16, alignment: .trailing)
