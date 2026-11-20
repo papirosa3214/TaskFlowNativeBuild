@@ -121,6 +121,17 @@ struct TaskPlanCardBody: View {
                 .monospacedDigit()
                 .foregroundStyle(Color.tfDim)
                 .lineLimit(1)
+            // Статус слияния как у pull request (владелец 20.11.2026): зелёный
+            // «Сливается» → фиолетовый «Влито в main». Карточка плана заменила
+            // строку задачи, поэтому статус виден здесь.
+            if let merge = TFMergeStatusTag.style(task.mergeStatus) {
+                Label(merge.text, systemImage: merge.icon)
+                    .tfText(.micro)
+                    .fontWeight(.semibold)
+                    .foregroundStyle(merge.color)
+                    .lineLimit(1)
+                    .accessibilityIdentifier("directory.task.mergeStatus")
+            }
             Spacer(minLength: 0)
             Text(TaskNumber.text(forCreatedAt: task.createdAt) ?? "")
                 .tfText(.micro)
