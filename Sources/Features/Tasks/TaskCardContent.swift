@@ -781,13 +781,6 @@ struct TaskCardContent: View {
                             .foregroundStyle(TFAwaitingOwnerTag.color)
                             .accessibilityIdentifier("task.awaitingOwner")
                     }
-                    // Статус слияния как у pull request: зелёный, потом фиолетовый (владелец 20.11.2026).
-                    if let merge = TFMergeStatusTag.style(viewModel.loadedTask?.mergeStatus) {
-                        Label(merge.text, systemImage: merge.icon)
-                            .tfText(.caption)
-                            .foregroundStyle(merge.color)
-                            .accessibilityIdentifier("task.mergeStatus")
-                    }
                     Spacer(minLength: 0)
                 }
             } footer: {

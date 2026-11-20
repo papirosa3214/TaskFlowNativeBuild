@@ -23,6 +23,7 @@ struct OutcomeMergeRow: View {
     @Environment(\.openURL) private var openURL
 
     private let api = APIClient()
+    @State private var confirmRollback = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -40,9 +41,17 @@ struct OutcomeMergeRow: View {
                 // Через PR влитое откатывается на GitHub, не здесь.
                 if row.state.canRollBack && row.prNumber == nil {
                     Button(isRollingBack ? "Откатываю…" : "Откатить") {
-                        Task { await rollBack() }
+                        confirmRollback = true
                     }
+                    .tfText(.action)
                     .disabled(isRollingBack)
+                    // Предохранитель от случайного нажатия: откат — коммит-возврат в main.
+                    .confirmationDialog("Откатить слияние?", isPresented: $confirmRollback, titleVisibility: .visible) {
+                        Button("Откатить", role: .destructive) { Task { await rollBack() } }
+                        Button("Отмена", role: .cancel) {}
+                    } message: {
+                        Text("В main уйдёт коммит-возврат: работа этой карточки пропадёт из основной ветки.")
+                    }
                     .accessibilityIdentifier("outcome-merge-rollback")
                 }
             }

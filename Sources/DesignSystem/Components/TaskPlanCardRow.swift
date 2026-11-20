@@ -136,8 +136,9 @@ struct TaskPlanCardBody: View {
                     .accessibilityIdentifier("directory.task.agentState")
             }
             if let merge = TFMergeStatusTag.style(task.mergeStatus) {
-                Label(merge.text, systemImage: merge.icon)
+                Image(systemName: merge.icon)
                     .foregroundStyle(merge.color)
+                    .accessibilityLabel(merge.text)
                     .accessibilityIdentifier("directory.task.mergeStatus")
             }
             Spacer(minLength: 0)

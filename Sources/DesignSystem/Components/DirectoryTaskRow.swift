@@ -174,9 +174,10 @@ struct DirectoryTaskRow: View {
                         .accessibilityIdentifier("directory.task.awaitingOwner")
                 }
                 if let merge = TFMergeStatusTag.style(task.mergeStatus) {
-                    Label(merge.text, systemImage: merge.icon)
+                    // Значок pull request без текста: в строке списка места мало (владелец 20.11.2026).
+                    Image(systemName: merge.icon)
                         .foregroundStyle(merge.color)
-                        .layoutPriority(-1)
+                        .accessibilityLabel(merge.text)
                         .accessibilityIdentifier("directory.task.mergeStatus")
                 }
                 if let status = DirectoryAgentStateTag.text(task) {
