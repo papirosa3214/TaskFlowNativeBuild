@@ -21,6 +21,7 @@ struct ProjectFilesScreen: View {
                             ProjectFilesScreen(projectID: projectID, path: entry.path, title: entry.name)
                         } label: {
                             Label(entry.name, systemImage: "folder")
+                                .foregroundStyle(Color.tfText)
                         }
                     } else if entry.type == "file" {
                         NavigationLink {
@@ -28,6 +29,7 @@ struct ProjectFilesScreen: View {
                         } label: {
                             HStack {
                                 Label(entry.name, systemImage: "doc.text")
+                                    .foregroundStyle(Color.tfText)
                                 Spacer()
                                 Text(ByteCountFormatter.string(fromByteCount: Int64(entry.size), countStyle: .file))
                                     .tfText(.meta)
@@ -39,8 +41,13 @@ struct ProjectFilesScreen: View {
                             .foregroundStyle(Color.tfDim)
                     }
                 }
+                .listRowBackground(Color.clear)
+                .listRowSeparatorTint(Color.tfStroke)
             }
         }
+        .listStyle(.plain)
+        .tfScreenBackground()
+        .tint(Color.tfText)
         .overlay {
             if isLoading && listing == nil {
                 TFLoading(.block)
@@ -85,6 +92,7 @@ struct ProjectFileTextScreen: View {
                     .padding()
             }
         }
+        .tfScreenBackground()
         .overlay {
             if let errorMessage {
                 TFEmptyState(icon: "doc.badge.ellipsis", text: "Файл недоступен", description: errorMessage)
