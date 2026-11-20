@@ -65,6 +65,8 @@ struct AttentionScreen: View {
         .hintAnchor(HintAnchorID.inboxTickets)
         .refreshable { await inbox.load() }
         .onAppear { Task { await inbox.load() } }
+        // Ушёл со «Входящих» — всё показанное прочитано, красное число гаснет.
+        .onDisappear { inbox.markAllSeen() }
         .task {
             while !Task.isCancelled {
                 do { try await Task.sleep(for: .seconds(30)) } catch { break }

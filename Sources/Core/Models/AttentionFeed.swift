@@ -266,6 +266,17 @@ enum AttentionInboxPolicy {
     /// «прочитанного» жирным и точкой, как непрочитанное письмо.
     static func isNew(_ id: String, seen: Set<String>) -> Bool { !seen.contains(id) }
 
+    /// Владелец открыл «Входящие» и посмотрел список (20.11.2026): всё, что на
+    /// экране, перестаёт быть новым. Красное число так не копится само.
+    /// `limit` — как у хранилища: старые отметки вытесняются, новые остаются.
+    static func seenAfterViewing(_ tickets: [ApiAttentionTicket], seen: Set<String>, limit: Int) -> Set<String> {
+        let all = seen.union(tickets.map(\.id))
+        guard all.count > limit else { return all }
+        let shown = Set(tickets.map(\.id))
+        let rest = Array(all.subtracting(shown))
+        return shown.union(rest.suffix(max(0, limit - shown.count)))
+    }
+
     /// Сколько обращений ещё не нажато — это и есть красное число на вкладке.
     static func unreadCount(_ tickets: [ApiAttentionTicket], seen: Set<String>) -> Int {
         tickets.reduce(0) { $0 + (seen.contains($1.id) ? 0 : 1) }

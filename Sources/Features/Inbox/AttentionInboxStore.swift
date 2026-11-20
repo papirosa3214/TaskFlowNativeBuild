@@ -60,6 +60,15 @@ final class AttentionInboxStore {
         }
     }
 
+    /// Владелец открыл «Входящие» и ушёл с экрана: показанное перестаёт быть
+    /// новым, красное число на вкладке гаснет (владелец 20.11.2026).
+    func markAllSeen() {
+        let updated = AttentionInboxPolicy.seenAfterViewing(tickets, seen: seen, limit: Self.seenLimit)
+        guard updated != seen else { return }
+        seen = updated
+        defaults.set(Array(seen), forKey: Self.seenKey)
+    }
+
     /// Владелец нажал обращение — оно больше не новое.
     func markSeen(_ id: String) {
         guard !seen.contains(id) else { return }

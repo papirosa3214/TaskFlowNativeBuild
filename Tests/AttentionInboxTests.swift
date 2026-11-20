@@ -142,4 +142,27 @@ final class AttentionInboxTests: XCTestCase {
         """
         return try! JSONDecoder().decode(ApiAttentionTicket.self, from: Data(json.utf8))
     }
+
+    // MARK: - Красное число гаснет, когда владелец посмотрел (20.11.2026)
+
+    private func ticket(_ id: String) throws -> ApiAttentionTicket {
+        try JSONDecoder().decode(ApiAttentionTicket.self, from: Data(#"{"id":"\#(id)","kind":"question","title":"Т","body":"","created_at":"2026-11-20 10:00:00"}"#.utf8))
+    }
+
+    func testViewingMarksEverythingShownAsSeen() throws {
+        let tickets = [try ticket("a"), try ticket("b"), try ticket("c")]
+        XCTAssertEqual(AttentionInboxPolicy.unreadCount(tickets, seen: ["a"]), 2)
+        let seen = AttentionInboxPolicy.seenAfterViewing(tickets, seen: ["a"], limit: 400)
+        XCTAssertEqual(AttentionInboxPolicy.unreadCount(tickets, seen: seen), 0)
+        let fresh = tickets + [try ticket("d")]
+        XCTAssertEqual(AttentionInboxPolicy.unreadCount(fresh, seen: seen), 1, "новое обращение снова зажигает число")
+    }
+
+    func testViewingKeepsShownTicketsWhenSeenSetIsFull() throws {
+        let tickets = [try ticket("a"), try ticket("b")]
+        let old = Set((0..<5).map { "old\($0)" })
+        let seen = AttentionInboxPolicy.seenAfterViewing(tickets, seen: old, limit: 4)
+        XCTAssertEqual(seen.count, 4)
+        XCTAssertTrue(seen.isSuperset(of: ["a", "b"]))
+    }
 }
