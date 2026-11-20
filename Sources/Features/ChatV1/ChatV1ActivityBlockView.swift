@@ -60,13 +60,3 @@ struct ChatV1ActivityBlockView: View {
         }
     }
 }
-
-private extension ChatV1StepPresentation {
-    var legacyStatus: RoleChatLiveStep.Status {
-        switch self {
-        case .running: .running
-        case .done: .done
-        case .error: .error
-        }
-    }
-}

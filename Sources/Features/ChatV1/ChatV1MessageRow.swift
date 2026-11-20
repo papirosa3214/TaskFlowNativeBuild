@@ -484,8 +484,19 @@ struct ChatV1MessageRow: View, Equatable {
                     .lineLimit(2)
                     .accessibilityIdentifier("chat.replyToMessage")
             }
-            ForEach(renderRows, id: \.id) { row in
-                ChatV1BlockView(row: row, message: message, checklist: checklist)
+            // Подряд идущие шаги и размышления — одной полосой «Действия»
+            // (владелец 20.11.2026, как в удалённых сессиях).
+            let segments = ChatV1ActionSegment.split(renderRows)
+            ForEach(Array(segments.enumerated()), id: \.offset) { index, segment in
+                switch segment {
+                case let .row(row):
+                    ChatV1BlockView(row: row, message: message, checklist: checklist)
+                case let .actions(group):
+                    ChatV1ActionsGroupView(
+                        rows: group,
+                        isLive: message.status == .streaming && index == segments.count - 1
+                    )
+                }
             }
             if !attachments.isEmpty {
                 // Голос — прежним пузырём, в порядке серверной строки; обычные

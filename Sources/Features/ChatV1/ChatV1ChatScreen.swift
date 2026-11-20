@@ -153,6 +153,7 @@ struct ChatV1ChatScreen: View {
             // крутились видеоролики» — аватарки маленькие, ролики жгли
             // процессор. В открытом чате портреты ролей статичны.
             .environment(\.tfAvatarAnimationAllowed, false)
+            .environment(\.chatV1FeedExpansion, feedExpansion)
             .keyboardDismissShield(isActive: composerFocused || keyboardUp) {
                 dismissComposerKeyboard()
             }
