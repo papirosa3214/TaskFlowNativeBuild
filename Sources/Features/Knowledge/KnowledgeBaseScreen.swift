@@ -274,8 +274,11 @@ public struct KnowledgeBaseScreen: View {
                 }
             }
         } icon: {
+            // Фиксированная колонка значка: у «doc.text» и «externaldrive» разная ширина, и текст
+            // строк с разными значками вставал не в одну линию (владелец 20.11.2026).
             Image(systemName: dataset.isTaskflowOwned ? "doc.text" : "externaldrive")
                 .foregroundStyle(Color.tfSub)
+                .frame(width: 28, alignment: .center)
         }
     }
 
