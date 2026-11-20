@@ -110,6 +110,8 @@ struct ChatV1ChatScreen: View {
     @State private var isSending = false
     @State private var sendError: String?
     @State private var observer: UUID?
+    /// Последнее сообщение, до которого комната отмечена прочитанной на сервере.
+    @State private var markedReadMessageID: String?
     /// Первое подключение уже было: перечитывать историю в ответ на него
     /// не нужно, это делает `.task` при открытии чата.
     @State private var didConnect = false
@@ -197,6 +199,11 @@ struct ChatV1ChatScreen: View {
         .task(id: chat.members.map(\.id)) {
             await composerSession.load(chat: chat)
         }
+        // Комната открыта — всё в ней прочитано (владелец 20.11.2026: красные
+        // кружки чатов копились). С 17.11 чат идёт на ядре v1, а отметку
+        // «прочитано» ставил только прежний экран; без неё сервер считал
+        // непрочитанным всё, что пришло с первого открытия.
+        .task(id: feedProjection.rows.last?.messageID) { await markRoomRead() }
         .onDisappear {
             ChatSectionState.shared.release("chat-v1." + chat.id)
             #if DEBUG
@@ -881,6 +888,13 @@ struct ChatV1ChatScreen: View {
                 }
             }
         }
+    }
+
+    /// Отметить комнату прочитанной до последнего сообщения в ленте. Повторно
+    /// для того же сообщения запрос не шлём.
+    private func markRoomRead() async {
+        guard let last = feedProjection.rows.last?.messageID, last != markedReadMessageID else { return }
+        if (try? await api.markRoleChatRead(id: chat.id)) != nil { markedReadMessageID = last }
     }
 
     @discardableResult
