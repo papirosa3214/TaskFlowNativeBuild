@@ -453,15 +453,19 @@ struct RoleChatsScreen: View {
                                                   ? ChatStoriesLayout.rowHeight + sessionSearchHeight : nil,
                                               motion: storiesMotion))
         // Упругость (владелец 13.11.2026): флик не утаскивает ряд ролей и
-        // полоску проектов. При начале жеста гасим прошлую отметку, при
-        // отпускании запоминаем, был ли ряд ещё раскрыт, — по ней
-        // `ChatStoriesSnap` отбивает ленту назад вместо схлопывания.
+        // полоску проектов.
+        // Отметку «был раскрыт» берём на СТАРТЕ жеста и усиливаем, если
+        // палец дотянул ряд. Раньше в .interacting писали false, а true
+        // ставили только в .decelerating — `updateTarget` часто успевал
+        // раньше и схлопывал ряд (владелец 19.11.2026).
         .onScrollPhaseChange { _, phase in
             switch phase {
             case .interacting:
-                storiesMotion.releasedExpanded = false
-            case .decelerating:
                 storiesMotion.releasedExpanded = storiesMotion.progress >= 0.5
+            case .decelerating:
+                if storiesMotion.progress >= 0.5 {
+                    storiesMotion.releasedExpanded = true
+                }
             default:
                 break
             }

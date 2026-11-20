@@ -135,13 +135,19 @@ struct ChatStoriesSnap: ScrollTargetBehavior {
 
     func updateTarget(_ target: inout ScrollTarget, context: TargetContext) {
         let y = target.rect.minY
+        let startY = context.originalTarget.rect.minY
+        // Флаг с фазы жеста + запас: если `updateTarget` пришёл раньше
+        // `.decelerating`, смотрим исходную точку — ряд у верха считаем
+        // раскрытым (владелец 19.11.2026).
+        let wasExpanded = (motion?.releasedExpanded ?? false)
+            || (rowHeight > 0 && startY < rowHeight * 0.5)
         let policy = ChatStoriesScrollPolicy(rowHeight: rowHeight,
                                              searchHeight: searchHeight,
                                              limit: limit,
                                              searchCommitFraction: searchCommitFraction)
         target.rect.origin.y = policy.target(offset: y,
-                                             wasExpanded: motion?.releasedExpanded ?? false,
-                                             searchStart: deliberateSearch ? context.originalTarget.rect.minY : nil,
+                                             wasExpanded: wasExpanded,
+                                             searchStart: deliberateSearch ? startY : nil,
                                              searchRelease: deliberateSearch ? motion?.offset : nil)
     }
 }
