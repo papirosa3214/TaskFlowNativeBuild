@@ -625,22 +625,6 @@ private struct ChatV1TextBlockView: View {
     let checklist: ChecklistSyncContext?
 
     var body: some View {
-        if isStreaming {
-            // Идущий ответ — только готовые абзацы, в ровном ритме и с
-            // вибрацией (владелец 20.11.2026: «абзацами, а не словами»).
-            // Ни сырой текст, ни дописываемый хвост не показываются: до
-            // первого блока разметки строка пуста, шаги и размышления идут
-            // над ней. Готовый ответ рисуется целиком ниже.
-            if let serverBlocks, !serverBlocks.isEmpty {
-                ChatV1PacedTextView(content: content, blocks: serverBlocks, checklist: checklist)
-            }
-        } else {
-            finishedBody
-        }
-    }
-
-    @ViewBuilder
-    private var finishedBody: some View {
         switch ChatV1BlocksTail.drawing(
             text: content,
             blocks: serverBlocks,
