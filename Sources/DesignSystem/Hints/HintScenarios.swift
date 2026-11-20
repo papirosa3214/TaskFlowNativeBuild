@@ -30,7 +30,6 @@ enum HintAnchorID {
     static let taskNumberCopy = "task.number.copy"
     static let aiUsage = "ai.usage"
     static let roleLoadRows = "role-load.rows"
-    static let roleBehavior = "role.behavior"
     static let agentInstructions = "team.agent-instructions"
     static let chatDiscussionDelivery = "chat.discussion-delivery"
     static let noteMarkdownEditing = "note.markdown-editing"
@@ -192,7 +191,7 @@ enum HintScenarios {
             title: "Вход без пароля",
             text: "Если приложение просит войти, а пароль набирать не хочется: на сервере выполните npx tsx scripts/pairing-code.ts в папке server — он напечатает QR-код. Нажмите здесь и наведите камеру. Код одноразовый и живёт 5 минут; после привязки телефон входит своим ключом. Внутри приложения та же кнопка есть в «Настройках → Сервер».", next: nil)])
 
-    static let all: [HintScenario] = [chatLiveActivity,chatSections,sessionChildCall,voiceModes,inboxTickets,allTasks,voiceScreenShare,assistantSession,routineEditing, chatDiscussionDelivery, chatComposerControls, agentPromptSettings, taskCoordination, missionControl, chatItemBudget, chatOwnMessageCopy, unifiedPlanner, taskNumberCopy, aiUsage, roleLoadRows, roleBehavior, voiceConversation, externalApps, changedetection, webhooks, taskPlan, taskLinks, chatMembers, chatWorkPlan, chatDeliveryBadge, roleActions, chatDictation, jev, memoryObserver, systemSummary, chatCoordination, contextObservability, jevUsage, noteMarkdownEditing, chatQuestion, chatComposerStyle, chatRoleStart, roleSession, tasksWorkCards, taskflowMemory, devicePairing, externalAgentAvatar]
+    static let all: [HintScenario] = [chatLiveActivity,chatSections,sessionChildCall,voiceModes,inboxTickets,allTasks,voiceScreenShare,assistantSession,routineEditing, chatDiscussionDelivery, chatComposerControls, agentPromptSettings, taskCoordination, missionControl, chatItemBudget, chatOwnMessageCopy, unifiedPlanner, taskNumberCopy, aiUsage, roleLoadRows, voiceConversation, externalApps, changedetection, webhooks, taskPlan, taskLinks, chatMembers, chatWorkPlan, chatDeliveryBadge, roleActions, chatDictation, jev, memoryObserver, systemSummary, chatCoordination, contextObservability, jevUsage, noteMarkdownEditing, chatQuestion, chatComposerStyle, chatRoleStart, roleSession, tasksWorkCards, taskflowMemory, devicePairing, externalAgentAvatar]
 
     static let allTasks = HintScenario(
         id: "projects-all-tasks", title: "Задачи и статусы", start: "entry",
@@ -244,11 +243,6 @@ enum HintScenarios {
         id: "role-load-rows", title: "Свернуть ненужные роли", start: "collapse",
         steps: ["collapse": HintStep(anchor: HintAnchorID.roleLoadRows, title: "Оставьте нужные графики",
             text: "Нажмите имя роли слева, чтобы скрыть её график. Останется короткая строка с именем и стрелкой. Нажмите её или стрелку слева, чтобы развернуть роль. Можно свернуть несколько ролей независимо друг от друга.", next: nil)])
-
-    static let roleBehavior = HintScenario(
-        id: "role-behavior", title: "Личность и шаблоны роли", start: "templates",
-        steps: ["templates": HintStep(anchor: HintAnchorID.roleBehavior, title: "Настройте характер роли",
-            text: "Шаблон открывается в редакторе. Можно изменить описание личности и выбрать мужской или женский пол — так роль будет говорить о себе. «Сохранить шаблон» добавляет свой вариант в библиотеку; «Применить личность» отдельно сохраняет действующее поведение для следующего запуска. Общие и персональные инструкции доступны в контексте роли.", next: nil)])
 
     static let noteMarkdownEditing = HintScenario(
         id: "note-markdown-editing", title: "Чтение и правка заметки", start: "edit",

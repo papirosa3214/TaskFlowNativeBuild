@@ -20,19 +20,6 @@ struct RoleRuntimeContextSheet: View {
                 else if let context {
                     ScrollView {
                         VStack(alignment: .leading, spacing: TFSpacing.lg) {
-                            TFSectionHeader("Личность роли")
-                            TFCard(padding: 0) {
-                                NavigationLink {
-                                    RoleBehaviorTemplatesView(role: role.role, canEdit: context.canEdit == true)
-                                } label: {
-                                    TFListRow(icon: "person.text.rectangle", iconStyle: .plain,
-                                              title: "Личность",
-                                              subtitle: "Характер, шаблоны и пол",
-                                              trailing: AnyView(Image(systemName: "chevron.right").foregroundStyle(Color.tfDim)))
-                                }
-                                .buttonStyle(TFTapRowStyle())
-                                .accessibilityIdentifier("roleContext.behavior")
-                            }
                             TFSectionHeader("Правила и инструкции")
                             TFCard {
                                 VStack(alignment: .leading, spacing: TFSpacing.md) {

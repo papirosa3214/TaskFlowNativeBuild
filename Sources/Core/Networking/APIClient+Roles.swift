@@ -208,16 +208,3 @@ public extension APIClient {
         return try await request(.patch, "/roles/\(role)", body: body)
     }
 }
-
-public extension APIClient {
-    func roleBehavior(role: String) async throws -> RoleBehavior {
-        try await request(.get, "/roles/\(role)/behavior")
-    }
-    func saveRoleBehaviorTemplate(role: String, name: String, text: String, gender: RoleBehaviorGender) async throws -> RoleBehaviorTemplate {
-        try await request(.post, "/roles/\(role)/behavior/templates", body: ["name": name, "text": text, "gender": gender.rawValue])
-    }
-    func applyRoleBehavior(role: String, text: String, gender: RoleBehaviorGender, expectedVersion: Int) async throws -> RoleBehavior {
-        let body: [String: JSONValue] = ["text": .string(text), "gender": .string(gender.rawValue), "expectedVersion": .number(Double(expectedVersion))]
-        return try await request(.patch, "/roles/\(role)/behavior", body: body)
-    }
-}

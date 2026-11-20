@@ -51,7 +51,6 @@ struct RoleEditorSheet: View {
     @State private var isTogglingEnabled = false
     @State private var errorText: String?
     @State private var showsRuntimeContext = false
-    @State private var showsPersonality = false
     @State private var showsPersonalInstructions = false
     /// Владельцу карточка профили была недостижима: тап по строке роли
     /// открывает только этот лист правки (LOCK-183 отдал `agentProfile`
@@ -130,13 +129,6 @@ struct RoleEditorSheet: View {
                 RoleRuntimeContextSheet(role: profile)
             }
         }
-        .tfSheet(isPresented: $showsPersonality) {
-            if let profile = mode.profile {
-                NavigationStack {
-                    RoleBehaviorTemplatesView(role: profile.role, canEdit: viewModel.isOwner, isStandalone: true)
-                }
-            }
-        }
         .tfSheet(isPresented: $showsPersonalInstructions) {
             if let profile = mode.profile {
                 RolePromptSettingsSheet(role: profile, blockID: "role.prompt", title: "Личные инструкции")
@@ -209,10 +201,6 @@ struct RoleEditorSheet: View {
         if mode.isEdit, let profile = mode.profile {
             TFCard(padding: 0) {
                 VStack(spacing: 0) {
-                    TFListRow(icon: "person.crop.circle", iconStyle: .plain,
-                              title: "Личность", action: { showsPersonality = true })
-                        .accessibilityIdentifier("role.personality")
-                    TFDivider(inset: TFSpacing.lg)
                     TFListRow(icon: "text.alignleft", iconStyle: .plain,
                               title: "Личные инструкции", action: { showsPersonalInstructions = true })
                         .accessibilityIdentifier("role.personal-instructions")
