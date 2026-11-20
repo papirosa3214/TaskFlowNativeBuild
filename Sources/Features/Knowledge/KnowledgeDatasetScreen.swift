@@ -15,6 +15,7 @@ public struct KnowledgeDatasetScreen: View {
     @State private var askQuestion = ""
     @State private var pendingDeletion: ApiKnowledgeDocument?
     @State private var query = ""
+    @State private var openedDocument: KnowledgeDocumentRef?
 
     public init(dataset: ApiKnowledgeDataset) {
         self.dataset = dataset
@@ -131,6 +132,7 @@ public struct KnowledgeDatasetScreen: View {
         ) { result in
             Task { await handleFile(result) }
         }
+        .tfSheet(item: $openedDocument) { KnowledgeDocumentReader(ref: $0) }
         .tfSheet(isPresented: $isAskOpen) {
             KnowledgeAskSheet(
                 datasets: [dataset], preselecting: dataset.id, initialQuestion: askQuestion
@@ -193,6 +195,15 @@ public struct KnowledgeDatasetScreen: View {
                     }
                     .listRowInsets(EdgeInsets(top: TFSpacing.sm, leading: TFSpacing.sm, bottom: TFSpacing.sm, trailing: TFSpacing.sm))
                     .knowledgeRow()
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        guard let id = chunk.ragflowId else { return }
+                        openedDocument = KnowledgeDocumentRef(
+                            id: id,
+                            title: chunk.title?.isEmpty == false ? chunk.title! : chunk.documentName,
+                            datasetId: chunk.datasetId ?? dataset.id
+                        )
+                    }
                 }
             }
         } header: {
@@ -235,6 +246,13 @@ public struct KnowledgeDatasetScreen: View {
         }
         .listRowInsets(EdgeInsets(top: TFSpacing.xs, leading: TFSpacing.sm, bottom: TFSpacing.xs, trailing: TFSpacing.sm))
         .knowledgeRow()
+        // Нажатие открывает документ в читалке (владелец 20.11.2026).
+        .contentShape(Rectangle())
+        .onTapGesture {
+            openedDocument = KnowledgeDocumentRef(id: document.ragflowId, title: displayTitle(document), datasetId: dataset.id)
+        }
+        .accessibilityAddTraits(.isButton)
+        .accessibilityIdentifier("knowledge.document.open")
         .contextMenu {
             Button("Разобрать заново", systemImage: "arrow.clockwise") {
                 Task { await viewModel.reparse([document]) }
@@ -284,6 +302,70 @@ public struct KnowledgeDatasetScreen: View {
         case "html", "htm": return "text/html"
         case "csv": return "text/csv"
         default: return "application/octet-stream"
+        }
+    }
+}
+
+/// Что открыть в читалке: документ базы знаний и набор, где он лежит.
+struct KnowledgeDocumentRef: Identifiable, Hashable {
+    let id: String
+    let title: String
+    let datasetId: String?
+}
+
+/// Читалка документа базы знаний (владелец 20.11.2026: документы надо читать с
+/// телефона, как обычную документацию). Текст приходит с сервера целиком и
+/// рисуется тем же отрисовщиком markdown, что отчёты и заметки: заголовки,
+/// списки, таблицы, код.
+struct KnowledgeDocumentReader: View {
+    let ref: KnowledgeDocumentRef
+    @Environment(\.dismiss) private var dismiss
+    @State private var markdown: String?
+    @State private var errorText: String?
+    private let api = APIClient()
+
+    var body: some View {
+        NavigationStack {
+            ZStack {
+                TFScreenFill()
+                if let markdown {
+                    ScrollView {
+                        MarkdownDocumentRenderer(markdown: markdown)
+                            .textSelection(.enabled)
+                            .padding(.horizontal, TFSpacing.screenHorizontal)
+                            .padding(.vertical, TFSpacing.md)
+                    }
+                } else if let errorText {
+                    TFEmptyState(
+                        icon: "doc.text",
+                        text: "Документ не открылся",
+                        description: errorText,
+                        actionTitle: "Повторить",
+                        action: { Task { await load() } }
+                    )
+                } else {
+                    TFLoading(.inline).frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            }
+            .tfNativeHeader(ref.title, displayMode: .inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Готово") { dismiss() }
+                }
+            }
+            .accessibilityIdentifier("knowledge-document-reader")
+        }
+        .task { await load() }
+    }
+
+    private func load() async {
+        errorText = nil
+        do {
+            let body = try await api.knowledgeDocumentBody(ragflowId: ref.id, datasetId: ref.datasetId)
+            let text = body.markdown.trimmingCharacters(in: .whitespacesAndNewlines)
+            if text.isEmpty { errorText = "В документе нет текста." } else { markdown = body.markdown }
+        } catch {
+            errorText = error.localizedDescription
         }
     }
 }

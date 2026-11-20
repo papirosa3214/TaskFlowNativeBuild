@@ -17,6 +17,7 @@ public struct KnowledgeBaseScreen: View {
     @State private var query = ""
     @State private var isAskOpen = false
     @State private var askQuestion = ""
+    @State private var openedDocument: KnowledgeDocumentRef?
 
     public init() {}
 
@@ -72,6 +73,7 @@ public struct KnowledgeBaseScreen: View {
         }
         .task { await viewModel.load() }
         .toolbar { toolbarContent }
+        .tfSheet(item: $openedDocument) { KnowledgeDocumentReader(ref: $0) }
         .tfSheet(isPresented: $isAskOpen) {
             KnowledgeAskSheet(
                 datasets: viewModel.datasets.filter(\.isEnabled),
@@ -175,6 +177,15 @@ public struct KnowledgeBaseScreen: View {
                     }
                     .listRowInsets(EdgeInsets(top: TFSpacing.sm, leading: TFSpacing.sm, bottom: TFSpacing.sm, trailing: TFSpacing.sm))
                     .knowledgeRow()
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        guard let id = chunk.ragflowId else { return }
+                        openedDocument = KnowledgeDocumentRef(
+                            id: id,
+                            title: chunk.title?.isEmpty == false ? chunk.title! : chunk.documentName,
+                            datasetId: chunk.datasetId
+                        )
+                    }
                 }
             }
         } header: {

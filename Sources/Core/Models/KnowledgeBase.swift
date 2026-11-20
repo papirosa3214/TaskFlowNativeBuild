@@ -22,11 +22,17 @@ public struct ApiKnowledgeChunk: Decodable, Identifiable, Sendable, Hashable {
     public let title: String?
     public let project: String?
     public let docId: String?
+    /// Документ в базе знаний и набор, где он лежит: по ним открывается любой
+    /// документ, не только заметка (владелец 20.11.2026).
+    public let ragflowId: String?
+    public let datasetId: String?
 
     enum CodingKeys: String, CodingKey {
         case text, score, title, project
         case documentName = "document_name"
         case docId = "doc_id"
+        case ragflowId = "ragflow_id"
+        case datasetId = "dataset_id"
     }
 }
 

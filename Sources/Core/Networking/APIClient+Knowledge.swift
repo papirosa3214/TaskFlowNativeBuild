@@ -239,4 +239,28 @@ public extension APIClient {
         )
         return response.documents
     }
+
+    /// Документ базы знаний целиком — markdown без служебной шапки. Любой
+    /// документ набора, не только заметка TaskFlow.
+    func knowledgeDocumentBody(ragflowId: String, datasetId: String?) async throws -> ApiKnowledgeDocumentBody {
+        var query: [URLQueryItem] = []
+        if let datasetId, !datasetId.isEmpty { query.append(URLQueryItem(name: "dataset_id", value: datasetId)) }
+        return try await request(.get, "/knowledge/documents/\(ragflowId)", query: query, timeout: 60)
+    }
+}
+
+/// Ответ `GET /api/knowledge/documents/:id`.
+public struct ApiKnowledgeDocumentBody: Decodable, Sendable {
+    public let title: String
+    public let project: String
+    public let markdown: String
+
+    enum CodingKeys: String, CodingKey { case title, project, markdown }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        title = (try? c.decode(String.self, forKey: .title)) ?? ""
+        project = (try? c.decode(String.self, forKey: .project)) ?? ""
+        markdown = (try? c.decode(String.self, forKey: .markdown)) ?? ""
+    }
 }
