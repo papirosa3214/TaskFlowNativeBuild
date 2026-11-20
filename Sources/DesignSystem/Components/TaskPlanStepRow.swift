@@ -133,7 +133,7 @@ struct TFPlanStepWindow {
         let segments = line.spans.isEmpty
             ? [TFPlanStepSpan(startedAt: line.startedAt, endedAt: line.endedAt)]
             : line.spans
-        return segments.compactMap { segment in
+        let raw: [(start: Double, width: Double)] = segments.compactMap { segment in
             guard let start = DateFormats.sqliteUTC(segment.startedAt) else { return nil }
             let end = DateFormats.sqliteUTC(segment.endedAt) ?? Date()
             let offset = max(0, min(1, start.timeIntervalSince(lower) / span))
@@ -141,6 +141,22 @@ struct TFPlanStepWindow {
             let width = max(0.02, min(1 - offset, max(0, end.timeIntervalSince(start)) / span))
             return (offset, width)
         }
+        return Self.mergedBars(raw)
+    }
+
+    /// Одна роль не работает за двоих (владелец 20.11.2026): пересекающиеся и
+    /// соприкасающиеся отрезки одной строки склеиваются в один, чтобы пилюли не
+    /// накладывались друг на друга.
+    static func mergedBars(_ bars: [(start: Double, width: Double)]) -> [(start: Double, width: Double)] {
+        var result: [(start: Double, width: Double)] = []
+        for bar in bars.sorted(by: { $0.start < $1.start }) {
+            if let last = result.last, bar.start <= last.start + last.width {
+                result[result.count - 1].width = max(last.width, bar.start + bar.width - last.start)
+            } else {
+                result.append(bar)
+            }
+        }
+        return result
     }
 
     /// Метки шкалы: начало каждой полосы, без наложений; «сейчас» — справа.
@@ -239,7 +255,7 @@ struct TFPlanStepRow: View {
 
     /// Серая заливка интервала на тёмной дорожке; идущий шаг — зелёная.
     private func fill(_ state: TFPlanStepState) -> Color {
-        if state == .working { return Color.tfGreen.opacity(0.28) }
+        if state == .working { return Color.tfPlanFillWorking }
         return Color.tfPlanFill
     }
 }

@@ -36,13 +36,12 @@ public extension Color {
     /// темнЕе подложки карточки (`tfCard`), чтобы полоса читалась как
     /// углубление, а не как ещё одна плашка.
     static let tfPlanTrack = dynamic(dark: "#1b1b1b", light: "#e6e6e9")
-    /// Заливка интервала захода: светло-серая полупрозрачная поверх тёмной
-    /// дорожки (владелец 19.11.2026, макет).
-    static let tfPlanFill = Color(uiColor: UIColor { trait in
-        trait.userInterfaceStyle == .dark
-            ? UIColor.white.withAlphaComponent(0.16)
-            : UIColor.black.withAlphaComponent(0.12)
-    })
+    /// Заливка интервала захода (владелец 20.11.2026: пилюля плотная, не
+    /// «воздушная»): сплошной серый. Прежняя полупрозрачная заливка просвечивала
+    /// там, где полосы касались друг друга.
+    static let tfPlanFill = dynamic(dark: "#3d3d40", light: "#c9c9ce")
+    /// Идущий заход — сплошной тёмно-зелёный.
+    static let tfPlanFillWorking = dynamic(dark: "#17594b", light: "#a9d8cc")
 
     /// Кромка такого поля: тонкая тёмно-красная в тёмной теме.
     static let tfFieldBorder = dynamic(dark: "#5A241F", light: "#dcdcdc")
