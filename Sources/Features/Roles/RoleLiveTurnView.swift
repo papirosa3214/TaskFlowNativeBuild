@@ -108,6 +108,16 @@ struct RoleLiveStepRow: View {
             icon
                 .tfTypeFont(size: 12, weight: .medium)
                 .frame(width: 16)
+            if let phrase = Self.intentPhrase(step.detail) {
+                // Фраза действия от самой роли («Проверяю, почему вызовы ролей
+                // падают с 403») — главная строка вместо подписи из двух слов
+                // (владелец 20.11.2026: «как Claude Code, всё по-русски»).
+                Text(phrase)
+                    .tfChatText(.meta)
+                    .foregroundStyle(Color.tfSub)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            } else {
             Text(RoleActionPresentation.forStep(step).title)
                 .tfChatText(.meta)
                 .foregroundStyle(Color.tfSub)
@@ -121,10 +131,19 @@ struct RoleLiveStepRow: View {
                     .lineLimit(1)
                     .truncationMode(.middle)
             }
+            }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityText)
         .accessibilityIdentifier("role-action-" + step.id)
+    }
+
+    /// Фраза роли: сервер ставит перед ней невидимый разделитель, чтобы
+    /// отличить её от пути и команды (`server/src/runtime/toolIntent.ts`).
+    static func intentPhrase(_ detail: String?) -> String? {
+        guard let detail, detail.hasPrefix("\u{2063}") else { return nil }
+        let phrase = String(detail.dropFirst()).trimmingCharacters(in: .whitespacesAndNewlines)
+        return phrase.isEmpty ? nil : phrase
     }
 
     @ViewBuilder
@@ -150,6 +169,7 @@ struct RoleLiveStepRow: View {
         case .done: status = "готово"
         case .error: status = "ошибка"
         }
+        if let phrase = Self.intentPhrase(step.detail) { return [phrase, status].joined(separator: ", ") }
         return [RoleActionPresentation.forStep(step).title, RoleActionPresentation.forStep(step).skillName ?? step.detail, status]
             .compactMap { $0 }
             .joined(separator: ", ")
