@@ -215,12 +215,7 @@ public struct KnowledgeBaseScreen: View {
                 }
             } else {
                 ForEach(Array(datasets.enumerated()), id: \.element.id) { index, dataset in
-                    if shelf.sectionId == nil && index == 0 {
-                        datasetRow(dataset)
-                            .hintAnchor(HintAnchorID.knowledgeUnsorted)
-                    } else {
-                        datasetRow(dataset)
-                    }
+                    datasetRow(dataset, hintAnchored: shelf.sectionId == nil && index == 0)
                 }
             }
         } header: {
@@ -247,11 +242,18 @@ public struct KnowledgeBaseScreen: View {
         }
     }
 
-    private func datasetRow(_ dataset: ApiKnowledgeDataset) -> some View {
+    /// Подсказка-якорь вешается на содержимое строки, а не на всю строку списка: на строке она
+    /// сдвигала первую строку вбок относительно остальных (владелец 20.11.2026, «Хранилище — Obsidian»).
+    private func datasetRow(_ dataset: ApiKnowledgeDataset, hintAnchored: Bool = false) -> some View {
         NavigationLink {
             KnowledgeDatasetScreen(dataset: dataset)
         } label: {
-            datasetLabel(dataset, subtitle: subtitle(for: dataset))
+            if hintAnchored {
+                datasetLabel(dataset, subtitle: subtitle(for: dataset))
+                    .hintAnchor(HintAnchorID.knowledgeUnsorted)
+            } else {
+                datasetLabel(dataset, subtitle: subtitle(for: dataset))
+            }
         }
         .navigationLinkIndicatorVisibility(.hidden)
         .listRowInsets(EdgeInsets(top: TFSpacing.xs, leading: TFSpacing.sm, bottom: TFSpacing.xs, trailing: TFSpacing.sm))
