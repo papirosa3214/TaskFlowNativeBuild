@@ -19,6 +19,16 @@ public final class KnowledgeDatasetViewModel {
     private var loadedPages = 1
     private let pageSize = 50
     public var hasMore: Bool { documents.count < total }
+    /// Сортировка и фильтры считает сервер; смена вида начинает список с первой страницы.
+    public private(set) var view = KnowledgeDocumentView()
+    public private(set) var projects: [KnowledgeProjectCount] = []
+
+    public func setView(_ newView: KnowledgeDocumentView) async {
+        guard newView != view else { return }
+        view = newView
+        loadedPages = 1
+        await load()
+    }
     /// Ход разбора по `ragflow_id` — только для документов в работе.
     public private(set) var statuses: [String: KnowledgeDocumentStatus] = [:]
     public private(set) var isLoading = false
@@ -98,8 +108,9 @@ public final class KnowledgeDatasetViewModel {
         var all: [ApiKnowledgeDocument] = []
         var total = 0
         for page in 1...max(loadedPages, 1) {
-            let result = try await api.knowledgeDatasetDocumentsPage(datasetId: datasetId, page: page, pageSize: pageSize)
+            let result = try await api.knowledgeDatasetDocumentsPage(datasetId: datasetId, page: page, pageSize: pageSize, view: view)
             all += result.documents
+            projects = result.projects.isEmpty ? projects : result.projects
             total = result.total
             if result.documents.count < pageSize { break }
         }
@@ -114,7 +125,7 @@ public final class KnowledgeDatasetViewModel {
         defer { isLoadingMore = false }
         do {
             let result = try await api.knowledgeDatasetDocumentsPage(
-                datasetId: datasetId, page: loadedPages + 1, pageSize: pageSize
+                datasetId: datasetId, page: loadedPages + 1, pageSize: pageSize, view: view
             )
             let known = Set(documents.map(\.id))
             documents += result.documents.filter { !known.contains($0.id) }

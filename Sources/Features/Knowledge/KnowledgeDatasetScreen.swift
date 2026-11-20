@@ -114,6 +114,26 @@ public struct KnowledgeDatasetScreen: View {
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
+                    Picker("Сортировка", selection: viewBinding(\.sort)) {
+                        ForEach(KnowledgeDocumentView.Sort.allCases, id: \.self) { Text($0.title).tag($0) }
+                    }
+                    Picker("Статус", selection: viewBinding(\.status)) {
+                        ForEach(KnowledgeDocumentView.Status.allCases, id: \.self) { Text($0.title).tag($0) }
+                    }
+                    Picker("Проект", selection: viewBinding(\.project)) {
+                        Text("Все проекты").tag(String?.none)
+                        Text("Без проекта").tag(String?.some("__none__"))
+                        ForEach(viewModel.projects, id: \.name) { Text("\($0.name) · \($0.count)").tag(String?.some($0.name)) }
+                    }
+                } label: {
+                    Image(systemName: viewModel.view.isDefault
+                        ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
+                        .foregroundStyle(Color.tfText)
+                }
+                .accessibilityLabel("Сортировка и фильтры")
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
                     Button("Переразобрать всё", systemImage: "arrow.clockwise") {
                         Task { await viewModel.reparse(viewModel.documents) }
                     }
@@ -213,6 +233,17 @@ public struct KnowledgeDatasetScreen: View {
                     .foregroundStyle(Color.tfSub)
             }
         }
+    }
+
+    private func viewBinding<Value>(_ keyPath: WritableKeyPath<KnowledgeDocumentView, Value>) -> Binding<Value> {
+        Binding(
+            get: { viewModel.view[keyPath: keyPath] },
+            set: { value in
+                var next = viewModel.view
+                next[keyPath: keyPath] = value
+                Task { await viewModel.setView(next) }
+            }
+        )
     }
 
     private var documentsCard: some View {

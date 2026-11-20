@@ -166,18 +166,29 @@ public extension APIClient {
     }
 
     /// Страница документов вместе с общим числом в наборе (`total` отдаёт сервер).
+    /// Сортировку и фильтры считает сервер: имена файлов в индексе — uuid, порядок строится по заголовкам.
     func knowledgeDatasetDocumentsPage(
-        datasetId: String, page: Int, pageSize: Int = 50
-    ) async throws -> (documents: [ApiKnowledgeDocument], total: Int) {
-        struct Response: Decodable { let documents: [ApiKnowledgeDocument]; let total: Int? }
+        datasetId: String, page: Int, pageSize: Int = 50, view: KnowledgeDocumentView = .init()
+    ) async throws -> (documents: [ApiKnowledgeDocument], total: Int, projects: [KnowledgeProjectCount]) {
+        struct Response: Decodable {
+            let documents: [ApiKnowledgeDocument]
+            let total: Int?
+            let projects: [KnowledgeProjectCount]?
+        }
+        var query = [
+            URLQueryItem(name: "page", value: String(page)),
+            URLQueryItem(name: "page_size", value: String(pageSize)),
+        ]
+        if view.sort != .none {
+            query.append(URLQueryItem(name: "sort", value: view.sort.serverSort))
+            query.append(URLQueryItem(name: "order", value: view.sort.order))
+        }
+        if let project = view.project { query.append(URLQueryItem(name: "project", value: project)) }
+        if view.status != .all { query.append(URLQueryItem(name: "status", value: view.status.rawValue)) }
         let response: Response = try await request(
-            .get, "/knowledge/datasets/\(datasetId)/documents",
-            query: [
-                URLQueryItem(name: "page", value: String(page)),
-                URLQueryItem(name: "page_size", value: String(pageSize)),
-            ]
+            .get, "/knowledge/datasets/\(datasetId)/documents", query: query
         )
-        return (response.documents, response.total ?? response.documents.count)
+        return (response.documents, response.total ?? response.documents.count, response.projects ?? [])
     }
 
     /// Загрузка файла в датасет. Байты идут как есть — сервер сам ставит
@@ -278,4 +289,43 @@ public struct ApiKnowledgeDocumentBody: Decodable, Sendable {
         project = (try? c.decode(String.self, forKey: .project)) ?? ""
         markdown = (try? c.decode(String.self, forKey: .markdown)) ?? ""
     }
+}
+
+/// Сортировка и фильтры списка документов набора (20.11.2026).
+public struct KnowledgeDocumentView: Equatable, Sendable {
+    public init() {}
+    public enum Sort: String, CaseIterable, Sendable {
+        case none = "default", titleAZ = "title", newest = "updated", oldest = "updated_old", largest = "size"
+        public var title: String {
+            switch self {
+            case .none: "Как в индексе"
+            case .titleAZ: "По названию А–Я"
+            case .newest: "Сначала новые"
+            case .oldest: "Сначала старые"
+            case .largest: "Сначала крупные"
+            }
+        }
+        public var order: String { self == .titleAZ || self == .oldest ? "asc" : "desc" }
+        public var serverSort: String { self == .oldest ? "updated" : rawValue }
+    }
+    public enum Status: String, CaseIterable, Sendable {
+        case all, indexed, pending
+        public var title: String {
+            switch self {
+            case .all: "Все"
+            case .indexed: "В поиске"
+            case .pending: "В работе"
+            }
+        }
+    }
+    public var sort: Sort = .none
+    public var status: Status = .all
+    /// nil — все проекты; "__none__" — без проекта.
+    public var project: String?
+    public var isDefault: Bool { sort == .none && status == .all && project == nil }
+}
+
+public struct KnowledgeProjectCount: Decodable, Hashable, Sendable {
+    public let name: String
+    public let count: Int
 }
