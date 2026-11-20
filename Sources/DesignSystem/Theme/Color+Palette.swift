@@ -179,6 +179,10 @@ public extension Color {
     /// из трёх разных мест (`RootShellView`, прежний экран «Сегодня», `TaskDetailScreen`).
     static let tfSheetBackground = tfBackground
 
+    /// Карточка задачи в списке (владелец 20.11.2026): в тёмной теме заметно темнее
+    /// обычной карточки `tfCard` (#101010 — тон `tfFieldDark`); светлая — как была.
+    static let tfTaskListCard = dynamic(dark: "#101010", light: "#ffffff")
+
     /// Ink-цвет чипа сетки часов (Today/Upcoming) — тёмный текст поверх
     /// цветной плашки, был заведён отдельно в двух местах под разными
     /// именами (`todayChipInk`, `UpcomingHoursView`) с одним и тем же hex.

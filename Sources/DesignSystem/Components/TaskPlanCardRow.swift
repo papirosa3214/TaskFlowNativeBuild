@@ -55,15 +55,21 @@ struct TaskPlanCardBody: View {
         .padding(.bottom, 10)
         .background {
             RoundedRectangle(cornerRadius: TFRadius.xl)
-                .fill(Color.tfCard)
+                .fill(Color.tfTaskListCard)
                 .overlay {
                     RoundedRectangle(cornerRadius: TFRadius.xl)
-                        .strokeBorder(stroke, lineWidth: TFBorder.width)
+                        .strokeBorder(cardBorder, lineWidth: TFBorder.width)
                 }
         }
         .padding(.horizontal, TFSpacing.lg)
         .padding(.vertical, 4)
         .onAppear { teamCollapsed = TeamCollapseStore.isCollapsed(task.id) }
+    }
+
+    /// Контур самой карточки (владелец 20.11.2026: тёмные карточки не должны
+    /// сливаться в одну ленту): в тёмной теме заметнее внутренних разделителей.
+    private var cardBorder: Color {
+        colorScheme == .dark ? Color.white.opacity(0.22) : stroke
     }
 
     private var stroke: Color {
