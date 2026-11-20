@@ -129,7 +129,6 @@ struct TaskCardContent: View {
     /// свой `didStartLoad`, обычный `onAppear` второй раз не сработает.
     @State private var collaborationPlanReloadToken = 0
     @State private var isPreparationPresented = false
-    @State private var openedTaskChatID: String?
     /// Причина блокировки карточки — по тапу на чип «заблокировано» в шапке
     /// открываем модалку с полным текстом, чтобы он не висел строкой в теле
     /// карточки (владелец 07.10.2026).
@@ -542,17 +541,6 @@ struct TaskCardContent: View {
                 NavigationStack {
                     MarkdownDocumentPreviewScreen(noteID: noteID, title: openedReportPreviewTitle)
                 }
-            }
-        }
-        // Переписка по задаче — шторкой поверх карточки: карточка сама открыта
-        // шторкой, и переход по маршруту в ней некому обработать (владелец
-        // 07.10.2026: строка «Чат по задаче» была видна, но никуда не вела).
-        .tfSheet(isPresented: Binding(
-            get: { openedTaskChatID != nil },
-            set: { if !$0 { openedTaskChatID = nil } }
-        )) {
-            if let chatID = openedTaskChatID {
-                TaskChatSheet(chatID: chatID)
             }
         }
     }
@@ -1171,17 +1159,6 @@ struct TaskCardContent: View {
             }
         }
 
-        // Чаты, привязанные к задаче. Секция только ПЕРЕХОДИТ в переписку:
-        // свой чат внутри карточки не заводится и не рисуется — для этого есть
-        // отдельный экран (владелец 21.09.2026: «заводить прям чат прямо в
-        // карточке не надо, надо чтобы просто переходил»). Появляется только
-        // когда чат уже привязан — со стороны чата.
-        if !viewModel.taskChats.isEmpty {
-            collapsibleSection(.chatByTask, title: "Чат по задаче") {
-                chatByTaskContent
-            }
-        }
-
         if !viewModel.attachments.uploaded.isEmpty || !viewModel.attachments.pending.isEmpty {
             collapsibleSection(.attachments, title: "Вложения") {
                 ForEach(viewModel.attachments.uploaded) { attachment in
@@ -1373,36 +1350,6 @@ struct TaskCardContent: View {
                     .tfText(.action)
                     .foregroundStyle(Color.tfDim)
             }
-        }
-    }
-
-    /// Контент секции «Чат по задаче». Появляется только когда есть
-    /// привязанные чаты — условие снаружи (LOCK-248). Контент отделён от
-    /// обёртки.
-    @ViewBuilder private var chatByTaskContent: some View {
-        ForEach(viewModel.taskChats) { chat in
-            Button { openedTaskChatID = chat.id } label: {
-                HStack(spacing: TFSpacing.sm) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(chat.displayTitle)
-                            .tfText(.action)
-                            .foregroundStyle(Color.tfSub)
-                            .lineLimit(2)
-                        if let members = chat.membersCount, members > 0 {
-                            Text("Участников: \(members)")
-                                .tfText(.meta)
-                                .foregroundStyle(Color.tfDim)
-                        }
-                    }
-                    Spacer(minLength: TFSpacing.sm)
-                    Image(systemName: "chevron.right")
-                        .tfTypeFont(size: TFIconSize.xs, weight: .semibold)
-                        .foregroundStyle(Color.tfDim)
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("task.chat.\(chat.id)")
         }
     }
 
@@ -3062,7 +3009,6 @@ enum TaskDetailSection: String, Hashable {
     /// Родительские и дочерние задачи.
     case linkedTasks
     /// Привязанные к задаче чаты (отдельная секция внутри `linkedTasksSection`).
-    case chatByTask
     /// Срок/проект/приоритет/метки + исполнитель/создатель.
     case details
     /// Вложения (`if attachments`). По умолчанию свёрнуты — обычно пусто.
