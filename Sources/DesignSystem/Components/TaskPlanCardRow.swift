@@ -109,6 +109,18 @@ struct TaskPlanCardBody: View {
             || TFMergeStatusTag.style(task.mergeStatus) != nil
     }
 
+    /// Роли шагов, на которых карточка заблокирована (состояние шага «blocked»
+    /// из плана); пусто, если карточка не заблокирована или плана нет.
+    private var blockerNames: String {
+        guard task.listAgentState == .blocked, let card else { return "" }
+        var seen = Set<String>()
+        return card.steps
+            .filter { $0.state == "blocked" }
+            .map { TFPlanStepRow.title(for: $0, roleTitle: { _ in nil }) }
+            .filter { seen.insert($0).inserted }
+            .joined(separator: ", ")
+    }
+
     private var statusLine: some View {
         HStack(spacing: 10) {
             if TaskOwnerQuestion.showsStatus(task) {
@@ -117,7 +129,9 @@ struct TaskPlanCardBody: View {
                     .accessibilityIdentifier("directory.task.awaitingOwner")
             }
             if let status = DirectoryAgentStateTag.text(task) {
-                Text(status)
+                // «Заблокировано» без слов, на ком, бесполезно (владелец 20.11.2026):
+                // план в карточке нужен, чтобы сразу увидеть, на ком встали.
+                Text(blockerNames.isEmpty ? status : "\(status): \(blockerNames)")
                     .foregroundStyle(DirectoryAgentStateTag.color(task))
                     .accessibilityIdentifier("directory.task.agentState")
             }
