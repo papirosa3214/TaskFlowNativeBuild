@@ -123,6 +123,7 @@ struct RoleChatDetailsSheet: View {
                     Text("Английские реплики ролей показываются по-русски. Переводит iPhone, без сервера; кнопка «Перевести» в ленте работает и без этой настройки.")
                 }
             }
+            .tfScreenBackground()
             .navigationTitle("Чат")
             .navigationBarTitleDisplayMode(.inline)
             .tint(.primary)

@@ -38,6 +38,7 @@ struct FolderPickerSheet: View {
                     }
                 }
             }
+            .tfScreenBackground()
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

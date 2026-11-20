@@ -150,6 +150,7 @@ struct RoutinesScreen: View {
                 }
             }
         }
+        .tfScreenBackground()
     }
 }
 

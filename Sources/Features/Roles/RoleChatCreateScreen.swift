@@ -52,6 +52,7 @@ struct CreateRoleChatScreen: View {
                     Text("Одна роль — персональный чат, несколько — групповой.")
                 }
             }
+            .tfScreenBackground()
             .navigationTitle("Новый чат")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

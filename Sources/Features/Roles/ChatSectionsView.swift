@@ -55,6 +55,7 @@ struct ChatSectionEditor: View {
                     Button("Удалить раздел", role: .destructive) { confirmRemoval = true }
                 }
             }
+            .tfScreenBackground()
             .navigationTitle(section == nil ? "Новый раздел" : "Изменить раздел")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

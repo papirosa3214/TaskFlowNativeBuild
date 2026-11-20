@@ -107,6 +107,7 @@ struct EscalationStepEditor: View {
                     }
                 }
             }
+            .tfScreenBackground()
             .navigationTitle(index == nil ? "Новый шаг" : "Шаг")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

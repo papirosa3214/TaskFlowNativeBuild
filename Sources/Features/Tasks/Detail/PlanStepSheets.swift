@@ -295,6 +295,7 @@ struct PlanStepDetailSheet: View {
                     }
                 }
             }
+            .tfScreenBackground()
             .navigationTitle(roleTitle(node.roleKey))
             .navigationBarTitleDisplayMode(.inline)
             .tint(Color.tfText)
@@ -478,6 +479,7 @@ struct PlanStepEditorSheet: View {
                     }
                 }
             }
+            .tfScreenBackground()
             .navigationTitle(mode == .add ? "Новый шаг" : "Шаг плана")
             .navigationBarTitleDisplayMode(.inline)
             .tint(Color.tfText)

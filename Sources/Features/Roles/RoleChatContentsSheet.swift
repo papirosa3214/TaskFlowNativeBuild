@@ -41,6 +41,7 @@ struct RoleChatContentsSheet: View {
                 }
                 .accessibilityIdentifier("chat.contents.row")
             }
+            .tfScreenBackground()
             .listStyle(.plain)
             .navigationTitle("Содержание")
             .navigationBarTitleDisplayMode(.inline)

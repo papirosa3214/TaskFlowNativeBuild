@@ -89,6 +89,7 @@ struct RoleRulesScreen: View {
                 }
             }
         }
+        .tfScreenBackground()
         .listStyle(.insetGrouped)
         .searchable(text: $query, prompt: "Текст или номер правила")
         .tfNativeHeader("Реестр правил")
@@ -213,6 +214,7 @@ struct RoleRuleDetailSheet: View {
                 }
             }
         }
+        .tfScreenBackground()
         .listStyle(.insetGrouped)
         .tfNativeHeader(rule.id)
     }
