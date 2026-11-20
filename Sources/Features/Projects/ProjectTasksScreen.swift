@@ -24,6 +24,7 @@ struct ProjectTasksScreen: View {
     @Environment(TaskStore.self) private var taskStore
     @Environment(SessionStore.self) private var session
     @State private var relationshipTasks: [ApiTask] = []
+    @State private var showFiles = false
     /// Карточки плана по id карточки: один пакет `GET /api/coordination/executors?ids=…`
     /// на экран, не по запросу на строку (спецификация
     /// `note://2b6bbb9a-4dc3-428c-af46-af4b445f2401`, контракт батча —
@@ -245,6 +246,9 @@ struct ProjectTasksScreen: View {
                             Label("Добавить задачу", systemImage: "plus")
                         }
                         if let project {
+                            Button { showFiles = true } label: {
+                                Label("Файлы проекта", systemImage: "folder")
+                            }
                             Button { Task { await setPrivate(!project.isPrivate, for: project) } } label: {
                                 Label(project.isPrivate ? "Сделать проект обычным" : "Сделать проект приватным",
                                       systemImage: project.isPrivate ? "eye" : "eye.slash")
@@ -267,6 +271,9 @@ struct ProjectTasksScreen: View {
             await refreshRelationshipTasks()
         }
         .taskCardSheet(taskID: $pendingDetail)
+        .navigationDestination(isPresented: $showFiles) {
+            if let project { ProjectFilesScreen(projectID: project.id, path: "", title: project.name) }
+        }
         .onChange(of: pendingDetail) { previous, current in
             if previous != nil, current == nil {
                 Task { await refreshRelationshipTasks() }
