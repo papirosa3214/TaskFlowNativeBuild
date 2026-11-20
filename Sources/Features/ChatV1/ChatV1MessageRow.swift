@@ -631,6 +631,12 @@ private struct ChatV1TextBlockView: View {
             tail: serverTail,
             isStreaming: isStreaming
         ) {
+        case .blocks where isStreaming && serverBlocks != nil:
+            // Идущий ответ — абзацами в ровном ритме с вибрацией
+            // (владелец 20.11.2026), без дописываемого хвоста.
+            ChatV1PacedTextView(content: content, blocks: serverBlocks ?? [], checklist: checklist)
+        case .blocksWithTail where isStreaming && serverBlocks != nil:
+            ChatV1PacedTextView(content: content, blocks: serverBlocks ?? [], checklist: checklist)
         case .blocks:
             // Сервер прислал блоки на весь текст — рисуем их, текст не разбираем.
             RoleReplyMarkdown(

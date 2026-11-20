@@ -80,6 +80,9 @@ private struct ChatV1ActionsGroupBody: View {
             row: first?.id.messageID ?? "",
             group: "actions:" + (first?.id.blockID ?? "empty")
         )
+        // Вибрация при каждой смене действия: новый шаг или смена состояния
+        // последнего (владелец 20.11.2026, как в старом чате).
+        let pulse = "\(rows.count)|\(rows.last.map { String(describing: $0.status) } ?? "")"
         let byID = Dictionary(rows.map { ($0.id.blockID, $0) }, uniquingKeysWith: { first, _ in first })
         RoleActionGroup(
             items: rows.compactMap(Self.item),
@@ -91,6 +94,9 @@ private struct ChatV1ActionsGroupBody: View {
             if let row = byID[item.id] {
                 ChatV1ActivityBlockView(row: row)
             }
+        }
+        .sensoryFeedback(.impact(weight: .light, intensity: 0.55), trigger: pulse) { _, _ in
+            isLive
         }
     }
 
