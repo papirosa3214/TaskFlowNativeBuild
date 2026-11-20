@@ -71,6 +71,11 @@ private struct ChatV1ActionsGroupBody: View {
     let rows: [ChatMessageV1RenderRow]
     let isLive: Bool
     @ObservedObject var store: RoleFeedExpansion
+    /// Сколько работы показывать — одна настройка на все чаты (шторка «Чат»,
+    /// владелец 14.10.2026): «Минимум» — только ответ, «Стандарт» — полоса,
+    /// «Подробно» — строки подряд, всё развёрнуто.
+    @AppStorage(RoleWorkDetailLevel.storageKey) private var detailLevel = RoleWorkDetailLevel.standard
+    @State private var detail: RoleLiveDetail?
 
     var body: some View {
         // Тождество группы — по первому блоку: приход новых шагов в конец
@@ -83,20 +88,94 @@ private struct ChatV1ActionsGroupBody: View {
         // Вибрация при каждой смене действия: новый шаг или смена состояния
         // последнего (владелец 20.11.2026, как в старом чате).
         let pulse = "\(rows.count)|\(rows.last.map { String(describing: $0.status) } ?? "")"
-        let byID = Dictionary(rows.map { ($0.id.blockID, $0) }, uniquingKeysWith: { first, _ in first })
-        RoleActionGroup(
-            items: rows.compactMap(Self.item),
-            isLive: isLive,
-            showsPreview: true,
-            isExpanded: store.isExpanded(key),
-            onToggle: { store.toggle(key) }
-        ) { item in
-            if let row = byID[item.id] {
-                ChatV1ActivityBlockView(row: row)
+        let items = rows.compactMap(Self.item)
+        Group {
+            switch detailLevel {
+            case .minimal:
+                EmptyView()
+            case .detailed:
+                VStack(alignment: .leading, spacing: TFSpacing.xs) {
+                    ForEach(items) { item in itemView(item) }
+                }
+            case .standard:
+                // «Стандарт» (владелец 20.10.2026): подряд идущие шаги и
+                // размышления — одной строкой, тап раскрывает весь список.
+                RoleActionGroup(
+                    items: items,
+                    isLive: isLive,
+                    showsPreview: true,
+                    isExpanded: store.isExpanded(key),
+                    onToggle: { store.toggle(key) },
+                    // Три точки в 3D вместо трёх плиток — только пока действие
+                    // идёт; закончилось — без значка, одно слово «Действия»
+                    // (владелец 13.11.2026).
+                    leadingIcon: isLive
+                        ? AnyView(ChatV1DotsGlyph(isAnimating: true)
+                            .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 })
+                        : AnyView(EmptyView()),
+                    tightPreview: true
+                ) { item in
+                    itemView(item)
+                }
             }
+        }
+        .tfSheet(item: $detail) { detail in
+            RoleLiveDetailSheet(detail: detail)
         }
         .sensoryFeedback(.impact(weight: .light, intensity: 0.8), trigger: pulse) { _, _ in
             isLive
+        }
+    }
+
+    /// Один шаг или размышление — по правилам прежних сессий: тап по шагу и по
+    /// законченному размышлению открывает шторку; бегущее «Думает…» из ленты
+    /// убрано (владелец 11.11.2026, индикатор работы — в пилюле над полем
+    /// ввода), остаётся строка с текстом размышления, если он пришёл.
+    @ViewBuilder
+    private func itemView(_ item: RoleChatLiveItem) -> some View {
+        let expanded = detailLevel == .detailed
+        switch item {
+        case .step(let step):
+            let hasDetail = !(step.detail ?? "").isEmpty
+            Button { detail = .step(step) } label: {
+                VStack(alignment: .leading, spacing: TFSpacing.xs) {
+                    RoleLiveStepRow(step: step, showsDetail: !(expanded && hasDetail))
+                    if expanded, hasDetail, let text = step.detail {
+                        // «Подробно»: команда или путь целиком, окошком с кодом.
+                        Text(text)
+                            .font(.tfChat(.mono, design: .monospaced))
+                            .foregroundStyle(Color.tfText)
+                            .multilineTextAlignment(.leading)
+                            .padding(TFSpacing.sm)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(Color.tfCard, in: RoundedRectangle(cornerRadius: TFRadius.md))
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Показать подробности")
+        case .thinking(let thinking):
+            let hasText = !thinking.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            if thinking.isRunning {
+                if hasText {
+                    RoleThinkingLiveRow(thinking: thinking, startsExpanded: expanded)
+                }
+            } else {
+                Button { detail = .thinking(thinking) } label: {
+                    RoleThinkingDoneRow(thinking: thinking)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Показать размышления")
+                if expanded, hasText {
+                    RoleThinkingWindow(text: thinking.text)
+                }
+            }
+        case .text:
+            EmptyView()
         }
     }
 

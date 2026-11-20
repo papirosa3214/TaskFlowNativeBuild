@@ -32,9 +32,22 @@ struct RoleActionPresentation: Equatable {
     static func forTool(_ raw: String, detail: String? = nil) -> Self {
         let tool = normalized(raw)
         if tool == "taskflow_use_skill" { return Self(title: "Использование навыка", symbol: "book.closed") }
+        // Инструменты на машине (`taskflow_host_bash`, `…_read` и т.д.) — те же
+        // действия, что и обычные: показываем их как команду, чтение, поиск
+        // (владелец 20.11.2026: «как Claude Code, всё на русском»).
+        if tool.hasPrefix("taskflow_host_"), tool != "taskflow_host_attach" {
+            let base = String(tool.dropFirst("taskflow_host_".count))
+            return forTool(base == "bash" ? "bash" : base, detail: detail)
+        }
         if tool.hasPrefix("taskflow_") {
+            if tool.contains("call_role") { return Self(title: "Вызов роли", symbol: "person.2") }
+            if tool.contains("work_item_submit") { return Self(title: "Сдача результата", symbol: "checkmark.circle") }
+            if tool.contains("work_plan") || tool.contains("plan_read") { return Self(title: "Чек-лист", symbol: "checklist") }
+            if tool.contains("chat") { return Self(title: "Чат", symbol: "text.bubble") }
+            if tool.hasSuffix("_tools") { return Self(title: "Инструменты", symbol: "wrench.and.screwdriver") }
+            if tool.hasSuffix("_knowledge") { return Self(title: "База знаний", symbol: "books.vertical") }
             if tool.contains("kb_search") { return Self(title: "База знаний", symbol: "books.vertical") }
-            if tool.contains("recall") { return Self(title: "Поиск в памяти Mnemosyne", symbol: "brain") }
+            if tool.contains("recall") { return Self(title: "Поиск в памяти", symbol: "brain") }
             if tool.contains("remember") { return Self(title: "Память", symbol: "brain") }
             if tool.contains("doc_") || tool.hasSuffix("_docs") { return Self(title: "Документация", symbol: "doc.text") }
             if tool.contains("subtask_done") || tool.contains("taskflow_state") { return Self(title: "Сдача результата", symbol: "checkmark.circle") }
