@@ -126,9 +126,11 @@ final class ProviderDetailViewModel {
         }
     }
 
-    func submitPrompt() async {
+    /// `choice` — `id` варианта ответа, если Pi спросил «выберите» (например,
+    /// способ входа Anthropic: `browser` / `copy_code`); иначе берётся текст поля.
+    func submitPrompt(choice: String? = nil) async {
         guard let session else { return }
-        let value = promptDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        let value = choice ?? promptDraft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !value.isEmpty else { return }
         isSubmittingPrompt = true
         defer { isSubmittingPrompt = false }
@@ -338,11 +340,19 @@ struct ProviderDetailScreen: View {
                             Text(prompt.message)
                                 .tfText(.action)
                                 .foregroundStyle(Color.tfText)
-                            TFTextField(prompt.placeholder ?? "Введите значение", text: $viewModel.promptDraft)
-                            TFButton("Отправить",
-                                     isEnabled: !(viewModel.isSubmittingPrompt
-                                                  || viewModel.promptDraft.trimmingCharacters(in: .whitespaces).isEmpty)) {
-                                Task { await viewModel.submitPrompt() }
+                            if let options = prompt.options, !options.isEmpty {
+                                ForEach(options) { option in
+                                    TFButton(option.label, isEnabled: !viewModel.isSubmittingPrompt) {
+                                        Task { await viewModel.submitPrompt(choice: option.id) }
+                                    }
+                                }
+                            } else {
+                                TFTextField(prompt.placeholder ?? "Введите значение", text: $viewModel.promptDraft)
+                                TFButton("Отправить",
+                                         isEnabled: !(viewModel.isSubmittingPrompt
+                                                      || viewModel.promptDraft.trimmingCharacters(in: .whitespaces).isEmpty)) {
+                                    Task { await viewModel.submitPrompt() }
+                                }
                             }
                         }
                         if !session.status.isFinished {
