@@ -37,6 +37,9 @@ struct TaskPlanCardBody: View {
     var isExpanded: Bool = false
     var onDisclosureTap: (() -> Void)? = nil
     @Environment(\.colorScheme) private var colorScheme
+    /// «Команда» свёрнута (владелец 20.11.2026: аккордеон, свернуть в любой момент).
+    /// Выбор помнится по задаче и переживает перезапуск.
+    @State private var teamCollapsed = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -60,6 +63,7 @@ struct TaskPlanCardBody: View {
         }
         .padding(.horizontal, TFSpacing.lg)
         .padding(.vertical, 4)
+        .onAppear { teamCollapsed = TeamCollapseStore.isCollapsed(task.id) }
     }
 
     private var stroke: Color {
@@ -125,6 +129,10 @@ struct TaskPlanCardBody: View {
     private func planBlock(_ card: TaskPlanCardData) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Image(systemName: "chevron.down") // design-system-guard: ignore
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(Color.tfDim)
+                    .rotationEffect(.degrees(teamCollapsed ? -90 : 0))
                 Text("КОМАНДА")
                     .tfText(.micro)
                     .fontWeight(.semibold)
@@ -139,8 +147,21 @@ struct TaskPlanCardBody: View {
                         .lineLimit(1)
                 }
             }
-            .padding(.bottom, 6)
-            if card.isApproved {
+            .padding(.bottom, teamCollapsed ? 0 : 6)
+            .contentShape(Rectangle())
+            // Нажатие на заголовок сворачивает и разворачивает «Команду»; тап по
+            // остальной карточке по-прежнему открывает задачу.
+            .highPriorityGesture(TapGesture().onEnded {
+                withAnimation(.snappy) { teamCollapsed.toggle() }
+                TeamCollapseStore.set(teamCollapsed, for: task.id)
+            })
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityLabel(teamCollapsed ? "Команда, свёрнуто" : "Команда, развёрнуто")
+            .accessibilityHint(teamCollapsed ? "Нажмите, чтобы развернуть" : "Нажмите, чтобы свернуть")
+            if teamCollapsed {
+                EmptyView()
+            } else if card.isApproved {
                 TFPlanStepRows(lines: card.steps)
             } else {
                 // Черновик: только роли — время и гант появятся после утверждения.
@@ -198,5 +219,24 @@ struct TaskPlanCardBody: View {
         }
         let monthName = DirectoryDate.monthsShort[max(0, min(11, month - 1))]
         return String(format: "%d %@, %02d:%02d", day, monthName, hour, minute)
+    }
+}
+
+/// Какие карточки владелец свернул в блоке «Команда». Хранится в UserDefaults
+/// множеством id задач; ограничено, чтобы не расти бесконечно.
+enum TeamCollapseStore {
+    private static let key = "taskflow_team_collapsed_task_ids"
+    private static let limit = 500
+
+    static func isCollapsed(_ taskID: String, defaults: UserDefaults = .standard) -> Bool {
+        (defaults.array(forKey: key) as? [String] ?? []).contains(taskID)
+    }
+
+    static func set(_ collapsed: Bool, for taskID: String, defaults: UserDefaults = .standard) {
+        var ids = defaults.array(forKey: key) as? [String] ?? []
+        ids.removeAll { $0 == taskID }
+        if collapsed { ids.append(taskID) }
+        if ids.count > limit { ids = Array(ids.suffix(limit)) }
+        defaults.set(ids, forKey: key)
     }
 }
