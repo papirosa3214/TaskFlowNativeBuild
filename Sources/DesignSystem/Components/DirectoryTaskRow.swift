@@ -173,6 +173,12 @@ struct DirectoryTaskRow: View {
                         .layoutPriority(-1)
                         .accessibilityIdentifier("directory.task.awaitingOwner")
                 }
+                if let merge = TFMergeStatusTag.style(task.mergeStatus) {
+                    Label(merge.text, systemImage: merge.icon)
+                        .foregroundStyle(merge.color)
+                        .layoutPriority(-1)
+                        .accessibilityIdentifier("directory.task.mergeStatus")
+                }
                 if let status = DirectoryAgentStateTag.text(task) {
                     Text(status).foregroundStyle(DirectoryAgentStateTag.color(task)).layoutPriority(-1)
                 }

@@ -13,3 +13,24 @@ public enum TFAwaitingOwnerTag {
     public static let icon = "questionmark.bubble"
     public static let color = Color.tfPurple
 }
+
+/// Статус слияния карточки — как у pull request на GitHub (владелец 20.11.2026):
+/// зелёный «сливается», затем фиолетовый «влито» (работа в main на GitHub),
+/// красный — слияние не прошло. Значения приходят с сервера в `merge_status`.
+public enum TFMergeStatusTag {
+    public struct Style: Equatable {
+        public let text: String
+        public let icon: String
+        public let color: Color
+    }
+
+    public static func style(_ status: String?) -> Style? {
+        guard let status = TaskMergeStatus(serverValue: status) else { return nil }
+        let color: Color = switch status {
+        case .merging: .tfGreen
+        case .merged: .tfPurple
+        case .problem: .tfRed
+        }
+        return Style(text: status.text, icon: status.icon, color: color)
+    }
+}

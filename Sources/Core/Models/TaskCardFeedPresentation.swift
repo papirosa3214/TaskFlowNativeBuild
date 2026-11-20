@@ -84,3 +84,31 @@ public enum TaskFeedAuthor {
         return text
     }
 }
+
+/// Статус слияния карточки как у pull request (владелец 20.11.2026): значения
+/// сервера `merge_status`. Тексты и значки живут здесь — их проверяет стенд без
+/// симулятора; цвета подбирает `TFMergeStatusTag`.
+public enum TaskMergeStatus: String, Equatable {
+    case merging, merged, problem
+
+    public init?(serverValue: String?) {
+        guard let serverValue, let value = TaskMergeStatus(rawValue: serverValue) else { return nil }
+        self = value
+    }
+
+    public var text: String {
+        switch self {
+        case .merging: "Сливается"
+        case .merged: "Влито в main"
+        case .problem: "Слияние не прошло"
+        }
+    }
+
+    public var icon: String {
+        switch self {
+        case .merging: "arrow.triangle.pull"
+        case .merged: "arrow.triangle.merge"
+        case .problem: "exclamationmark.triangle"
+        }
+    }
+}

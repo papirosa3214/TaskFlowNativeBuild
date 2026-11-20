@@ -140,4 +140,23 @@ final class TaskCardFeedPresentationTests: XCTestCase {
         XCTAssertEqual(TaskFeedAuthor.excerpt("\n\n  Первая строка  \nВторая"), "Первая строка")
         XCTAssertNil(TaskFeedAuthor.excerpt("   \n\t"))
     }
+
+    // MARK: - Статус слияния как у pull request
+
+    func testMergeStatusDecodesAndMapsToText() throws {
+        let merging = try task(#"{"id":"t1","title":"З","status":"active","merge_status":"merging"}"#)
+        XCTAssertEqual(merging.mergeStatus, "merging")
+        XCTAssertEqual(TaskMergeStatus(serverValue: merging.mergeStatus)?.text, "Сливается")
+        XCTAssertEqual(TaskMergeStatus(serverValue: "merged")?.text, "Влито в main")
+        XCTAssertEqual(TaskMergeStatus(serverValue: "merged")?.icon, "arrow.triangle.merge")
+        XCTAssertEqual(TaskMergeStatus(serverValue: "problem")?.text, "Слияние не прошло")
+    }
+
+    func testNoMergeStatusMeansNoTag() throws {
+        let plain = try task(#"{"id":"t1","title":"З","status":"active"}"#)
+        XCTAssertNil(plain.mergeStatus)
+        XCTAssertNil(TaskMergeStatus(serverValue: plain.mergeStatus))
+        XCTAssertNil(TaskMergeStatus(serverValue: ""))
+        XCTAssertNil(TaskMergeStatus(serverValue: "unknown"))
+    }
 }

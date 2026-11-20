@@ -206,6 +206,10 @@ public struct ApiTask: Codable, Identifiable, Sendable, Hashable {
     /// работа не сломалась. Списки отдают его числом `0|1`, карточка —
     /// булевым; старые ответы поля не содержат (`decodeIntBool` → false).
     public let awaitingOwner: Bool
+    /// Статус слияния как у pull request (владелец 20.11.2026, сервер `36d9ace1`):
+    /// `merging` — сливается, `merged` — влито в main на GitHub, `problem` —
+    /// слияние не прошло. Нет поля или `nil` — слияния нет.
+    public let mergeStatus: String?
     /// Текст вопроса владельцу рядом со статусом (только карточка).
     public let clarificationQuestion: String?
 
@@ -284,6 +288,7 @@ public struct ApiTask: Codable, Identifiable, Sendable, Hashable {
         case dispatchedRole = "dispatched_role"
         case machineSelectedRole = "machine_selected_role"
         case awaitingOwner = "awaiting_owner"
+        case mergeStatus = "merge_status"
         case clarificationQuestion = "clarification_question"
     }
 
@@ -369,6 +374,8 @@ public struct ApiTask: Codable, Identifiable, Sendable, Hashable {
         let machine = try c.decodeIfPresent(String.self, forKey: .machineSelectedRole)
         machineSelectedRole = (machine?.isEmpty == false) ? machine : nil
         awaitingOwner = try c.decodeIntBool(forKey: .awaitingOwner)
+        let merge = try c.decodeIfPresent(String.self, forKey: .mergeStatus)
+        mergeStatus = (merge?.isEmpty == false) ? merge : nil
         let question = try c.decodeIfPresent(String.self, forKey: .clarificationQuestion)
         clarificationQuestion = (question?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false) ? question : nil
     }
@@ -445,6 +452,7 @@ public struct ApiTask: Codable, Identifiable, Sendable, Hashable {
         try c.encodeIfPresent(dispatchedRole, forKey: .dispatchedRole)
         try c.encodeIfPresent(machineSelectedRole, forKey: .machineSelectedRole)
         try c.encode(awaitingOwner ? 1 : 0, forKey: .awaitingOwner)
+        try c.encodeIfPresent(mergeStatus, forKey: .mergeStatus)
         try c.encodeIfPresent(clarificationQuestion, forKey: .clarificationQuestion)
     }
 
