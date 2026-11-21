@@ -5,14 +5,18 @@ import Observation
 struct PanelCommandRequest: Identifiable {
     let id: String
     let command: String
+    /// Человекочитаемое описание действия от панели; показываем на подтверждении.
+    let label: String?
     let webView: WKWebView
 
-    static func validated(_ body: Any) -> (id: String, command: String)? {
+    static func validated(_ body: Any) -> (id: String, command: String, label: String?)? {
         guard let json = body as? [String: Any], let id = json["id"] as? String,
               !id.isEmpty, id.count <= 128, let command = json["command"] as? String,
               !command.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               command.utf8.count <= 16_000 else { return nil }
-        return (id, command)
+        let trimmed = (json["label"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let label = trimmed.isEmpty || trimmed.utf8.count > 300 ? nil : trimmed
+        return (id, command, label)
     }
 }
 
@@ -23,7 +27,7 @@ final class PanelCommandBridge {
 
     func receive(_ body: Any, from webView: WKWebView, allowed: Bool) {
         guard let input = PanelCommandRequest.validated(body) else { return }
-        let request = PanelCommandRequest(id: input.id, command: input.command, webView: webView)
+        let request = PanelCommandRequest(id: input.id, command: input.command, label: input.label, webView: webView)
         guard allowed else { reply(request, error: "Действия доступны только владельцу в ответе роли"); return }
         guard pending == nil && !running else { reply(request, error: "Другое действие ещё не завершено"); return }
         pending = request
@@ -63,16 +67,20 @@ final class PanelCommandBridge {
       const pending = new Map();
       let counter = 0;
       const api = {
-        runCommand(command) {
+        runCommand(command, label) {
           if (!navigator.userActivation || !navigator.userActivation.isActive)
             return Promise.reject(new Error('Нажмите кнопку панели для запуска'));
           if (typeof command !== 'string' || !command.trim() || command.length > 16000)
             return Promise.reject(new Error('Некорректная команда'));
+          if (label !== undefined && (typeof label !== 'string' || !label.trim() || label.length > 300))
+            return Promise.reject(new Error('Некорректное описание команды'));
           if (pending.size) return Promise.reject(new Error('Другое действие ещё не завершено'));
           return new Promise((resolve, reject) => {
             const id = Date.now().toString(36) + '-' + (++counter);
             pending.set(id, {resolve, reject});
-            window.webkit.messageHandlers.tfCommand.postMessage({id, command});
+            const message = {id, command};
+            if (typeof label === 'string') message.label = label.trim();
+            window.webkit.messageHandlers.tfCommand.postMessage(message);
           });
         },
         __receive(result) {
@@ -96,6 +104,9 @@ struct PanelCommandConfirmation: ViewModifier {
             NavigationStack {
                 Form {
                     Section("Команда на сервере .110") {
+                        if let label = bridge.pending?.label {
+                            Text(label).font(.subheadline).foregroundStyle(.secondary)
+                        }
                         Text(bridge.pending?.command ?? "").tfChatText(.mono).textSelection(.enabled)
                     }
                     Button("Выполнить на .110") { bridge.confirm() }
