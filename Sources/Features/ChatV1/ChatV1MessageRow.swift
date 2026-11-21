@@ -110,12 +110,12 @@ struct ChatV1ProjectedMessageRow: View {
                 // действительно показана, этот дубль не рисуется (§4.9).
                 hidesQuestionText: question != nil,
                 checklist: checklist,
-                allowsCommands: allowsCommands,
                 isOwnMessage: isOwn,
                 authorName: author?.name,
                 // Цитата «В ответ на» — внутри пузыря, как в прежней
                 // комнате: сверху текста, до самих блоков.
-                quote: quote(saved)
+                quote: quote(saved),
+                allowsCommands: allowsCommands
             )
             .equatable()
             .opacity(outgoing.map { $0.failed ? 1 : 0.6 } ?? 1)
