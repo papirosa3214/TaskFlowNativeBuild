@@ -22,17 +22,9 @@ struct ChatHTMLView: View {
     private static let inlineMaxHeight: CGFloat = 520
 
     var body: some View {
-        TFCard(padding: 0, surface: .dark, radius: TFRadius.xl) {
-            VStack(spacing: 0) {
-                header
-                if commands.running { TFLoading(.inline) }
-                Divider()
-                ChatWebView(html: html, height: $height, isScrollEnabled: height > Self.inlineMaxHeight, commands: commands, allowsCommands: allowsCommands)
-                    .frame(height: min(max(height, 60), Self.inlineMaxHeight))
-            }
-        }
-        .modifier(PanelCommandConfirmation(bridge: commands, active: !isFullScreen))
-        .fullScreenCover(isPresented: $isFullScreen) {
+        content
+            .modifier(PanelCommandConfirmation(bridge: commands, active: !isFullScreen))
+            .fullScreenCover(isPresented: $isFullScreen) {
             NavigationStack {
                 ChatWebView(html: html, height: .constant(0), isScrollEnabled: true, commands: commands, allowsCommands: allowsCommands)
                     .ignoresSafeArea(edges: .bottom)
@@ -52,6 +44,35 @@ struct ChatHTMLView: View {
             }
             .modifier(PanelCommandConfirmation(bridge: commands, active: true))
         }
+    }
+
+    /// Ветка вида: блок с маркером `<!--tf-flat-->` лежит на ленте плоско —
+    /// без рамки TFCard, заголовка и разворота (владелец 21.11.2026);
+    /// подтверждение команд при этом работает как обычно.
+    @ViewBuilder
+    private var content: some View {
+        if Self.isFlat(html) {
+            VStack(spacing: 0) {
+                if commands.running { TFLoading(.inline) }
+                ChatWebView(html: html, height: $height, isScrollEnabled: height > Self.inlineMaxHeight, commands: commands, allowsCommands: allowsCommands)
+                    .frame(height: min(max(height, 60), Self.inlineMaxHeight))
+            }
+        } else {
+            TFCard(padding: 0, surface: .dark, radius: TFRadius.xl) {
+                VStack(spacing: 0) {
+                    header
+                    if commands.running { TFLoading(.inline) }
+                    Divider()
+                    ChatWebView(html: html, height: $height, isScrollEnabled: height > Self.inlineMaxHeight, commands: commands, allowsCommands: allowsCommands)
+                        .frame(height: min(max(height, 60), Self.inlineMaxHeight))
+                }
+            }
+        }
+    }
+
+    /// Маркер плоского артефакта — html-комментарий в коде блока.
+    static func isFlat(_ html: String) -> Bool {
+        html.range(of: "<!--tf-flat-->", options: .caseInsensitive) != nil
     }
 
     private var header: some View {
