@@ -140,3 +140,13 @@ public struct ApiUser: Codable, Identifiable, Sendable, Hashable {
     public var lastSeenDate: Date? { DateFormats.iso8601(lastSeenAt) }
     public var createdAtDate: Date? { DateFormats.sqliteUTC(createdAt) }
 }
+
+public extension UserRole {
+    /// Право на команды HTML-панелей роли в чате: то же правило, что у
+    /// прежнего экрана (`RoleChatRoomScreen`: `role == .owner && !isSelecting`).
+    /// Чат только для чтения (личная переписка двух ролей без владельца)
+    /// команд не выполняет даже у владельца.
+    func allowsPanelCommands(isReadOnlyRoom: Bool) -> Bool {
+        self == .owner && !isReadOnlyRoom
+    }
+}

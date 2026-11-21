@@ -268,6 +268,11 @@ struct ChatV1ChatScreen: View {
                             row: row,
                             checklist: checklistContext(messageID: row.messageID),
                             currentUserID: session.currentUser?.id,
+                            // Кнопки HTML-панелей роли требуют того же
+                            // права, что и прежний экран: владелец и не
+                            // личка ролей только для чтения.
+                            allowsCommands: session.currentUser?.role?
+                                .allowsPanelCommands(isReadOnlyRoom: isReadOnlyDirectRoom) ?? false,
                             feed: feedProjection,
                             isReadOnly: isReadOnlyDirectRoom,
                             isSending: isSending,

@@ -9,6 +9,10 @@ struct ChatV1ProjectedMessageRow: View {
     let row: ChatV1FeedRowState
     var checklist: ChecklistSyncContext? = nil
     var currentUserID: String? = nil
+    /// Право запускать команды HTML-панелей роли приходит с экрана вместе с
+    /// правом отвечать на вопросы: владелец и не чат только для чтения.
+    /// Строка сама роль не проверяет и решение сервера не подменяет.
+    var allowsCommands = false
 
     let feed: ChatV1FeedProjection
     var isReadOnly = false
@@ -106,6 +110,7 @@ struct ChatV1ProjectedMessageRow: View {
                 // действительно показана, этот дубль не рисуется (§4.9).
                 hidesQuestionText: question != nil,
                 checklist: checklist,
+                allowsCommands: allowsCommands,
                 isOwnMessage: isOwn,
                 authorName: author?.name,
                 // Цитата «В ответ на» — внутри пузыря, как в прежней
@@ -403,6 +408,7 @@ struct ChatV1MessageRow: View, Equatable {
             && lhs.transcript == rhs.transcript
             && lhs.hidesQuestionText == rhs.hidesQuestionText
             && lhs.isOwnMessage == rhs.isOwnMessage
+            && lhs.allowsCommands == rhs.allowsCommands
             && lhs.authorName == rhs.authorName
             && lhs.quote == rhs.quote
     }
@@ -438,6 +444,10 @@ struct ChatV1MessageRow: View, Equatable {
     /// строки: текст родителя или его автор. Рисуется внутри пузыря сверху,
     /// как в прежней комнате.
     var quote: String? = nil
+    /// Разрешение на команды HTML-панели приходит с экрана; само сообщение
+    /// никого владельцем не назначает. Входит в сравнение строки: смена
+    /// прав должна перерисовать уже показанный артефакт.
+    var allowsCommands = false
 
     var body: some View {
         if isOwnMessage {
@@ -490,7 +500,12 @@ struct ChatV1MessageRow: View, Equatable {
             ForEach(Array(segments.enumerated()), id: \.offset) { index, segment in
                 switch segment {
                 case let .row(row):
-                    ChatV1BlockView(row: row, message: message, checklist: checklist)
+                    ChatV1BlockView(
+                        row: row,
+                        message: message,
+                        checklist: checklist,
+                        allowsCommands: allowsCommands
+                    )
                 case let .actions(group):
                     ChatV1ActionsGroupView(
                         rows: group,
@@ -558,6 +573,7 @@ private struct ChatV1BlockView: View {
     let row: ChatMessageV1RenderRow
     let message: ChatMessageV1
     let checklist: ChecklistSyncContext?
+    var allowsCommands = false
 
     var body: some View {
         switch row.payload {
@@ -592,8 +608,9 @@ private struct ChatV1BlockView: View {
                 checklist: checklist
             )
         case let .html(html):
-            // Та же песочница, что и на прежнем пути, без своих настроек.
-            ChatHTMLView(html: html)
+            // Та же песочница и те же права, что и на прежнем пути: флаг
+            // владельца доходит до моста `TaskFlow.runCommand`.
+            ChatHTMLView(html: html, allowsCommands: allowsCommands)
         case .step, .thinking:
             // Прежние виды шага и размышления, без своего рендерера.
             ChatV1ActivityBlockView(row: row)
