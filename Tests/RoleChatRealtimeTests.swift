@@ -124,4 +124,70 @@ final class RoleChatRealtimeTests: XCTestCase {
         XCTAssertNil(oldTurn.thinking)
         XCTAssertEqual(oldTurn.items.count, 1)
     }
+
+    func testV1EnvelopeCarriesServerMarkupAndTail() {
+        let event = parse(#"""
+        {
+          "type":"chats:v1:event",
+          "chat_id":"chat-1",
+          "message_id":"msg-1",
+          "event":{
+            "schema_version":1,
+            "event_id":"evt-3",
+            "conversation_id":"chat-1",
+            "message_id":"msg-1",
+            "seq":3,
+            "message_revision":3,
+            "type":"block.delta",
+            "payload":{
+              "block_id":"msg-1:text:0",
+              "revision":2,
+              "append_text":" мир",
+              "text_blocks":[{"type":"doc","chars":5}],
+              "text_tail":" мир"
+            }
+          }
+        }
+        """#)
+        guard case let .roleChatV1Event(chatID, messageID, event?) = event else {
+            return XCTFail("ожидали v1-событие в серверном конверте")
+        }
+        XCTAssertEqual(chatID, "chat-1")
+        XCTAssertEqual(messageID, "msg-1")
+        guard case let .blockDelta(delta) = event.payload else {
+            return XCTFail("ожидали block.delta")
+        }
+        XCTAssertEqual(delta.appendText, " мир")
+        XCTAssertEqual(delta.textTail, " мир")
+        XCTAssertEqual(delta.textBlocks?.first?.objectValue?["chars"]?.intValue, 5)
+    }
+
+    func testV1EnvelopeDecodesThinkingBlockAndRejectsMalformedEvent() {
+        let thinking = parse(#"""
+        {"type":"chats:v1:event","chat_id":"chat-1","message_id":"msg-1","event":{
+          "schema_version":1,"event_id":"evt-2","conversation_id":"chat-1","message_id":"msg-1",
+          "seq":2,"message_revision":2,"type":"block.start","payload":{"block":{
+            "block_id":"msg-1:thinking:0","type":"thinking","revision":1,"status":"streaming",
+            "content":"Проверяю файлы","collapsed":false
+          }}
+        }}
+        """#)
+        guard case let .roleChatV1Event(_, _, event?) = thinking else {
+            return XCTFail("ожидали thinking block.start")
+        }
+        guard case let .blockStart(block) = event.payload else {
+            return XCTFail("ожидали block.start")
+        }
+        guard case let .thinking(value) = block.kind else {
+            return XCTFail("ожидали thinking payload")
+        }
+        XCTAssertEqual(value.content, "Проверяю файлы")
+        XCTAssertFalse(value.collapsed)
+
+        let malformed = parse(#"{"type":"chats:v1:event","chat_id":"chat-1","message_id":"msg-1","event":{"schema_version":1,"event_id":"evt-bad","conversation_id":"chat-1","message_id":"msg-1","seq":2,"message_revision":2,"type":"block.delta","payload":{"block_id":"msg-1:text:0","revision":2,"append_text":null}}}"#)
+        guard case .unknown(let type, _) = malformed else {
+            return XCTFail("битое v1-событие не должно попадать в редуктор")
+        }
+        XCTAssertEqual(type, "chats:v1:event")
+    }
 }
