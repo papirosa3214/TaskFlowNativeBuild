@@ -153,7 +153,8 @@ final class CoordinationBoardModel {
 struct CoordinationBoardView: View {
     let plan: ApiCollaborationPlan
     let model: CoordinationBoardModel
-    /// Показывать плюсы. В Mission Control полотно только для чтения.
+    /// Показывать плюсы вставки этапа. `editable` = `canEdit`: для владельца
+    /// во вкладке «План» Mission Control; без прав — только просмотр.
     let editable: Bool
     let onSelect: (String) -> Void
     let onAdd: (CoordinationBoard.StepPreset) -> Void

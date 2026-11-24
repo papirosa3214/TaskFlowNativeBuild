@@ -7,7 +7,8 @@ struct CoordinationStageSheet: View {
     let taskID: String
     let slot: String
     let model: CoordinationBoardModel
-    /// Менять план. В Mission Control панель только для чтения.
+    /// Менять план. Из вкладки «План» Mission Control панель редактируемая
+    /// для владельца; из «Хода» открывается с `editable: false`.
     let editable: Bool
     var resolution: APIClient.CoordinationResolution? = nil
     var compatible = true
