@@ -118,6 +118,7 @@ struct TaskCardContent: View {
     /// `viewModel.subtaskDrafts`, до сохранения на сервере.
     @State private var subtaskDraftFocusStates: [UUID: NoteEditorFocusState] = [:]
     @State private var isDueEditorExpanded = false
+    @State private var isStepsEditorPresented = false
     @State private var hasCollaborationPlan = false
     /// id черновика плана, ждущего утверждения владельцем — не nil включает
     /// пункт «Утвердить план совместной работы» в меню «Ещё» (LOCK-249).
@@ -424,9 +425,36 @@ struct TaskCardContent: View {
             if let id = missionControlPlanTaskID ?? viewModel.taskID {
                 NavigationStack {
                     MissionControlScreen(taskID: id, feed: viewModel, allowsPlanChanges: viewModel.canUsePlan,
-                                         initialTab: coordinationTab)
+                                         initialTab: coordinationTab, stepsContent: AnyView(stepsEditorContent))
                         .navigationDestination(for: AppRoute.self) { routeDestination($0) }
                 }
+            }
+        }
+        .tfSheet(isPresented: $isDueEditorExpanded) {
+            NavigationStack {
+                Form {
+                    ExistingTaskDueEditor(
+                        dueDate: $viewModel.dueDate,
+                        startMinutes: $viewModel.startMinutes,
+                        durationMin: $viewModel.durationMin,
+                        runRepeat: $viewModel.runRepeat,
+                        repeatUntil: $viewModel.repeatUntil
+                    )
+                    if viewModel.taskID == nil { routineToggle }
+                }
+                .navigationTitle("Срок")
+                .navigationBarTitleDisplayMode(.inline)
+                .tfScreenBackground()
+            }
+            .presentationDetents([.medium, .large])
+        }
+        .tfSheet(isPresented: $isStepsEditorPresented) {
+            NavigationStack {
+                List { stepsEditorContent }
+                    .listStyle(.plain)
+                    .navigationTitle("Шаги")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .tfScreenBackground()
             }
         }
         .confirmationDialog("Отправить задачу в архив?", isPresented: $isDeleteConfirmationPresented, titleVisibility: .visible) {
@@ -835,124 +863,6 @@ struct TaskCardContent: View {
         openedReportPreviewNoteID = noteID
     }
 
-    /// Чип «Сведения» — владелец 28.09.2026: срок/проект/приоритет/метки
-    /// сжаты в один ряд ярлычков вместо четырёх полноширинных строк.
-    @ViewBuilder
-    private func detailChip(icon: String, text: String) -> some View {
-        TFPill(surface: .clear) {
-            HStack(spacing: 4) {
-                Image(systemName: icon)
-                Text(text)
-                    .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
-            }
-            .tfText(.action)
-            .foregroundStyle(Color.tfSub)
-            .padding(.horizontal, TFSpacing.sm)
-            .padding(.vertical, 6)
-        }
-    }
-
-    /// Содержимое секции «Сведения»: ряд чипов (срок/проект/приоритет/метки),
-    /// редактор срока (`isDueEditorExpanded` — отдельный toggle по тапу на
-    /// чип «Срок»), исполнитель и создатель. Контент отделён от обёртки —
-    /// оборачивается `collapsibleSection` в `nativeTaskDetailBody`
-    /// (LOCK-248).
-    @ViewBuilder private var detailsContent: some View {
-            FlowLayout(spacing: TFSpacing.sm) {
-                Button {
-                    isDueEditorExpanded.toggle()
-                } label: {
-                    detailChip(icon: "calendar", text: nativeDueText)
-                }
-                .buttonStyle(.plain)
-
-                Menu {
-                    Button("Без проекта") { viewModel.projectId = nil }
-                    ForEach(projectStore.projects) { project in
-                        Button {
-                            viewModel.projectId = project.id
-                        } label: {
-                            if viewModel.projectId == project.id {
-                                Label(project.name, systemImage: "checkmark")
-                            } else {
-                                Text(project.name)
-                            }
-                        }
-                    }
-                } label: {
-                    detailChip(icon: "folder", text: projectStore.projects.first { $0.id == viewModel.projectId }?.name ?? "Без проекта")
-                }
-                .buttonStyle(.plain)
-
-                Menu {
-                    ForEach(TaskPriority.allCases, id: \.rawValue) { priority in
-                        Button {
-                            viewModel.priority = priority
-                        } label: {
-                            if viewModel.priority == priority {
-                                Label(priority.label, systemImage: "checkmark")
-                            } else {
-                                Text(priority.label)
-                            }
-                        }
-                    }
-                } label: {
-                    detailChip(icon: "flag", text: viewModel.priority.label)
-                }
-                .buttonStyle(.plain)
-
-                Menu {
-                    if labelStore.labels.isEmpty {
-                        Text("Нет доступных меток")
-                    } else {
-                        ForEach(labelStore.labels) { label in
-                            Button {
-                                let binding = labelBinding(label.id)
-                                binding.wrappedValue.toggle()
-                            } label: {
-                                if viewModel.selectedLabelIds.contains(label.id) {
-                                    Label(label.name, systemImage: "checkmark")
-                                } else {
-                                    Text(label.name)
-                                }
-                            }
-                        }
-                    }
-                } label: {
-                    detailChip(icon: "tag", text: nativeLabelsText)
-                }
-                .buttonStyle(.plain)
-
-                // Исполнитель снова виден (владелец 06.10.2026): работа идёт
-                // через командный план даже при одиночном запуске, путаницы
-                // «одиночный/командный» больше нет. Только показ — выбор
-                // остаётся в кнопке «Работа».
-                detailChip(icon: "person.crop.circle", text: selectedRoleTitle)
-            }
-
-            // Тап по чипу «Срок» открывает тот же компактный редактор
-            // прямо под рядом чипов, не на весь экран.
-            if isDueEditorExpanded {
-                ExistingTaskDueEditor(
-                    dueDate: $viewModel.dueDate,
-                    startMinutes: $viewModel.startMinutes,
-                    durationMin: $viewModel.durationMin,
-                    runRepeat: $viewModel.runRepeat,
-                    repeatUntil: $viewModel.repeatUntil
-                )
-            }
-
-            // «Создать рутину» — только для новой карточки: рутина сама создаёт
-            // новые карточки, поэтому у уже созданной её быть не может.
-            if viewModel.taskID == nil {
-                routineToggle
-            }
-
-            // «Создал» отсюда убран (владелец 01.10.2026, LOCK-272): создателя
-            // видно в ленте активности. Исполнитель возвращён чипом выше.
-    }
-
     /// «Создать рутину» — правило берётся из поля «повтор», время — из поля
     /// «время запуска»: то же расписание, другой смысл (рутина создаёт новые
     /// карточки сама, а не переоткрывает эту).
@@ -1041,10 +951,6 @@ struct TaskCardContent: View {
             }
         }
 
-        collapsibleSection(.details, title: "Сведения") {
-            detailsContent.modifier(CardTextEditGate(enabled: !viewModel.isEditing || activeEditors.contains("details"), identifier: "details", text: "\(nativeDueText), \(viewModel.priority.label), метки: \(nativeLabelsText), исполнитель: \(selectedRoleTitle)", arm: { armedEditors.insert("details") }))
-        }
-
         // Дочерняя ветки: показываем её собственный граф — свой план, если
         // он есть, иначе её шаги из общего плана корня (сужение делает сам
         // граф по `task_id`). Под графом — переход к родителю.
@@ -1067,6 +973,11 @@ struct TaskCardContent: View {
                     ForEach(runningSubtasks.filter { $0.collaborationPlanId != nil }) { subtask in
                         planNodeInWorkRow(subtask)
                     }
+                }
+            } else {
+                collapsibleSection(.collaborationPlan, title: "План совместной работы") {
+                    coordinationRow(for: taskID)
+                        .listRowSeparator(.hidden)
                 }
             }
         }
@@ -1105,20 +1016,6 @@ struct TaskCardContent: View {
     }
 
     @ViewBuilder private var cardBottomSections: some View {
-        collapsibleSection(.subtasks, title: "Подзадачи") {
-            subtasksContent
-        } preview: {
-            // Свёрнутая секция показывает идущие шаги (LOCK-272), и ряд
-            // иконок в ней тоже нужен: после снятия стрима под шагом это
-            // единственный признак, что агент работает, — без него свёрнутая
-            // секция выглядела бы как просто список без движения.
-            taskActivityChips
-                .listRowSeparator(.hidden)
-            ForEach(runningSubtasks) { subtask in
-                nativeSubtaskRow(subtask)
-            }
-        }
-
         // У несохранённой задачи связывать нечего — секция появляется
         // вместе с самой задачей. Исключение — создание дочерней:
         // родитель уже известен и должен быть виден до сохранения.
@@ -2375,6 +2272,15 @@ struct TaskCardContent: View {
     /// островок, шаблон, связи, удаление.
     @ViewBuilder
     private var moreMenuItems: some View {
+        Button { isDueEditorExpanded = true } label: {
+            Label("Срок: \(nativeDueText)", systemImage: "calendar")
+        }
+        if viewModel.taskID == nil {
+            Button { isStepsEditorPresented = true } label: {
+                Label("Шаги", systemImage: "checklist")
+            }
+        }
+        Divider()
         if viewModel.showAiButton {
             Button {
                 Task { await viewModel.structureWithAI() }
@@ -2733,6 +2639,27 @@ struct TaskCardContent: View {
     /// источнике: у новой задачи это черновики в памяти, у существующей —
     /// шаги с сервера. Контент отделён от обёртки — оборачивается
     /// `collapsibleSection` в `nativeTaskDetailBody` (LOCK-248).
+    private var stepsEditorContent: some View {
+        Section {
+            subtasksContent
+        } header: {
+            HStack {
+                Text("Шаги").tfText(.title).foregroundStyle(Color.tfText)
+                Spacer()
+                if viewModel.isEditing { editorButton("subtasks") }
+            }
+        }
+        .onDisappear {
+            guard activeEditors.contains("subtasks") else { return }
+            Task {
+                if await flushCardEdits() {
+                    activeEditors.remove("subtasks")
+                    armedEditors.remove("subtasks")
+                }
+            }
+        }
+    }
+
     @ViewBuilder private var subtasksContent: some View {
             // Владелец 10.10.2026: ряд иконок действий — выше списка
             // шагов, одной строкой на задачу (живой стрим под шагами убран,

@@ -82,6 +82,8 @@ struct MissionControlScreen: View {
     var allowsPlanChanges = true
     /// С какой вкладки открыть (из карточки — сразу «Лента»).
     var initialTab: Tab? = nil
+    /// Прежний редактор шагов карточки: в том числе шагов без привязки к плану.
+    var stepsContent: AnyView? = nil
 
     enum Tab: String, CaseIterable, Identifiable {
         case run = "Ход"
@@ -104,6 +106,7 @@ struct MissionControlScreen: View {
     @State private var sendError: String?
     @State private var isPromptExpanded = false
     @State private var showPauseConfirm = false
+    @State private var showingSteps = false
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @Environment(SessionStore.self) private var session
@@ -152,6 +155,12 @@ struct MissionControlScreen: View {
             .tfNativeHeader("Координация", displayMode: .inline)
             .hintAnchor(HintAnchorID.missionControlScreen)
             .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    if stepsContent != nil {
+                        Button("Шаги") { showingSteps = true }
+                            .accessibilityIdentifier("coord.steps.open")
+                    }
+                }
                 ToolbarItem(placement: .confirmationAction) { Button("Готово") { dismiss() } }
             }
             .safeAreaInset(edge: .bottom) {
@@ -168,6 +177,17 @@ struct MissionControlScreen: View {
         .tfSheet(isPresented: Binding(get: { stageSlot != nil }, set: { if !$0 { stageSlot = nil } })) {
             if let stageSlot {
                 CoordinationStageSheet(taskID: taskID, slot: stageSlot, model: board, editable: false)
+            }
+        }
+        .tfSheet(isPresented: $showingSteps) {
+            NavigationStack {
+                List {
+                    if let stepsContent { stepsContent }
+                }
+                .listStyle(.plain)
+                .navigationTitle("Шаги")
+                .navigationBarTitleDisplayMode(.inline)
+                .tfScreenBackground()
             }
         }
         .confirmationDialog("Поставить миссию на паузу?", isPresented: $showPauseConfirm, titleVisibility: .visible) {

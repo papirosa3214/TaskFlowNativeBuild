@@ -159,8 +159,8 @@ struct CoordinationBoardView: View {
     let onSelect: (String) -> Void
     let onAdd: (CoordinationBoard.StepPreset) -> Void
 
-    @ScaledMetric(relativeTo: .footnote) private var cardHeight: CGFloat = 104
-    @ScaledMetric(relativeTo: .footnote) private var cardWidth: CGFloat = 164
+    @ScaledMetric(relativeTo: .body) private var cardHeight: CGFloat = 72
+    @ScaledMetric(relativeTo: .body) private var cardWidth: CGFloat = 264
     @State private var availableWidth: CGFloat = 0
 
     private var metrics: CoordinationBoard.Metrics {
@@ -197,30 +197,29 @@ struct CoordinationBoardView: View {
 
     private func card(_ stage: CoordinationStage) -> some View {
         Button { onSelect(stage.id) } label: {
-            VStack(alignment: .leading, spacing: TFSpacing.xs) {
-                Text(model.roleTitle(stage.node.roleKey))
-                    .tfText(.meta)
-                    .foregroundStyle(Color.tfText)
-                    .lineLimit(1)
-                Text(stage.node.expectedResult)
-                    .tfText(.action)
-                    .foregroundStyle(Color.tfSub)
-                    .lineLimit(2)
-                Spacer(minLength: 0)
-                Text(stage.label)
-                    .tfText(.caption)
-                    .foregroundStyle(stage.tint)
-                    .lineLimit(1)
-            }
-            .padding(TFSpacing.md)
-            .frame(width: cardWidth, height: cardHeight, alignment: .topLeading)
-            .background(Color.tfCard, in: RoundedRectangle(cornerRadius: TFRadius.lg, style: .continuous))
-            .overlay {
-                if stage.isActive || stage.needsOwner {
-                    RoundedRectangle(cornerRadius: TFRadius.lg, style: .continuous)
-                        .strokeBorder(stage.tint, lineWidth: 1)
+            HStack(spacing: TFSpacing.sm) {
+                RoleAvatarView(
+                    initials: String(model.roleTitle(stage.node.roleKey).prefix(1)),
+                    tint: stage.tint,
+                    size: cardHeight,
+                    role: stage.node.roleKey
+                )
+                .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: TFSpacing.xs) {
+                    Text(stage.subtask?.title ?? stage.node.instructions.flatMap { $0.isEmpty ? nil : $0 } ?? stage.node.expectedResult)
+                        .tfText(.body)
+                        .foregroundStyle(Color.tfText)
+                        .lineLimit(2)
+                    Text("\(model.roleTitle(stage.node.roleKey)) · \(stage.label)")
+                        .tfText(.caption)
+                        .foregroundStyle(stage.tint)
+                        .lineLimit(1)
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.trailing, TFSpacing.md)
             }
+            .frame(width: cardWidth, height: cardHeight)
+            .background(Color.tfCard, in: Capsule())
             .opacity(stage.isSkipped ? 0.5 : 1)
         }
         .buttonStyle(.plain)

@@ -526,6 +526,7 @@ public struct CollaborationPlanView: View {
                     roleKey: node.roleKey,
                     title: graphTitle(for: node.roleKey),
                     taskTitle: node.taskTitle,
+                    workTitle: subtask?.title ?? node.instructions.flatMap { $0.isEmpty ? nil : $0 } ?? node.expectedResult,
                     state: node.isSkipped ? "skipped" : node.executionState ?? baseState(for: subtask, plan: plan),
                     badge: node.responsible == true ? "ответственный" : Self.badge(for: node),
                     iteration: node.iteration ?? 0
@@ -580,6 +581,7 @@ public struct CollaborationPlanView: View {
                     roleKey: node.roleKey,
                     title: graphTitle(for: node.roleKey),
                     taskTitle: node.taskTitle,
+                    workTitle: subtask?.title ?? node.instructions.flatMap { $0.isEmpty ? nil : $0 } ?? node.expectedResult,
                     state: node.isSkipped ? "skipped" : node.executionState ?? baseState(for: subtask, plan: plan),
                     badge: node.responsible == true ? "ответственный" : Self.badge(for: node),
                     iteration: node.iteration ?? 0,
@@ -604,6 +606,7 @@ public struct CollaborationPlanView: View {
                 roleKey: place.roleKey,
                 title: graphTitle(for: place.roleKey),
                 taskTitle: place.taskTitle,
+                workTitle: subtask?.title ?? node.instructions.flatMap { $0.isEmpty ? nil : $0 } ?? node.expectedResult,
                 state: node.isSkipped ? "skipped" : node.executionState ?? baseState(for: subtask, plan: plan),
                 badge: place.responsible == true ? "ответственный" : Self.badge(for: place)
             )
@@ -726,6 +729,7 @@ private struct CollaborationPlanGraph: View {
         let roleKey: String
         let title: String
         var taskTitle: String? = nil
+        var workTitle: String? = nil
         /// waiting | ready | active | blocked | review | accepted. `ready`
         /// сюда не приходит напрямую (см. `CollaborationPlanView.baseState`)
         /// — считается ниже, в `readyState(for:)`, из entries+edges.
@@ -829,8 +833,8 @@ private struct CollaborationPlanGraph: View {
         }
         return result
     }
-    private var nodeHeight: CGFloat { isRing ? 64 : 56 }
-    private var nodeWidth: CGFloat { isRing ? 64 : 56 }
+    @ScaledMetric(relativeTo: .body) private var nodeHeight: CGFloat = 64
+    @ScaledMetric(relativeTo: .body) private var nodeWidth: CGFloat = 260
     /// Изгиб пары «возврат — отработка»: малый, чтобы стрелки шли рядом.
     private let returnBend: CGFloat = 16
     private var rowStep: CGFloat { nodeHeight + 20 }
@@ -1081,16 +1085,29 @@ private struct CollaborationPlanGraph: View {
             // 12.10.2026). Анимацию ролика сдерживает общий бюджет видео в
             // `TFRolePortrait`: в графе одновременно крутится лишь несколько
             // кружков, остальные показывают статику.
-            RoleAvatarView(
-                initials: initials(for: entry.title),
-                // Отработавший шаг помечаем зелёным домиком: в графе сразу
-                // видно, что уже сделано, а что ещё в работе.
-                tint: state == "active" ? Color.tfGreen.opacity(0.28) : Color.tfCard2,
-                size: CGFloat(isRing ? TFAvatar.Size.ringNode.rawValue : TFAvatar.Size.node.rawValue),
-                role: entry.roleKey
-            )
-            .accessibilityLabel("Аватар: \(entry.title)")
+            HStack(spacing: TFSpacing.sm) {
+                RoleAvatarView(
+                    initials: initials(for: entry.title),
+                    tint: state == "active" ? Color.tfGreen.opacity(0.28) : Color.tfCard2,
+                    size: nodeHeight,
+                    role: entry.roleKey
+                )
+                .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: TFSpacing.xs) {
+                    Text(entry.workTitle ?? entry.title)
+                        .tfText(.body)
+                        .foregroundStyle(Color.tfText)
+                        .lineLimit(2)
+                    Text(entry.title)
+                        .tfText(.caption)
+                        .foregroundStyle(Color.tfSub)
+                        .lineLimit(1)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.trailing, TFSpacing.lg)
+            }
             .frame(width: nodeWidth, height: nodeHeight)
+            .background(Color.tfCard, in: Capsule())
             Group {
                 switch state {
                 case "waiting":
@@ -1143,7 +1160,7 @@ private struct CollaborationPlanGraph: View {
         }
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(entry.title), \(stateLabel(state)), \(entry.taskNumbers.map { number in "\(number == 0 ? "родительская вкладка" : "дочерняя вкладка \(number)"), \(stateLabel(entry.tabStates[number] ?? state))" }.joined(separator: "; "))")
+        .accessibilityLabel("\(entry.workTitle ?? entry.title), \(entry.title), \(stateLabel(state)), \(entry.taskNumbers.map { number in "\(number == 0 ? "родительская вкладка" : "дочерняя вкладка \(number)"), \(stateLabel(entry.tabStates[number] ?? state))" }.joined(separator: "; "))")
         .accessibilityHint("Открыть задание и действия")
     }
 
