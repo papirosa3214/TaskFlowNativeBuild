@@ -21,7 +21,7 @@ public final class KnowledgeBaseViewModel {
     public private(set) var errorMessage: String?
     /// Подпись и состояние эмбеддингов: ready / busy / down. Сбой этой
     /// проверки не гасит список датасетов.
-    public private(set) var embedLabel = "Эмбеддинги"
+    public private(set) var embedLabel = "AgentMemory"
     public private(set) var embedState = "unknown"
 
     /// Поиск по базе: пустой запрос — полки, непустой — найденные фрагменты.
@@ -115,7 +115,7 @@ public final class KnowledgeBaseViewModel {
             if embedLabel != status.label { embedLabel = status.label }
             if embedState != status.state { embedState = status.state }
         } catch {
-            if embedLabel != "Эмбеддинги не отвечают" { embedLabel = "Эмбеддинги не отвечают" }
+            if embedLabel != "AgentMemory недоступна" { embedLabel = "AgentMemory недоступна" }
             if embedState != "down" { embedState = "down" }
         }
     }
@@ -128,6 +128,17 @@ public final class KnowledgeBaseViewModel {
             roles = try await api.roles().map { KnowledgeRole(key: $0.role, title: $0.title) }
         } catch {
             roles = []
+        }
+    }
+
+    public func createDataset(_ name: String) async {
+        isSaving = true
+        defer { isSaving = false }
+        do {
+            _ = try await api.createKnowledgeDataset(name: name)
+            await load()
+        } catch {
+            errorMessage = error.localizedDescription
         }
     }
 

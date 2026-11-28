@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// «База знаний» с 09.11.2026 — не дневник, а полки датасетов RAGFlow.
+/// «База знаний» с 09.11.2026 — не дневник, а полки датасетов AgentMemory.
 ///
 /// Владелец (09.11.2026): «должен видеть дата-сеты, базы данных, окно
 /// запросов», «добавлять или исключать эти датасеты прямо через мобильное
@@ -14,6 +14,8 @@ public struct KnowledgeBaseScreen: View {
     @State private var rolesEditor: ApiKnowledgeDataset?
     @State private var pendingDeletion: ApiKnowledgeDataset?
     @State private var pendingSectionDeletion: KnowledgeSection?
+    @State private var isDatasetCreationOpen = false
+    @State private var newDatasetName = ""
     @State private var query = ""
     @State private var isAskOpen = false
     @State private var askQuestion = ""
@@ -73,6 +75,13 @@ public struct KnowledgeBaseScreen: View {
         }
         .task { await viewModel.load() }
         .toolbar { toolbarContent }
+        .alert("Новый датасет", isPresented: $isDatasetCreationOpen) {
+            TextField("Название", text: $newDatasetName)
+            Button("Создать") {
+                Task { await viewModel.createDataset(newDatasetName) }
+            }
+            Button("Отмена", role: .cancel) {}
+        }
         .tfSheet(item: $openedDocument) { KnowledgeDocumentReader(ref: $0) }
         .tfSheet(isPresented: $isAskOpen) {
             KnowledgeAskSheet(
@@ -131,7 +140,7 @@ public struct KnowledgeBaseScreen: View {
                 }
             }
         } message: {
-            Text("Датасет пропадёт из поиска — и вашего, и ролей. Документы в RAGFlow останутся.")
+            Text("Датасет пропадёт из поиска — и вашего, и ролей. Документы в AgentMemory останутся.")
         }
     }
 
@@ -334,9 +343,17 @@ public struct KnowledgeBaseScreen: View {
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
         ToolbarItem(placement: .topBarTrailing) {
-            Button("Новый раздел", systemImage: "folder.badge.plus") {
-                sectionEditor = SectionEditorState(section: nil, title: "")
+            Menu("Добавить", systemImage: "plus") {
+                Button("Новый датасет", systemImage: "square.stack.badge.plus") {
+                    newDatasetName = ""
+                    isDatasetCreationOpen = true
+                }
+                Button("Новый раздел", systemImage: "folder.badge.plus") {
+                    sectionEditor = SectionEditorState(section: nil, title: "")
+                }
             }
+            .disabled(viewModel.isSaving)
+            .hintAnchor(HintAnchorID.knowledgeCreate)
         }
     }
 }

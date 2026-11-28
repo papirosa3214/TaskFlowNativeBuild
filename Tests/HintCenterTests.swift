@@ -4,6 +4,21 @@ import XCTest
 /// Движок режима подсказок (LOCK-HINTS-ONBOARDING-20261016).
 @MainActor
 final class HintCenterTests: XCTestCase {
+    func testKnowledgeCreationHintCompletes() {
+        let name = "knowledge-create-hint-" + UUID().uuidString
+        let defaults = UserDefaults(suiteName: name)!
+        defer { defaults.removePersistentDomain(forName: name) }
+        let center = HintCenter(defaults: defaults, scenarios: [HintScenarios.knowledgeBase])
+        center.start(HintScenarios.knowledgeBase.id)
+        XCTAssertEqual(center.currentStep?.anchor, "knowledge.create")
+        center.next()
+        XCTAssertEqual(center.currentStep?.anchor, HintAnchorID.knowledgeShelves)
+        center.next()
+        XCTAssertEqual(center.currentStep?.title, "Спросить базу")
+        center.next()
+        XCTAssertNil(center.currentStep)
+    }
+
     func testServerInterventionsHintCompletes() {
         let name = "server-interventions-hint-" + UUID().uuidString
         let defaults = UserDefaults(suiteName: name)!

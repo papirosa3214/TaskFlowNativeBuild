@@ -67,6 +67,7 @@ enum HintAnchorID {
     /// Строка «Память TaskFlow» в «Интеграциях» (08.11.2026).
     static let taskflowMemoryEntry = "integrations.taskflowMemory"
     /// Полки датасетов на экране «База знаний» (09.11.2026).
+    static let knowledgeCreate = "knowledge.create"
     static let knowledgeShelves = "knowledge.shelves"
     /// Полка «Без раздела» — сюда попадают датасеты, которым раздел не выбран.
     static let knowledgeUnsorted = "knowledge.unsorted"
@@ -510,15 +511,20 @@ enum HintScenarios {
                 next: nil),
         ])
 
-    /// «База знаний» как шлюз к RAGFlow (09.11.2026): владелец просил видеть
+    /// «База знаний» как шлюз к AgentMemory (09.11.2026): владелец просил видеть
     /// датасеты, раскладывать их по разделам и спрашивать базу.
     static let knowledgeBase = HintScenario(
-        id: "knowledge-base", title: "База знаний", start: "shelves",
+        id: "knowledge-base", title: "База знаний", start: "create",
         steps: [
+            "create": HintStep(
+                anchor: HintAnchorID.knowledgeCreate,
+                title: "Добавить в базу знаний",
+                text: "В меню «Добавить» выбери «Новый датасет» для документов одной темы или «Новый раздел», чтобы сгруппировать датасеты. Внутри датасета можно загрузить файл. Его текст поступит в AgentMemory и станет доступен для поиска.",
+                next: "shelves"),
             "shelves": HintStep(
                 anchor: HintAnchorID.knowledgeShelves,
                 title: "Полки датасетов",
-                text: "Здесь лежат датасеты RAGFlow, разложенные по разделам: «Документация», «Код», «Исследования» — как захочешь. Нажми на датасет, чтобы увидеть его документы и загрузить новый файл. Долгое нажатие на строку — исключить датасет из поиска или вернуть его, перенести в раздел, выдать доступ ролям.",
+                text: "Здесь лежат датасеты базы знаний с индексом AgentMemory, разложенные по разделам: «Документация», «Код», «Исследования» — как захочешь. Нажми на датасет, чтобы увидеть его документы и загрузить новый файл. Долгое нажатие на строку — исключить датасет из поиска или вернуть его, перенести в раздел, выдать доступ ролям.",
                 next: "ask"),
             "ask": HintStep(
                 anchor: HintAnchorID.knowledgeShelves,

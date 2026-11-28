@@ -3,7 +3,7 @@ import Foundation
 /// Память TaskFlow глазами владельца (08.11.2026): кто в неё обращается и что
 /// в ней лежит.
 ///
-/// Память одна — Mnemosyne. Банки (`tf-team`, `tf-role-<роль>`) держат
+/// Память одна — AgentMemory. Банки (`tf-team`, `tf-role-<роль>`) держат
 /// приватность: роль видит свою и командную, владелец — всё.
 public struct MemoryAgentStat: Decodable, Identifiable, Sendable {
     public let roleKey: String?

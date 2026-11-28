@@ -41,7 +41,7 @@ public struct ApiProject: Codable, Identifiable, Sendable, Hashable {
     public let lastActivityAt: String?
     /// Записей в папке документации проекта.
     public let docsCount: Int?
-    /// Свой датасет базы знаний (RAGFlow). Пусто — общий датасет TaskFlow.
+    /// Свой датасет базы знаний (AgentMemory). Пусто — общий датасет TaskFlow.
     /// Владелец 08.09.2026: специфический проект не должен подмешивать свою
     /// документацию туда, где ищут рабочее.
     public let knowledgeDatasetId: String?
