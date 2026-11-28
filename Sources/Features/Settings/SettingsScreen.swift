@@ -214,6 +214,9 @@ struct SettingsScreen: View {
         section(title: "Сервер", isExpanded: $serverExpanded) {
             if session.currentUser?.role == .owner {
                 navRow(icon: "slider.horizontal.3", title: "Параметры", route: .serverSettings)
+                TFDivider(inset: rowDividerInset)
+                navRow(icon: "text.bubble", title: "Подсказки и автозапуски", route: .serverInterventions)
+                    .hintAnchor(HintAnchorID.serverInterventions)
                     .accessibilityIdentifier("settings-server-parameters")
                 TFDivider(inset: rowDividerInset)
                 navRow(icon: "key", title: "Секреты", route: .secrets)

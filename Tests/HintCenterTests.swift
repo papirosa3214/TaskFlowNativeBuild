@@ -4,6 +4,17 @@ import XCTest
 /// Движок режима подсказок (LOCK-HINTS-ONBOARDING-20261016).
 @MainActor
 final class HintCenterTests: XCTestCase {
+    func testServerInterventionsHintCompletes() {
+        let name = "server-interventions-hint-" + UUID().uuidString
+        let defaults = UserDefaults(suiteName: name)!
+        defer { defaults.removePersistentDomain(forName: name) }
+        let center = HintCenter(defaults: defaults, scenarios: [HintScenarios.serverInterventions])
+        center.start(HintScenarios.serverInterventions.id)
+        XCTAssertEqual(center.currentStep?.anchor, HintAnchorID.serverInterventions)
+        center.next()
+        XCTAssertNil(center.currentStep)
+    }
+
     @MainActor
     func testChatSectionsHintCompletes() {
         let name = "chat-sections-hint-" + UUID().uuidString

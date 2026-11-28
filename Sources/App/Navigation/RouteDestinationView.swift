@@ -109,6 +109,8 @@ private func routeContent(_ route: AppRoute) -> some View {
         RuntimeProvidersScreen().tfSuppressRedOutline()
     case .providerDetail(let providerID):
         ProviderDetailScreen(providerID: providerID).tfSuppressRedOutline()
+    case .serverInterventions:
+        ServerInterventionsScreen().tfSuppressRedOutline()
     case .serverSettings:
         ServerSettingsScreen().tfSuppressRedOutline()
     case .secrets:
