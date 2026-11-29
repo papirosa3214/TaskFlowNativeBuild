@@ -82,7 +82,10 @@ enum TaskJournalView {
              "description_changed", "labels_changed", "subtasks_seeded", "subtask_added",
              "subtask_started", "subtask_done", "subtask_undone", "subtask_renamed",
              "subtask_removed", "subtask_review", "subtask_returned", "subtask_blocked",
-             "subtask_released":
+             "subtask_released",
+             // Вызовы ролей (29.11.2026): помощь по карточке и совет модели
+             // не должны теряться в журнале как «обновил задачу».
+             "plan_help_requested", "consultation_asked":
             return true
         default:
             return false
@@ -158,6 +161,13 @@ enum TaskJournalView {
         case "subtask_returned": return "вернул шаг на доработку: \(value)"
         case "subtask_blocked": return "застрял на шаге: \(value)"
         case "subtask_released": return "отпустил шаг: \(value)"
+
+        // Вызовы ролей (29.11.2026) — каждому свой текст: помощь по карточке
+        // и совет модели не взаимозаменяемы и не «обновление карточки».
+        case "plan_help_requested":
+            return value.isEmpty ? "попросил помощника в план" : "попросил помощника: \(value)"
+        case "consultation_asked":
+            return value.isEmpty ? "взял совет у старшей модели" : "взял совет у старшей модели: \(value)"
 
         default: return "обновил задачу"
         }

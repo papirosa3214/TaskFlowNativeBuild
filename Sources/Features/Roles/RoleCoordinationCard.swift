@@ -13,13 +13,25 @@ struct RoleCoordinationCard: View {
     @State private var stopping = false
     @State private var error: String?
 
+    /// Вид вызова различается сразу: владелец должен видеть с первого взгляда,
+    /// это субагент, сообщение роли, помощь по карточке или совещание в теме.
+    private var callPresentation: (title: String, icon: String) {
+        switch coordination.callKind {
+        case "subagent": return ("Субагент", "wand.and.stars")
+        case "plan_help": return ("Помощь по карточке", "person.badge.shield.checkmark")
+        case "topic_meeting": return ("Совещание в теме", "bubble.left.and.bubble.right")
+        case "role_message": return ("Сообщение роли", "envelope")
+        default: return ("Обращение", "person.2")
+        }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: TFSpacing.sm) {
             Button(action: onToggle) {
                 HStack(alignment: .firstTextBaseline, spacing: TFSpacing.sm) {
                     VStack(alignment: .leading, spacing: TFSpacing.xs) {
-                        Label(coordination.requesterName + " → " + coordination.recipientName,
-                              systemImage: "person.2")
+                        Label(callPresentation.title + ": " + coordination.requesterName + " → " + coordination.recipientName,
+                              systemImage: callPresentation.icon)
                         Text(coordination.activity).tfText(.meta)
                     }
                     // Шеврон рядом с подписью, как у пачки «Действия».

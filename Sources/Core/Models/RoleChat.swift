@@ -450,6 +450,9 @@ public struct RoleChatCoordination: Decodable, Sendable {
     /// Комната совпадает с чатом карточки — у обращения своей комнаты нет.
     public var recipientID: String? = nil
     public var childChatID: String? = nil
+    /// Вид вызова (29.11.2026): `subagent`, `role_message`, `plan_help`,
+    /// `topic_meeting`. nil — старая история, вид не навязывается.
+    public var callKind: String? = nil
 
     /// Ответ получен. Вопрос и ответ остаются доступны в карточке.
     /// Ошибка и отмена не считаются полученным ответом.
@@ -465,6 +468,7 @@ public struct RoleChatCoordination: Decodable, Sendable {
         case answerBlocks = "answer_blocks"
         case recipientID = "recipient_id"
         case childChatID = "child_chat_id"
+        case callKind = "call_kind"
     }
 }
 
