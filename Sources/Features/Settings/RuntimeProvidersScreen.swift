@@ -18,13 +18,22 @@ final class RuntimeProvidersViewModel {
     var errorMessage: String?
 
     func load() async {
+        // Прошлый серверный каталог — на экран сразу, до сети (как у профилей
+        // ролей). Иначе на каждом открытии пустой список и «нет провайдеров».
+        if models.isEmpty, let cached = api.cachedRuntimeModels(), !cached.isEmpty {
+            models = cached
+        }
         if providers.isEmpty { isLoading = true }
         defer { isLoading = false }
         do {
             async let providersTask = api.runtimeProviders()
             async let modelsTask = api.runtimeModels()
-            providers = try await providersTask
-            models = try await modelsTask
+            let freshProviders = try await providersTask
+            let freshModels = try await modelsTask
+            // Сравниваем с тем, что уже на экране: совпало — не трогаем,
+            // чтобы не перерисовывать список и не сбрасывать прокрутку.
+            if RuntimeCatalogSync.changed(models, to: freshModels) { models = freshModels }
+            if RuntimeCatalogSync.changedProviders(providers, to: freshProviders) { providers = freshProviders }
             errorMessage = nil
         } catch {
             errorMessage = (error as? APIError)?.errorDescription ?? error.localizedDescription

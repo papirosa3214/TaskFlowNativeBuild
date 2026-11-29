@@ -15,7 +15,7 @@ struct RoleChainSheet: View {
     private var live: AgentProfile { viewModel.roles.first { $0.role == profile.role } ?? profile }
     private var primary: String { live.modelPolicy.primary }
     private var chain: [String] { live.modelPolicy.fallbacks }
-    private var options: [RuntimeModel] { models.filter { $0.available && $0.isRoutable } }
+    private var options: [RuntimeModel] { models.filter(\.isSelectable) }
     private var busy: Bool { viewModel.busy != nil }
 
     var body: some View {

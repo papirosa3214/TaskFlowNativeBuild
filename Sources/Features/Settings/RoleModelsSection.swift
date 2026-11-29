@@ -69,20 +69,6 @@ final class RoleModelsViewModel {
 }
 
 extension RuntimeModel {
-    /// Провайдеры, которые сервер умеет маршрутизировать по ссылке
-    /// `провайдер/модель` (`KNOWN_MODEL_PROVIDERS` в `attemptModel.ts`).
-    private static let routable: Set<String> = [
-        "opencode-go", "opencode", "minimax", "anthropic",
-        "openai-codex", "openai", "kimi-coding", "ollama", "xai",
-    ]
-
-    var isRoutable: Bool { Self.routable.contains(provider) }
-
-    /// Как модель записывается в маршрут роли — всегда `провайдер/id`
-    /// (20.10.2026). «Голый» id сервер угадывал по имени: `claude-…` есть и у
-    /// anthropic, и у opencode, `deepseek-…` — у opencode и opencode-go.
-    var routeRef: String { "\(provider)/\(id)" }
-
     /// Имя провайдера для человека: технический id ничего не говорит о том,
     /// подписка это или оплата за каждый запрос.
     static func providerTitle(_ provider: String) -> String {
@@ -120,7 +106,9 @@ struct RoleModelsSection: View {
     @State private var pendingAll: RuntimeModel?
     @State private var editing: AgentProfile?
 
-    private var options: [RuntimeModel] { models.filter { $0.available && $0.isRoutable } }
+    /// Список — целиком серверный каталог: какие провайдеры бывают, решает
+    /// сервер, клиент не держит своего перечня (владелец 29.11.2026).
+    private var options: [RuntimeModel] { models.filter(\.isSelectable) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: TFSpacing.xl) {

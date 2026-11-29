@@ -24,7 +24,7 @@ struct MemoryObserverSettingsScreen: View {
     ]
 
     private var options: [RuntimeModel] {
-        models.filter { $0.available && $0.isRoutable }
+        models.filter(\.isSelectable)
     }
 
     private var modelLabel: String {
@@ -344,7 +344,7 @@ struct MemoryObserverSettingsScreen: View {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return "" }
         if let hit = catalog.model(forRef: trimmed) { return hit.routeRef }
-        if let byID = catalog.first(where: { $0.id == trimmed && $0.available && $0.isRoutable }) {
+        if let byID = catalog.first(where: { $0.id == trimmed && $0.isSelectable }) {
             return byID.routeRef
         }
         // Уже похоже на routeRef, но модели нет в каталоге — оставляем как есть,

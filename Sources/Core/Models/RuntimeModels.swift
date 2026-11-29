@@ -142,6 +142,14 @@ public struct RuntimeModel: Codable, Sendable, Hashable, Identifiable {
     /// Идентификатор строки в списке: у одного id бывают разные провайдеры.
     public var uid: String { "\(provider):\(id)" }
 
+    /// Как модель записывается в маршрут роли — всегда `провайдер/id`.
+    public var routeRef: String { "\(provider)/\(id)" }
+
+    /// Модель можно выбрать: сервер пометил её доступной. Других условий
+    /// клиент не добавляет — какие провайдеры бывают, знает только сервер
+    /// (владелец 29.11.2026: «модели и провайдеры обновлялись как у сервера»).
+    public var isSelectable: Bool { available }
+
     enum CodingKeys: String, CodingKey {
         case id, provider, available, name, contextWindow, maxTokens, thinking, images
         case runtimeID = "runtime_id"
@@ -181,6 +189,36 @@ public enum ProviderAuthMethod: String, Codable, Sendable, Hashable {
 
 /// Провайдер рантайма. TaskFlow iOS НЕ хранит credentials — только статус
 /// и способы авторизации, которые объявил Pi.
+/// Сверка каталога с сервером: клиент хранит последний серверный список и
+/// обновляет экран, только когда список изменился. Иначе каждое открытие
+/// экрана перерисовывало бы те же строки и сбрасывало прокрутку.
+public enum RuntimeCatalogSync {
+    /// Отпечаток того, что видит человек: провайдер, id, имя и доступность.
+    /// Порядок не важен — сервер вправе переставить провайдеров.
+    public static func fingerprint(_ models: [RuntimeModel]) -> String {
+        models
+            .map { "\($0.provider)/\($0.id)|\($0.name ?? "")|\($0.available ? 1 : 0)" }
+            .sorted()
+            .joined(separator: "\n")
+    }
+
+    /// Изменился ли каталог относительно сохранённого.
+    public static func changed(_ cached: [RuntimeModel], to fresh: [RuntimeModel]) -> Bool {
+        fingerprint(cached) != fingerprint(fresh)
+    }
+
+    /// То же для списка провайдеров: имя, статус подключения, способ входа.
+    public static func changedProviders(_ cached: [RuntimeProvider], to fresh: [RuntimeProvider]) -> Bool {
+        func print(_ list: [RuntimeProvider]) -> String {
+            list
+                .map { "\($0.id)|\($0.name)|\($0.status.rawValue)|\($0.authType?.rawValue ?? "")" }
+                .sorted()
+                .joined(separator: "\n")
+        }
+        return print(cached) != print(fresh)
+    }
+}
+
 public struct RuntimeProvider: Codable, Sendable, Hashable, Identifiable {
     public let id: String
     public let name: String

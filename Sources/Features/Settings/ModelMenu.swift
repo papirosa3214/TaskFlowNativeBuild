@@ -123,6 +123,6 @@ extension Array where Element == RuntimeModel {
 
     /// Модель по записи в маршруте: и `провайдер/id`, и прежний «голый» id.
     func model(forRef ref: String) -> RuntimeModel? {
-        first { $0.routeRef == ref } ?? first { $0.id == ref && $0.isRoutable }
+        first { $0.routeRef == ref } ?? first { $0.id == ref }
     }
 }

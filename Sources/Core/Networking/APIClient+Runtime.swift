@@ -253,6 +253,13 @@ public extension APIClient {
         cached(RuntimeProfilesEnvelope.self, "/runtime/profiles")?.profiles
     }
 
+    /// Прошлый серверный каталог моделей: экран показывает его сразу, сеть
+    /// затем подставляет свежий (владелец 29.11.2026 — список моделей и
+    /// провайдеров один, серверный).
+    func cachedRuntimeModels() -> [RuntimeModel]? {
+        cached(RuntimeModelsEnvelope.self, "/runtime/models")?.models
+    }
+
     func cachedFailoverStatus() -> FailoverStatus? {
         cached(FailoverStatus.self, "/runtime/failover")
     }
