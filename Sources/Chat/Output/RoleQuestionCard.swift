@@ -2,9 +2,22 @@ import SwiftUI
 
 /// Уточнение роли у владельца из чата (26.10.2026).
 ///
+/// Постраничный вид — доработка того же вида (29.11.2026).
+///
 /// Форма под ответом роли: текст вопроса, варианты с пояснениями, поле
 /// «свой вариант» и кнопка отправки. После ответа карточка показывает, что
 /// выбрано, и больше не даёт ответить.
+///
+/// Постранично (владелец 29.11.2026: «не должны слипаться в ленту, должны быть
+/// как пагинация страничками — на первый ответил, карточка сменилась»): в
+/// карточке всегда один вопрос, под ним — «Вопрос N из M» и переход дальше.
+/// Выбор одного варианта листает сам, отметку нескольких — нет (иначе не
+/// набрать).
+///
+/// Введённое хранится в `RoleQuestionDraft`, а не в `@State` вью: строку ленты
+/// SwiftUI пересоздаёт при перерисовке, и текст пропадал («пишу, тыкаю рядом —
+/// поле пустое», владелец 29.11.2026). Черновик один на вопрос, поэтому
+/// перерисовка его не стирает; неактивная кнопка объясняет, чего не хватает.
 ///
 /// Нативный вид: без своих `tint`, фонов и имитаций — только компоненты
 /// дизайн-системы (`TFCard`, `TFButton`, `TFTextField`, `FlowLayout`).
@@ -13,13 +26,20 @@ struct RoleQuestionCard: View {
     var nativePresentation = false
     let onAnswer: ([ChatQuestionAnswerEntry], String?) async throws -> Void
 
-    @State private var selected: [Int: Set<String>] = [:]
-    @State private var custom: [Int: String] = [:]
-    @State private var note: String = ""
+    @StateObject private var draft: RoleQuestionDraft
     @State private var isSending = false
     @State private var failure: String?
     /// Ответ ушёл: в чате карточка сразу убирается, не дожидаясь перечитки.
     @State private var submitted = false
+
+    init(question: ChatQuestion,
+         nativePresentation: Bool = false,
+         onAnswer: @escaping ([ChatQuestionAnswerEntry], String?) async throws -> Void) {
+        self.question = question
+        self.nativePresentation = nativePresentation
+        self.onAnswer = onAnswer
+        _draft = StateObject(wrappedValue: RoleQuestionDraft.shared(for: question))
+    }
 
     var body: some View {
         if nativePresentation {
@@ -29,8 +49,12 @@ struct RoleQuestionCard: View {
             // владельца с ответом, которое пишет сервер (владелец 06.11.2026:
             // «форма не должна висеть, она заменяется моим ответом»).
             styledContent
+        } else {
+            EmptyView()
         }
     }
+
+    // MARK: - Вид в чате
 
     private var styledContent: some View {
         // По образцу владельца (06.11.2026): тёмная карточка без рамки,
@@ -38,20 +62,20 @@ struct RoleQuestionCard: View {
         TFCard(surface: .dark) {
             VStack(alignment: .leading, spacing: TFSpacing.md) {
                 header
-                ForEach(Array(question.questions.enumerated()), id: \.offset) { index, item in
-                    questionBlock(index: index, item: item)
+                if let item = currentItem {
+                    questionBlock(index: draft.page, item: item)
                 }
-                if !question.isAnswered {
-                    TFTextField("Заметка для роли (необязательно)", text: $note, surface: .tile)
+                pageControls
+                if isOnLastPage {
+                    TFTextField("Заметка для роли (необязательно)", text: $draft.note, surface: .tile)
                     sendButton
-                } else {
-                    answeredFooter
                 }
                 if let failure {
                     Text(failure).tfText(.meta).foregroundStyle(Color.tfSub)
                 }
             }
         }
+        .id(question.id)
         .accessibilityIdentifier("chat.question")
         .hintAnchor(HintAnchorID.chatQuestion)
     }
@@ -60,7 +84,7 @@ struct RoleQuestionCard: View {
         VStack(alignment: .leading, spacing: 16) {
             Text(question.isAnswered ? "Ответ отправлен" : "Нужен ваш выбор")
                 .tfChatText(.heading, weight: .semibold)
-            ForEach(Array(question.questions.enumerated()), id: \.offset) { index, item in
+            if let item = currentItem {
                 VStack(alignment: .leading, spacing: 12) {
                     if let header = item.header, !header.isEmpty {
                         Text(header).tfChatText(.body)
@@ -69,10 +93,10 @@ struct RoleQuestionCard: View {
                         .fixedSize(horizontal: false, vertical: true)
                     ForEach(item.options) { option in
                         Button {
-                            toggle(index: index, label: option.label, multi: item.multiSelect)
+                            choose(index: draft.page, label: option.label, multi: item.multiSelect)
                         } label: {
                             HStack(alignment: .top) {
-                                Image(systemName: isSelected(index: index, label: option.label)
+                                Image(systemName: draft.isSelected(index: draft.page, label: option.label)
                                       ? "checkmark.circle.fill" : "circle")
                                     .accessibilityHidden(true)
                                 VStack(alignment: .leading, spacing: 4) {
@@ -86,38 +110,46 @@ struct RoleQuestionCard: View {
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
                         }
-                        .disabled(question.isAnswered || isSending)
-                        .accessibilityAddTraits(isSelected(index: index, label: option.label) ? .isSelected : [])
+                        .buttonStyle(.plain)
                     }
-                    if !question.isAnswered {
-                        TextField("Свой вариант", text: Binding(
-                            get: { custom[index] ?? "" },
-                            set: { custom[index] = $0 }
-                        ), axis: .vertical)
-                    }
+                    TFTextField("Свой вариант", text: customBinding(index: draft.page))
+                    pageControls
                 }
             }
-            if !question.isAnswered {
-                TextField("Заметка для роли (необязательно)", text: $note, axis: .vertical)
-                Button(isSending ? "Отправляю…" : "Отправить ответ") {
-                    Task { await send() }
-                }
-                .disabled(!canSend || isSending)
-            } else {
-                Text("Ответ сохранён — роль продолжает работу")
+            if isOnLastPage {
+                TFTextField("Заметка для роли (необязательно)", text: $draft.note)
+                sendButton
             }
             if let failure { Text(failure) }
         }
     }
 
-    /// Шапка карточки: «Нужен ваш выбор» и метка вопроса.
+    /// Вопрос текущей страницы; `nil`, если структура пустая.
+    private var currentItem: ChatQuestionItem? {
+        guard draft.page >= 0, draft.page < question.questions.count else { return nil }
+        return question.questions[draft.page]
+    }
+
+    private var isOnLastPage: Bool { draft.isLastPage }
+
+    /// Шапка карточки: «Нужен ваш выбор», метка страницы и пояснение, чего не
+    /// хватает для отправки.
     private var header: some View {
         VStack(alignment: .leading, spacing: TFSpacing.xs) {
-            Text(question.isAnswered ? "Ответ отправлен" : "Нужен ваш выбор")
-                .tfText(.title)
-                .foregroundStyle(Color.tfChatText)
+            HStack(spacing: TFSpacing.sm) {
+                Text(question.isAnswered ? "Ответ отправлен" : "Нужен ваш выбор")
+                    .tfText(.title)
+                    .foregroundStyle(Color.tfChatText)
+                if question.questions.count > 1 {
+                    Text("Вопрос \(draft.page + 1) из \(question.questions.count)")
+                        .tfText(.meta)
+                        .foregroundStyle(Color.tfSub)
+                }
+            }
             if question.isAnswered {
                 Text("Роль продолжает работу").tfText(.meta).foregroundStyle(Color.tfSub)
+            } else if let hint = draft.sendHint, isOnLastPage {
+                Text(hint).tfText(.meta).foregroundStyle(Color.tfSub)
             }
         }
     }
@@ -136,30 +168,64 @@ struct RoleQuestionCard: View {
             if question.isAnswered {
                 answeredSelection(index: index, item: item)
             } else {
-                TFTextField("Свой вариант", text: Binding(
-                    get: { custom[index] ?? "" },
-                    set: { custom[index] = $0 }
-                ), surface: .tile)
+                TFTextField("Свой вариант", text: customBinding(index: index), surface: .tile)
             }
         }
     }
 
-    /// Варианты: капсулы с пояснением. Один выбор — тап переключает, несколько
-    /// — отметка накапливается.
+    private func customBinding(index: Int) -> Binding<String> {
+        Binding(get: { draft.customText(index: index) },
+                set: { draft.setCustom(index: index, text: $0) })
+    }
+
+    /// Варианты: плитки с пояснением столбцом. Один выбор — тап переключает и
+    /// листает дальше, несколько — отметка накапливается.
+    ///
+    /// Плитки столбцом на всю ширину — как на образце владельца.
     @ViewBuilder
     private func options(index: Int, item: ChatQuestionItem) -> some View {
-        // Плитки столбцом на всю ширину — как на образце владельца.
         VStack(spacing: TFSpacing.sm) {
             ForEach(item.options) { option in
                 Button {
-                    toggle(index: index, label: option.label, multi: item.multiSelect)
+                    choose(index: index, label: option.label, multi: item.multiSelect)
                 } label: {
-                    optionPill(option, selected: isSelected(index: index, label: option.label),
+                    optionPill(option, selected: draft.isSelected(index: index, label: option.label),
                                multi: item.multiSelect)
                 }
                 .buttonStyle(.plain)
                 .disabled(question.isAnswered || isSending)
             }
+        }
+    }
+
+    /// Выбор варианта: отметка, а для одиночного выбора — сразу следующая
+    /// страница («на первый ответил, карточка сменилась»).
+    private func choose(index: Int, label: String, multi: Bool) {
+        draft.select(index: index, label: label, multi: multi)
+        if !multi { draft.advanceIfAnswered() }
+    }
+
+    /// Переходы между страницами: «Назад», счётчик и «Далее». Последняя
+    /// страница листать некуда — там кнопка отправки.
+    @ViewBuilder
+    private var pageControls: some View {
+        if question.questions.count > 1 && !question.isAnswered {
+            HStack(spacing: TFSpacing.sm) {
+                if draft.page > 0 {
+                    TFButton("Назад", variant: .outline) {
+                        draft.previous()
+                    }
+                    .accessibilityIdentifier("chat.question.previous")
+                }
+                if !isOnLastPage {
+                    TFButton("Далее", variant: .outline,
+                             isEnabled: draft.isAnswered(draft.page)) {
+                        draft.next()
+                    }
+                    .accessibilityIdentifier("chat.question.next")
+                }
+            }
+            .opacity(1)
         }
     }
 
@@ -217,67 +283,32 @@ struct RoleQuestionCard: View {
         }
     }
 
-    private var answeredFooter: some View {
-        Text("Ответ сохранён — роль продолжает работу")
-            .tfText(.meta)
-            .foregroundStyle(Color.tfSub)
-    }
-
     private var sendButton: some View {
         TFButton(isSending ? "Отправляю…" : "Отправить ответ",
                  icon: "paperplane.fill",
                  variant: .secondary,
-                 isEnabled: canSend) {
+                 isEnabled: draft.canSend && !isSending) {
             Task { await send() }
         }
-        .disabled(!canSend || isSending)
         .accessibilityIdentifier("chat.question.send")
     }
 
-    /// Ответить можно, когда по каждому вопросу что-то выбрано или написано.
-    private var canSend: Bool {
-        question.questions.indices.allSatisfy { index in
-            let hasOption = !(selected[index] ?? []).isEmpty
-            let hasOwn = !(custom[index] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            return hasOption || hasOwn
-        }
-    }
-
-    private func isSelected(index: Int, label: String) -> Bool {
-        selected[index]?.contains(label) == true
-    }
-
-    private func toggle(index: Int, label: String, multi: Bool) {
-        var picked = selected[index] ?? []
-        if multi {
-            if picked.contains(label) { picked.remove(label) } else { picked.insert(label) }
-        } else {
-            picked = picked.contains(label) && picked.count == 1 ? [] : [label]
-        }
-        selected[index] = picked
-    }
-
     private func send() async {
-        guard canSend, !isSending else { return }
+        guard draft.canSend, !isSending else { return }
         isSending = true
         failure = nil
         defer { isSending = false }
-        var entries: [ChatQuestionAnswerEntry] = []
-        for index in question.questions.indices {
-            let labels = (selected[index] ?? []).sorted()
-            let own = (custom[index] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            entries.append(ChatQuestionAnswerEntry(
-                questionIndex: index,
-                selected: labels,
-                custom: own.isEmpty ? nil : own
-            ))
+        let entries = draft.entries().map {
+            ChatQuestionAnswerEntry(questionIndex: $0.questionIndex,
+                                    selected: $0.selected,
+                                    custom: $0.custom)
         }
-        let noteText = note.trimmingCharacters(in: .whitespacesAndNewlines)
         // Клавиатуру — вниз сразу: курсор оставался в поле карточки, и опустить
         // её было нечем (владелец 06.11.2026).
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
         do {
-            try await onAnswer(entries, noteText.isEmpty ? nil : noteText)
+            try await onAnswer(entries, draft.trimmedNote)
+            draft.markSubmitted()
             submitted = true
         } catch {
             failure = (error as? APIError)?.localizedDescription ?? error.localizedDescription
