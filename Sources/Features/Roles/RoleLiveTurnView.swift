@@ -625,12 +625,22 @@ final class RoleLivePacerDriver {
 struct RoleThinkingLiveRow: View {
     /// nil — сервер прислал только признак «думает».
     let thinking: RoleChatThinking?
+    /// Ключевая фраза текущего размышления — видна рядом со словом «Думает»
+    /// (владелец 30.11.2026: «как в T3 Code — сразу фраза, а не надпись»).
+    let phrase: String?
     @State private var isExpanded: Bool
 
     /// `startsExpanded` — уровень «Подробно»: окошко с мыслями открыто сразу.
-    init(thinking: RoleChatThinking?, startsExpanded: Bool = false) {
+    init(thinking: RoleChatThinking?, startsExpanded: Bool = false, phrase: String? = nil) {
         self.thinking = thinking
+        self.phrase = phrase
         _isExpanded = State(initialValue: startsExpanded)
+    }
+
+    /// Фраза не дублирует слово «Думает» и показывается, только когда есть.
+    private var livePhrase: String? {
+        let text = phrase?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return text.isEmpty ? nil : text
     }
 
     private var hasText: Bool {
@@ -649,6 +659,14 @@ struct RoleThinkingLiveRow: View {
                         .symbolEffect(.pulse, options: .repeating)
                         .frame(width: 16)
                     RoleShimmerText(text: "Думает…")
+                    if let livePhrase {
+                        Text(livePhrase)
+                            .tfChatText(.meta)
+                            .foregroundStyle(Color.tfSub)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                            .layoutPriority(1)
+                    }
                     if hasText {
                         Image(systemName: "chevron.right")
                             .tfTypeFont(size: 10, weight: .semibold)

@@ -10,12 +10,16 @@ import SwiftUI
 struct ChatV1ActivityBlockView: View {
     let row: ChatMessageV1RenderRow
     @State private var thinkingExpanded: Bool?
+    /// Шаг раскрыт: владелец видит ответ инструмента прямо в ленте, а не
+    /// только ссылку на полный вывод (владелец 30.11.2026).
+    @State private var stepExpanded = false
     /// Полный вывод шага (MAK-160): шторка по идентификатору артефакта.
     @State private var artifact: ToolResultArtifactRequest?
 
     var body: some View {
         switch row.payload {
         case let .step(title, state, detail, output):
+            let answer = (output ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             VStack(alignment: .leading, spacing: TFSpacing.xs) {
                 RoleLiveStepRow(
                     step: RoleChatLiveStep(
@@ -26,6 +30,23 @@ struct ChatV1ActivityBlockView: View {
                     ),
                     showsDetail: true
                 )
+                if !answer.isEmpty {
+                    // Ответ инструмента открывается здесь же: раньше в ленте v1
+                    // его не было вовсе — только ссылка на артефакт, и то не
+                    // всегда (владелец 30.11.2026).
+                    TFButton(
+                        stepExpanded ? "Скрыть ответ" : "Ответ инструмента",
+                        icon: "text.alignleft",
+                        variant: .secondary
+                    ) {
+                        withAnimation(.snappy(duration: 0.24)) { stepExpanded.toggle() }
+                    }
+                    .accessibilityIdentifier("chatv1.step.answerToggle")
+                }
+                if stepExpanded, !answer.isEmpty {
+                    stepAnswer(answer)
+                        .transition(.opacity.combined(with: .move(edge: .top)))
+                }
                 stepFullOutput(output: output, detail: detail)
             }
         case let .thinking(content, collapsed):
@@ -33,6 +54,26 @@ struct ChatV1ActivityBlockView: View {
         default:
             EmptyView()
         }
+    }
+
+    /// Ответ инструмента: тот же монокод, что в комнате роли, и та же
+    /// возможность выделить текст. Высоко не растёт — прокрутка внутри.
+    @ViewBuilder
+    private func stepAnswer(_ answer: String) -> some View {
+        ScrollView {
+            Text(answer)
+                .font(.tfChat(.mono, design: .monospaced))
+                .foregroundStyle(Color.tfText)
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(TFSpacing.sm)
+        }
+        .frame(maxHeight: 180)
+        .background(Color.tfCard, in: RoundedRectangle(cornerRadius: TFRadius.md))
+        .overlay(
+            RoundedRectangle(cornerRadius: TFRadius.md).strokeBorder(Color.tfStroke, lineWidth: 1)
+        )
+        .accessibilityIdentifier("chatv1.step.answer")
     }
 
     /// Предел одного результата (MAK-160): в шаге видна только сводка, а
@@ -62,7 +103,12 @@ struct ChatV1ActivityBlockView: View {
         let hasText = !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let expanded = thinkingExpanded ?? !collapsed
         if thinking.isRunning {
-            RoleThinkingLiveRow(thinking: thinking, startsExpanded: !collapsed)
+            // Ключевая фраза живого размышления — рядом со словом «Думает».
+            RoleThinkingLiveRow(
+                thinking: thinking,
+                startsExpanded: !collapsed,
+                phrase: ThinkingPhrase.live(content)
+            )
         } else {
             VStack(alignment: .leading, spacing: TFSpacing.sm) {
                 Button {
