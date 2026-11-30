@@ -3014,12 +3014,13 @@ struct RoleChatRoomScreen: View {
         draft = ""
         replyTarget = nil
         pendingAttachments = []
-        // Отправил — лента идёт к низу: своё сообщение должно попасть в кадр.
-        // Низ держит сама таблица ленты (`followsBottom`), отдельного механизма
-        // прокрутки рядом нет: два механизма спорили за offset (30.10.2026).
-        feedScroll.scrollToBottom()
+        // Отправил — своё сообщение встаёт в кадр целиком, а поток ответа
+        // идёт ниже него и его не сдвигает (аудит 30.11.2026, §9). К низу
+        // ленту ведёт одна таблица, второго механизма прокрутки нет: два
+        // механизма спорили за offset (30.10.2026).
         ClientLog.shared.add("chat=\(chat.id) send")
         pendingOutgoing.append(pending)
+        feedScroll.anchorAbove(id: pending.id)
         await deliver(pending.id)
     }
 

@@ -43,6 +43,20 @@ enum ChatFeedScrollPolicy {
         byUser ? isNearBottom : current
     }
 
+    /// Смещение, при котором низ строки высотой `rowHeight` стоит у низа окна:
+    /// ответ роли пишется ниже своего сообщения, и печать не уводит его из
+    /// кадра. Строка выше окна показывает своё начало — как `UITextView` при
+    /// переносе длинного абзаца.
+    static func anchorOffset(rowTopY: CGFloat, rowHeight: CGFloat,
+                             viewport: CGFloat, insetTop: CGFloat,
+                             insetBottom: CGFloat) -> CGFloat {
+        let visible = viewport - insetTop - insetBottom
+        // Высокая строка не помещается: показываем её начало у верхнего отступа.
+        if rowHeight >= visible { return max(-insetTop, rowTopY - insetTop) }
+        // Иначе низ строки стоит над панелью ввода — ответ пойдёт ниже неё.
+        return max(-insetTop, rowTopY + rowHeight - viewport + insetBottom)
+    }
+
     /// Смещение, при котором лента стоит у низа.
     static func bottomOffset(contentHeight: CGFloat, viewport: CGFloat,
                              insetTop: CGFloat, insetBottom: CGFloat) -> CGFloat {

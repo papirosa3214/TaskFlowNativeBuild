@@ -13,16 +13,39 @@ struct ChatFeedVirtualRow: Hashable {
 /// сам (это делает таблица — она одна знает измеренные высоты).
 @MainActor
 final class ChatFeedScrollHandle {
-    enum Anchor { case top, bottom }
+    /// Куда ставить строку при переходе: к верху окна, к низу окна или
+    /// целиком в кадр — третье и есть якорь своего сообщения: поток роли идёт
+    /// ниже него и не уводит его из кадра.
+    enum Anchor { case top, bottom, keepVisible }
 
     fileprivate weak var list: ChatFeedTableView?
     fileprivate var indexByID: [String: Int] = [:]
+    /// Строка, которую надо поставить в кадр, как только она появится.
+    fileprivate var pendingAnchorID: String?
 
     /// Встать к низу и снова идти за ним.
     func scrollToBottom(animated: Bool = true) {
         guard let list else { return }
         list.followsBottom = true
         list.scrollToBottom(animated: animated)
+    }
+
+    /// Своё сообщение — в кадр целиком, поток роли пойдёт ниже него, а лента
+    /// перестаёт идти за низом: печать не двигает прочитанное. Строки может
+    /// ещё не быть в таблице (она появится следующим проходом) — тогда её
+    /// ждёт `pendingAnchorID` и ставит `apply`.
+    func anchorAbove(id: String) {
+        pendingAnchorID = id
+        guard let list else { return }
+        list.followsBottom = false
+        applyPendingAnchor(in: list)
+    }
+
+    fileprivate func applyPendingAnchor(in list: ChatFeedTableView) {
+        guard let id = pendingAnchorID else { return }
+        guard let index = indexByID[id] else { return }
+        pendingAnchorID = nil
+        list.scroll(toRow: index, anchor: .keepVisible, animated: false)
     }
 
     /// Встать к конкретной строке (переход по оглавлению, «в ответ на»).
@@ -81,6 +104,12 @@ final class ChatFeedTableView: UITableView {
         switch anchor {
         case .top: return rect.minY - contentInset.top
         case .bottom: return rect.maxY - bounds.height + contentInset.bottom
+        case .keepVisible:
+            return ChatFeedScrollPolicy.anchorOffset(rowTopY: rect.minY,
+                                                     rowHeight: rect.height,
+                                                     viewport: bounds.height,
+                                                     insetTop: contentInset.top,
+                                                     insetBottom: contentInset.bottom)
         }
     }
 
@@ -344,12 +373,21 @@ struct ChatFeedVirtualList<Row: View>: UIViewRepresentable {
 
             if follows {
                 table.scrollToBottom(animated: false)
+            } else if old.last?.id != rows.last?.id, rows.first?.id == firstBefore {
+                // Под видимой частью появилась новая строка, а лента стоит
+                // выше: держим ту же строку сверху окна, иначе новый блок
+                // сдвинул бы читаемое вверх.
+                if let top = table.indexPathsForVisibleRows?.first {
+                    let y = table.rectForRow(at: top).minY - table.contentInset.top
+                    table.setContentOffset(CGPoint(x: 0, y: y), animated: false)
+                }
             } else if let firstBefore, rows.first?.id != firstBefore {
                 // Над видимой частью появились старые сообщения — держим на
                 // экране то же место, что владелец видел.
                 let delta = table.contentSize.height - heightBefore
                 table.setContentOffset(CGPoint(x: 0, y: offsetBefore + delta), animated: false)
             }
+            parent.handle.applyPendingAnchor(in: table)
         }
 
         func tableView(_ tableView: UITableView, estimatedHeightForRowAt indexPath: IndexPath) -> CGFloat {

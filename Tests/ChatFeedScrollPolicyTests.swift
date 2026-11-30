@@ -69,6 +69,32 @@ final class ChatFeedScrollPolicyTests: XCTestCase {
         XCTAssertTrue(follows)
     }
 
+    @objc func testAnchorPutsMessageBottomAboveComposer() {
+        // Своё сообщение высотой 400 в конце ленты: его низ встаёт над панелью
+        // ввода (16 pt), а не под ней.
+        let offset = ChatFeedScrollPolicy.anchorOffset(rowTopY: 900, rowHeight: 400,
+                                                       viewport: 800, insetTop: 12,
+                                                       insetBottom: 16)
+        XCTAssertEqual(offset, 900 + 400 - 800 + 16, accuracy: 0.001)
+    }
+
+    @objc func testShortMessageStaysAtTopInset() {
+        // Всё содержимое влезает: лента стоит на верхнем отступе, а не уезжает
+        // в отрицательную бесконечность.
+        let offset = ChatFeedScrollPolicy.anchorOffset(rowTopY: 100, rowHeight: 400,
+                                                       viewport: 800, insetTop: 12,
+                                                       insetBottom: 16)
+        XCTAssertEqual(offset, -12, accuracy: 0.001)
+    }
+
+    @objc func testAnchorKeepsTallMessageStart() {
+        // Сообщение выше окна: показываем его начало, а не пустоту под ним.
+        let offset = ChatFeedScrollPolicy.anchorOffset(rowTopY: 500, rowHeight: 1200,
+                                                       viewport: 800, insetTop: 12,
+                                                       insetBottom: 16)
+        XCTAssertEqual(offset, 500 - 12, accuracy: 0.001)
+    }
+
     @objc func testBottomOffsetIsContentMinusViewport() {
         let offset = ChatFeedScrollPolicy.bottomOffset(contentHeight: 2000, viewport: 800,
                                                        insetTop: 0, insetBottom: 0)
