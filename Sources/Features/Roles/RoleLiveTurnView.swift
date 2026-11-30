@@ -872,6 +872,9 @@ enum RoleLiveDetail: Identifiable {
 struct RoleLiveDetailSheet: View {
     let detail: RoleLiveDetail
     @Environment(\.dismiss) private var dismiss
+    /// Полный вывод из сводки шага (MAK-160): открывается отдельной шторкой,
+    /// чтобы текст вывода не растягивал окно шага.
+    @State private var artifact: ToolResultArtifactRequest?
 
     var body: some View {
         NavigationStack {
@@ -904,6 +907,9 @@ struct RoleLiveDetailSheet: View {
         }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
+        .tfSheet(item: $artifact) { request in
+            ToolResultArtifactSheet(artifactID: request.id)
+        }
     }
 
     private var title: String {
@@ -961,6 +967,16 @@ struct RoleLiveDetailSheet: View {
                 // ответа» — показываем оба, чтобы разбирать сбой самому.
                 if let args = step.args, !args.isEmpty { ioSection("Вызов", args, id: "role.step.args") }
                 if let output = step.output, !output.isEmpty { ioSection("Ответ", output, id: "role.step.output") }
+                // Предел одного результата (MAK-160): сервер отдаёт в
+                // ленту сводку, а полный текст держит артефактом. Действие
+                // есть только когда ссылка на артефакт правда в тексте шага:
+                // без неё шторка шага не меняется вовсе.
+                if let artifactID = ToolResultArtifact.id(in: step.output) ?? ToolResultArtifact.id(in: step.detail) {
+                    TFButton("Полный вывод", icon: "doc.text.magnifyingglass", variant: .secondary) {
+                        artifact = ToolResultArtifactRequest(id: artifactID)
+                    }
+                    .accessibilityIdentifier("role.step.fullOutput")
+                }
                 if (step.detail ?? "").isEmpty, (step.args ?? "").isEmpty, (step.output ?? "").isEmpty {
                     Text("Подробностей у шага нет.")
                         .tfChatText(.meta)

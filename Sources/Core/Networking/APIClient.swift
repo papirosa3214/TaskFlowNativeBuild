@@ -57,6 +57,11 @@ public final class APIClient: Sendable {
     /// Тело — любой `Encodable` (обычно `[String: JSONValue]` для PATCH,
     /// строго типизированная структура для POST, см. `Encodable`-обёртки в
     /// доменных `APIClient+*.swift`).
+    ///
+    /// `caching`: ответы GET кэшируются на диск (`ResponseCache`). Для
+    /// чувствительного содержимого — полного вывода инструмента — кэш
+    /// выключается: в нём бывают токены, и `Caches` не место для них
+    /// (MAK-160, 30.11.2026).
     @discardableResult
     public func request<Response: Decodable>(
         _ method: HTTPMethodKind,
@@ -65,7 +70,8 @@ public final class APIClient: Sendable {
         body: (any Encodable)? = nil,
         timeout: TimeInterval? = nil,
         acceptedErrorStatuses: Set<Int> = [],
-        headers: [String: String] = [:]
+        headers: [String: String] = [:],
+        caching: Bool = true
     ) async throws -> Response {
         let request = try buildRequest(method: method, path: path, query: query, body: body, timeout: timeout, headers: headers)
         let (data, http) = try await send(request)
@@ -74,7 +80,7 @@ public final class APIClient: Sendable {
         }
         do {
             let response = try decoder.decode(Response.self, from: data)
-            if method == .get, (200..<300).contains(http.statusCode) {
+            if method == .get, caching, (200..<300).contains(http.statusCode) {
                 ResponseCache.shared.store(data, for: ResponseCache.key(path: path, query: query))
             }
             return response
