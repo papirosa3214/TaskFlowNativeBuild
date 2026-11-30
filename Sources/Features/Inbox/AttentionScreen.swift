@@ -124,6 +124,12 @@ struct AttentionScreen: View {
             NavigationLink(value: AppRoute.roleChat(id: id)) { ticketCard(ticket) }
                 .buttonStyle(.plain)
                 .simultaneousGesture(TapGesture().onEnded { inbox.markSeen(ticket.id) })
+        case .link(let url):
+            Button {
+                inbox.markSeen(ticket.id)
+                UIApplication.shared.open(url)
+            } label: { ticketCard(ticket) }
+                .buttonStyle(TFTapRowStyle())
         case nil:
             ticketCard(ticket)
         }

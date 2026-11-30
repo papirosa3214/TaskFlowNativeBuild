@@ -68,6 +68,7 @@ enum AttentionTicketAction: Equatable {
     case answer(chatID: String?, questionID: String)
     case task(String)
     case chat(String)
+    case link(URL)
 }
 
 struct ApiAttentionTicket: Decodable, Identifiable {
@@ -83,9 +84,10 @@ struct ApiAttentionTicket: Decodable, Identifiable {
     let project: String?
     let created_at: String
     let question: ChatQuestion?
+    let link: String?
 
     private enum CodingKeys: String, CodingKey {
-        case id, kind, title, body, role, role_id, task_id, chat_id, context_title, project, created_at, question
+        case id, kind, title, body, role, role_id, task_id, chat_id, context_title, project, created_at, question, link
     }
 
     /// Терпимый разбор (владелец 19.11.2026): сервер добавляет новые виды
@@ -106,6 +108,7 @@ struct ApiAttentionTicket: Decodable, Identifiable {
         project = try? c.decodeIfPresent(String.self, forKey: .project)
         created_at = (try? c.decode(String.self, forKey: .created_at)) ?? ""
         question = try? c.decodeIfPresent(ChatQuestion.self, forKey: .question)
+        link = try? c.decodeIfPresent(String.self, forKey: .link)
     }
 
     var createdDate: Date? {
@@ -124,6 +127,7 @@ struct ApiAttentionTicket: Decodable, Identifiable {
            nonempty(question.id) != nil, !question.questions.isEmpty {
             return .answer(chatID: nonempty(chat_id), questionID: question.id)
         }
+        if kind == "thread", let linkStr = nonempty(link), let url = URL(string: linkStr) { return .link(url) }
         if let taskID = nonempty(task_id) { return .task(taskID) }
         if let chatID = nonempty(chat_id) { return .chat(chatID) }
         return nil
@@ -135,6 +139,7 @@ struct ApiAttentionTicket: Decodable, Identifiable {
         case "approval": "Согласование"
         case "blocked": "Блокировка"
         case "alert": "Тревога TaskFlow"
+        case "thread": "Тред планготатора"
         default: "Нужно решение"
         }
     }
@@ -151,6 +156,7 @@ struct ApiAttentionTicket: Decodable, Identifiable {
         case "decision": "Ход заблокирован"
         case "blocked": "Работа остановлена"
         case "alert": "Тревога TaskFlow"
+        case "thread": "Тред планготатора"
         default: "Нужно решение"
         }
     }
