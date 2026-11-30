@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import Observation
 
 /// Only actionable owner requests. Opening a ticket never approves its action.
@@ -191,6 +192,8 @@ struct AttentionScreen: View {
         // Тревога TaskFlow — красный (поломка самого сервиса), блокировка — оранжевый.
         case "alert": .tfRed
         case "blocked": .tfOrange
+        // Тред планготатора: не задача TaskFlow, а внешний разговор — синий.
+        case "thread": .tfBlue
         default: .tfSub
         }
     }
