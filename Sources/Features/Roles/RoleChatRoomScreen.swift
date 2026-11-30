@@ -1737,7 +1737,7 @@ struct RoleChatRoomScreen: View {
     /// обращение остаётся карточкой, от двух идут свёрнутым списком
     /// (владелец 30.11.2026: «когда сразу несколько то они складываются»).
     /// Склейка тут, а не в модели: это вид ленты, история сервера не меняется.
-    static func groupCoordinations(_ feed: [FeedItem]) -> [FeedItem] {
+    private static func groupCoordinations(_ feed: [FeedItem]) -> [FeedItem] {
         var result: [FeedItem] = []
         var run: [FeedItem] = []
         func flush() {
