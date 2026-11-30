@@ -1460,7 +1460,9 @@ struct RoleChatRoomScreen: View {
     /// запекались при её создании и не перерисовывались.
     private func rowVersion(_ item: FeedItem) -> Int {
         var version: Int
-        if let message = item.message {
+        if let group = item.coordinationGroup {
+            version = group.reduce(0) { $0 &+ (messageEventRevisions[$1.id] ?? 0) } &* 8
+        } else if let message = item.message {
             version = messageEventRevisions[message.id] ?? 0
             version = version &* 8
             if selectedMessageIDs.contains(message.id) { version += 2 }
@@ -1504,7 +1506,17 @@ struct RoleChatRoomScreen: View {
                 if let title = dayDividers[item.id] {
                     ChatFeedDivider(title: title)
                 }
-                if let slot = item.liveSlot {
+                if let group = item.coordinationGroup {
+                    // Раскрытие — по первому сообщению пачки: её состав растёт
+                    // в конец, а первый id живёт до конца истории.
+                    let key = RoleFeedExpansionKey.coordination(message: "group:" + (group.first?.id ?? ""))
+                    RoleCoordinationGroup(messages: group,
+                                          stop: { id in
+                                              try await api.stopRoleCoordination(chatID: chat.id, messageID: id)
+                                          },
+                                          isExpanded: feedExpansion.isExpanded(key),
+                                          onToggle: { feedExpansion.toggle(key) })
+                } else if let slot = item.liveSlot {
                     // Текст хода читает строка хода, а не экран: порция ответа
                     // перерисовывает только её. Доигрывающий ход — в ТОЙ ЖЕ
                     // ветке, иначе очередь печати терялась и ответ выпадал
@@ -1667,6 +1679,8 @@ struct RoleChatRoomScreen: View {
         /// Доигрывающий ход — целиком.
         var completingTurn: RoleChatLiveTurn? = nil
         var pending: PendingOutgoing? = nil
+        /// Несколько обращений ролей подряд — одной строкой-пачкой.
+        var coordinationGroup: [RoleChatMessage]? = nil
         let date: Date
     }
     private var feedItems: [FeedItem] {
@@ -1716,7 +1730,42 @@ struct RoleChatRoomScreen: View {
             FeedItem(id: pending.id, dateString: nil, position: messages.count + live.count + index,
                      message: nil, pending: pending, date: .distantFuture)
         }
-        return timeline + outgoing
+        return Self.groupCoordinations(timeline) + outgoing
+    }
+
+    /// Подряд идущие обращения ролей — одной строкой-пачкой. Одиночное
+    /// обращение остаётся карточкой, от двух идут свёрнутым списком
+    /// (владелец 30.11.2026: «когда сразу несколько то они складываются»).
+    /// Склейка тут, а не в модели: это вид ленты, история сервера не меняется.
+    static func groupCoordinations(_ feed: [FeedItem]) -> [FeedItem] {
+        var result: [FeedItem] = []
+        var run: [FeedItem] = []
+        func flush() {
+            if run.count >= 2, let first = run.first {
+                result.append(FeedItem(id: Self.coordinationGroupRowID(first.id),
+                                       dateString: first.dateString, position: first.position,
+                                       message: nil,
+                                       coordinationGroup: run.compactMap(\.message),
+                                       date: first.date))
+            } else {
+                result += run
+            }
+            run = []
+        }
+        for item in feed {
+            if item.message?.coordination != nil {
+                run.append(item)
+            } else {
+                flush()
+                result.append(item)
+            }
+        }
+        flush()
+        return result
+    }
+
+    static func coordinationGroupRowID(_ firstRowID: String) -> String {
+        "coordination-group:" + firstRowID
     }
 
     /// Строка своего сообщения, которое было пузырём «в пути».
