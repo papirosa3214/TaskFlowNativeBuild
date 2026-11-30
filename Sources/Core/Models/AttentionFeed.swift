@@ -168,6 +168,7 @@ struct ApiAttentionTicket: Decodable, Identifiable {
         switch action {
         case .answer, .chat: return "В чате"
         case .task: return "По задаче"
+        case .link: return "Тред планготатора"
         case nil: return "Источник недоступен"
         }
     }
@@ -222,6 +223,7 @@ struct ApiAttentionTicket: Decodable, Identifiable {
                 last == 1 ? "вопрос" : (2...4).contains(last) ? "вопроса" : "вопросов"
             return count == 1 ? "Ответить" : "Ответить на \(count) \(word)"
         case .chat: return "Открыть чат"
+        case .link: return "Открыть тред"
         case .task:
             return kind == "approval" ? "Рассмотреть план" :
                 kind == "question" ? "Ответить в задаче" :
