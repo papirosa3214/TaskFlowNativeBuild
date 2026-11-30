@@ -123,10 +123,12 @@ struct ChatV1ChatScreen: View {
     /// Отметки чек-листов ленты: состояние из истории, оптимистичные нажатия
     /// и запросы в пути. Одно место на экран — `ChatV1ChecklistStore`.
     @State private var checklist = ChatV1ChecklistStore()
-    /// Начало текущего хода роли для секундомера пилюли. У строки ответа своей
-    /// отметки начала нет, пока ход идёт, поэтому время считается от местного
-    /// мгновения, когда ход начался, — как в новых сессиях.
+    /// Начало текущего хода роли и номер этого хода — для секундомера пилюли.
+    /// Оба приходят с сервера (`live-activity`): местное мгновение сбрасывало
+    /// время при каждом входе в чат и оставляло «работает» после ответа роли
+    /// (владелец 30.11.2026).
     @State private var workStartedAt: Date?
+    @State private var workTurnID: String?
     private let api = APIClient()
 
     init(chat: RoleChat) {
@@ -166,10 +168,14 @@ struct ChatV1ChatScreen: View {
                     feedPosition.scrollTo(edge: .bottom)
                 }
             }
-            // Секундомер пилюли: ход начался — запоминаем мгновение, кончился —
-            // отпускаем.
+            // Секундомер пилюли: ход начался — спрашиваем сервер, когда он
+            // начался на самом деле; кончился — счётчик снимаем сразу.
             .onChange(of: feedProjection.isWorking) { _, working in
-                workStartedAt = working ? Date() : nil
+                if working {
+                    Task { await syncWorkStart() }
+                } else {
+                    clearWorkStart()
+                }
             }
         .tfScreenBackground()
         // Голосовые сохранённой строки рисует прежний пузырь, который берёт
@@ -194,6 +200,9 @@ struct ChatV1ChatScreen: View {
             watchFeed()
             await reloadHistory()
             await reloadComposerStatus()
+            // Вход в чат посреди хода: время пилюли продолжается с серверного
+            // начала, а не с открытия экрана.
+            await syncWorkStart()
         }
         // Окно сессии грузится тем же путём, что у прежнего экрана: выбор
         // только читается с сервера, программно ничего не выбирается.
@@ -1025,6 +1034,30 @@ struct ChatV1ChatScreen: View {
     private func reloadComposerStatus(_ fetch: () async throws -> ChatComposerStatus) async {
         let next = (try? await fetch()) ?? .empty
         if next != composerStatus { composerStatus = next }
+    }
+
+    private struct LiveActivityEnvelope: Decodable { let activity: ChatActivitySnapshot }
+
+    /// Настоящее начало хода — у сервера. Экран своего времени больше не
+    /// придумывает: он показывает ответ сервера и снимает счётчик, когда
+    /// работа кончилась.
+    private func syncWorkStart() async {
+        let response: LiveActivityEnvelope? = try? await api.request(
+            .get, "/chats/\(chat.id)/live-activity", timeout: 10)
+        guard let activity = response?.activity else { return }
+        let next = ChatComposerWorkStatus.turnStart(
+            working: activity.working,
+            turnID: activity.turnID,
+            startedAt: activity.startedAt,
+            shownTurnID: workTurnID,
+            shownStart: workStartedAt)
+        workTurnID = activity.working ? activity.turnID : nil
+        if next != workStartedAt { workStartedAt = next }
+    }
+
+    private func clearWorkStart() {
+        workTurnID = nil
+        workStartedAt = nil
     }
 
     /// Остановить идущий ход. Написанное до остановки сервер кладёт обычным ответом.
