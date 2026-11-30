@@ -971,7 +971,7 @@ struct RoleLiveDetailSheet: View {
                 // ленту сводку, а полный текст держит артефактом. Действие
                 // есть только когда ссылка на артефакт правда в тексте шага:
                 // без неё шторка шага не меняется вовсе.
-                if let artifactID = ToolResultArtifact.id(in: step.output) ?? ToolResultArtifact.id(in: step.detail) {
+                if let artifactID = ToolResultArtifact.id(output: step.output, detail: step.detail) {
                     TFButton("Полный вывод", icon: "doc.text.magnifyingglass", variant: .secondary) {
                         artifact = ToolResultArtifactRequest(id: artifactID)
                     }

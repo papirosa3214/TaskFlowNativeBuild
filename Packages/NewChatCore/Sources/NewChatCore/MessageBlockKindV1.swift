@@ -93,16 +93,20 @@ public struct MessageAttachmentV1: Equatable, Sendable {
     }
 }
 
-/// Строка хода инструмента: `title`, `state`, `detail`.
+/// Строка хода инструмента: `title`, `state`, `detail`, `output`.
 public struct MessageStepV1: Equatable, Sendable {
     public let title: String
     public let state: String
     public let detail: String?
+    /// Ответ инструмента, когда шаг завершён (сервер отдаёт первые символы
+    /// вывода). У идущего шага и у старых сохранённых сообщений поля нет.
+    public let output: String?
 
-    public init(title: String, state: String, detail: String? = nil) {
+    public init(title: String, state: String, detail: String? = nil, output: String? = nil) {
         self.title = title
         self.state = state
         self.detail = detail
+        self.output = output
     }
 }
 
@@ -208,7 +212,11 @@ extension MessageBlockKindV1 {
                 guard let parsed = rawDetail.stringValue else { return nil }
                 detail = parsed
             }
-            self = .step(MessageStepV1(title: title, state: stepState, detail: detail))
+            // `output` необязателен: у идущего шага его нет. Пришедшее не
+            // строкой (`null`, число) — это «вывода нет», а не повод выбросить
+            // шаг из ленты целиком: сам шаг от него не зависит.
+            self = .step(MessageStepV1(title: title, state: stepState, detail: detail,
+                                       output: object["output"]?.stringValue))
 
         case "thinking":
             guard let content = object["content"]?.stringValue,

@@ -322,7 +322,7 @@ final class ChatMessageV1RenderBridgeTests: XCTestCase {
         XCTAssertEqual(rows.map(\.blockType), ["step", "thinking", "text"])
         XCTAssertEqual(rows.map(\.status), [.complete, .complete, .complete])
         XCTAssertEqual(rows[0].revision, 2)
-        XCTAssertEqual(rows[0].payload, .step(title: "read", state: "done", detail: "Sources/Foo.swift"))
+        XCTAssertEqual(rows[0].payload, .step(title: "read", state: "done", detail: "Sources/Foo.swift", output: nil))
         XCTAssertEqual(rows[1].payload, .thinking(content: "Сверяю файлы", collapsed: true))
         XCTAssertEqual(rows[2].payload, .text(content: "готово", isStreaming: false))
     }

@@ -39,7 +39,7 @@ public struct ChatMessageV1RenderRow: Equatable, Sendable {
         case text(content: String, isStreaming: Bool)
         case widget(propsJSON: String)
         case html(html: String)
-        case step(title: String, state: String, detail: String?)
+        case step(title: String, state: String, detail: String?, output: String?)
         case thinking(content: String, collapsed: Bool)
         case table(header: [String], align: [String]?, rows: [[String]])
     }
@@ -134,7 +134,7 @@ public enum ChatMessageV1RenderBridge {
             }
             return .widget(propsJSON: propsJSON)
         case let .step(step):
-            return .step(title: step.title, state: step.state, detail: step.detail)
+            return .step(title: step.title, state: step.state, detail: step.detail, output: step.output)
         case let .thinking(thinking):
             return .thinking(content: thinking.content, collapsed: thinking.collapsed)
         case let .table(table):

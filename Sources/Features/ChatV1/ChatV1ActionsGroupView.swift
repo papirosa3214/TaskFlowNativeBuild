@@ -183,13 +183,17 @@ private struct ChatV1ActionsGroupBody: View {
     /// `ChatV1ActivityBlockView`).
     private static func item(_ row: ChatMessageV1RenderRow) -> RoleChatLiveItem? {
         switch row.payload {
-        case let .step(title, state, detail):
-            return .step(RoleChatLiveStep(
+        case let .step(title, state, detail, output):
+            var step = RoleChatLiveStep(
                 id: row.id.blockID,
                 tool: title,
                 detail: detail,
                 status: ChatV1StepPresentation.resolve(state: state, blockStatus: row.status).legacyStatus
-            ))
+            )
+            // Ответ шага (MAK-160) нужен шторке: по нему она показывает
+            // «Ответ» и открывает «Полный вывод» по ссылке на артефакт.
+            step.output = output
+            return .step(step)
         case let .thinking(content, _):
             return .thinking(RoleChatThinking(
                 id: row.id.blockID,

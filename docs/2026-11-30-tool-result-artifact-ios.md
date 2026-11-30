@@ -37,6 +37,29 @@
    шага прежняя, лента не меняется. Через «Действия» сохранённой строки это же
    действие работает и в v1, и в комнате роли.
 
+### Шаг 2: v1-лента (30.11.2026)
+
+Основной чат владельца — v1 (`ChatV1ActivityBlockView`), и там действия не
+было: серверный блок шага v1 не нёс ответ инструмента. Сервер исправлен
+(`88d5f230`): у завершённого шага появилось поле `output` — первые символы
+ответа; у идущего шага поля нет, и так и должно оставаться.
+
+7. `Packages/NewChatCore/Sources/NewChatCore/MessageBlockKindV1.swift` —
+   `MessageStepV1.output`, разбор необязательного `output`. Пришедшее не
+   строкой считается «вывода нет»: шаг из ленты из-за этого не пропадает.
+8. `Sources/Core/Models/ChatMessageV1RenderBridge.swift` — ответ доходит до
+   строки v1: `.step(title:state:detail:output:)`.
+9. `Sources/Core/Models/ToolResultArtifact.swift` — правило одно:
+   `id(output:detail:)` (сначала ответ, затем сводка). Им пользуются и шторка
+   комнаты роли, и v1.
+10. `Sources/Features/ChatV1/ChatV1ActivityBlockView.swift` — одиночный шаг
+    ленты v1: кнопка «Полный вывод» под строкой шага, шторка — тот же
+    `ToolResultArtifactSheet`. Идентификатора нет — строка шага прежняя.
+11. `Sources/Features/ChatV1/ChatV1ActionsGroupView.swift` — подряд идущие
+    шаги ленты v1 открываются плиткой «Действия» и шторкой шага; ответ теперь
+    передаётся в `RoleChatLiveStep`, поэтому в этой шторке появляются «Ответ»
+    и уже существующая кнопка со своим правилом.
+
 ## Проверки
 
 - RED: до появления разбора идентификатора тест не собирается —
@@ -48,7 +71,15 @@
   hex-символов и от текста без ссылки, отсутствие действия для «НЕ сохранён»,
   разбор ответа сервера (`snake_case`, `tool: null`, `next_offset: null`),
   склейка кусков, отказ от повтора и разрыва, границы «символы 1–…».
-- `python3 Tools/design-system-guard.py --diff HEAD` — чисто.
+- Шаг 2: RED — стенд с новыми тестами на прежнем `ToolResultArtifact.swift` не
+  собирается (`missing argument for parameter 'in'`); пакетный тест на прежнем
+  `MessageBlockKindV1.swift` — `value of type 'MessageStepV1' has no member
+  'output'`. GREEN — `Tools/test_tool_result_artifact.py` 15/15 PASS (три
+  случая шага: ответ, сводка, ничего), пакетные `MessageBlockV1Tests`
+  `testStepCarriesOutputWhenPresent` + `testStepKeepsTitleStateAndDetail`
+  PASS, стенд моста `Tools/test_chat_message_v1_render_bridge.py` PASS.
+- `python3 Tools/design-system-guard.py --diff HEAD` — чисто,
+  `python3 Tools/chat-thin-client-guard.py` — чисто.
 - `xcodegen generate` — новые файлы попали в проект (pbxproj в `.gitignore`).
 - Сборка схемы `TaskFlow` под симулятор (`xcodebuild build`, инкрементальная,
   `-jobs 2`) — результат в отчёте сессии.
@@ -58,10 +89,12 @@
 
 ## Что осталось
 
-- В `step`-блоке v1 живого хода тела результата нет (`title/state/detail`),
-  поэтому во время идущего хода действие видно только там, где сервер отдаёт
-  `output` шага. Если владелец захочет действие прямо в строке ленты идущего
-  хода — это меняет контракт блока и решается на сервере.
+- У идущего шага v1 ответа нет по контракту (`output` приходит с закрытием
+  блока): во время хода действия «Полный вывод» не будет, оно появляется у
+  завершённого шага. Менять это — правка сервера.
+- Сборка: первый прогон на `generic/platform=iOS Simulator` упал на линковке
+  `libtext_processing_rs.a` (arm64 против x86_64) — к правке отношения не
+  имеет; на `iPhone Air` BUILD SUCCEEDED 2 мин 14 с.
 - Вид шторки оценивает владелец: проверка логики и сборки приёмкой вида не
   является.
 - Пошаговая подсказка (`HintScenarios`) не добавлялась: действие второстепенное,

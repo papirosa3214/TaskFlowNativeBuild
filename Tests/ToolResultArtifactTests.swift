@@ -45,6 +45,39 @@ final class ToolResultArtifactTests: XCTestCase {
         XCTAssertNil(ToolResultArtifact.id(in: "секрет0123456789abcdef01234567"))
     }
 
+    // MARK: - Идентификатор из шага (ответ и сводка)
+
+    func testStepIDComesFromOutput() {
+        // Ответ шага — главное место ссылки: сервер кладёт в него первые
+        // символы вывода, а сводка с id приходит там же.
+        let output = "готово\nПолный текст сохранён: артефакт 4f3c1d9a8b7e6f5d4c3b2a19 (802000 симв.)"
+        XCTAssertEqual(ToolResultArtifact.id(output: output, detail: "bash ./deploy.sh"),
+                       "4f3c1d9a8b7e6f5d4c3b2a19")
+    }
+
+    func testStepIDComesFromDetailWhenOutputHasNone() {
+        // Старое сообщение или шаг без ответа: ссылка осталась в сводке.
+        XCTAssertEqual(
+            ToolResultArtifact.id(output: nil, detail: "артефакт 4f3c1d9a8b7e6f5d4c3b2a19"),
+            "4f3c1d9a8b7e6f5d4c3b2a19"
+        )
+    }
+
+    func testStepWithoutArtifactGivesNoID() {
+        // Ни ответа, ни ссылки — действия «Полный вывод» быть не должно.
+        XCTAssertNil(ToolResultArtifact.id(output: nil, detail: nil))
+        XCTAssertNil(ToolResultArtifact.id(output: "", detail: ""))
+        XCTAssertNil(ToolResultArtifact.id(output: "Read 12 lines", detail: "Sources/Foo.swift"))
+    }
+
+    func testStepOutputWinsOverDetail() {
+        // Ссылки в двух местах быть не должно, но если обе есть — берём ответ:
+        // он ближе к самому выводу.
+        let output = "артефакт 4f3c1d9a8b7e6f5d4c3b2a19"
+        let detail = "артефакт 0123456789abcdef01234567"
+        XCTAssertEqual(ToolResultArtifact.id(output: output, detail: detail), "4f3c1d9a8b7e6f5d4c3b2a19")
+    }
+
     // MARK: - Ответ сервера
 
     func testChunkDecodesSnakeCase() throws {

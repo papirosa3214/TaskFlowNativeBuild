@@ -220,6 +220,25 @@ final class MessageBlockV1Tests: XCTestCase {
         XCTAssertEqual(minimal.kind, .step(MessageStepV1(title: "Сборка", state: "done")))
     }
 
+    func testStepCarriesOutputWhenPresent() throws {
+        // Ответ инструмента приходит только у завершённого шага (MAK-160).
+        let block = try parsed(#"""
+        {"block_id": "b-1", "type": "step", "revision": 1, "status": "complete",
+         "title": "bash", "state": "done", "detail": "./deploy.sh",
+         "output": "готово: артефакт 4f3c1d9a8b7e6f5d4c3b2a19"}
+        """#)
+        guard case let .step(step) = block.kind else { return XCTFail("не шаг") }
+        XCTAssertEqual(step.output, "готово: артефакт 4f3c1d9a8b7e6f5d4c3b2a19")
+
+        // У идущего шага поля нет — шаг остаётся в ленте.
+        let running = try parsed(#"""
+        {"block_id": "b-2", "type": "step", "revision": 1, "status": "streaming",
+         "title": "bash", "state": "running"}
+        """#)
+        guard case let .step(runningStep) = running.kind else { return XCTFail("не шаг") }
+        XCTAssertNil(runningStep.output)
+    }
+
     func testStepWithoutStateIsRejected() throws {
         XCTAssertNil(try block(#"""
         {"block_id": "b-1", "type": "step", "revision": 1, "status": "complete",
