@@ -27,7 +27,7 @@ struct ChatFileScreen: View {
                 if let target {
                     Text(target.absolute)
                         .tfText(.meta)
-                        .foregroundStyle(Color.tfTextSecondary)
+                        .foregroundStyle(Color.tfSub)
                         .textSelection(.enabled)
                 }
                 if let body = text?.text, isMarkdown {
