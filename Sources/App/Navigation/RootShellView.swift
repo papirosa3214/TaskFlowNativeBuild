@@ -228,6 +228,11 @@ struct RootShellView: View {
             case .task(let id):
                 paths[selectedTab, default: NavigationPath()].append(AppRoute.taskDetail(taskID: id))
                 return .handled
+            case .file(let path, let line):
+                // Путь в ответе роли открывает файл внутри приложения, а не
+                // системный Safari: сервер уже пометил его ссылкой (01.12.2026).
+                paths[selectedTab, default: NavigationPath()].append(AppRoute.fileReader(path: path, line: line))
+                return .handled
             case .web, nil:
                 return .systemAction
             }

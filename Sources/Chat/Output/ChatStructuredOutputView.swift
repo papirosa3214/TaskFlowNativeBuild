@@ -418,6 +418,11 @@ struct ChatStructuredOutputView: View {
             TaskCardLink(taskID: id) {
                 ChatFileLabel(title: material.title, systemImage: "checklist")
             }
+        case .file(let path, let line):
+            NavigationLink(value: AppRoute.fileReader(path: path, line: line)) {
+                ChatFileLabel(title: material.title, systemImage: "doc.text")
+                    .foregroundStyle(Color.tfBlue)
+            }
         case .web(let url):
             Link(destination: url) {
                 ChatFileLabel(title: material.title, systemImage: "arrow.up.right.square", role: .link)
@@ -456,6 +461,12 @@ struct ChatStructuredOutputView: View {
                 ChatFileLabel(title: title, systemImage: "checklist")
             }
             .accessibilityIdentifier("chat.link.task.\(id)")
+        case .file(let path, let line):
+            NavigationLink(value: AppRoute.fileReader(path: path, line: line)) {
+                ChatFileLabel(title: title, systemImage: "doc.text")
+                    .foregroundStyle(Color.tfBlue)
+            }
+            .accessibilityIdentifier("chat.link.file")
         case .web(let url):
             Link(destination: url) {
                 ChatFileLabel(title: title, systemImage: "arrow.up.right.square", role: .link)

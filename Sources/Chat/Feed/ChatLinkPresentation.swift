@@ -157,6 +157,14 @@ enum ChatLinkPresentation {
         case .task:
             let label = hasOwnLabel(text, for: trimmed) ? text : "Карточка"
             return Presentation(kind: .thread, label: label, icon: .symbol("checklist"), tint: .note)
+        case .file(let path, let line):
+            // Чип тот же, что у пути, написанного текстом: имя файла и
+            // номер строки, цвет и значок по языку (владелец 01.12.2026).
+            let name = (path as NSString).lastPathComponent
+            let label = hasOwnLabel(text, for: trimmed) ? text : (line.map { name + ":" + String($0) } ?? name)
+            let icon = iconName(forFile: name)
+            return Presentation(kind: .file(path: path, line: line), label: label,
+                                icon: .asset("file-" + icon), tint: tint(forIcon: icon))
         case .web, nil:
             break
         }

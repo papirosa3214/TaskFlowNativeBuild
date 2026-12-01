@@ -97,4 +97,8 @@ public enum AppRoute: Hashable {
     /// Экран «Диагностика приложения» — отдельный маршрут, чтобы его можно
     /// было открыть без рук (отладочный маршрут `TASKFLOW_DEBUG_ROUTE=diagnostics`).
     case diagnostics
+    /// Файл из ответа роли: тап по чипу пути открывает экран файла
+    /// (владелец 01.12.2026). `chatID` — подсказка для относительного пути,
+    /// `line` — строка из чипа (`a.ts:23`).
+    case fileReader(path: String, chatID: String? = nil, line: Int? = nil)
 }
