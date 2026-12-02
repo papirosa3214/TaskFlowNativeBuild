@@ -1,359 +1,93 @@
 import SwiftUI
 
-/// «База знаний» с 09.11.2026 — не дневник, а полки датасетов AgentMemory.
-///
-/// Владелец (09.11.2026): «должен видеть дата-сеты, базы данных, окно
-/// запросов», «добавлять или исключать эти датасеты прямо через мобильное
-/// приложение», «там есть дата-сеты по тематикам», «устанавливать доступы
-/// агентам». Поэтому на первом экране: разделы с датасетами, строка «Спросить
-/// базу» и вход в дневник заметок — заметки остались одной из полок, а не
-/// всем экраном.
-public struct KnowledgeBaseScreen: View {
-    @State private var viewModel = KnowledgeBaseViewModel()
+/// Узлы AgentMemory в общем дереве NotesScreen. Папки и заметки дневника
+/// остаются исходниками; управление наборами отправляет решения серверу.
+struct KnowledgeLibraryBranches: View {
+    @Bindable var viewModel: KnowledgeBaseViewModel
+    let revision: Int
+    let open: (KnowledgeDocumentDestination) -> Void
     @State private var sectionEditor: SectionEditorState?
     @State private var rolesEditor: ApiKnowledgeDataset?
-    @State private var pendingDeletion: ApiKnowledgeDataset?
     @State private var pendingSectionDeletion: KnowledgeSection?
-    @State private var isDatasetCreationOpen = false
-    @State private var newDatasetName = ""
-    @State private var query = ""
-    @State private var isAskOpen = false
-    @State private var askQuestion = ""
-    @State private var openedDocument: KnowledgeDocumentRef?
 
-    public init() {}
-
-    public var body: some View {
-        List {
-            Section {
-                KnowledgeEmbedStatusRow(label: viewModel.embedLabel, state: viewModel.embedState)
-                    .knowledgeRow()
-                    .listRowInsets(EdgeInsets(top: TFSpacing.xs, leading: TFSpacing.sm, bottom: TFSpacing.xs, trailing: TFSpacing.sm))
-            }
-            if viewModel.errorMessage != nil {
-                Section {
-                    TFErrorBanner(viewModel.errorMessage, variant: .block)
-                        .knowledgeRow()
+    var body: some View {
+        VStack(alignment: .leading, spacing: TFSpacing.sm) {
+            TFErrorBanner(viewModel.errorMessage, variant: .block)
+            if viewModel.isLoading && viewModel.datasets.isEmpty { TFLoading(.inline) }
+            ForEach(viewModel.shelves) { shelf in
+                VStack(alignment: .leading, spacing: TFSpacing.xs) {
+                    if shelf.sectionId != nil {
+                        Text(shelf.title)
+                            .tfText(.action)
+                            .foregroundStyle(Color.tfSub)
+                            .contextMenu { sectionMenu(shelf) }
+                    }
+                    ForEach(viewModel.datasets(on: shelf)) { dataset in
+                        KnowledgeDatasetBranch(dataset: dataset, revision: revision, open: open)
+                            .contextMenu { datasetMenu(dataset) }
+                    }
                 }
             }
-
-            if viewModel.isLoading && viewModel.datasets.isEmpty {
-                Section { TFLoading(.block).frame(maxWidth: .infinity).knowledgeRow() }
-            } else if !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                searchResults
-            } else {
-                ForEach(viewModel.shelves) { shelf in
-                    shelfView(shelf)
+            ForEach(viewModel.disabledDatasets) { dataset in
+                HStack {
+                    Label(dataset.name, systemImage: "folder")
+                    Spacer()
+                    Button("Вернуть в поиск") { Task { await viewModel.setEnabled(dataset, true) } }
                 }
-                if !viewModel.disabledDatasets.isEmpty {
-                    disabledShelf
-                }
+                .tfText(.action)
+                .foregroundStyle(Color.tfSub)
             }
+            KnowledgeEmbedStatusRow(label: viewModel.embedLabel, state: viewModel.embedState)
         }
-        .listStyle(.plain)
-        .listSectionSpacing(TFSpacing.xs)
-        .tfScreenBackground()
-        .tint(Color.tfText)
-        .refreshable { await viewModel.load() }
-        .tfNativeHeader("База знаний", displayMode: .inline)
-        .searchable(
-            text: $query,
-            placement: .navigationBarDrawer(displayMode: .always),
-            prompt: "Поиск по базе знаний"
-        )
-        .task(id: query) {
-            let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !trimmed.isEmpty else {
-                await viewModel.search("")
-                return
-            }
-            // Пауза на ввод: без неё каждый символ — отдельный retrieval по
-            // всей базе (владелец, 10.11.2026: «долго грузится»).
-            try? await Task.sleep(for: .milliseconds(350))
-            guard !Task.isCancelled else { return }
-            await viewModel.search(trimmed)
-        }
-        .task { await viewModel.load() }
-        .toolbar { toolbarContent }
-        .alert("Новый датасет", isPresented: $isDatasetCreationOpen) {
-            TextField("Название", text: $newDatasetName)
-            Button("Создать") {
-                Task { await viewModel.createDataset(newDatasetName) }
-            }
-            Button("Отмена", role: .cancel) {}
-        }
-        .tfSheet(item: $openedDocument) { KnowledgeDocumentReader(ref: $0) }
-        .tfSheet(isPresented: $isAskOpen) {
-            KnowledgeAskSheet(
-                datasets: viewModel.datasets.filter(\.isEnabled),
-                preselecting: nil,
-                initialQuestion: askQuestion
-            )
-        }
+        .padding(.horizontal, TFSpacing.screenHorizontal)
+        .hintAnchor(HintAnchorID.knowledgeShelves)
         .tfSheet(item: $sectionEditor) { state in
             KnowledgeSectionEditorSheet(state: state) { title in
                 guard let title else { return }
-                if let section = state.section {
-                    await viewModel.renameSection(section, title: title)
-                } else {
-                    await viewModel.createSection(title)
-                }
+                if let section = state.section { await viewModel.renameSection(section, title: title) }
+                else { await viewModel.createSection(title) }
             }
         }
         .tfSheet(item: $rolesEditor) { dataset in
-            KnowledgeRolesSheet(
-                dataset: dataset,
-                roles: viewModel.roles
-            ) { keys in
+            KnowledgeRolesSheet(dataset: dataset, roles: viewModel.roles) { keys in
                 await viewModel.setRoles(dataset, keys: keys)
             }
         }
-        .confirmationDialog(
-            "Удалить раздел «\(pendingSectionDeletion?.title ?? "")»?",
-            isPresented: Binding(
-                get: { pendingSectionDeletion != nil },
-                set: { if !$0 { pendingSectionDeletion = nil } }
-            ),
-            titleVisibility: .visible
-        ) {
+        .confirmationDialog("Удалить раздел?", isPresented: Binding(
+            get: { pendingSectionDeletion != nil },
+            set: { if !$0 { pendingSectionDeletion = nil } }
+        ), titleVisibility: .visible) {
             Button("Удалить раздел", role: .destructive) {
-                if let section = pendingSectionDeletion {
-                    pendingSectionDeletion = nil
-                    Task { await viewModel.deleteSection(section) }
-                }
+                guard let section = pendingSectionDeletion else { return }
+                pendingSectionDeletion = nil
+                Task { await viewModel.deleteSection(section) }
             }
-        } message: {
-            Text("Датасеты останутся: они просто окажутся в «Без раздела».")
-        }
-        .confirmationDialog(
-            "Исключить датасет «\(pendingDeletion?.name ?? "")»?",
-            isPresented: Binding(
-                get: { pendingDeletion != nil },
-                set: { if !$0 { pendingDeletion = nil } }
-            ),
-            titleVisibility: .visible
-        ) {
-            Button("Исключить из поиска", role: .destructive) {
-                if let dataset = pendingDeletion {
-                    pendingDeletion = nil
-                    Task { await viewModel.setEnabled(dataset, false) }
-                }
-            }
-        } message: {
-            Text("Датасет пропадёт из поиска — и вашего, и ролей. Документы в AgentMemory останутся.")
-        }
+        } message: { Text("Датасеты и документы останутся без раздела.") }
     }
 
-    // ── Строки экрана ──────────────────────────────────────────────────────
-
-    /// Найденные фрагменты: карточка сверху — «спросить по этому запросу»,
-    /// ниже сами куски с названием документа. Действий с куском нет:
-    /// открывать из индекса нечего, оригинал живёт в своём приложении.
-    @ViewBuilder
-    private var searchResults: some View {
-        let found = viewModel.results(for: query)
-        let ask = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        Section {
-            KnowledgeRimButton(title: "Спросить базу", systemImage: "text.magnifyingglass") {
-                askQuestion = ask
-                isAskOpen = true
+    @ViewBuilder private func sectionMenu(_ shelf: KnowledgeShelf) -> some View {
+        if let section = viewModel.sections.first(where: { $0.id == shelf.sectionId }) {
+            Button("Переименовать", systemImage: "pencil") {
+                sectionEditor = SectionEditorState(section: section, title: section.title)
             }
-            .knowledgeRow()
-            .listRowInsets(EdgeInsets(top: TFSpacing.xs, leading: TFSpacing.sm, bottom: TFSpacing.xs, trailing: TFSpacing.sm))
-            if viewModel.isSearching && found.isEmpty {
-                TFLoading(.inline).frame(maxWidth: .infinity).knowledgeRow()
-            } else if found.isEmpty {
-                Text("Ничего не нашлось. Попробуйте другие слова — поиск смысловой, а не по точному совпадению.")
-                    .tfText(.action)
-                    .foregroundStyle(Color.tfSub)
-                    .knowledgeRow()
-            } else {
-                ForEach(found) { chunk in
-                    VStack(alignment: .leading, spacing: 2) {
-                        Label {
-                            Text(chunk.title?.isEmpty == false ? chunk.title! : chunk.documentName)
-                                .tfText(.body)
-                                .foregroundStyle(Color.tfText)
-                                .lineLimit(1)
-                        } icon: {
-                            Image(systemName: "text.quote")
-                                .foregroundStyle(Color.tfSub)
-                        }
-                        Text(chunk.text.trimmingCharacters(in: .whitespacesAndNewlines))
-                            .tfText(.caption)
-                            .foregroundStyle(Color.tfSub)
-                            .lineLimit(3)
-                    }
-                    .listRowInsets(EdgeInsets(top: TFSpacing.sm, leading: TFSpacing.sm, bottom: TFSpacing.sm, trailing: TFSpacing.sm))
-                    .knowledgeRow()
-                    .contentShape(Rectangle())
-                    .onTapGesture {
-                        guard let id = chunk.ragflowId else { return }
-                        openedDocument = KnowledgeDocumentRef(
-                            id: id,
-                            title: chunk.title?.isEmpty == false ? chunk.title! : chunk.documentName,
-                            datasetId: chunk.datasetId
-                        )
-                    }
-                }
-            }
-        } header: {
-            if !found.isEmpty {
-                Text("Найдено: \(found.count)")
-                    .tfText(.action)
-                    .foregroundStyle(Color.tfSub)
+            Button("Удалить раздел", systemImage: "trash", role: .destructive) {
+                pendingSectionDeletion = section
             }
         }
     }
 
-    private func shelfView(_ shelf: KnowledgeShelf) -> some View {
-        let datasets = viewModel.datasets(on: shelf)
-        return Section {
-            if datasets.isEmpty {
-                if shelf.sectionId == nil {
-                    Text("Раздел пуст — перенесите сюда датасет.")
-                        .tfText(.action)
-                        .foregroundStyle(Color.tfSub)
-                        .knowledgeRow()
-                        .hintAnchor(HintAnchorID.knowledgeUnsorted)
-                } else {
-                    Text("Раздел пуст — перенесите сюда датасет.")
-                        .tfText(.action)
-                        .foregroundStyle(Color.tfSub)
-                        .knowledgeRow()
-                }
-            } else {
-                ForEach(Array(datasets.enumerated()), id: \.element.id) { index, dataset in
-                    datasetRow(dataset, hintAnchored: shelf.sectionId == nil && index == 0)
-                }
-            }
-        } header: {
-            if shelf.sectionId != nil {
-                HStack(spacing: TFSpacing.sm) {
-                    Text(shelf.title)
-                        .tfText(.action)
-                        .foregroundStyle(Color.tfSub)
-                    Spacer(minLength: 0)
-                }
-                .contentShape(Rectangle())
-                .hintAnchor(HintAnchorID.knowledgeShelves)
-                .contextMenu {
-                    if let section = viewModel.sections.first(where: { $0.id == shelf.sectionId }) {
-                        Button("Переименовать", systemImage: "pencil") {
-                            sectionEditor = SectionEditorState(section: section, title: section.title)
-                        }
-                        Button("Удалить раздел", systemImage: "trash", role: .destructive) {
-                            pendingSectionDeletion = section
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    /// Подсказка-якорь вешается на содержимое строки, а не на всю строку списка: на строке она
-    /// сдвигала первую строку вбок относительно остальных (владелец 20.11.2026, «Хранилище — Obsidian»).
-    private func datasetRow(_ dataset: ApiKnowledgeDataset, hintAnchored: Bool = false) -> some View {
-        NavigationLink {
-            KnowledgeDatasetScreen(dataset: dataset)
-        } label: {
-            if hintAnchored {
-                datasetLabel(dataset, subtitle: subtitle(for: dataset))
-                    .hintAnchor(HintAnchorID.knowledgeUnsorted)
-            } else {
-                datasetLabel(dataset, subtitle: subtitle(for: dataset))
-            }
-        }
-        .navigationLinkIndicatorVisibility(.hidden)
-        .listRowInsets(EdgeInsets(top: TFSpacing.xs, leading: TFSpacing.sm, bottom: TFSpacing.xs, trailing: TFSpacing.sm))
-        .knowledgeRow()
-        .contextMenu { datasetMenu(dataset) }
-    }
-
-    private func datasetLabel(_ dataset: ApiKnowledgeDataset, subtitle: String) -> some View {
-        Label {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(dataset.name)
-                    .tfText(.body)
-                    .foregroundStyle(Color.tfText)
-                    .lineLimit(1)
-                if !subtitle.isEmpty {
-                    Text(subtitle)
-                        .tfText(.action)
-                        .foregroundStyle(Color.tfSub)
-                        .lineLimit(1)
-                }
-            }
-        } icon: {
-            // Фиксированная колонка значка: у «doc.text» и «externaldrive» разная ширина, и текст
-            // строк с разными значками вставал не в одну линию (владелец 20.11.2026).
-            Image(systemName: dataset.isTaskflowOwned ? "doc.text" : "externaldrive")
-                .foregroundStyle(Color.tfSub)
-                .frame(width: 28, alignment: .center)
-        }
-    }
-
-    private func subtitle(for dataset: ApiKnowledgeDataset) -> String {
-        var parts: [String] = []
-        if let documents = dataset.documentCount { parts.append("\(documents) док.") }
-        if let chunks = dataset.chunkCount { parts.append("\(chunks) фрагм.") }
-        if !dataset.roleTitles.isEmpty { parts.append(dataset.roleTitles.joined(separator: ", ")) }
-        return parts.joined(separator: " · ")
-    }
-
-    @ViewBuilder
     private func datasetMenu(_ dataset: ApiKnowledgeDataset) -> some View {
-        if dataset.isEnabled {
-            Button("Исключить из поиска", role: .destructive) { pendingDeletion = dataset }
-        } else {
-            Button("Вернуть в поиск") { Task { await viewModel.setEnabled(dataset, true) } }
-        }
-
-        Menu("Раздел") {
-            Button("Без раздела") { Task { await viewModel.setSection(dataset, nil) } }
-            ForEach(viewModel.sections) { section in
-                Button(section.title) { Task { await viewModel.setSection(dataset, section.id) } }
+        Group {
+            Button("Исключить из поиска", role: .destructive) {
+                Task { await viewModel.setEnabled(dataset, false) }
             }
-        }
-
-        Button("Доступ ролям") { rolesEditor = dataset }
-    }
-
-    private var disabledShelf: some View {
-        Section {
-            ForEach(viewModel.disabledDatasets) { dataset in
-                HStack(spacing: TFSpacing.sm) {
-                    datasetLabel(dataset, subtitle: "Исключён из поиска")
-                    KnowledgeRimButton(title: "Вернуть") {
-                        Task { await viewModel.setEnabled(dataset, true) }
-                    }
-                }
-                .listRowInsets(EdgeInsets(top: TFSpacing.xs, leading: TFSpacing.sm, bottom: TFSpacing.xs, trailing: TFSpacing.sm))
-                .knowledgeRow()
-            }
-        } header: {
-            Text("Исключены из поиска")
-                .tfText(.action)
-                .foregroundStyle(Color.tfSub)
-        }
-    }
-
-    // ── Меню экрана ────────────────────────────────────────────────────────
-
-    @ToolbarContentBuilder
-    private var toolbarContent: some ToolbarContent {
-        ToolbarItem(placement: .topBarTrailing) {
-            Menu("Добавить", systemImage: "plus") {
-                Button("Новый датасет", systemImage: "square.stack.badge.plus") {
-                    newDatasetName = ""
-                    isDatasetCreationOpen = true
-                }
-                Button("Новый раздел", systemImage: "folder.badge.plus") {
-                    sectionEditor = SectionEditorState(section: nil, title: "")
+            Menu("Раздел") {
+                Button("Без раздела") { Task { await viewModel.setSection(dataset, nil) } }
+                ForEach(viewModel.sections) { section in
+                    Button(section.title) { Task { await viewModel.setSection(dataset, section.id) } }
                 }
             }
-            .disabled(viewModel.isSaving)
-            .hintAnchor(HintAnchorID.knowledgeCreate)
+            Button("Доступ ролям") { rolesEditor = dataset }
         }
     }
 }
@@ -395,7 +129,7 @@ struct SectionEditorState: Identifiable, Hashable {
 
 /// Шторка «название раздела»: системная, закрывается свайпом, кнопок
 /// «Готово»/«Закрыть» внизу нет (правило владельца 05.11.2026).
-private struct KnowledgeSectionEditorSheet: View {
+struct KnowledgeSectionEditorSheet: View {
     let state: SectionEditorState
     let onSubmit: (String?) async -> Void
 
@@ -439,7 +173,7 @@ private struct KnowledgeSectionEditorSheet: View {
 
 /// Шторка доступов: какие роли видят датасет в поиске. Набор отправляется
 /// целиком — что не выбрано, доступа не имеет.
-private struct KnowledgeRolesSheet: View {
+struct KnowledgeRolesSheet: View {
     let dataset: ApiKnowledgeDataset
     let roles: [KnowledgeRole]
     let onSubmit: ([String]) async -> Void

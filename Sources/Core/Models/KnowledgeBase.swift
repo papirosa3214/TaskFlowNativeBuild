@@ -10,9 +10,8 @@ import Foundation
 /// есть `docId` — идентификатор настоящей заметки в TaskFlow, по нему
 /// открывается оригинал (`AppRoute.noteEditor`), а не копия из индекса.
 public struct ApiKnowledgeChunk: Decodable, Identifiable, Sendable, Hashable {
-    /// Своего идентификатора у куска нет — собираем из документа и текста,
-    /// чтобы `ForEach` не путал соседние фрагменты одного документа.
-    public var id: String { (docId ?? documentName) + "#" + String(text.prefix(24)) }
+    /// Источник и полный фрагмент различают одноимённые документы и общие начала текста.
+    public var id: String { (datasetId ?? "") + "|" + (ragflowId ?? docId ?? documentName) + "|" + text }
     public let text: String
     public let score: Double?
     public let documentName: String
@@ -65,9 +64,8 @@ public struct ApiKnowledgeDocument: Decodable, Identifiable, Sendable, Hashable 
 /// Разделение нужно, чтобы специфический проект не подмешивал свои документы
 /// туда, где ищут рабочее (владелец 08.09.2026).
 ///
-/// С 09.11.2026 список датасетов — главный экран базы знаний: владелец сам
-/// включает и исключает датасеты, раскладывает их по разделам и выдаёт
-/// доступ ролям. Поэтому здесь же живут `enabled`, `section` и `roles`.
+/// В едином дереве владелец включает и исключает датасеты, раскладывает их
+/// по разделам и выдаёт доступ ролям; здесь живут `enabled`, `section`, `roles`.
 public struct ApiKnowledgeDataset: Decodable, Identifiable, Sendable, Hashable {
     public let id: String
     public let name: String
@@ -124,9 +122,9 @@ public struct ApiKnowledgeDataset: Decodable, Identifiable, Sendable, Hashable {
 
 /// База знаний с индексом AgentMemory (владелец 28.11.2026).
 ///
-/// Раньше экран «База знаний» был дневником заметок с поиском. Теперь это
-/// список датасетов TaskFlow: тематика → документы → вопрос по ним. Заметки
-/// TaskFlow — лишь одна из полок («Заметки TaskFlow»), а не весь экран.
+/// Единый экран объединяет дерево папок Дневника и датасеты TaskFlow.
+/// Исходная заметка открывается в редакторе; файлы набора читаются и,
+/// если сервер разрешает текстовую правку, редактируются в том же месте.
 ///
 /// Телефон ничего не решает и ничего не индексирует: он показывает то, что
 /// отдал сервер, и отправляет ввод обратно (правило тонкого клиента).
@@ -383,5 +381,18 @@ public enum KnowledgeDocumentDisplay {
             return "Разбирается — в поиске пока нет"
         }
         return indexed ? nil : "Разбирается — в поиске пока нет"
+    }
+}
+
+/// Навигация использует только идентификаторы источника, присланные сервером.
+public enum KnowledgeDocumentDestination: Equatable, Sendable {
+    case note(String)
+    case indexed(documentId: String, datasetId: String?)
+
+    public static func resolve(noteId: String?, archived: Bool = false,
+                               documentId: String?, datasetId: String?) -> Self? {
+        if !archived, let noteId, !noteId.isEmpty { return .note(noteId) }
+        guard let documentId, !documentId.isEmpty else { return nil }
+        return .indexed(documentId: documentId, datasetId: datasetId)
     }
 }

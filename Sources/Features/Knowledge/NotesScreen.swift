@@ -11,11 +11,18 @@ import SwiftUI
 // подставляется стеком навигации сама — свою больше не рисуем.
 public struct NotesScreen: View {
     @State private var viewModel = NotesViewModel()
+    @State private var library = KnowledgeBaseViewModel()
+    @State private var libraryRevision = 0
+    @State private var openedDocument: KnowledgeDocumentRef?
+    @State private var isAskOpen = false
+    @State private var isDatasetCreationOpen = false
+    @State private var newDatasetName = ""
+    @State private var sectionEditor: SectionEditorState?
     @Environment(RealtimeClient.self) private var realtime
     @State private var knowledgeQuery = ""
-    @State private var knowledgeChunks: [ApiKnowledgeChunk] = []
-    @State private var isSearchingKnowledge = false
-    @State private var knowledgeSearchError: String?
+    private var knowledgeChunks: [ApiKnowledgeChunk] { library.results(for: trimmedKnowledgeQuery) }
+    private var isSearchingKnowledge: Bool { library.isSearching }
+    private var knowledgeSearchError: String? { library.errorMessage }
 
     /// Сценарий центрального «+»: не просто открыть базу, а сразу завести
     /// документ и перейти в его редактор.
@@ -28,8 +35,6 @@ public struct NotesScreen: View {
     @State private var showDeleteConfirm = false
     @State private var pendingNoteID: String?
     @State private var shareURLs: [URL] = []
-
-    private let apiClient = APIClient()
 
     private var trimmedKnowledgeQuery: String {
         knowledgeQuery.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -55,6 +60,12 @@ public struct NotesScreen: View {
                     TFErrorBanner(viewModel.actionErrorMessage)
                         .padding(.horizontal, TFSpacing.screenHorizontal)
 
+                    if !viewModel.isSelecting {
+                        Button("Спросить базу", systemImage: "text.magnifyingglass") { isAskOpen = true }
+                            .hintAnchor(HintAnchorID.knowledgeAsk)
+                            .padding(.horizontal, TFSpacing.screenHorizontal)
+                            .padding(.bottom, TFSpacing.sm)
+                    }
                     if isKnowledgeSearchActive {
                         knowledgeSearchContent
                     } else {
@@ -65,7 +76,7 @@ public struct NotesScreen: View {
                         if viewModel.isLoading && !viewModel.hasAnyContent {
                             TFLoading(.block)
                                 .frame(maxWidth: .infinity)
-                        } else if !viewModel.hasAnyContent && !viewModel.isCreatingFolder {
+                        } else if !viewModel.hasAnyContent && library.datasets.isEmpty && !viewModel.isCreatingFolder {
                             TFEmptyState(
                                 icon: "book",
                                 text: "Документов пока нет\nДокументы складываются в папки — перетаскиванием или сразу при создании.",
@@ -78,11 +89,17 @@ public struct NotesScreen: View {
                             }
                         }
                     }
+                    if !viewModel.isSelecting && !isKnowledgeSearchActive {
+                        KnowledgeLibraryBranches(viewModel: library, revision: libraryRevision, open: open)
+                            .padding(.top, TFSpacing.sm)
+                    }
                 }
                 .padding(.vertical, TFSpacing.sm)
             }
             .task {
-                await viewModel.load()
+                async let notes: Void = viewModel.load()
+                async let datasets: Void = library.load()
+                _ = await (notes, datasets)
                 if startsNewNote && !hasStartedNewNote {
                     hasStartedNewNote = true
                     await createNoteAndNavigate()
@@ -110,46 +127,50 @@ public struct NotesScreen: View {
                 }
             }
         }
-        // Редактор берём из общей фабрики маршрутов: пока экран не написан,
-        // она отдаёт заглушку, и список заметок от этого не ломается.
         .navigationDestination(item: $pendingNoteID) { id in
             routeDestination(.noteEditor(noteID: id))
         }
         .refreshable {
-            await viewModel.loadFolders()
-            await viewModel.loadNotes()
+            await reload()
         }
         // Заметка изменилась на сервере (событие `note:changed`,
         // 01.11.2026): раньше списочный экран не узнавал о правке из веба
         // или с другого устройства.
         .onChange(of: realtime.entityRevision) { _, _ in
             Task {
-                await viewModel.loadFolders()
-                await viewModel.loadNotes()
+                await reload()
             }
         }
-        // Поиск использует тот же индекс документов, но результат всегда
-        // открывает исходную заметку. Дебаунс бережёт серверный retrieval.
+        .tfSheet(item: $openedDocument, onDismiss: {
+            Task {
+                await reload()
+                if isKnowledgeSearchActive {
+                    await library.search(trimmedKnowledgeQuery)
+                }
+            }
+        }) { KnowledgeDocumentReader(ref: $0) }
+        .alert("Новый датасет", isPresented: $isDatasetCreationOpen) {
+            TextField("Название", text: $newDatasetName)
+            Button("Создать") { Task { await library.createDataset(newDatasetName) } }
+            Button("Отмена", role: .cancel) {}
+        }
+        .tfSheet(item: $sectionEditor) { state in
+            KnowledgeSectionEditorSheet(state: state) { title in
+                if let title { await library.createSection(title) }
+            }
+        }
+        .tfSheet(isPresented: $isAskOpen) {
+            KnowledgeAskSheet(datasets: library.datasets.filter(\.isEnabled), preselecting: nil,
+                              initialQuestion: trimmedKnowledgeQuery)
+        }
+        // Поиск использует серверный индекс; результат открывает исходник.
+        // Дебаунс бережёт серверный retrieval.
         .task(id: trimmedKnowledgeQuery) {
-            guard trimmedKnowledgeQuery.count >= 2 else {
-                knowledgeChunks = []
-                isSearchingKnowledge = false
-                knowledgeSearchError = nil
-                return
+            if trimmedKnowledgeQuery.count >= 2 {
+                try? await Task.sleep(for: .milliseconds(350))
+                guard !Task.isCancelled else { return }
             }
-            isSearchingKnowledge = true
-            knowledgeSearchError = nil
-            try? await Task.sleep(for: .milliseconds(400))
-            guard !Task.isCancelled else { return }
-            do {
-                knowledgeChunks = try await apiClient.knowledgeSearch(query: trimmedKnowledgeQuery)
-            } catch is CancellationError {
-                return
-            } catch {
-                knowledgeSearchError = (error as? APIError)?.errorDescription ?? "Не удалось выполнить поиск"
-                knowledgeChunks = []
-            }
-            isSearchingKnowledge = false
+            await library.search(trimmedKnowledgeQuery)
         }
         .tfSheet(isPresented: $showMovePicker) {
             FolderPickerSheet(folders: viewModel.folders, title: "Переместить в папку") { folderID in
@@ -179,6 +200,15 @@ public struct NotesScreen: View {
             Button { viewModel.isCreatingFolder = true } label: {
                 Label("Создать папку", systemImage: "folder")
             }
+            Button("Новый датасет", systemImage: "square.stack.badge.plus") {
+                newDatasetName = ""
+                isDatasetCreationOpen = true
+            }
+            .disabled(library.isSaving)
+            Button("Новый раздел датасетов", systemImage: "folder.badge.plus") {
+                sectionEditor = SectionEditorState(section: nil, title: "")
+            }
+            .disabled(library.isSaving)
             Button { viewModel.enterSelecting() } label: {
                 Label("Выбрать элементы", systemImage: "checklist")
             }
@@ -199,8 +229,8 @@ public struct NotesScreen: View {
         } label: {
             Image(systemName: "ellipsis")
         }
-        .accessibilityLabel("Ещё")
         .accessibilityLabel("Действия")
+        .hintAnchor(HintAnchorID.knowledgeCreate)
     }
 
     private var alternateDateOrder: NotesDateOrder {
@@ -415,6 +445,21 @@ public struct NotesScreen: View {
         }
     }
 
+    private func open(_ destination: KnowledgeDocumentDestination) {
+        switch destination {
+        case .note(let id): pendingNoteID = id
+        case .indexed(let id, let datasetId):
+            openedDocument = KnowledgeDocumentRef(id: id, title: "Документ базы знаний", datasetId: datasetId)
+        }
+    }
+
+    private func reload() async {
+        async let notes: Void = viewModel.load()
+        async let datasets: Void = library.load()
+        _ = await (notes, datasets)
+        libraryRevision += 1
+    }
+
     private func createNoteAndNavigate() async {
         if let id = await viewModel.createNote() {
             pendingNoteID = id
@@ -465,7 +510,9 @@ public struct NotesScreen: View {
 
     private func knowledgeChunkCard(_ chunk: ApiKnowledgeChunk) -> some View {
         Button {
-            if let id = chunk.docId { pendingNoteID = id }
+            if let destination = KnowledgeDocumentDestination.resolve(
+                noteId: chunk.docId, documentId: chunk.ragflowId, datasetId: chunk.datasetId
+            ) { open(destination) }
         } label: {
             TFCard {
                 VStack(alignment: .leading, spacing: TFSpacing.sm) {
@@ -475,6 +522,9 @@ public struct NotesScreen: View {
                                 .tfText(.caption)
                                 .foregroundStyle(Color.tfText)
                                 .lineLimit(1)
+                            Text(chunk.docId != nil ? "Дневник" : (library.datasets.first { $0.id == chunk.datasetId }?.name ?? "AgentMemory"))
+                                .tfText(.caption)
+                                .foregroundStyle(Color.tfSub)
                             if let project = chunk.project, !project.isEmpty {
                                 Text(project)
                                     .tfText(.caption)
@@ -500,7 +550,9 @@ public struct NotesScreen: View {
             }
         }
         .buttonStyle(TFTapRowStyle())
-        .disabled(chunk.docId == nil)
+        .disabled(KnowledgeDocumentDestination.resolve(
+            noteId: chunk.docId, documentId: chunk.ragflowId, datasetId: chunk.datasetId
+        ) == nil)
     }
 
     private static func cleanedKnowledgeSnippet(_ text: String) -> String {

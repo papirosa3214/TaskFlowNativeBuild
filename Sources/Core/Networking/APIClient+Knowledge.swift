@@ -266,6 +266,15 @@ public extension APIClient {
         return response.documents
     }
 
+    /// Замена того же текстового документа с серверной проверкой ревизии.
+    func updateKnowledgeDocument(ragflowId: String, datasetId: String?,
+                                 text: String, revision: String) async throws -> ApiKnowledgeDocumentBody {
+        var query: [URLQueryItem] = []
+        if let datasetId { query.append(URLQueryItem(name: "dataset_id", value: datasetId)) }
+        return try await request(.patch, "/knowledge/documents/\(ragflowId)",
+                                 query: query, body: ["text": text, "revision": revision])
+    }
+
     /// Документ базы знаний целиком — markdown без служебной шапки. Любой
     /// документ набора, не только заметка TaskFlow.
     func knowledgeDocumentBody(ragflowId: String, datasetId: String?) async throws -> ApiKnowledgeDocumentBody {
@@ -280,14 +289,23 @@ public struct ApiKnowledgeDocumentBody: Decodable, Sendable {
     public let title: String
     public let project: String
     public let markdown: String
+    public let editable: Bool
+    public let sourceText: String?
+    public let revision: String?
 
-    enum CodingKeys: String, CodingKey { case title, project, markdown }
+    enum CodingKeys: String, CodingKey {
+        case title, project, markdown, editable, revision
+        case sourceText = "source_text"
+    }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         title = (try? c.decode(String.self, forKey: .title)) ?? ""
         project = (try? c.decode(String.self, forKey: .project)) ?? ""
         markdown = (try? c.decode(String.self, forKey: .markdown)) ?? ""
+        editable = (try? c.decode(Bool.self, forKey: .editable)) ?? false
+        sourceText = try c.decodeIfPresent(String.self, forKey: .sourceText)
+        revision = try c.decodeIfPresent(String.self, forKey: .revision)
     }
 }
 

@@ -7,6 +7,8 @@ import SwiftUI
 public struct KnowledgeAskSheet: View {
     @State private var viewModel: KnowledgeAskViewModel
     @FocusState private var isQuestionFocused: Bool
+    @State private var openedDocument: KnowledgeDocumentRef?
+    @State private var openedNoteID: String?
 
     public init(datasets: [ApiKnowledgeDataset], preselecting: String?, initialQuestion: String = "") {
         _viewModel = State(
@@ -34,6 +36,10 @@ public struct KnowledgeAskSheet: View {
             .tint(Color.tfText)
             .navigationTitle("Спросить базу")
             .navigationBarTitleDisplayMode(.inline)
+            .navigationDestination(item: $openedNoteID) { id in
+                NoteEditorScreen(noteID: id)
+            }
+            .tfSheet(item: $openedDocument) { KnowledgeDocumentReader(ref: $0) }
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button {
@@ -117,15 +123,22 @@ public struct KnowledgeAskSheet: View {
         } else {
             Section {
                 ForEach(Array(answer.chunks.enumerated()), id: \.element.id) { index, chunk in
+                    Button { open(chunk) } label: {
                     VStack(alignment: .leading, spacing: TFSpacing.xs) {
                         Text("\(index + 1). \(chunk.title ?? chunk.documentName)")
                             .tfText(.action)
                             .foregroundStyle(Color.tfSub)
+                        Text(sourceLabel(chunk)).tfText(.caption).foregroundStyle(Color.tfSub)
                         Text(chunk.text)
                             .tfText(.body)
                             .foregroundStyle(Color.tfText)
                             .lineLimit(8)
                     }
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(KnowledgeDocumentDestination.resolve(
+                        noteId: chunk.docId, documentId: chunk.ragflowId, datasetId: chunk.datasetId
+                    ) == nil)
                 }
             } header: {
                 Text("Источники")
@@ -134,4 +147,18 @@ public struct KnowledgeAskSheet: View {
             }
         }
     }
+    private func sourceLabel(_ chunk: ApiKnowledgeChunk) -> String {
+        let dataset = viewModel.datasets.first { $0.id == chunk.datasetId }?.name ?? "AgentMemory"
+        return chunk.docId == nil ? dataset : "Дневник · " + dataset
+    }
+
+    private func open(_ chunk: ApiKnowledgeChunk) {
+        switch KnowledgeDocumentDestination.resolve(noteId: chunk.docId, documentId: chunk.ragflowId, datasetId: chunk.datasetId) {
+        case .note(let id): openedNoteID = id
+        case .indexed(let id, let datasetId):
+            openedDocument = KnowledgeDocumentRef(id: id, title: chunk.title ?? chunk.documentName, datasetId: datasetId)
+        case nil: break
+        }
+    }
+
 }
