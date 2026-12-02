@@ -9,8 +9,10 @@ struct TaskflowMemoryScreen: View {
     @State private var agents: [MemoryAgentStat] = []
     @State private var banks: [String] = []
     @State private var results: [MemoryBrowseItem] = []
-    @State private var essenceChats: [MemoryEssenceChat] = []
-    @State private var exportingChatId: String?
+    @State private var essence = MemoryEssenceViewModel(
+        fetch: { try await APIClient().memoryEssence() },
+        send: { try await APIClient().exportEssence(chatId: $0) }
+    )
     @State private var query = ""
     @State private var isLoading = false
     @State private var errorMessage: String?
@@ -53,14 +55,16 @@ struct TaskflowMemoryScreen: View {
                     .foregroundStyle(Color.tfSub)
                     .padding(.horizontal, TFSpacing.screenHorizontal)
 
-                if essenceChats.isEmpty && isLoading {
+                TFErrorBanner(essence.errorMessage, variant: .inline)
+                    .padding(.horizontal, TFSpacing.screenHorizontal)
+                if essence.chats.isEmpty && essence.isLoading {
                     TFLoading()
                         .padding(.horizontal, TFSpacing.screenHorizontal)
-                } else if essenceChats.isEmpty {
+                } else if essence.chats.isEmpty && essence.hasLoaded {
                     TFEmptyState(icon: "text.book.closed", text: "Журнал пока пуст: тезисы появятся после нескольких ходов в чате")
                         .padding(.horizontal, TFSpacing.screenHorizontal)
                 } else {
-                    ForEach(essenceChats) { chat in
+                    ForEach(essence.chats) { chat in
                         TFCard(padding: TFSpacing.md) {
                             VStack(alignment: .leading, spacing: TFSpacing.xs) {
                                 HStack(alignment: .firstTextBaseline) {
@@ -69,12 +73,12 @@ struct TaskflowMemoryScreen: View {
                                         .foregroundStyle(Color.tfText)
                                     Spacer()
                                     if chat.unsynced > 0 {
-                                        Button(exportingChatId == chat.id ? "Выгружаю…" : "В память") {
-                                            Task { await export(chat) }
+                                        Button(essence.exportingChatId == chat.chatId ? "Выгружаю…" : "В память") {
+                                            Task { await essence.export(chatId: chat.chatId) }
                                         }
                                         .buttonStyle(.bordered)
                                         .controlSize(.small)
-                                        .disabled(exportingChatId != nil)
+                                        .disabled(essence.exportingChatId != nil)
                                     }
                                 }
                                 Text(chat.subtitle)
@@ -138,8 +142,9 @@ struct TaskflowMemoryScreen: View {
         .tfNativeHeader("Память TaskFlow")
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Что там лежит?")
         .task {
-            await loadAgents()
-            await loadEssence()
+            async let agents: Void = loadAgents()
+            async let journal: Void = essence.load()
+            _ = await (agents, journal)
         }
         // Живой поиск: пауза в наборе — запрос. Ответ применяется только для
         // последнего введённого текста, иначе выдача «прыгает» назад.
@@ -164,27 +169,6 @@ struct TaskflowMemoryScreen: View {
             let envelope = try await api.memoryAgents()
             agents = envelope.agents
             banks = envelope.banks
-            errorMessage = nil
-        } catch {
-            errorMessage = error.localizedDescription
-        }
-    }
-
-    private func loadEssence() async {
-        do {
-            let envelope = try await api.memoryEssence()
-            essenceChats = envelope.chats
-        } catch {
-            errorMessage = error.localizedDescription
-        }
-    }
-
-    private func export(_ chat: MemoryEssenceChat) async {
-        exportingChatId = chat.id
-        defer { exportingChatId = nil }
-        do {
-            _ = try await api.exportEssence(chatId: chat.chatId)
-            await loadEssence()
             errorMessage = nil
         } catch {
             errorMessage = error.localizedDescription
