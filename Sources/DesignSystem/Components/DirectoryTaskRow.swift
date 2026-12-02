@@ -161,6 +161,14 @@ struct DirectoryTaskRow: View {
                     Text(timestamp).layoutPriority(-1)
                 }
                 TFTaskStructureIndicators(priority: TaskPriority(rawValue: task.priority), subtasksDone: task.listSubtasksDone, subtasksTotal: task.listSubtasksTotal, childrenCount: task.childrenCount, hasCollaborationPlan: task.hasCollaborationPlan)
+                // Вид задачи (владелец 16.11.2026): карточка, созданная
+                // рутиной, помечена ярлыком с названием рутины. Владелец
+                // просил видеть плановую автоматику отдельно от прочих
+                // автоматов — по ярлыку понятно, что это и откуда.
+                if let routineTitle = task.routineTitle {
+                    TFPill("рутина · \(routineTitle)", color: .tfSub, solidBackground: .tfCard)
+                        .accessibilityLabel("Создано рутиной \(routineTitle)")
+                }
                 if task.needsResearch {
                     TFPill("Исследование", color: .tfSub, solidBackground: .tfCard)
                 }

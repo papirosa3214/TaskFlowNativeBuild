@@ -668,6 +668,12 @@ struct TaskCardContent: View {
 
     @ViewBuilder private var headerSection: some View {
             Section {
+                if let routineTitle = viewModel.routineTitle {
+                    Label("рутина · \(routineTitle)", systemImage: "repeat")
+                        .tfText(.caption)
+                        .foregroundStyle(Color.tfSub)
+                        .accessibilityIdentifier("task.routine-origin")
+                }
                 if isTaskTitleExpanded {
                     VStack(spacing: 0) {
                         titleBlockTopDivider
