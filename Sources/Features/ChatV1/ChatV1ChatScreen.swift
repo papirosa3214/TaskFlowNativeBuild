@@ -25,6 +25,9 @@ struct ChatV1ChatScreen: View {
     /// Нужен для двух правил ввода: чья это личная переписка (чужую нельзя
     /// писать) и кого показывать в подсказке «@» — владельца в списке нет.
     @Environment(SessionStore.self) private var session
+    /// Голосовой разговор с Помощником владельца: тот же синглтон, что
+    /// ставит `RootShellView`, и тот же старт, что у прежней комнаты.
+    @Environment(SecretaryVoiceViewModel.self) private var voiceSession: SecretaryVoiceViewModel?
     @State private var store: ChatV1LiveStore
     @State private var draft = ""
     @State private var replyTarget: ChatOwnerReply.Target?
@@ -181,6 +184,20 @@ struct ChatV1ChatScreen: View {
         // Голосовые сохранённой строки рисует прежний пузырь, который берёт
         // плеер из окружения — один на всю комнату.
         .environment(player)
+        // Кнопка звонка Помощнику — как в прежней комнате
+        // (`RoleChatRoomScreen.swift:858-866`): только владельцу и только в
+        // личной переписке с Помощником владельца.
+        .toolbar {
+            if session.currentUser?.role == .owner, chat.kind == "direct",
+               chat.members.contains(where: { $0.id == "u-secretary" }), let voiceSession {
+                ToolbarItem(placement: .topBarTrailing) {
+                    TFIconButton("waveform", label: "Голосовой разговор с Помощником владельца") {
+                        Task { await voiceSession.start(chatID: chat.id) }
+                    }
+                    .accessibilityIdentifier("chat.voice.start")
+                }
+            }
+        }
         .navigationTitle(chat.title ?? "Чат")
         .navigationBarTitleDisplayMode(.inline)
         // Верхнее меню комнаты: «Новая сессия» и «Сжать сессию»
