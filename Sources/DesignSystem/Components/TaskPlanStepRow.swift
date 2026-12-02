@@ -4,8 +4,8 @@ import SwiftUI
 // решение владельца 19.11.2026). Одна полоса-гант на шаг; телефон ничего не
 // считает по существу: шаг, роль, состояние, интервалы, номер шага и доля
 // готовых пунктов приходят из `GET /api/coordination/executors?ids=…`.
-// Здесь только раскладка по жёсткой сетке `16 | 1fr | 88 | 16`, высота 30 pt
-// и формат времени.
+// Здесь только геометрия одной полосы и формат подтверждённых интервалов.
+// Пары времени стоят столбиком; минимальная высота строки — 48 pt.
 //
 // Уточнение того же решения (19.11.2026): строка — на узел плана, а не на заход.
 // Повторные заходы узла строк не добавляют: сервер собирает их в `intervals`, а
@@ -35,10 +35,20 @@ struct TaskPlanStepLine: Identifiable, Equatable {
     var progress: Double? = nil
     /// Кого шаг ждёт: имя роли-предшественника по связям плана.
     var waitingFor: String? = nil
-    /// Причина блокировки вместо времени в полосе.
+    /// Причина блокировки для доступного описания; время остаётся на полосе.
     var blockReason: String? = nil
     /// Сколько раз роль возвращалась к доработке — стрелка «↩2» у кольца.
     var reworkCount: Int = 0
+    /// Текущий возврат подтверждает сервер отдельно от исторического счётчика.
+    var isRework: Bool? = nil
+
+    var showsRework: Bool {
+        TFPlanStepState(self) != .blocked && isRework == true
+    }
+
+    var workSpans: [TFPlanStepSpan] {
+        spans.isEmpty ? [TFPlanStepSpan(startedAt: startedAt, endedAt: endedAt)] : spans
+    }
     /// Все заходы роли: на дорожке их столько же отрезков заливки.
     var spans: [TFPlanStepSpan] = []
 }
@@ -71,8 +81,18 @@ struct TFPlanStepRows: View {
     var roleTitle: (String) -> String? = { _ in nil }
 
     var body: some View {
-        let window = TFPlanStepWindow(lines)
-        VStack(spacing: 3) {
+        if lines.contains(where: { TFPlanStepState($0) == .working }) {
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                rows(now: context.date)
+            }
+        } else {
+            rows(now: Date())
+        }
+    }
+
+    private func rows(now: Date) -> some View {
+        let window = TFPlanStepWindow(lines, now: now)
+        return VStack(spacing: 3) {
             ForEach(lines) { line in
                 TFPlanStepRow(
                     line: line,
@@ -95,19 +115,20 @@ struct TFPlanStepWindow {
     let upper: Date
     /// Доли начал полос по возрастанию — метки шкалы без наложений.
     let tickFractions: [Double]
+    let now: Date
+    let isRunning: Bool
 
-    init?(_ lines: [TaskPlanStepLine]) {
-        let spans = lines.flatMap(\.spans)
-        let starts = (spans.isEmpty ? lines.map { TFPlanStepSpan(startedAt: $0.startedAt, endedAt: $0.endedAt) } : spans)
-            .compactMap { DateFormats.sqliteUTC($0.startedAt) }
+    init?(_ lines: [TaskPlanStepLine], now: Date = Date()) {
+        let spans = lines.flatMap(\.workSpans)
+        let starts = spans.compactMap { DateFormats.sqliteUTC($0.startedAt) }
         guard let lower = starts.min() else { return nil }
-        let ends = (spans.isEmpty ? lines.map { TFPlanStepSpan(startedAt: $0.startedAt, endedAt: $0.endedAt) } : spans)
-            .compactMap { DateFormats.sqliteUTC($0.endedAt) }
-        var upper = ends.max() ?? lower
-        // Идущий шаг тянет заливку до «сейчас» — так же, как в макете.
-        if lines.contains(where: { TFPlanStepState($0) == .working && $0.endedAt == nil }) {
-            upper = max(upper, Date())
+        let ends = spans.compactMap { DateFormats.sqliteUTC($0.endedAt) }
+        let isRunning = lines.contains { line in
+            TFPlanStepState(line) == .working && line.workSpans.contains { $0.startedAt != nil && $0.endedAt == nil }
         }
+        let upper = isRunning ? max(ends.max() ?? lower, now) : ends.max() ?? lower
+        self.now = now
+        self.isRunning = isRunning
         guard upper > lower else { return nil }
         self.lower = lower
         self.upper = upper
@@ -130,16 +151,16 @@ struct TFPlanStepWindow {
     /// заход роли. Пустой массив — захода не было.
     func bars(_ line: TaskPlanStepLine) -> [(start: Double, width: Double)] {
         guard span > 0 else { return [] }
-        let segments = line.spans.isEmpty
-            ? [TFPlanStepSpan(startedAt: line.startedAt, endedAt: line.endedAt)]
-            : line.spans
-        let raw: [(start: Double, width: Double)] = segments.compactMap { segment in
+        let raw: [(start: Double, width: Double)] = line.workSpans.compactMap { segment in
             guard let start = DateFormats.sqliteUTC(segment.startedAt) else { return nil }
-            let end = DateFormats.sqliteUTC(segment.endedAt) ?? Date()
+            // Неизвестный конец остановленной работы не заменяется текущим временем.
+            let end = DateFormats.sqliteUTC(segment.endedAt)
+                ?? (TFPlanStepState(line) == .working && segment.endedAt == nil ? now : nil)
+            guard let end, end > start else { return nil }
             let offset = max(0, min(1, start.timeIntervalSince(lower) / span))
-            // Минимальная ширина 4 pt (≈2 % шкалы), иначе короткий заход не виден.
-            let width = max(0.02, min(1 - offset, max(0, end.timeIntervalSince(start)) / span))
-            return (offset, width)
+            let finish = max(0, min(1, end.timeIntervalSince(lower) / span))
+            guard finish > offset else { return nil }
+            return (offset, finish - offset)
         }
         return Self.mergedBars(raw)
     }
@@ -171,7 +192,7 @@ struct TFPlanStepRow: View {
     let tint: Color
     /// Отрезки заливки в долях шкалы — по одному на заход роли.
     let bars: [(start: Double, width: Double)]
-    @Environment(\.colorScheme) private var colorScheme
+    @State private var timeSize = CGSize(width: 88, height: 40)
 
     var body: some View {
         let state = TFPlanStepState(line)
@@ -180,7 +201,7 @@ struct TFPlanStepRow: View {
             // Время стоит ровно в середине карточки (владелец 19.11.2026):
             // имя обрезается до его начала, поэтому центр не зависит от длины
             // имени, а кольцо всегда справа.
-            let nameLimit = max(48, width / 2 - 76)
+            let nameLimit = max(0, width / 2 - timeSize.width / 2 - 36)
             ZStack {
                 ZStack(alignment: .leading) {
                     // Общего фона у строки нет (владелец 20.11.2026): рисуется только
@@ -190,7 +211,7 @@ struct TFPlanStepRow: View {
                     ForEach(Array(bars.enumerated()), id: \.offset) { _, bar in
                         RoundedRectangle(cornerRadius: TFRadius.md)
                             .fill(fill(state))
-                            .frame(width: max(4, width * bar.width))
+                            .frame(width: width * bar.width)
                             .offset(x: width * bar.start)
                     }
                 }
@@ -205,7 +226,7 @@ struct TFPlanStepRow: View {
                         .truncationMode(.tail)
                         .frame(maxWidth: nameLimit, alignment: .leading)
                     Spacer(minLength: 0)
-                    if line.reworkCount > 0 {
+                    if line.showsRework {
                         // Возврат — системная стрелка назад, а не символ «↩»: тот на
                         // iOS рисуется цветным эмодзи (владелец 20.11.2026).
                         HStack(spacing: 2) {
@@ -227,16 +248,17 @@ struct TFPlanStepRow: View {
                 Text(TFPlanStepTime.text(line, state: state))
                     .tfText(.caption)
                     .monospacedDigit()
-                    .foregroundStyle(state == .blocked ? Color.tfOrange : Color.tfText)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+                    .foregroundStyle(Color.tfText)
+                    .multilineTextAlignment(.center)
+                    .fixedSize()
+                    .onGeometryChange(for: CGSize.self) { $0.size } action: { timeSize = $0 }
                     .frame(width: width, alignment: .center)
             }
         }
-        .frame(height: 30)
+        .frame(height: max(48, timeSize.height + 8))
         .opacity(state == .skipped ? 0.5 : 1)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(title), \(TFPlanStepTime.text(line, state: state))")
+        .accessibilityLabel([title, TFPlanStepTime.text(line, state: state), line.blockReason ?? "", line.showsRework ? "доработок: \(line.reworkCount)" : ""].filter { !$0.isEmpty }.joined(separator: ", "))
     }
 
     static func title(for line: TaskPlanStepLine, roleTitle: (String) -> String?) -> String {
@@ -370,7 +392,7 @@ struct TFPlanStepAxis: View {
                         .fixedSize()
                         .offset(x: offset(index, width: proxy.size.width), y: 3)
                 }
-                Text("сейчас")
+                Text(window.isRunning ? "сейчас" : TFPlanStepTime.clockText(window.upper))
                     .tfText(.micro)
                     .foregroundStyle(Color.tfDim)
                     .fixedSize()
@@ -392,28 +414,24 @@ struct TFPlanStepAxis: View {
     }
 }
 
-/// Формат времени шага: «21:04 → 21:12 8м», «ждёт Критика», «пропущен».
+/// Пары начала и остановки каждого рабочего отрезка, без включения пауз.
 enum TFPlanStepTime {
     static func text(_ line: TaskPlanStepLine, state: TFPlanStepState) -> String {
-        switch state {
-        case .skipped: return "пропущен"
-        case .blocked: return (line.blockReason?.isEmpty == false ? line.blockReason! : "заблокирован")
-        case .waiting:
-            if let waitingFor = line.waitingFor, !waitingFor.isEmpty { return "ждёт \(waitingFor)" }
-            return "—"
-        case .done, .working:
-            // Сервер отдаёт время SQLite-форматом «2026-11-15 21:04:00» (пробел,
-            // без зоны), поэтому разбираем через `sqliteUTC`: `iso8601` ждёт 'T'
-            // и зону и на этих строках возвращал nil — отсюда было «—».
-            guard let start = DateFormats.sqliteUTC(line.startedAt) else { return "—" }
-            let startText = clockText(start)
-            if let end = DateFormats.sqliteUTC(line.endedAt) {
-                let minutes = Int((end.timeIntervalSince(start) / 60).rounded())
-                return "\(startText) → \(clockText(end)) \(minutes)м"
+        if state == .skipped { return "пропущен" }
+        let pairs = line.workSpans.compactMap { segment -> String? in
+            guard let start = DateFormats.sqliteUTC(segment.startedAt) else { return nil }
+            let endText: String
+            if let end = DateFormats.sqliteUTC(segment.endedAt) {
+                endText = clockText(end)
+            } else {
+                endText = state == .working && segment.endedAt == nil ? "идёт" : "—"
             }
-            let minutes = Int((Date().timeIntervalSince(start) / 60).rounded())
-            return "\(startText) → идёт \(minutes)м"
+            return "\(clockText(start)) → \(endText)"
         }
+        if !pairs.isEmpty { return pairs.joined(separator: "\n") }
+        if state == .blocked { return "заблокирован" }
+        if state == .waiting, let waitingFor = line.waitingFor, !waitingFor.isEmpty { return "ждёт \(waitingFor)" }
+        return "—"
     }
 
     static func clockText(_ date: Date) -> String { clock.string(from: date) }

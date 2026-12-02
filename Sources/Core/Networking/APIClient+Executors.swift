@@ -41,10 +41,12 @@ public extension APIClient {
         public let progress: Double?
         /// Кого шаг ждёт: имя роли-предшественника по связям плана.
         public let waitingFor: String?
-        /// Причина блокировки вместо времени в полосе.
+        /// Причина блокировки для описания.
         public let blockReason: String?
         /// Сколько раз роль возвращалась к доработке (стрелка «↩2» рядом с кольцом).
         public let reworkCount: Int?
+        /// Сервер подтвердил текущий возврат; счётчик истории этого не означает.
+        public let isRework: Bool?
         /// Все заходы роли по времени — из них рисуется заливка отрезков.
         public let intervals: [ExecutorIntervalSpan]?
         public var id: String { subtaskId ?? planNodeKey ?? UUID().uuidString }
@@ -75,6 +77,7 @@ public extension APIClient {
             case waitingFor = "waiting_for"
             case blockReason = "block_reason"
             case reworkCount = "rework_count"
+            case isRework = "is_rework"
             case intervals
         }
     }

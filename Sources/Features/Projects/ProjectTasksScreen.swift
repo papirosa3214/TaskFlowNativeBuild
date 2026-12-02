@@ -268,6 +268,12 @@ struct ProjectTasksScreen: View {
         .task {
             if projectStore.projects.isEmpty { await projectStore.load() }
             if taskStore.tasks.isEmpty { await taskStore.load() }
+        }
+        .task(id: taskStore.tasksRevision) {
+            // Смена состояния шага приходит через TaskStore. Один отменяемый
+            // batch после серии событий; секундный таймер Ганта сеть не трогает.
+            do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
+            guard !Task.isCancelled else { return }
             await refreshRelationshipTasks()
         }
         .taskCardSheet(taskID: $pendingDetail)
@@ -392,7 +398,9 @@ struct ProjectTasksScreen: View {
     private func refreshRelationshipTasks() async {
         // В «Все задачи» — и служебные задачи под поломку: они встают под
         // подзаголовок «Состояние системы» (владелец 13.11.2026).
-        relationshipTasks = (try? await apiClient.tasks(includeChildren: true, service: showsAllProjects)) ?? []
+        let fresh = try? await apiClient.tasks(includeChildren: true, service: showsAllProjects)
+        guard !Task.isCancelled else { return }
+        relationshipTasks = fresh ?? []
         await loadPlanSteps()
     }
 
@@ -412,6 +420,7 @@ struct ProjectTasksScreen: View {
         var fresh: [String: TaskPlanCardData] = [:]
         for chunk in stride(from: 0, to: ids.count, by: 50).map({ Array(ids[$0..<min($0 + 50, ids.count)]) }) {
             guard let batch = try? await apiClient.executorIntervals(taskIds: chunk) else { continue }
+            guard !Task.isCancelled else { return }
             for card in batch {
                 fresh[card.taskId] = TaskPlanCardData(
                     planStatus: card.planStatus,
@@ -431,6 +440,7 @@ struct ProjectTasksScreen: View {
                             waitingFor: step.waitingFor,
                             blockReason: step.blockReason,
                             reworkCount: step.reworkCount ?? 0,
+                            isRework: step.isRework,
                             spans: (step.intervals ?? []).map {
                                 TFPlanStepSpan(startedAt: $0.startedAt, endedAt: $0.endedAt)
                             }
@@ -442,6 +452,7 @@ struct ProjectTasksScreen: View {
                 )
             }
         }
+        guard !Task.isCancelled else { return }
         planCards = fresh
     }
 
