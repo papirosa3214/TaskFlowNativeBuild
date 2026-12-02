@@ -9,6 +9,8 @@ struct TaskflowMemoryScreen: View {
     @State private var agents: [MemoryAgentStat] = []
     @State private var banks: [String] = []
     @State private var results: [MemoryBrowseItem] = []
+    @State private var essenceChats: [MemoryEssenceChat] = []
+    @State private var exportingChatId: String?
     @State private var query = ""
     @State private var isLoading = false
     @State private var errorMessage: String?
@@ -40,6 +42,56 @@ struct TaskflowMemoryScreen: View {
                         )
                         .accessibilityIdentifier("memory.agent.\(agent.id)")
                         TFDivider(inset: TFSpacing.screenHorizontal)
+                    }
+                }
+
+                TFSectionHeader("Журнал смыслов")
+                    .padding(.horizontal, TFSpacing.screenHorizontal)
+                    .padding(.top, TFSpacing.sm)
+                Text("Тезисы и причины решений, которые переживают сжатие контекста. Сырые сообщения здесь не хранятся — за точной формулировкой идёт поиск по чату.")
+                    .font(TFFont.caption)
+                    .foregroundStyle(Color.tfSub)
+                    .padding(.horizontal, TFSpacing.screenHorizontal)
+
+                if essenceChats.isEmpty && isLoading {
+                    TFLoading()
+                        .padding(.horizontal, TFSpacing.screenHorizontal)
+                } else if essenceChats.isEmpty {
+                    TFEmptyState(icon: "text.book.closed", text: "Журнал пока пуст: тезисы появятся после нескольких ходов в чате")
+                        .padding(.horizontal, TFSpacing.screenHorizontal)
+                } else {
+                    ForEach(essenceChats) { chat in
+                        TFCard(padding: TFSpacing.md) {
+                            VStack(alignment: .leading, spacing: TFSpacing.xs) {
+                                HStack(alignment: .firstTextBaseline) {
+                                    Text(chat.title)
+                                        .font(TFFont.body)
+                                        .foregroundStyle(Color.tfText)
+                                    Spacer()
+                                    if chat.unsynced > 0 {
+                                        Button(exportingChatId == chat.id ? "Выгружаю…" : "В память") {
+                                            Task { await export(chat) }
+                                        }
+                                        .buttonStyle(.bordered)
+                                        .controlSize(.small)
+                                        .disabled(exportingChatId != nil)
+                                    }
+                                }
+                                Text(chat.subtitle)
+                                    .font(TFFont.caption)
+                                    .foregroundStyle(Color.tfSub)
+                                if let preview = chat.last.first?.preview, !preview.isEmpty {
+                                    Text(preview)
+                                        .font(TFFont.caption)
+                                        .foregroundStyle(Color.tfSub)
+                                        .lineLimit(3)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .padding(.horizontal, TFSpacing.screenHorizontal)
+                        .accessibilityIdentifier("memory.essence.\(chat.chatId)")
                     }
                 }
 
@@ -85,7 +137,10 @@ struct TaskflowMemoryScreen: View {
         .tfScreenBackground()
         .tfNativeHeader("Память TaskFlow")
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Что там лежит?")
-        .task { await loadAgents() }
+        .task {
+            await loadAgents()
+            await loadEssence()
+        }
         // Живой поиск: пауза в наборе — запрос. Ответ применяется только для
         // последнего введённого текста, иначе выдача «прыгает» назад.
         .task(id: query) {
@@ -109,6 +164,27 @@ struct TaskflowMemoryScreen: View {
             let envelope = try await api.memoryAgents()
             agents = envelope.agents
             banks = envelope.banks
+            errorMessage = nil
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func loadEssence() async {
+        do {
+            let envelope = try await api.memoryEssence()
+            essenceChats = envelope.chats
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func export(_ chat: MemoryEssenceChat) async {
+        exportingChatId = chat.id
+        defer { exportingChatId = nil }
+        do {
+            _ = try await api.exportEssence(chatId: chat.chatId)
+            await loadEssence()
             errorMessage = nil
         } catch {
             errorMessage = error.localizedDescription
