@@ -11,7 +11,7 @@
   #task-card-sketch .team-head i { width: 12px; height: 12px; }
   #task-card-sketch .team-count { margin-left: auto; font-weight: 400; letter-spacing: 0; font-variant-numeric: tabular-nums; }
   #task-card-sketch .team-head[aria-expanded="false"] .disclosure { transform: rotate(-90deg); }
-  #task-card-sketch .role-row { position: relative; display: grid; grid-template-columns: 19px minmax(0, 86px) minmax(0, 1fr) 19px; align-items: center; column-gap: 5px; min-height: 38px; margin: 4px 0; }
+  #task-card-sketch .role-row { position: relative; display: grid; grid-template-columns: 19px minmax(0, 86px) minmax(0, 1fr) 19px; align-items: center; column-gap: 5px; min-height: 48px; margin: 4px 0; }
   #task-card-sketch .bar { position: absolute; top: 3px; bottom: 3px; border-radius: 7px; background: var(--work); pointer-events: none; }
   #task-card-sketch .bar.live { background: var(--active); }
   #task-card-sketch .avatar, #task-card-sketch .role-name, #task-card-sketch .times, #task-card-sketch .status-icon { position: relative; z-index: 1; }
@@ -20,10 +20,10 @@
   #task-card-sketch .builder { background: light-dark(#ffe8d1, #4b3424); color: light-dark(#986025, #edbf8b); }
   #task-card-sketch .critic { background: light-dark(#e8dff8, #35284d); color: light-dark(#7850b0, #c3a5ed); }
   #task-card-sketch .role-name { font-size: 12px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  #task-card-sketch .times { justify-self: center; font-size: 11px; font-weight: 400; font-variant-numeric: tabular-nums; white-space: nowrap; }
-  #task-card-sketch .time-gap { display: inline-block; width: 9px; }
-  #task-card-sketch .waiting { color: var(--sub); }
-  #task-card-sketch .status-icon { color: var(--success); display: grid; place-items: center; width: 16px; height: 16px; margin-right: 3px; }
+  #task-card-sketch .times { position: absolute; left: 50%; transform: translateX(-50%); font-size: 11px; font-weight: 400; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  #task-card-sketch .time-stack { display: flex; flex-direction: column; align-items: center; gap: 1px; line-height: 13px; }
+  #task-card-sketch .waiting { position: relative; left: auto; transform: none; grid-column: 3; justify-self: center; color: var(--sub); }
+  #task-card-sketch .status-icon { grid-column: 4; color: var(--success); display: grid; place-items: center; width: 16px; height: 16px; margin-right: 3px; }
   #task-card-sketch .status-icon i { width: 14px; height: 14px; }
   #task-card-sketch .status-icon.blocked, #task-card-sketch .status-icon.returned { color: var(--warning); }
   #task-card-sketch .status-icon.wait { color: var(--sub); font-size: 11px; border: 1px solid var(--line); border-radius: 50%; box-sizing: border-box; }
@@ -37,8 +37,8 @@
   #task-card-sketch .legend b { width: 16px; height: 7px; border-radius: 3px; background: light-dark(#c9c9ce, #3d3d40); }
   #task-card-sketch .legend .gap-key { background: transparent; border-bottom: 1px solid light-dark(#bbb, #666); border-radius: 0; }
   #task-card-sketch [hidden] { display: none !important; }
-  @media (max-width: 380px) { #task-card-sketch .preview { padding-inline: 0; } #task-card-sketch .task-card { padding-inline: 10px; } #task-card-sketch .role-row { grid-template-columns: 19px minmax(0, 67px) minmax(0, 1fr) 17px; column-gap: 3px; } #task-card-sketch .time-gap { width: 5px; } }
-  @media (pointer: coarse) { #task-card-sketch .team-head { min-height: 44px; } #task-card-sketch .role-row { min-height: 44px; } }
+  @media (max-width: 380px) { #task-card-sketch .preview { padding-inline: 0; } #task-card-sketch .task-card { padding-inline: 10px; } #task-card-sketch .role-row { grid-template-columns: 19px minmax(0, 67px) minmax(0, 1fr) 17px; column-gap: 3px; } }
+  @media (pointer: coarse) { #task-card-sketch .team-head { min-height: 44px; } }
 </style>
 <div id="task-card-sketch">
   <div class="preview viz-dotted-background">
@@ -55,11 +55,12 @@
           <span class="avatar analyst" aria-hidden="true">А</span><span class="role-name">Аналитик</span><span class="times">09:00 → 09:12</span>
           <span class="status-icon" data-tooltip="Передал работу в 09:12"><i data-lucide="circle-check" aria-hidden="true"></i></span>
         </div>
-        <div class="role-row" id="task-sketch-builder" aria-label="Разработчик: принятие 09:14; работа до блокировки в 09:23; пауза 10 минут; возобновление 09:33; блокировка 09:51">
+        <div class="role-row" id="task-sketch-builder" aria-label="Разработчик: принятие 09:14; работа до блокировки в 09:23; пауза 10 минут; возобновление 09:33; блокировка 09:40; возобновление 09:46; блокировка 09:51">
           <div class="bar" style="left:27.451%;width:17.647%" aria-hidden="true"></div>
-          <div class="bar" id="task-sketch-last-bar" style="left:64.706%;width:35.294%" aria-hidden="true"></div>
+          <div class="bar" style="left:64.706%;width:13.725%" aria-hidden="true"></div>
+          <div class="bar" id="task-sketch-last-bar" style="left:90.196%;width:9.804%" aria-hidden="true"></div>
           <span class="avatar builder" aria-hidden="true">Р</span><span class="role-name" data-tooltip="Разработчик">Разработчик</span>
-          <span class="times"><span>09:14–09:23</span><span class="time-gap" aria-label="пауза"></span><span id="task-sketch-last-time">09:33–09:51</span></span>
+          <span class="times time-stack"><span>09:14–09:23</span><span>09:33–09:40</span><span id="task-sketch-last-time">09:46–09:51</span></span>
           <span class="status-icon blocked" id="task-sketch-builder-icon" data-tooltip="Обычная блокировка: нет доступа к почте. Это не возврат на доработку."><i data-lucide="circle-alert" aria-hidden="true"></i></span>
         </div>
         <div class="role-row" aria-label="Проверяющий: ещё не принимал задачу, ждёт Разработчика">
@@ -89,17 +90,17 @@
     const time = root.querySelector('#task-sketch-last-time');
     const status = root.querySelector('#task-sketch-status');
     const kinds = {
-      'Блокировка': ['Заблокировано: Разработчик','circle-alert','blocked','09:33–09:51','Обычная блокировка: нет доступа к почте. Не возврат на доработку.'],
-      'В работе': ['В работе: Разработчик','circle-dashed','','09:33 → идёт','Работа возобновлена в 09:33. Пауза 09:23–09:33 не закрашена.'],
-      'Доработка': ['Возвращено на доработку: Разработчик','undo-2','returned','09:33 → идёт','Настоящий возврат на доработку. Стрелка относится к возврату, а не к обычному блоку.'],
-      'Передано дальше': ['Ожидает принятия: Проверяющий','circle-check','','09:33–09:51','Разработчик передал работу в 09:51. Следующая роль ещё не приняла задачу.']
+      'Блокировка': ['Заблокировано: Разработчик','circle-alert','blocked','09:46–09:51','Обычная блокировка: нет доступа к почте. Не возврат на доработку.'],
+      'В работе': ['В работе: Разработчик','circle-dashed','','09:46 → идёт','Работа возобновлена в 09:46. Паузы 09:23–09:33 и 09:40–09:46 не закрашены.'],
+      'Доработка': ['Возвращено на доработку: Разработчик','undo-2','returned','09:46 → идёт','Настоящий возврат на доработку. Стрелка относится к возврату, а не к обычному блоку.'],
+      'Передано дальше': ['Ожидает принятия: Проверяющий','circle-check','','09:46–09:51','Разработчик передал работу в 09:51. Следующая роль ещё не приняла задачу.']
     };
     const v = kinds[state.condition] || kinds['Блокировка'];
     status.textContent = v[0];
     const passed = state.condition === 'Передано дальше';
     root.querySelector('.team-count').textContent = (passed ? '2' : '1') + ' из 3 · 51 мин';
     root.querySelector('.times.waiting').textContent = passed ? 'ожидает принятия' : 'ждёт Разработчика';
-    root.querySelector('#task-sketch-builder').setAttribute('aria-label', v[4] + ' Работа 09:14–09:23, пауза 09:23–09:33, следующий отрезок с 09:33.');
+    root.querySelector('#task-sketch-builder').setAttribute('aria-label', v[4] + ' Работа 09:14–09:23, пауза 09:23–09:33, работа 09:33–09:40, пауза 09:40–09:46, следующий отрезок с 09:46.');
     time.textContent = v[3];
     icon.className = 'status-icon ' + v[2];
     icon.dataset.tooltip = v[4];
