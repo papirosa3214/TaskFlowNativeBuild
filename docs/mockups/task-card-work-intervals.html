@@ -1,0 +1,125 @@
+<style>
+  #task-card-sketch { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color-scheme: light dark; }
+  #task-card-sketch .preview { padding: 38px 12px; display: flex; justify-content: center; }
+  #task-card-sketch .task-card { --surface: light-dark(#fff, #101010); --ink: light-dark(#19191b, #f3f3f5); --sub: light-dark(#66666c, #aaaab2); --line: light-dark(#dedee2, #45454a); --work: light-dark(#c9c9ce, #3d3d40); --active: light-dark(#a9d8cc, #17594b); --warning: light-dark(#925900, #efb75d); --success: light-dark(#16754e, #66c69f); --purple: light-dark(#7650b6, #bd9cf2); width: min(100%, 430px); box-sizing: border-box; padding: 17px 14px 14px; background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 20px; }
+  #task-card-sketch .task-title { margin: 0 0 9px; font-size: 17px; line-height: 1.3; font-weight: 600; }
+  #task-card-sketch .meta { display: flex; align-items: center; gap: 9px; font-size: 11px; color: var(--sub); margin-bottom: 10px; white-space: nowrap; }
+  #task-card-sketch .folder { padding: 4px 8px; border-radius: 12px; color: var(--purple); background: light-dark(#f1eafa, #281e3a); font-weight: 500; }
+  #task-card-sketch .number { margin-left: auto; font-variant-numeric: tabular-nums; }
+  #task-card-sketch .task-status { font-size: 12px; color: var(--warning); margin: 0 0 15px; }
+  #task-card-sketch .team-head { display: flex; align-items: center; gap: 5px; width: 100%; padding: 12px 0 8px; border: 0; border-top: 1px solid var(--line); background: transparent; color: var(--sub); font: inherit; font-size: 11px; font-weight: 600; letter-spacing: .04em; text-align: left; }
+  #task-card-sketch .team-head i { width: 12px; height: 12px; }
+  #task-card-sketch .team-count { margin-left: auto; font-weight: 400; letter-spacing: 0; font-variant-numeric: tabular-nums; }
+  #task-card-sketch .team-head[aria-expanded="false"] .disclosure { transform: rotate(-90deg); }
+  #task-card-sketch .role-row { position: relative; display: grid; grid-template-columns: 19px minmax(0, 86px) minmax(0, 1fr) 19px; align-items: center; column-gap: 5px; min-height: 38px; margin: 4px 0; }
+  #task-card-sketch .bar { position: absolute; top: 3px; bottom: 3px; border-radius: 7px; background: var(--work); pointer-events: none; }
+  #task-card-sketch .bar.live { background: var(--active); }
+  #task-card-sketch .avatar, #task-card-sketch .role-name, #task-card-sketch .times, #task-card-sketch .status-icon { position: relative; z-index: 1; }
+  #task-card-sketch .avatar { display: grid; place-items: center; width: 17px; height: 17px; margin-left: 5px; border-radius: 50%; font-size: 10px; font-weight: 600; }
+  #task-card-sketch .analyst { background: light-dark(#dce9ff, #203350); color: light-dark(#2c64b5, #9dc6ff); }
+  #task-card-sketch .builder { background: light-dark(#ffe8d1, #4b3424); color: light-dark(#986025, #edbf8b); }
+  #task-card-sketch .critic { background: light-dark(#e8dff8, #35284d); color: light-dark(#7850b0, #c3a5ed); }
+  #task-card-sketch .role-name { font-size: 12px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #task-card-sketch .times { justify-self: center; font-size: 11px; font-weight: 400; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  #task-card-sketch .time-gap { display: inline-block; width: 9px; }
+  #task-card-sketch .waiting { color: var(--sub); }
+  #task-card-sketch .status-icon { color: var(--success); display: grid; place-items: center; width: 16px; height: 16px; margin-right: 3px; }
+  #task-card-sketch .status-icon i { width: 14px; height: 14px; }
+  #task-card-sketch .status-icon.blocked, #task-card-sketch .status-icon.returned { color: var(--warning); }
+  #task-card-sketch .status-icon.wait { color: var(--sub); font-size: 10px; border: 1px solid var(--line); border-radius: 50%; box-sizing: border-box; }
+  #task-card-sketch .axis { position: relative; height: 24px; margin-top: 11px; border-top: 1px solid var(--line); color: var(--sub); font-size: 10px; font-variant-numeric: tabular-nums; }
+  #task-card-sketch .axis span { position: absolute; padding-top: 5px; transform: translateX(-50%); }
+  #task-card-sketch .axis .first { transform: none; }
+  #task-card-sketch .axis .last { right: 0; transform: none; }
+  #task-card-sketch .legend { display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 8px 18px; margin: 12px 0 0; font-size: 11px; color: light-dark(#66666c, #aaaab2); }
+  #task-card-sketch .legend span { display: inline-flex; gap: 5px; align-items: center; }
+  #task-card-sketch .legend i { width: 13px; height: 13px; }
+  #task-card-sketch .legend b { width: 16px; height: 7px; border-radius: 3px; background: light-dark(#c9c9ce, #3d3d40); }
+  #task-card-sketch .legend .gap-key { background: transparent; border-bottom: 1px solid light-dark(#bbb, #666); border-radius: 0; }
+  #task-card-sketch [hidden] { display: none !important; }
+  @media (max-width: 380px) { #task-card-sketch .preview { padding-inline: 0; } #task-card-sketch .task-card { padding-inline: 10px; } #task-card-sketch .role-row { grid-template-columns: 19px minmax(0, 67px) minmax(0, 1fr) 17px; column-gap: 3px; } #task-card-sketch .time-gap { width: 5px; } }
+  @media (pointer: coarse) { #task-card-sketch .team-head { min-height: 44px; } #task-card-sketch .role-row { min-height: 44px; } }
+</style>
+<div id="task-card-sketch">
+  <div class="preview viz-dotted-background">
+    <article class="task-card" aria-label="Карточка задачи с одной строкой Ганта на роль">
+      <h2 class="task-title">Собирать утреннюю сводку<br>по входящим</h2>
+      <div class="meta"><span class="folder">Личное</span><span>Сегодня, 08:55</span><span class="number">№ 0284</span></div>
+      <p class="task-status" id="task-sketch-status">Заблокировано: Разработчик</p>
+      <button class="team-head cursor-interaction" type="button" aria-expanded="true" aria-controls="task-sketch-team">
+        <i data-lucide="chevron-down" class="disclosure" aria-hidden="true"></i><span>КОМАНДА</span><span class="team-count">1 из 3 · 51 мин</span>
+      </button>
+      <div id="task-sketch-team">
+        <div class="role-row" aria-label="Аналитик: принятие 09:00, передано 09:12, завершено">
+          <div class="bar" style="left:0%;width:23.529%" aria-hidden="true"></div>
+          <span class="avatar analyst" aria-hidden="true">А</span><span class="role-name">Аналитик</span><span class="times">09:00 → 09:12</span>
+          <span class="status-icon" data-tooltip="Передал работу в 09:12"><i data-lucide="circle-check" aria-hidden="true"></i></span>
+        </div>
+        <div class="role-row" id="task-sketch-builder" aria-label="Разработчик: принятие 09:14; работа до блокировки в 09:23; пауза 10 минут; возобновление 09:33; блокировка 09:51">
+          <div class="bar" style="left:27.451%;width:17.647%" aria-hidden="true"></div>
+          <div class="bar" id="task-sketch-last-bar" style="left:64.706%;width:35.294%" aria-hidden="true"></div>
+          <span class="avatar builder" aria-hidden="true">Р</span><span class="role-name" data-tooltip="Разработчик">Разработчик</span>
+          <span class="times"><span>09:14–09:23</span><span class="time-gap" aria-label="пауза"></span><span id="task-sketch-last-time">09:33–09:51</span></span>
+          <span class="status-icon blocked" id="task-sketch-builder-icon" data-tooltip="Обычная блокировка: нет доступа к почте. Это не возврат на доработку."><i data-lucide="circle-alert" aria-hidden="true"></i></span>
+        </div>
+        <div class="role-row" aria-label="Проверяющий: ещё не принимал задачу, ждёт Разработчика">
+          <span class="avatar critic" aria-hidden="true">П</span><span class="role-name">Проверяющий</span><span class="times waiting">ждёт Разработчика</span><span class="status-icon wait">3</span>
+        </div>
+        <div class="axis" aria-label="Общая шкала времени с 09:00 до 09:51"><span class="first" style="left:0">09:00</span><span style="left:29.412%">09:15</span><span style="left:58.824%">09:30</span><span class="last">09:51</span></div>
+      </div>
+    </article>
+  </div>
+  <div class="legend" aria-label="Обозначения"><span><b aria-hidden="true"></b>Работа</span><span><b class="gap-key" aria-hidden="true"></b>Пауза</span><span><i data-lucide="circle-alert" aria-hidden="true"></i>Блокировка</span><span><i data-lucide="undo-2" aria-hidden="true"></i>Доработка</span></div>
+</div>
+<script>
+(() => {
+  const root = document.getElementById('task-card-sketch');
+  const disclosure = root.querySelector('.team-head');
+  const team = root.querySelector('#task-sketch-team');
+  const state = { condition: 'Блокировка' };
+  disclosure.addEventListener('click', () => {
+    const expanded = disclosure.getAttribute('aria-expanded') !== 'true';
+    disclosure.setAttribute('aria-expanded', String(expanded));
+    team.hidden = !expanded;
+    if (window.openai?.setWidgetState) window.openai.setWidgetState({modelContent:{condition:state.condition},privateContent:{expanded}}).catch(() => {});
+  });
+  function render() {
+    const icon = root.querySelector('#task-sketch-builder-icon');
+    const bar = root.querySelector('#task-sketch-last-bar');
+    const time = root.querySelector('#task-sketch-last-time');
+    const status = root.querySelector('#task-sketch-status');
+    const kinds = {
+      'Блокировка': ['Заблокировано: Разработчик','circle-alert','blocked','09:33–09:51','Обычная блокировка: нет доступа к почте. Не возврат на доработку.'],
+      'В работе': ['В работе: Разработчик','circle-dashed','','09:33 → идёт','Работа возобновлена в 09:33. Пауза 09:23–09:33 не закрашена.'],
+      'Доработка': ['Возвращено на доработку: Разработчик','undo-2','returned','09:33 → идёт','Настоящий возврат на доработку. Стрелка относится к возврату, а не к обычному блоку.'],
+      'Передано дальше': ['Ожидает принятия: Проверяющий','circle-check','','09:33–09:51','Разработчик передал работу в 09:51. Следующая роль ещё не приняла задачу.']
+    };
+    const v = kinds[state.condition] || kinds['Блокировка'];
+    status.textContent = v[0];
+    const passed = state.condition === 'Передано дальше';
+    root.querySelector('.team-count').textContent = (passed ? '2' : '1') + ' из 3 · 51 мин';
+    root.querySelector('.times.waiting').textContent = passed ? 'ожидает принятия' : 'ждёт Разработчика';
+    root.querySelector('#task-sketch-builder').setAttribute('aria-label', v[4] + ' Работа 09:14–09:23, пауза 09:23–09:33, следующий отрезок с 09:33.');
+    time.textContent = v[3];
+    icon.className = 'status-icon ' + v[2];
+    icon.dataset.tooltip = v[4];
+    icon.replaceChildren();
+    const mark = document.createElement('i'); mark.dataset.lucide = v[1]; mark.setAttribute('aria-hidden','true'); icon.append(mark);
+    bar.classList.toggle('live',state.condition==='В работе'||state.condition==='Доработка');
+    if (globalThis.lucide) lucide.createIcons({attrs:{width:14,height:14}});
+  }
+  const saved = window.openai?.widgetState;
+  if (saved?.modelContent?.condition) state.condition = saved.modelContent.condition;
+  if (saved?.privateContent?.expanded === false) { team.hidden = true; disclosure.setAttribute('aria-expanded','false'); }
+  render();
+  if (globalThis.Tweak) {
+    const tweak = new Tweak({container:root.querySelector('.task-card'),onChange:render});
+    tweak.addSelect(state,'condition',{label:'Состояние разработчика',options:['Блокировка','В работе','Доработка','Передано дальше']});
+  }
+  window.addEventListener('openai:set_globals', event => {
+    const incoming = event.detail?.globals?.widgetState;
+    if (incoming?.modelContent?.condition) { state.condition = incoming.modelContent.condition; render(); }
+    if (typeof incoming?.privateContent?.expanded === 'boolean') { team.hidden = !incoming.privateContent.expanded; disclosure.setAttribute('aria-expanded',String(incoming.privateContent.expanded)); }
+  });
+})();
+</script>
