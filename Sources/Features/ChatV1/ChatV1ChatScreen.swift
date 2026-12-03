@@ -36,6 +36,8 @@ struct ChatV1ChatScreen: View {
     @State private var workMode: RoleChatWorkMode
     /// Запись, волна, расшифровка: тот же мост, что у прежнего экрана.
     @State private var voice = RoleChatVoiceController()
+    /// Шторка контекста из удержания «+» в композере (Task 3 плана).
+    @State private var isContextSheetOpen = false
     /// Один проигрыватель на комнату — прежний `VoicePlayer`: его читает
     /// голосовой пузырь сохранённой строки через окружение. Второго плеера
     /// и своей логики воспроизведения экран не заводит.
@@ -186,20 +188,9 @@ struct ChatV1ChatScreen: View {
         // Голосовые сохранённой строки рисует прежний пузырь, который берёт
         // плеер из окружения — один на всю комнату.
         .environment(player)
-        // Кнопка звонка Помощнику — как в прежней комнате
-        // (`RoleChatRoomScreen.swift:858-866`): только владельцу и только в
-        // личной переписке с Помощником владельца.
-        .toolbar {
-            if session.currentUser?.role == .owner, chat.kind == "direct",
-               chat.members.contains(where: { $0.id == "u-secretary" }), let voiceSession {
-                ToolbarItem(placement: .topBarTrailing) {
-                    TFIconButton("waveform", label: "Голосовой разговор с Помощником владельца") {
-                        Task { await voiceSession.start(chatID: chat.id) }
-                    }
-                    .accessibilityIdentifier("chat.voice.start")
-                }
-            }
-        }
+        // Верхней кнопки звонка больше нет: звонок запускается с микрофона
+        // композера (проект композера 03.12.2026: «отдельная верхняя кнопка
+        // звонка переносится к микрофону, чтобы не было двух мест запуска»).
         .navigationTitle(chat.title ?? "Чат")
         .navigationBarTitleDisplayMode(.inline)
         // Верхнее меню комнаты: «Новая сессия» и «Сжать сессию»
@@ -207,6 +198,16 @@ struct ChatV1ChatScreen: View {
         // успех новой сессии приходит перечитыванием истории, а не своей
         // строкой в ленте.
         .chatV1ThreadMenu(chat: chat)
+        // Шторка контекста из удержания «+»: тот же серверный замер, что
+        // заполняет кольцо (Task 3 плана композера).
+        .tfSheet(isPresented: $isContextSheetOpen) {
+            ChatV1ContextSheet(
+                chatID: chat.id,
+                roleID: composerSession.contextRoleID(for: chat),
+                snapshot: composerSession.controls.contexts[composerSession.contextRoleID(for: chat)],
+                store: composerSession.threadContext
+            )
+        }
         // Ветка от сообщения: существующий серверный POST /chats/:id/branch в
         // режиме inherited (Task 2 плана композера).
         .environment(\.chatForkAction) { messageID in
@@ -444,8 +445,8 @@ struct ChatV1ChatScreen: View {
                     workStartedAt: workStartedAt,
                     workingWordSeed: workStartedAt.map(ChatComposerWorkStatus.seed(for:)),
                     // Владелец 20.11.2026: отступ до поля ввода вдвое меньше,
-                    // линии под чек-листом нет.
-                    bottomGap: TFSpacing.xs,
+                    // линии под чек-листом нет. 03.12.2026: ещё минус 1 pt.
+                    bottomGap: TFSpacing.xs - 1,
                     showsPlanTrailingDivider: false
                 )
                 // Пилюля стояла слишком высоко у поля ввода: небольшой отступ
@@ -481,6 +482,16 @@ struct ChatV1ChatScreen: View {
             composer
         }
         .padding(.bottom, composerFocused ? TFSpacing.sm : 0)
+    }
+
+    /// Живой звонок — только владельцу и только в личной переписке с
+    /// Помощником владельца: то же условие, что было у кнопки в шапке
+    /// (`RoleChatRoomScreen.swift:858-866`), теперь у микрофона композера.
+    private var canStartVoiceCall: Bool {
+        session.currentUser?.role == .owner
+            && chat.kind == "direct"
+            && chat.members.contains { $0.id == "u-secretary" }
+            && voiceSession != nil
     }
 
     private var composer: some View {
@@ -575,6 +586,12 @@ struct ChatV1ChatScreen: View {
                     // Настройки есть только у личного чата: в чате задачи и
                     // группе левая кнопка открывает вложения (владелец 05.11.2026).
                     onOpenSession: chat.hasOwnSettings ? { composerSession.showsPanel = true } : nil,
+                    v1Controls: ChatComposerV1Controls(
+                        fraction: composerSession.controls
+                            .contexts[composerSession.contextRoleID(for: chat)]?.fraction,
+                        onOpenContext: { isContextSheetOpen = true },
+                        onCall: canStartVoiceCall ? { Task { await voiceSession?.start(chatID: chat.id) } } : nil
+                    ),
                     sessionWorkMode: $workMode,
                     sessionAvailableWorkModes: ChatSessionWorkModePolicy.allModes,
                     onShowCommands: chat.hasOwnSettings ? { showsComposerCommands = true } : nil,

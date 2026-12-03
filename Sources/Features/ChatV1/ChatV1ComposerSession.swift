@@ -18,6 +18,9 @@ final class ChatV1ComposerSession {
     let workspaceChoice = ChatWorkspaceChoice()
     /// Кольца контекста и навыки — прежнее хранилище.
     let controls = ChatComposerControlStore()
+    /// Замер контекста и операции сессии для шторки из удержания «+»
+    /// (Task 3 плана композера): данные только из thread-resources.
+    let threadContext = ChatV1ThreadContextStore()
 
     /// Окно сессии открыто. Прежний экран держал это рядом с `ChatVoiceComposer`
     /// (`RoleChatRoomScreen.swift:185`).

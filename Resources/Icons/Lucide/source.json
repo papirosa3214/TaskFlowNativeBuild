@@ -1,0 +1,17 @@
+{
+  "package": "lucide-static",
+  "version": "1.86.0",
+  "source": "https://unpkg.com/lucide-static@1.86.0/icons/",
+  "project": "https://lucide.dev/icons/",
+  "license": "ISC",
+  "licenseURL": "https://lucide.dev/license",
+  "licenseFile": "LICENSE",
+  "geometry": "24x24, stroke 2, round caps and joins, template rendering",
+  "downloaded": "2026-12-03",
+  "icons": [
+    "plus", "mic", "phone", "square-pen", "pin", "pin-off", "pencil", "copy",
+    "archive", "bot", "users", "folder", "paperclip", "git-fork", "image",
+    "camera", "file", "minimize-2", "rotate-ccw", "chevron-left"
+  ],
+  "changes": "stroke=\"currentColor\" заменён на #000000: iOS красит шаблонный ассет сам; геометрия путей не менялась."
+}

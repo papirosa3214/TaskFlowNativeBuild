@@ -26,6 +26,10 @@ struct ChatVoiceComposer: View {
     /// Вид поля в сессиях владельца (12.11.2026): плюс вместо трёх полосок,
     /// белые значки микрофона и отправки, подсказка печатается и стирается.
     var sessionLook = false
+    /// Новый вид композера Chat V1 (план 03.12.2026): «+» с кольцом замера,
+    /// удержание «+» открывает шторку контекста, а микрофон получает выбор
+    /// между диктовкой и живым звонком. nil — прежний вид без изменений.
+    var v1Controls: ChatComposerV1Controls? = nil
     let canSendText: Bool
     @Bindable var voice: RoleChatVoiceController
     let onAttachmentSource: (ChatAttachmentSource) -> Void
@@ -72,6 +76,7 @@ struct ChatVoiceComposer: View {
 
     @State private var player = VoicePlayer()
     @State private var isRecording = false
+    @State private var isAttachmentDialogPresented = false
     @State private var preview: VoiceMessage?
     @FocusState private var isTextFieldFocused: Bool
     private var textFieldFocus: FocusState<Bool>.Binding { focus ?? $isTextFieldFocused }
@@ -93,6 +98,14 @@ struct ChatVoiceComposer: View {
             if let preview { promptPreviewComposer(preview) }
         }
         .contentShape(Rectangle())
+        // Тап по «+» в Chat V1: фото, файл, камера — те же три источника, что
+        // в меню прежнего композера (план 03.12.2026).
+        .confirmationDialog("Вложение", isPresented: $isAttachmentDialogPresented, titleVisibility: .visible) {
+            Button("Фото") { onAttachmentSource(.photo) }
+            Button("Файл") { onAttachmentSource(.file) }
+            Button("Камера") { onAttachmentSource(.camera) }
+            Button("Отмена", role: .cancel) {}
+        }
         .onDisappear {
             voice.cancel()
             player.stop()
@@ -279,7 +292,15 @@ struct ChatVoiceComposer: View {
     /// Левая кнопка в новой панели: открывает окно сессии, если оно есть в
     /// этом чате (владелец 29.10.2026). Иначе — прежнее меню действий.
     @ViewBuilder private var compactLeadingButton: some View {
-        if let onOpenSession {
+        if let v1Controls {
+            // Chat V1: «+» с кольцом серверного замера. Тап — вложения,
+            // удержание — шторка контекста.
+            ChatComposerPlusKnob(
+                fraction: v1Controls.fraction,
+                onTap: { isAttachmentDialogPresented = true },
+                onHold: v1Controls.onOpenContext
+            )
+        } else if let onOpenSession {
             Button(action: onOpenSession) {
                 Image(systemName: "slider.horizontal.3")
                     .tfTypeFont(size: 19, weight: .regular)
@@ -312,19 +333,30 @@ struct ChatVoiceComposer: View {
     /// Микрофон отдельной круглой кнопкой справа — на месте отправки, пока
     /// текста нет. Нажатие не ставит каретку: клавиатура не поднимается
     /// (владелец 29.10.2026).
-    private var compactMicButton: some View {
-        Button(action: startVoiceRecording) {
-            Image(systemName: "mic")
-                .tfTypeFont(size: 19, weight: .regular)
-                .foregroundStyle(sessionLook ? Color.white : Color.secondary)
-                .frame(width: Self.compactKnobSize, height: Self.compactKnobSize)
-                .voiceCircleSurface()
-                .contentShape(Circle())
+    @ViewBuilder private var compactMicButton: some View {
+        if let v1Controls {
+            // Chat V1: тап — прежняя диктовка, удержание (только в личном чате
+            // Помощника и при скрытой клавиатуре) — выбор звонка протяжкой.
+            ChatComposerMicKnob(
+                callAvailable: v1Controls.onCall != nil,
+                keyboardVisible: textFieldFocus.wrappedValue,
+                onDictation: startVoiceRecording,
+                onCall: v1Controls.onCall
+            )
+        } else {
+            Button(action: startVoiceRecording) {
+                Image(systemName: "mic")
+                    .tfTypeFont(size: 19, weight: .regular)
+                    .foregroundStyle(sessionLook ? Color.white : Color.secondary)
+                    .frame(width: Self.compactKnobSize, height: Self.compactKnobSize)
+                    .voiceCircleSurface()
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Начать диктовку")
+            .accessibilityIdentifier("chat.voice")
+            .hintAnchor(HintAnchorID.chatDictation)
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Начать диктовку")
-        .accessibilityIdentifier("chat.voice")
-        .hintAnchor(HintAnchorID.chatDictation)
     }
 
     /// Вид панели ввода в покое: однострочная, пока пользователь не начал
