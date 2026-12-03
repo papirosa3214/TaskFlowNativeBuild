@@ -23,7 +23,14 @@ struct ChatV1MessageTextActions: ViewModifier {
     /// Цель прежнего «Ответить». `nil` — ответить нельзя (read-only, черновик,
     /// строка без цели), пункт не показывается.
     var reply: ChatOwnerReply.Target? = nil
+    /// id сохранённой строки — ключ озвучки: у каждой строки свой пункт
+    /// «Озвучить/Остановить». `nil` — пункта нет.
+    var messageID: String? = nil
     var onReply: (ChatOwnerReply.Target) -> Void = { _ in }
+
+    /// Один общий проигрыватель на приложение (`ChatMessageSpeaker`): две роли
+    /// вслух одновременно не читаются.
+    @ObservedObject private var speaker = ChatMessageSpeaker.shared
 
     /// Сообщение, открытое в шторке «Выделить текст». Состояние живёт в строке:
     /// экран о нём не знает.
@@ -37,6 +44,18 @@ struct ChatV1MessageTextActions: ViewModifier {
                         Label("Ответить", systemImage: "arrowshape.turn.up.left")
                     }
                     .accessibilityIdentifier("chat.replyAction")
+                }
+                if let messageID, let text, !text.isEmpty {
+                    // Озвучка ответа (владелец 02.12.2026): та же кнопка, что
+                    // динамик в подписи роли, — для тех, кто держит строку
+                    // пальцем, а не целится в мелкую иконку.
+                    Button { speaker.toggle(id: messageID, text: text) } label: {
+                        Label(
+                            speaker.isSpeaking(messageID) ? "Остановить озвучку" : "Озвучить",
+                            systemImage: speaker.isSpeaking(messageID) ? "stop.circle" : "speaker.wave.2"
+                        )
+                    }
+                    .accessibilityIdentifier("chat.speakAction")
                 }
                 if let text, !text.isEmpty {
                     Button { UIPasteboard.general.string = text } label: {
@@ -61,8 +80,14 @@ extension View {
     func chatV1MessageTextActions(
         text: String?,
         reply: ChatOwnerReply.Target?,
+        messageID: String? = nil,
         onReply: @escaping (ChatOwnerReply.Target) -> Void
     ) -> some View {
-        modifier(ChatV1MessageTextActions(text: text, reply: reply, onReply: onReply))
+        modifier(ChatV1MessageTextActions(
+            text: text,
+            reply: reply,
+            messageID: messageID,
+            onReply: onReply
+        ))
     }
 }

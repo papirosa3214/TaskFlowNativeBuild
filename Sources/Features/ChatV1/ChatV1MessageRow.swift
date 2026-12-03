@@ -125,6 +125,7 @@ struct ChatV1ProjectedMessageRow: View {
             .chatV1MessageTextActions(
                 text: savedText,
                 reply: savedReply,
+                messageID: row.messageID,
                 onReply: onReply
             )
             if let question {

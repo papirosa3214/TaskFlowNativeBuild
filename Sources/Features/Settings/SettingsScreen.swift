@@ -203,6 +203,14 @@ struct SettingsScreen: View {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("settings.secretary-voice")
+            TFDivider(inset: rowDividerInset)
+            NavigationLink(value: AppRoute.speechVoice) {
+                TFListRow(icon: "speaker.wave.2", iconStyle: .plain, title: "Голос озвучки",
+                          titleStyle: .body, verticalPadding: TFSpacing.xs,
+                          chevron: .shown)
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("settings.speech-voice")
         }
     }
 
