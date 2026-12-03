@@ -620,9 +620,7 @@ struct RoleChatRoomScreen: View {
                     showsScrollDown: !chatIsNearBottom && !isSelecting,
                     onScrollDown: { feedScroll.scrollToBottom() },
                     isWorking: liveStore.hasTurns || !typists.isEmpty,
-                    workStartedAt: liveStore.slots.compactMap(\.startDate).min(),
-                    // Зазор до поля ввода вдвое меньше (владелец 04.12.2026).
-                    bottomGap: TFSpacing.composerPillGap
+                    workStartedAt: liveStore.slots.compactMap(\.startDate).min()
                 )
                 .hintAnchor(HintAnchorID.chatLiveActivity)
             }
@@ -734,9 +732,8 @@ struct RoleChatRoomScreen: View {
             }
         }
         // Зазор между полем ввода и поднятой клавиатурой (владелец
-        // 11.11.2026; вдвое меньше — 04.12.2026). Без клавиатуры отступ даёт
-        // полоска «домой», и она же была слишком широкой: срезаем половину.
-        .padding(.bottom, composerFocused ? TFSpacing.composerKeyboardGap : 0)
+        // 11.11.2026). Без клавиатуры отступ даёт полоска «домой».
+        .padding(.bottom, composerFocused ? TFSpacing.sm : 0)
         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { composerTopY = $0 }
     }
 

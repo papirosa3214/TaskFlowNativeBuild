@@ -1232,14 +1232,9 @@ extension View {
             // как у шапки сверху, и лента уходит под панель (владелец
             // 10.11.2026). Высоту панели в inset ленты не пишем: safe area
             // считает таблица, иначе поле ввода отстаёт от прокрутки.
-            //
-            // Срез внизу (владелец 04.12.2026: «слишком много места между
-            // низом телефона и композером»): полоска «домой» была вдвое шире
-            // нужного. Режем её одним местом здесь, чтобы оба чата — комната
-            // ролей и сессии — ехали от одного числа.
-            safeAreaBar(edge: .bottom) { content().padding(.bottom, -TFSpacing.composerBottomTrim) }
+            safeAreaBar(edge: .bottom, content: content)
         } else {
-            safeAreaInset(edge: .bottom) { content().padding(.bottom, -TFSpacing.composerBottomTrim) }
+            safeAreaInset(edge: .bottom, content: content)
         }
     }
 
