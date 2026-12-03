@@ -1,6 +1,13 @@
 import Foundation
 
+private struct ChatThreadArtifactContent: Decodable { let content: String }
+
 public extension APIClient {
+    func chatThreadArtifact(chatID: String, artifactID: String) async throws -> String {
+        let value: ChatThreadArtifactContent = try await request(.get, "/chats/\(chatID)/artifacts/\(artifactID)/content", caching: false)
+        return value.content
+    }
+
     /// Ресурсы треда: контекст и пороги сжатия, субагенты, коллеги по
     /// фактическим обращениям, вложения, артефакты (`GET /api/chats/:id/thread-resources`).
     func chatThreadResources(chatID: String) async throws -> ChatThreadResources {

@@ -635,7 +635,7 @@ struct RoleChatsScreen: View {
     /// экран, ничего не удаляя. Режим новых сессий идёт мимо (`chatsHome`).
     @ViewBuilder
     private var rolesHome: some View {
-        let pinned = chats.filter { pinnedIDs.contains($0.id) && !$0.isPermanentRoom && $0.taskID == nil && $0.roomKind != "task" }
+        let pinned = chats.filter { pinnedIDs.contains($0.id) && $0.taskID == nil && $0.roomKind != "task" }
         if !pinned.isEmpty {
             homeHeader("Закреплённые")
             ForEach(Array(pinned.enumerated()), id: \.element.id) { index, chat in

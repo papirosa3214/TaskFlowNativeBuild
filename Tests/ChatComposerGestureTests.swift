@@ -4,72 +4,40 @@ import XCTest
 #endif
 
 final class ChatComposerGestureTests: XCTestCase {
-    func testShortTapIsDictation() {
-        XCTAssertEqual(
-            ChatComposerGesture.decide(held: 0.1, startY: 600, endY: 600, keyboardVisible: false, callAvailable: true),
-            .tap
-        )
+    private func release(_ held: TimeInterval, _ x: CGFloat, _ y: CGFloat, was: Bool = true, now: Bool = true) -> ChatComposerGesture.Decision {
+        ChatComposerGesture.release(held: held, location: CGPoint(x: x, y: y), choiceWasEnabled: was, choiceIsEnabled: now)
     }
-
-    func testHoldWithoutKeyboardKeepsDictationChoiceOpen() {
-        XCTAssertEqual(
-            ChatComposerGesture.decide(held: 0.6, startY: 600, endY: 595, keyboardVisible: false, callAvailable: true),
-            .cancel
-        )
-        XCTAssertEqual(
-            ChatComposerGesture.decide(held: 0.6, startY: 600, endY: 580, keyboardVisible: false, callAvailable: true),
-            .cancel
-        )
+    func testTapDictatesWithoutStartingCall() { XCTAssertEqual(release(0.1, 25, 25), .tap) }
+    func testHoldOnButtonDoesNotAlsoFireTap() { XCTAssertEqual(release(0.8, 25, 25), .cancel) }
+    func testCallOnlyInsideActualCallRow() {
+        XCTAssertEqual(release(0.8, -30, -78), .call)
+        XCTAssertEqual(release(0.8, -300, -78), .cancel)
+        XCTAssertEqual(release(0.8, 25, -300), .cancel)
     }
-
-    func testDragUpReleasesOnCall() {
-        XCTAssertEqual(
-            ChatComposerGesture.decide(held: 0.8, startY: 600, endY: 520, keyboardVisible: false, callAvailable: true),
-            .call
-        )
+    func testDictationCanBeChosenFromMenu() { XCTAssertEqual(release(0.8, -30, -34), .holdDictation) }
+    func testGapBetweenMenuAndButtonCancels() { XCTAssertEqual(release(0.8, 25, -6), .cancel) }
+    func testDraggingDownCancels() { XCTAssertEqual(release(0.8, 25, 80), .cancel) }
+    func testKeyboardAppearingDuringChoiceCancelsRatherThanDictating() {
+        XCTAssertEqual(release(0.8, 25, -78, now: false), .cancel)
+        XCTAssertEqual(release(0.8, 25, 25, now: false), .cancel)
     }
-
-    func testDragUpShortOfCallCancels() {
-        XCTAssertEqual(
-            ChatComposerGesture.decide(held: 0.8, startY: 600, endY: 570, keyboardVisible: false, callAvailable: true),
-            .cancel
-        )
+    func testDictationOnlyReleaseMustRemainInsideButton() {
+        XCTAssertEqual(release(0.1, 25, 25, was: false, now: false), .tap)
+        XCTAssertEqual(release(0.8, 25, 25, was: false, now: false), .holdDictation)
+        XCTAssertEqual(release(0.8, 100, 25, was: false, now: false), .cancel)
+        XCTAssertEqual(release(0.8, 25, -78, was: false, now: false), .cancel)
     }
-
-    func testDragDownCancels() {
-        XCTAssertEqual(
-            ChatComposerGesture.decide(held: 0.8, startY: 600, endY: 660, keyboardVisible: false, callAvailable: true),
-            .cancel
-        )
+    func testInvalidCoordinatesNeverStartMicrophone() {
+        XCTAssertEqual(release(.nan, 25, 25), .cancel)
+        XCTAssertEqual(release(0.8, .infinity, -78), .cancel)
     }
-
-    func testKeyboardHidesCallChoice() {
-        XCTAssertEqual(
-            ChatComposerGesture.decide(held: 0.9, startY: 600, endY: 500, keyboardVisible: true, callAvailable: true),
-            .holdDictation
-        )
-    }
-
-    func testCallUnavailableMeansDictationOnly() {
-        XCTAssertEqual(
-            ChatComposerGesture.decide(held: 0.9, startY: 600, endY: 500, keyboardVisible: false, callAvailable: false),
-            .holdDictation
-        )
-    }
-
-    func testLongHoldWithoutMovementDoesNotStartCall() {
-        XCTAssertEqual(
-            ChatComposerGesture.decide(held: 1.2, startY: 600, endY: 600, keyboardVisible: false, callAvailable: true),
-            .cancel
-        )
-    }
-
-    func testShortPressIsTap() {
-        XCTAssertEqual(ChatComposerPressGesture.decide(held: 0.2), .tap)
-    }
-
+    func testShortPlusPressIsTap() { XCTAssertEqual(ChatComposerPressGesture.decide(held: 0.2), .tap) }
     func testHeldPlusIsNotTap() {
-        XCTAssertEqual(ChatComposerPressGesture.decide(held: 0.5), .hold)
+        XCTAssertEqual(ChatComposerPressGesture.decide(held: 0.8), .hold)
         XCTAssertEqual(ChatComposerPressGesture.decide(held: ChatComposerPressGesture.holdThreshold), .hold)
+    }
+    func testPlusMovementCancelsBothTapAndHold() {
+        XCTAssertEqual(ChatComposerPressGesture.decide(held: 0.2, movement: 40), .cancel)
+        XCTAssertEqual(ChatComposerPressGesture.decide(held: 0.8, movement: 40), .cancel)
     }
 }

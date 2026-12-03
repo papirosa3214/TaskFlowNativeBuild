@@ -29,4 +29,13 @@ final class ChatV1ThreadActionsTests: XCTestCase {
         actions.finish()
         XCTAssertTrue(actions.begin(.rename(title: "Новый заголовок")))
     }
+    func testNavigationIsConsumedOnlyOnceAfterSheetDismissal() {
+        var actions = ChatV1ThreadActions()
+        XCTAssertTrue(actions.prepareNavigation(.chat("child")))
+        XCTAssertFalse(actions.prepareNavigation(.note("document")))
+        XCTAssertEqual(actions.takeNavigationAfterDismiss(), .chat("child"))
+        XCTAssertNil(actions.takeNavigationAfterDismiss())
+        XCTAssertTrue(actions.prepareNavigation(.note("document")))
+    }
+
 }

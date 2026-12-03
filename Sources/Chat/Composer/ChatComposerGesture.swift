@@ -1,76 +1,40 @@
 import CoreGraphics
 import Foundation
 
-/// Жест микрофона в композере Chat V1: тап — прежняя диктовка, удержание с
-/// протяжкой вверх — живой звонок, отпускание снаружи — отмена.
-///
-/// Логика вынесена из вида: её проверяет host-тест, а не глаз на телефоне.
-/// Правила из согласованного проекта (03.12.2026):
-///   • тап и удержание взаимоисключающи — удержание не запускает обычный тап;
-///   • выбор звонка есть только там, где звонок доступен (личная переписка
-///     с Помощником) и только при скрытой клавиатуре;
-///   • палец, отпущенный выше порога, выбирает звонок; ниже — диктовку;
-///   • уход вниз или возврат к исходной точке — отмена, а не отправка.
+/// Same bounds are used for rendering, highlighting and the release decision.
 public enum ChatComposerGesture {
-    /// Порог «это ещё тап, а не удержание», секунды.
     public static let holdThreshold: TimeInterval = 0.35
-    /// Порог протяжки вверх, points: выше — звонок.
-    public static let callDragDistance: CGFloat = 56
-    /// Порог отмены: уход ниже старта на столько — отмена выбора.
-    public static let cancelDistance: CGFloat = 48
-
-    public enum Decision: Equatable {
-        /// Короткое касание без движения — диктовка.
-        case tap
-        /// Удержание без выбора звонка — остаёмся в диктовке (звонок недоступен).
-        case holdDictation
-        /// Отпустили на пункте «живой звонок».
-        case call
-        /// Отпустили в пустоте или вернули палец — ничего не запускаем.
-        case cancel
+    public static let choiceWidth: CGFloat = 192
+    public static let choiceHeight: CGFloat = 96
+    public static let choiceGap: CGFloat = 8
+    public enum Decision: Equatable { case tap, holdDictation, call, cancel }
+    public static func choiceRect(call: Bool, buttonSize: CGFloat = 50) -> CGRect {
+        CGRect(x: buttonSize - choiceWidth + 4,
+               y: -choiceGap - choiceHeight + 4 + (call ? 0 : 44),
+               width: choiceWidth - 8, height: 44)
     }
-
-    /// - Parameters:
-    ///   - held: сколько держали палец, секунды.
-    ///   - startY: точка нажатия по вертикали (экранные координаты, вниз — рост).
-    ///   - endY: точка отпускания.
-    ///   - keyboardVisible: клавиатура поднята — выбор звонка спрятан.
-    ///   - callAvailable: в этом чате звонок вообще доступен.
-    public static func decide(
-        held: TimeInterval,
-        startY: CGFloat,
-        endY: CGFloat,
-        keyboardVisible: Bool,
-        callAvailable: Bool
-    ) -> Decision {
-        let drag = startY - endY // вверх — положительное
-        if held < holdThreshold, abs(drag) < cancelDistance / 4 {
-            return .tap
+    public static func release(held: TimeInterval, location: CGPoint,
+                               choiceWasEnabled: Bool, choiceIsEnabled: Bool,
+                               buttonSize: CGFloat = 50) -> Decision {
+        guard held.isFinite, held >= 0, location.x.isFinite, location.y.isFinite else { return .cancel }
+        if choiceWasEnabled && !choiceIsEnabled { return .cancel }
+        let inside = CGRect(x: 0, y: 0, width: buttonSize, height: buttonSize).contains(location)
+        if held < holdThreshold { return inside ? .tap : .cancel }
+        if choiceWasEnabled && choiceIsEnabled {
+            if choiceRect(call: true, buttonSize: buttonSize).contains(location) { return .call }
+            if choiceRect(call: false, buttonSize: buttonSize).contains(location) { return .holdDictation }
+            return .cancel
         }
-        // Клавиатура или недоступный звонок — выбора нет, остаётся диктовка.
-        guard callAvailable, !keyboardVisible else {
-            return drag < -cancelDistance ? .cancel : .holdDictation
-        }
-        if drag <= -cancelDistance { return .cancel }
-        if drag >= callDragDistance { return .call }
-        return .cancel
+        return inside ? .holdDictation : .cancel
     }
 }
 
-
-/// Жест круглой кнопки «+»: тап открывает вложения, удержание — шторку
-/// контекста. Одно не запускает другое: как только порог пройден, отпускание
-/// уже не считается тапом (пункт ревью 1 плана композера).
+/// The plus is either a tap or one hold; dragging away cancels both.
 public enum ChatComposerPressGesture {
-    /// Порог удержания для кнопки «+», секунды.
     public static let holdThreshold: TimeInterval = 0.45
-
-    public enum Decision: Equatable {
-        case tap
-        case hold
-    }
-
-    public static func decide(held: TimeInterval) -> Decision {
-        held >= holdThreshold ? .hold : .tap
+    public enum Decision: Equatable { case tap, hold, cancel }
+    public static func decide(held: TimeInterval, movement: CGFloat = 0) -> Decision {
+        guard held.isFinite, held >= 0, movement.isFinite, movement <= 12 else { return .cancel }
+        return held >= holdThreshold ? .hold : .tap
     }
 }

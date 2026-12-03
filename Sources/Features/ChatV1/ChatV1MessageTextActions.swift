@@ -49,9 +49,9 @@ struct ChatV1MessageTextActions: ViewModifier {
                     }
                     .accessibilityIdentifier("chat.replyAction")
                 }
-                if let messageID, let forkAction, let text, !text.isEmpty {
+                if let messageID, let forkAction {
                     Button { forkAction(messageID) } label: {
-                        Label("Ветка от сообщения", systemImage: "arrow.triangle.branch")
+                        Label { Text("Fork") } icon: { TFActionIcon(name: "git-fork") }
                     }
                     .accessibilityIdentifier("chat.forkAction")
                 }

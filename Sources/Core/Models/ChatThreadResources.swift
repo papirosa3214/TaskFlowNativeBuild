@@ -9,23 +9,7 @@ import Foundation
 /// выдуманного процента.
 public struct ChatThreadResources: Decodable, Sendable {
     public struct Context: Decodable, Sendable {
-        public struct Compaction: Decodable, Sendable {
-            public let highTokens: Int?
-            public let lowTokens: Int?
-            public let safeInputTokens: Int?
-            public let fits: Bool
-            public let status: String
-            public let reason: String?
-
-            enum CodingKeys: String, CodingKey {
-                case highTokens = "highTokens"
-                case lowTokens = "lowTokens"
-                case safeInputTokens = "safeInputTokens"
-                case fits, status, reason
-            }
-
-            public var isConfirmed: Bool { status == "confirmed" && highTokens != nil }
-        }
+        public typealias Compaction = ChatCompactionSnapshot
 
         public let status: String
         public let tokens: Int?
@@ -43,9 +27,10 @@ public struct ChatThreadResources: Decodable, Sendable {
         public let chatID: String
         public let title: String?
         public let kind: String
+        public var state: String? = nil
 
         public var id: String { chatID }
-        enum CodingKeys: String, CodingKey { case chatID, title, kind }
+        enum CodingKeys: String, CodingKey { case chatID, title, kind, state }
     }
 
     public struct Colleague: Decodable, Identifiable, Sendable {
@@ -53,9 +38,11 @@ public struct ChatThreadResources: Decodable, Sendable {
         public let title: String?
         public let direction: String
         public let count: Int
+        public var chatID: String? = nil
+        public var messageID: String? = nil
 
         public var id: String { "\(roleID):\(direction)" }
-        enum CodingKeys: String, CodingKey { case roleID, title, direction, count }
+        enum CodingKeys: String, CodingKey { case roleID, title, direction, count, chatID, messageID }
     }
 
     public struct Attachment: Decodable, Identifiable, Sendable {
@@ -70,6 +57,7 @@ public struct ChatThreadResources: Decodable, Sendable {
         public let kind: String?
         public let title: String?
         public let path: String
+        public var url: String? = nil
     }
 
     public let chatID: String
@@ -90,10 +78,13 @@ public struct ChatThreadFileList: Decodable, Sendable {
     public struct Entry: Decodable, Identifiable, Sendable {
         public let name: String
         public let kind: String
+        public var path: String? = nil
         public var id: String { "\(kind):\(name)" }
     }
 
     public let path: String
+    public var root: String? = nil
+    public var parent: String? = nil
     public let kind: String
     public let entries: [Entry]?
     public let size: Int?

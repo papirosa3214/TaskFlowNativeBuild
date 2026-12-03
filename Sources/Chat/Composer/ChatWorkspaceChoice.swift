@@ -69,7 +69,7 @@ struct ChatWorkspaceMenu<MenuLabel: View>: View {
 
 /// Один список: внутри папки — её папки, строка «Наверх» ведёт к родителю,
 /// внизу — выбрать текущую. Без стопки экранов: заходишь и выходишь на месте.
-private struct ChatWorkspaceBrowser: View {
+struct ChatWorkspaceBrowser: View {
     @Bindable var choice: ChatWorkspaceChoice
     @Environment(\.dismiss) private var dismiss
     @State private var path = ""

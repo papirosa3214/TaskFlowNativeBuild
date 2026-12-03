@@ -72,6 +72,8 @@ struct ChatV1ChatScreen: View {
     @State private var isStopping = false
     @State private var showsComposerCommands = false
     @State private var keyboardUp = false
+    @State private var renamedTitle: String?
+    @State private var isBranching = false
     private static let bottomID = "chat-v1-bottom"
     /// Устойчивые строки окна базы. Источник — наблюдение базы; проекция
     /// не пересобирает список на каждый снимок (`ARCHITECTURE-v1.md` §4.5).
@@ -191,39 +193,29 @@ struct ChatV1ChatScreen: View {
         // Верхней кнопки звонка больше нет: звонок запускается с микрофона
         // композера (проект композера 03.12.2026: «отдельная верхняя кнопка
         // звонка переносится к микрофону, чтобы не было двух мест запуска»).
-        .navigationTitle(chat.title ?? "Чат")
+        .navigationTitle(renamedTitle ?? chat.title ?? "Чат")
         .navigationBarTitleDisplayMode(.inline)
         // Верхнее меню комнаты: «Новая сессия» и «Сжать сессию»
         // (`ARCHITECTURE-v1.md` §4.8). Запросы уходят только по нажатию;
         // успех новой сессии приходит перечитыванием истории, а не своей
         // строкой в ленте.
-        .chatV1ThreadMenu(chat: chat)
+        .chatV1ThreadMenu(chat: chat, isReadOnly: isReadOnlyDirectRoom,
+            composerSession: composerSession, workMode: $workMode,
+            onOpenChat: { openRoute?(.roleChat(id: $0.id)) },
+            onRenamed: { renamedTitle = $0 }, onShowCommands: { showsComposerCommands = true })
         // Шторка контекста из удержания «+»: тот же серверный замер, что
         // заполняет кольцо (Task 3 плана композера).
         .tfSheet(isPresented: $isContextSheetOpen) {
-            ChatV1ContextSheet(
-                chatID: chat.id,
-                roleID: composerSession.contextRoleID(for: chat),
-                snapshot: composerSession.controls.contexts[composerSession.contextRoleID(for: chat)],
-                store: composerSession.threadContext
-            )
+            ChatV1ContextSheet(chat: chat, controls: composerSession.controls,
+                refreshHistory: { _ = await reloadHistory() })
         }
         // Ветка от сообщения: существующий серверный POST /chats/:id/branch в
         // режиме inherited (Task 2 плана композера).
-        .environment(\.chatForkAction) { messageID in
-            Task { await openBranch(from: messageID) }
-        }
+        .environment(\.chatForkAction, forkAction)
         .overlay(alignment: .top) {
             TFErrorBanner(branchError, variant: .inline)
                 .padding(.horizontal, TFSpacing.screenHorizontal)
         }
-        .chatV1RoomSessionMenu(
-            chat: chat,
-            currentUserID: session.currentUser?.id,
-            isReadOnly: isReadOnlyDirectRoom,
-            refreshHistory: { _ = await reloadHistory() },
-            refreshComposerControls: { await composerSession.controls.load(chat: chat) }
-        )
         .onAppear { ChatSectionState.shared.hold("chat-v1." + chat.id) }
         .task {
             subscribe()
@@ -490,6 +482,7 @@ struct ChatV1ChatScreen: View {
     private var canStartVoiceCall: Bool {
         session.currentUser?.role == .owner
             && chat.kind == "direct"
+            && chat.members.count == 2
             && chat.members.contains { $0.id == "u-secretary" }
             && voiceSession != nil
     }
@@ -585,12 +578,12 @@ struct ChatV1ChatScreen: View {
                     workspaceChoice: chat.hasOwnSettings ? composerSession.workspaceChoice : nil,
                     // Настройки есть только у личного чата: в чате задачи и
                     // группе левая кнопка открывает вложения (владелец 05.11.2026).
-                    onOpenSession: chat.hasOwnSettings ? { composerSession.showsPanel = true } : nil,
+                    onOpenSession: nil,
                     v1Controls: ChatComposerV1Controls(
-                        fraction: composerSession.controls
-                            .contexts[composerSession.contextRoleID(for: chat)]?.fraction,
+                        fraction: composerContextFraction,
                         onOpenContext: { isContextSheetOpen = true },
-                        onCall: canStartVoiceCall ? { Task { await voiceSession?.start(chatID: chat.id) } } : nil
+                        onCall: canStartVoiceCall ? { Task { await voiceSession?.start(chatID: chat.id) } } : nil,
+                        keyboardVisible: keyboardUp || composerFocused
                     ),
                     sessionWorkMode: $workMode,
                     sessionAvailableWorkModes: ChatSessionWorkModePolicy.allModes,
@@ -667,7 +660,19 @@ struct ChatV1ChatScreen: View {
     /// Окно закрылось: вложение, выбранное в нём, открывается только теперь.
     /// Ветка от сохранённой строки: мод inherited — ветка получает снимок
     /// родительской сессии до точки ответвления.
+    private var forkAction: ((String) -> Void)? {
+        guard session.currentUser?.role == .owner, !isReadOnlyDirectRoom else { return nil }
+        return { messageID in Task { await openBranch(from: messageID) } }
+    }
+    private var composerContextFraction: Double? {
+        let roles = chat.members.filter { $0.composerRoleKey != nil }
+        guard roles.count == 1 else { return nil }
+        return composerSession.controls.contexts[roles[0].id]?.fraction
+    }
     private func openBranch(from messageID: String) async {
+        guard !isBranching else { return }
+        isBranching = true
+        defer { isBranching = false }
         do {
             let branch = try await api.createChatBranch(chatID: chat.id, messageID: messageID, contextMode: "inherited")
             openRoute?(.roleChat(id: branch.id))

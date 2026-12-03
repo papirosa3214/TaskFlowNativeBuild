@@ -14,6 +14,7 @@ struct ChatComposerV1Controls {
     let onOpenContext: () -> Void
     /// Живой звонок. Есть только там, где он был: личный чат Помощника.
     var onCall: (() -> Void)? = nil
+    var keyboardVisible = false
 }
 
 /// Кольцо замера: серая дорожка и белая дуга по доле. Долю считает сервер,
@@ -42,180 +43,170 @@ struct ChatComposerContextRing: View {
     }
 }
 
-/// «+» с кольцом замера: тап — фото, файл и камера, удержание — шторка
-/// контекста.
-///
-/// Жест свой, а не `Menu`: у меню нет удержания, а обычный `Button` сработал
-/// бы и после удержания — план требует, чтобы удержание не запускало тап.
+/// Tap and hold share one recognizer so a hold cannot also open attachments.
 struct ChatComposerPlusKnob: View {
     let fraction: Double?
     var size: CGFloat = 50
     let onTap: () -> Void
     let onHold: () -> Void
-
+    @GestureState private var touchActive = false
     @State private var pressedAt: Date?
     @State private var firedHold = false
+    @State private var movement: CGFloat = 0
     @State private var holdTimer: Task<Void, Never>?
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         ZStack {
             ChatComposerContextRing(fraction: fraction)
-            TFActionIcon(name: "plus", size: 19)
-                .foregroundStyle(Color.white)
+            TFActionIcon(name: "plus", size: 19).foregroundStyle(Color.white)
         }
         .frame(width: size, height: size)
         .voiceCircleSurface()
         .contentShape(Circle())
-        .gesture(
-            DragGesture(minimumDistance: 0)
-                .onChanged { _ in startPressIfNeeded() }
-                .onEnded { _ in finishPress() }
-        )
-        .onDisappear { holdTimer?.cancel() }
+        .gesture(DragGesture(minimumDistance: 0)
+            .updating($touchActive) { _, active, _ in active = true }
+            .onChanged { value in
+                movement = max(movement, hypot(value.translation.width, value.translation.height))
+                if pressedAt == nil { startPress() }
+                if movement > 12 { holdTimer?.cancel() }
+            }
+            .onEnded { _ in
+                guard let pressedAt else { return }
+                let decision = ChatComposerPressGesture.decide(held: Date().timeIntervalSince(pressedAt), movement: movement)
+                let consumed = firedHold
+                reset()
+                guard !consumed else { return }
+                switch decision {
+                case .tap: onTap()
+                case .hold: onHold()
+                case .cancel: break
+                }
+            })
+        .onDisappear(perform: reset)
+        .onChange(of: touchActive) { _, active in if !active { reset() } }
+        .onChange(of: scenePhase) { _, value in if value != .active { reset() } }
         .accessibilityElement()
         .accessibilityAddTraits(.isButton)
-        .accessibilityLabel("Вложения. Удержание — контекст")
+        .accessibilityLabel("Вложения")
+        .accessibilityValue(fraction.map { "Контекст: \(Int((min(1, max(0, $0)) * 100).rounded()))%" } ?? "Нет замера контекста")
+        .accessibilityHint("Удерживайте, чтобы открыть контекст")
         .accessibilityIdentifier("chat.attachments")
         .accessibilityAction { onTap() }
         .accessibilityAction(named: "Контекст") { onHold() }
     }
-
-    private func startPressIfNeeded() {
-        guard pressedAt == nil else { return }
-        pressedAt = Date()
-        firedHold = false
+    private func startPress() {
+        pressedAt = Date(); firedHold = false
         holdTimer?.cancel()
         holdTimer = Task { @MainActor in
-            let threshold = ChatComposerPressGesture.holdThreshold
-            try? await Task.sleep(nanoseconds: UInt64(threshold * 1_000_000_000))
-            guard !Task.isCancelled, pressedAt != nil, !firedHold else { return }
-            firedHold = true
-            onHold()
+            try? await Task.sleep(for: .seconds(ChatComposerPressGesture.holdThreshold))
+            guard !Task.isCancelled, pressedAt != nil, movement <= 12, !firedHold else { return }
+            firedHold = true; onHold()
         }
     }
-
-    private func finishPress() {
-        holdTimer?.cancel()
-        let held = pressedAt.map { Date().timeIntervalSince($0) } ?? 0
-        let alreadyFired = firedHold
-        pressedAt = nil
-        firedHold = false
-        guard !alreadyFired else { return }
-        if ChatComposerPressGesture.decide(held: held) == .hold {
-            onHold()
-        } else {
-            onTap()
-        }
+    private func reset() {
+        holdTimer?.cancel(); holdTimer = nil; pressedAt = nil; firedHold = false; movement = 0
     }
 }
 
-/// Микрофон Chat V1: тап — прежняя диктовка, удержание в личном чате
-/// Помощника — выбор «диктовка / живой звонок» с протяжкой вверх.
-///
-/// Запись не стартует до выбора: решение целиком в `ChatComposerGesture`,
-/// вид только рисует выбор и передаёт точки пальца.
+/// The hit regions and highlighted rows use the same geometry as release().
 struct ChatComposerMicKnob: View {
     var size: CGFloat = 50
     let callAvailable: Bool
     let keyboardVisible: Bool
     let onDictation: () -> Void
     let onCall: (() -> Void)?
-
+    @GestureState private var touchActive = false
     @State private var pressedAt: Date?
     @State private var showsChoice = false
-    @State private var dragOffset: CGFloat = 0
+    @State private var location: CGPoint = .zero
+    @State private var choiceWasEnabled = false
+    @State private var cancelledUntilRelease = false
     @State private var choiceTimer: Task<Void, Never>?
-
+    @Environment(\.scenePhase) private var scenePhase
     private var callEnabled: Bool { callAvailable && !keyboardVisible && onCall != nil }
-    private var callHighlighted: Bool { showsChoice && -dragOffset >= ChatComposerGesture.callDragDistance }
 
     var body: some View {
-        Image(systemName: "mic")
-            .tfTypeFont(size: 19, weight: .regular)
+        TFActionIcon(name: "mic", size: 19)
             .frame(width: size, height: size)
             .voiceCircleSurface()
             .contentShape(Circle())
-            .gesture(
-                DragGesture(minimumDistance: 0)
-                    .onChanged { value in
-                        if pressedAt == nil {
-                            pressedAt = Date()
-                            dragOffset = value.translation.height
-                            startChoiceTimer()
-                        } else {
-                            dragOffset = value.translation.height
-                        }
+            .gesture(DragGesture(minimumDistance: 0)
+                .updating($touchActive) { _, active, _ in active = true }
+                .onChanged { value in
+                    guard !cancelledUntilRelease else { return }
+                    location = value.location
+                    if pressedAt == nil { startPress() }
+                }
+                .onEnded { value in
+                    guard !cancelledUntilRelease, let started = pressedAt else { cancelledUntilRelease = false; reset(); return }
+                    let decision = ChatComposerGesture.release(held: Date().timeIntervalSince(started),
+                        location: value.location, choiceWasEnabled: choiceWasEnabled,
+                        choiceIsEnabled: callEnabled, buttonSize: size)
+                    reset()
+                    switch decision {
+                    case .tap, .holdDictation: onDictation()
+                    case .call: onCall?()
+                    case .cancel: break
                     }
-                    .onEnded { value in
-                        guard let started = pressedAt else { return }
-                        let held = Date().timeIntervalSince(started)
-                        pressedAt = nil
-                        choiceTimer?.cancel()
-                        showsChoice = false
-                        dragOffset = 0
-                        let decision = ChatComposerGesture.decide(
-                            held: held,
-                            startY: value.startLocation.y,
-                            endY: value.location.y,
-                            keyboardVisible: keyboardVisible,
-                            callAvailable: callEnabled
-                        )
-                        switch decision {
-                        case .tap, .holdDictation: onDictation()
-                        case .call: onCall?()
-                        case .cancel: break
-                        }
-                    }
-            )
-            .overlay(alignment: .top) {
-                if showsChoice { choiceColumn.offset(y: -104) }
+                })
+            .overlay(alignment: .bottomTrailing) {
+                if showsChoice && callEnabled {
+                    choiceColumn.offset(y: -(size + ChatComposerGesture.choiceGap))
+                }
             }
-            .onDisappear { choiceTimer?.cancel() }
+            .onChange(of: touchActive) { _, active in
+                if !active { reset(); cancelledUntilRelease = false }
+            }
+            .onChange(of: callEnabled) { _, _ in
+                if pressedAt != nil { cancelledUntilRelease = true }
+                reset()
+            }
+            .onChange(of: scenePhase) { _, value in if value != .active { reset() } }
+            .onDisappear(perform: reset)
+            .accessibilityElement()
+            .accessibilityAddTraits(.isButton)
             .accessibilityLabel("Диктовка")
             .accessibilityIdentifier("chat.voice")
+            .accessibilityAction { onDictation() }
+            .accessibilityActions {
+                if callEnabled { Button("Живой звонок") { onCall?() } }
+            }
     }
-
-    /// Выбор появляется только после удержания и только над микрофоном:
-    /// при поднятой клавиатуре или без звонка его нет вовсе.
     private var choiceColumn: some View {
-        VStack(alignment: .trailing, spacing: 4) {
-            choiceRow("Живой звонок", icon: "phone", active: callHighlighted)
-            choiceRow("Диктовка", icon: "mic", active: !callHighlighted)
+        VStack(spacing: 0) {
+            choiceRow("Живой звонок", icon: "phone", isCall: true)
+            choiceRow("Диктовка", icon: "mic", isCall: false)
         }
         .padding(4)
-        .background(Color.tfCard2, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.08), lineWidth: 1)
-        )
-        .fixedSize()
-        .transition(.opacity)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(callHighlighted ? "Отпустить: живой звонок" : "Отпустить: диктовка")
+        .frame(width: ChatComposerGesture.choiceWidth, height: ChatComposerGesture.choiceHeight)
+        .background(Color.tfCard2, in: RoundedRectangle(cornerRadius: 16))
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
-
-    private func choiceRow(_ title: String, icon: String, active: Bool) -> some View {
-        HStack(spacing: 6) {
-            Text(title)
-                .tfText(.action)
-                .foregroundStyle(active ? Color.primary : Color.tfSub)
-            Image(systemName: icon)
-                .tfTypeFont(size: 15, weight: .regular)
-                .foregroundStyle(active ? Color.primary : Color.tfSub)
+    private func choiceRow(_ title: String, icon: String, isCall: Bool) -> some View {
+        let active = ChatComposerGesture.choiceRect(call: isCall, buttonSize: size).contains(location)
+        return HStack(spacing: 8) {
+            TFActionIcon(name: icon, size: 18)
+            Text(title).tfText(.action)
+            Spacer(minLength: 0)
         }
+        .foregroundStyle(active ? Color.primary : Color.tfSub)
         .padding(.horizontal, 10)
-        .padding(.vertical, 6)
-        .background(active ? Color.white.opacity(0.12) : Color.clear, in: Capsule())
+        .frame(height: 44)
+        .background(active ? Color.primary.opacity(0.12) : Color.clear, in: RoundedRectangle(cornerRadius: 12))
     }
-
-    private func startChoiceTimer() {
+    private func startPress() {
+        pressedAt = Date(); choiceWasEnabled = callEnabled
         choiceTimer?.cancel()
         guard callEnabled else { return }
         choiceTimer = Task { @MainActor in
-            let threshold = ChatComposerGesture.holdThreshold
-            try? await Task.sleep(nanoseconds: UInt64(threshold * 1_000_000_000))
-            guard !Task.isCancelled, pressedAt != nil else { return }
+            try? await Task.sleep(for: .seconds(ChatComposerGesture.holdThreshold))
+            guard !Task.isCancelled, pressedAt != nil, callEnabled else { return }
             showsChoice = true
         }
+    }
+    private func reset() {
+        choiceTimer?.cancel(); choiceTimer = nil; pressedAt = nil; showsChoice = false; location = .zero
     }
 }

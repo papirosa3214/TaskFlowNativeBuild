@@ -54,6 +54,10 @@ struct ChatV1ProjectedMessageRow: View {
 
     var body: some View {
         rowContent
+            .chatV1MessageTextActions(
+                text: savedText, reply: savedReply,
+                messageID: row.isDraft || row.outgoing != nil ? nil : row.messageID,
+                onReply: onReply)
     }
 
     /// Вид строки решает сохранённая строка, а не разметка: обращение роли к
@@ -119,15 +123,6 @@ struct ChatV1ProjectedMessageRow: View {
             )
             .equatable()
             .opacity(outgoing.map { $0.failed ? 1 : 0.6 } ?? 1)
-            // Меню сохранённого сообщения: «Ответить», «Скопировать текст»,
-            // «Выделить текст». Своё состояние и шторка — в
-            // `ChatV1MessageTextActions`, экран о них не знает.
-            .chatV1MessageTextActions(
-                text: savedText,
-                reply: savedReply,
-                messageID: row.messageID,
-                onReply: onReply
-            )
             if let question {
                 // Прежняя карточка как есть, без своей раскладки. Только
                 // владельцу, только сохранённой строке и только открытому

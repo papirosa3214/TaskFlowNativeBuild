@@ -91,6 +91,27 @@ struct ChatContextBreakdown: Decodable, Equatable {
     }
 }
 
+public struct ChatCompactionSnapshot: Decodable, Sendable, Equatable {
+    public let highTokens: Int?
+    public let lowTokens: Int?
+    public let safeInputTokens: Int?
+    public let fits: Bool
+    public let status: String
+    public let reason: String?
+    public var mode: String? = nil
+    public var messageLimit: Int? = nil
+    public var keepRecentTokens: Int? = nil
+
+    enum CodingKeys: String, CodingKey {
+        case highTokens = "highTokens"
+        case lowTokens = "lowTokens"
+        case safeInputTokens = "safeInputTokens"
+        case fits, status, reason, mode, messageLimit, keepRecentTokens
+    }
+
+    public var isConfirmed: Bool { status == "confirmed" && highTokens != nil }
+}
+
 struct ChatContextSnapshot: Decodable, Equatable {
     let roleID: String
     let sessionID: String?
@@ -102,6 +123,7 @@ struct ChatContextSnapshot: Decodable, Equatable {
     let status: String
     let isEstimate: Bool
     var breakdown: ChatContextBreakdown? = nil
+    var compaction: ChatCompactionSnapshot? = nil
 
     var fraction: Double? {
         guard status == "measured", let tokens, tokens >= 0,

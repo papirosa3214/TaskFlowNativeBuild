@@ -29,7 +29,6 @@ struct ChatVoiceComposer: View {
     /// Новый вид композера Chat V1 (план 03.12.2026): «+» с кольцом замера,
     /// удержание «+» открывает шторку контекста, а микрофон получает выбор
     /// между диктовкой и живым звонком. nil — прежний вид без изменений.
-    var v1Controls: ChatComposerV1Controls? = nil
     let canSendText: Bool
     @Bindable var voice: RoleChatVoiceController
     let onAttachmentSource: (ChatAttachmentSource) -> Void
@@ -48,6 +47,7 @@ struct ChatVoiceComposer: View {
     /// Открыть окно сессии. В личном чате с одной ролью — всегда; иначе nil,
     /// и левая кнопка остаётся меню вложений.
     var onOpenSession: (() -> Void)? = nil
+    var v1Controls: ChatComposerV1Controls? = nil
     /// Вложения и режим работы — в панель сессии (владелец 29.10.2026: «в
     /// полосках то, что там есть, просто добавь в эту страничку»).
     var sessionAttachments: ((ChatAttachmentSource) -> Void)? = nil
@@ -237,7 +237,9 @@ struct ChatVoiceComposer: View {
     /// Ряд действий под полем — в полной панели.
     private var promptActionRow: some View {
         HStack(spacing: 0) {
-            if let onOpenSession {
+            if v1Controls != nil {
+                compactLeadingButton
+            } else if let onOpenSession {
                 // Модель, папка, вложения и режимы — в окне сессии.
                 // Здесь только три полоски (владелец 03.11.2026).
                 Button(action: onOpenSession) {
@@ -301,6 +303,7 @@ struct ChatVoiceComposer: View {
                 onHold: v1Controls.onOpenContext
             )
             .hintAnchor(HintAnchorID.chatComposerActions)
+            .hintAnchor(HintAnchorID.chatContextWindow)
         } else if let onOpenSession {
             Button(action: onOpenSession) {
                 Image(systemName: "slider.horizontal.3")
@@ -340,7 +343,7 @@ struct ChatVoiceComposer: View {
             // Помощника и при скрытой клавиатуре) — выбор звонка протяжкой.
             ChatComposerMicKnob(
                 callAvailable: v1Controls.onCall != nil,
-                keyboardVisible: textFieldFocus.wrappedValue,
+                keyboardVisible: v1Controls.keyboardVisible || textFieldFocus.wrappedValue,
                 onDictation: startVoiceRecording,
                 onCall: v1Controls.onCall
             )
