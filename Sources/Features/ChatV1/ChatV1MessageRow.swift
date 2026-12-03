@@ -56,7 +56,7 @@ struct ChatV1ProjectedMessageRow: View {
         rowContent
             .chatV1MessageTextActions(
                 text: savedText, reply: savedReply,
-                messageID: row.isDraft || row.outgoing != nil ? nil : row.messageID,
+                messageID: row.saved == nil || row.outgoing != nil ? nil : row.messageID,
                 onReply: onReply)
     }
 
