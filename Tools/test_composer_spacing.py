@@ -35,11 +35,14 @@ class ComposerSpacing(unittest.TestCase):
         for name in ('composerBottomTrim', 'composerKeyboardGap', 'composerPillGap'):
             self.assertIn(f'public static let {name}', METRICS)
 
-    def test_keyboard_gap_is_half_of_eight(self):
-        self.assertIn('composerKeyboardGap: CGFloat = 4', METRICS)
+    def test_keyboard_gap_is_halved(self):
+        self.assertIn('composerKeyboardGap: CGFloat = 2', METRICS)
 
-    def test_pill_gap_is_half_of_eight(self):
-        self.assertIn('composerPillGap: CGFloat = 4', METRICS)
+    def test_home_trim_leaves_six_points(self):
+        self.assertIn('composerBottomTrim: CGFloat = 28', METRICS)
+
+    def test_pill_gap_is_halved(self):
+        self.assertIn('composerPillGap: CGFloat = 2', METRICS)
         self.assertIn('var bottomGap: CGFloat = TFSpacing.composerPillGap', PILL)
 
     def test_screens_use_keyboard_gap(self):
