@@ -72,7 +72,7 @@ for width: CGFloat in [180, 280, 320, 430] {
 check("text grows before scrolling", GlyphComposerGeometry.textHeight(for: 100) > GlyphComposerGeometry.textHeight(for: 50))
 check("text height capped for long dictation", GlyphComposerGeometry.textHeight(for: 10000, availableHeight: 600) == GlyphComposerGeometry.maximumTextHeight(availableHeight: 600))
 let original = CGRect(x: 16, y: 190, width: 70, height: 22)
-let visible = GlyphComposerGeometry.visibleWordFrames([original], scrollOffset: 150)[0]
+let visible = GlyphComposerGeometry.visibleWordFrame(original, scrollOffset: 150)
 check("particles use visible scrolled word coordinates", visible.minY == 40 && visible.minX == original.minX)
 exit(failures == 0 ? 0 : 1)
 '''

@@ -13,6 +13,20 @@ enum GlyphFlight {
     static let duration: TimeInterval = 0.62
     /// Шаг между соседними словами.
     static let wordStep: TimeInterval = 0.3
+    static let fadeDuration: TimeInterval = 0.18
+
+    static func revealTiming(age: TimeInterval) -> (delay: TimeInterval, fade: TimeInterval) {
+        (max(0, duration - age), min(fadeDuration, max(0, duration + fadeDuration - age)))
+    }
+
+    static func landedCount<Word>(in words: [Word], from previous: Int, at now: Date,
+                                  born: (Word) -> Date) -> Int {
+        var index = min(words.count, max(0, previous))
+        while index < words.count, now.timeIntervalSince(born(words[index])) >= duration {
+            index += 1
+        }
+        return index
+    }
 
     static func moundEnvelope(age: TimeInterval, thinkingAge: TimeInterval? = nil) -> Double {
         if let thinkingAge {
@@ -33,7 +47,7 @@ enum GlyphFlight {
     }
 
     static func opacity(age: TimeInterval) -> Double {
-        let u = min(1, max(0, (age - duration) / 0.18))
+        let u = min(1, max(0, (age - duration) / fadeDuration))
         return u * u * (3 - 2 * u)
     }
 }
@@ -99,8 +113,65 @@ enum GlyphComposerGeometry {
         !rect.isEmpty && viewport.contains(rect)
     }
 
-    static func visibleWordFrames(_ frames: [CGRect], scrollOffset: CGFloat) -> [CGRect] {
-        frames.map { $0.offsetBy(dx: 0, dy: -scrollOffset) }
+    static func visibleWordFrame(_ frame: CGRect, scrollOffset: CGFloat) -> CGRect {
+        frame.offsetBy(dx: 0, dy: -scrollOffset)
+    }
+}
+
+/// Исходная текстура: геометрия и выбор символов готовятся только по ширине.
+enum GlyphMoundStyle {
+    static let rows = 10
+    static let cellWidth: CGFloat = 6
+    static let rowHeight: CGFloat = 7
+    static let fontSize: CGFloat = 8.4
+    static let tiers = [Array(".,:;~-=+'"), Array("()/|1?ijltfrxvnuczj"),
+                        Array("JUYXCLQ0Zmwqpdbkhao"), Array("*#%&8$BMW@")]
+    static let characters = Array(Set(tiers.flatMap { $0 })).sorted()
+    static let symbolIndices = Dictionary(uniqueKeysWithValues: characters.enumerated().map { ($0.element, $0.offset) })
+}
+
+struct GlyphMoundCell {
+    let y: CGFloat
+    let sinPhase: Double
+    let cosPhase: Double
+    let showsHalo: Bool
+    let glyphs: [Int]
+
+    func glyphIndex(level: Double) -> Int {
+        glyphs[level < 0.12 ? 0 : level < 0.38 ? 1 : level < 0.62 ? 2 : 3]
+    }
+}
+
+struct GlyphMoundColumn {
+    let x: CGFloat
+    let cells: [GlyphMoundCell]
+}
+
+struct GlyphMoundGrid {
+    let columns: [GlyphMoundColumn]
+
+    init(width: CGFloat) {
+        guard width > 8, width.isFinite else { columns = []; return }
+        let count = max(1, Int((width - 8) / GlyphMoundStyle.cellWidth))
+        let x0 = (width - CGFloat(count) * GlyphMoundStyle.cellWidth) / 2
+        columns = (0..<count).map { column in
+            GlyphMoundColumn(x: x0 + (CGFloat(column) + 0.5) * GlyphMoundStyle.cellWidth,
+                cells: (0..<GlyphMoundStyle.rows).map { row in
+                    let phase = Double(column) * 0.21 + Double(row) * 0.37
+                    let glyphs = GlyphMoundStyle.tiers.map { tier in
+                        let index = Int(Self.noise(Double(column), Double(row), Double(tier.count)) * Double(tier.count)) % tier.count
+                        return GlyphMoundStyle.symbolIndices[tier[index]]!
+                    }
+                    return GlyphMoundCell(y: CGFloat(row) * GlyphMoundStyle.rowHeight + GlyphMoundStyle.rowHeight / 2,
+                        sinPhase: sin(phase), cosPhase: cos(phase),
+                        showsHalo: Self.noise(Double(column), Double(row)) <= 0.06, glyphs: glyphs)
+                })
+        }
+    }
+
+    private static func noise(_ a: Double, _ b: Double, _ c: Double = 0) -> Double {
+        let value = sin(a * 12.9898 + b * 78.233 + c * 37.719) * 43758.5453
+        return value - floor(value)
     }
 }
 

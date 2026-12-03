@@ -8,35 +8,76 @@ extension GlyphWordLayout {
     }
 }
 
-/// Текст и частицы получают одинаковые слова, координаты и момент прилёта.
-struct GlyphWordsView: View {
+/// Разметка готова до кадра; проявляются только новые слова.
+struct GlyphWordsView: View, Equatable {
     let text: String
+    let words: [String]
+    let frames: [CGRect]
     let width: CGFloat
     var flights: [MoundWord] = []
     var baseWordCount = 0
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let words = DictationWordReveal.words(in: text)
-        let frames = GlyphWordLayout.frames(for: words, width: width)
-        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: flights.isEmpty || reduceMotion)) { timeline in
-            ZStack(alignment: .topLeading) {
-                ForEach(Array(words.enumerated()), id: \.offset) { index, word in
-                    let flight = flights.first { $0.id == index - baseWordCount }
-                    Text(word)
-                        .tfTypeFont(size: GlyphWordLayout.fontSize, weight: .regular)
-                        .foregroundStyle(Color.tfText)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.5)
-                        .frame(width: frames[index].width, height: frames[index].height)
-                        .position(x: frames[index].midX, y: frames[index].midY)
-                        .opacity(reduceMotion ? 1 : flight.map { GlyphFlight.opacity(age: timeline.date.timeIntervalSince($0.born)) } ?? 1)
-                }
+        ZStack(alignment: .topLeading) {
+            ForEach(words.indices, id: \.self) { index in
+                let slot = index - baseWordCount
+                let flight = flights.indices.contains(slot) && flights[slot].id == slot ? flights[slot] : nil
+                GlyphRevealedWord(word: words[index], frame: frames[index], flight: flight)
+                    .equatable()
             }
         }
         .frame(width: width, height: max(GlyphWordLayout.lineHeight, frames.last?.maxY ?? 0), alignment: .topLeading)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(text)
+    }
+}
+
+private struct GlyphRevealedWord: View, Equatable {
+    let word: String
+    let frame: CGRect
+    let flight: MoundWord?
+    @State private var visible = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.word == rhs.word && lhs.frame == rhs.frame && lhs.flight == rhs.flight
+    }
+
+    var body: some View {
+        let settled = flight.map { GlyphFlight.revealTiming(age: Date().timeIntervalSince($0.born)).fade == 0 } ?? true
+        Text(word)
+            .tfTypeFont(size: GlyphWordLayout.fontSize, weight: .regular)
+            .foregroundStyle(Color.tfText)
+            .lineLimit(1)
+            .minimumScaleFactor(0.5)
+            .frame(width: frame.width, height: frame.height)
+            .position(x: frame.midX, y: frame.midY)
+            .opacity(reduceMotion || settled || visible ? 1 : 0)
+            .task(id: flight?.born) {
+                guard let flight, !reduceMotion else { visible = true; return }
+                let timing = GlyphFlight.revealTiming(age: Date().timeIntervalSince(flight.born))
+                if timing.fade == 0 { visible = true; return }
+                visible = false
+                if timing.delay > 0 {
+                    do { try await Task.sleep(for: .seconds(timing.delay)) }
+                    catch { return }
+                }
+                guard !Task.isCancelled else { return }
+                let remaining = GlyphFlight.revealTiming(age: Date().timeIntervalSince(flight.born)).fade
+                if remaining > 0 {
+                    withAnimation(.easeInOut(duration: remaining)) { visible = true }
+                } else { visible = true }
+            }
+    }
+}
+
+/// Постоянный символ Canvas: Text создаётся один раз, не для каждой клетки.
+private struct GlyphMoundSymbol: View, Equatable {
+    let character: Character
+    var body: some View {
+        Text(String(character))
+            .font(.system(size: GlyphMoundStyle.fontSize, weight: .medium, design: .monospaced)) // design-system-guard: ignore — глиф это текстура, не текст
+            .foregroundStyle(.white)
     }
 }
 
@@ -60,31 +101,36 @@ struct MoundWord: Identifiable, Equatable {
 
 /// Холм-куча символов, из которой в строку ввода сыпятся частицы.
 struct GlyphMoundCanvas: View {
-    let level: Double
     let words: [MoundWord]
     let phase: MoundPhase
     /// Прямоугольники того же текстового слоя; на каждом кадре текст не измеряем.
     let wordFrames: [CGRect]
+    var scrollOffset: CGFloat = 0
     let textViewport: CGRect
     let moundFrame: CGRect
     var baseWordCount: Int = 0
     let takeStart: Date?
     let phaseStart: Date?
 
-    private let rows = 14
-    private let cellWidth: CGFloat = 5.0
-    private let rowHeight: CGFloat = 5.5
-    private let glyphFont: CGFloat = 8.4
+    @State private var grid = GlyphMoundGrid(width: 0)
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: reduceMotion)) { timeline in
-            Canvas { context, size in
-                let now = timeline.date
-                draw(&context, size, now: now)
+        let loudness = phase == .listening ? min(1, max(0, DictationEngine.shared.currentLevel)) : 0
+        let preparedGrid = grid
+        TimelineView(.animation(minimumInterval: 1.0 / 60.0,
+                                paused: reduceMotion || phase == .preparing || phase == .idle)) { timeline in
+            Canvas(rendersAsynchronously: true) { context, size in
+                let now = reduceMotion ? (takeStart ?? timeline.date).addingTimeInterval(1) : timeline.date
+                draw(&context, size, now: now, grid: preparedGrid, loudness: loudness)
+            } symbols: {
+                ForEach(GlyphMoundStyle.characters.indices, id: \.self) { index in
+                    GlyphMoundSymbol(character: GlyphMoundStyle.characters[index]).equatable().tag(index)
+                }
             }
         }
+        .onChange(of: moundFrame.width, initial: true) { _, width in grid = GlyphMoundGrid(width: width) }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
@@ -107,7 +153,7 @@ struct GlyphMoundCanvas: View {
         }
     }
 
-    private func draw(_ context: inout GraphicsContext, _ size: CGSize, now: Date) {
+    private func draw(_ context: inout GraphicsContext, _ size: CGSize, now: Date, grid: GlyphMoundGrid, loudness: Double) {
         let env = envelope(now)
         guard size.width > 8 else { return }
         let t = elapsed(now)
@@ -116,41 +162,41 @@ struct GlyphMoundCanvas: View {
             var moundContext = context
             moundContext.clip(to: Path(moundFrame))
             moundContext.translateBy(x: moundFrame.minX, y: moundFrame.minY)
-            drawMound(&moundContext, moundFrame.size, t: t, env: env, base: moundFrame.height - 6)
+            drawMound(&moundContext, moundFrame.size, t: t, env: env, base: moundFrame.height - 6, grid: grid, loudness: loudness)
         }
         if !reduceMotion {
             drawParticles(&context, size, t: t, env: env, base: base, now: now)
         }
     }
 
-    private func drawMound(_ context: inout GraphicsContext, _ size: CGSize, t: Double, env: Double, base: CGFloat) {
+    private func drawMound(_ context: inout GraphicsContext, _ size: CGSize, t: Double, env: Double,
+                           base: CGFloat, grid: GlyphMoundGrid, loudness: Double) {
         let w = size.width
-        let columns = max(1, Int((w - 8) / cellWidth))
-        let x0 = (w - CGFloat(columns) * cellWidth) / 2
         let centre = moundCentre(w, t)
+        let sinTime = sin(t * 1.6), cosTime = cos(t * 1.6)
+        let symbols = GlyphMoundStyle.characters.indices.map { context.resolveSymbol(id: $0) }
+        let initialOpacity = context.opacity
 
-        for column in 0..<columns {
-            let x = x0 + (CGFloat(column) + 0.5) * cellWidth
-            let height = moundHeight(x, w, t, env)
-            let floor = env * exp(-pow((x - centre) / (w * 0.33), 8))
-            for row in 0..<rows {
-                let yc = CGFloat(row) * rowHeight + rowHeight / 2
-                let d = height - yc
+        for column in grid.columns {
+            let height = moundHeight(column.x, w, t, env, loudness: loudness)
+            let floor = env * exp(-pow((column.x - centre) / (w * 0.33), 8))
+            for (row, cell) in column.cells.enumerated() {
+                let d = height - cell.y
                 var lv = d > 0 ? clamp01(d / (28 * max(0.45, env)) + 0.3) : -1
                 if row == 0, floor > 0.2 { lv = max(lv, 0.18 + 0.3 * floor) }
-                guard lv >= 0 || (d > -12 && abs(x - centre) < w * 0.34) else { continue }
+                guard lv >= 0 || (d > -12 && abs(column.x - centre) < w * 0.34) else { continue }
                 if lv < 0 {
-                    if noise(Double(column), Double(row)) > 0.06 { continue }
+                    guard cell.showsHalo else { continue }
                     lv = 0.08
                 }
-                let breathe = 0.5 + 0.5 * sin(t * 1.6 + Double(column) * 0.21 + Double(row) * 0.37)
+                let breathe = 0.5 + 0.5 * (sinTime * cell.cosPhase + cosTime * cell.sinPhase)
                 let alpha = (0.20 + 0.72 * lv) * (0.82 + 0.18 * breathe) * min(1, env * 3)
-                let glyph = glyphCharacter(level: lv, column: column, row: row)
-                var text = context.resolve(Text(String(glyph)).font(.system(size: glyphFont, weight: .medium, design: .monospaced))) // design-system-guard: ignore — глиф это текстура, не текст
-                text.shading = .color(accentColor.opacity(alpha))
-                context.draw(text, at: CGPoint(x: x, y: base - yc + 2), anchor: .center)
+                guard let symbol = symbols[cell.glyphIndex(level: lv)] else { continue }
+                context.opacity = initialOpacity * alpha
+                context.draw(symbol, at: CGPoint(x: column.x, y: base - cell.y + 2), anchor: .center)
             }
         }
+        context.opacity = initialOpacity
     }
 
     private func drawParticles(_ context: inout GraphicsContext, _ size: CGSize, t: Double, env: Double, base: CGFloat, now: Date) {
@@ -164,7 +210,7 @@ struct GlyphMoundCanvas: View {
             guard slot < rects.count else { continue }
             let age = now.timeIntervalSince(word.born)
             guard age >= 0, age < GlyphFlight.duration + 0.18 else { continue }
-            let rect = rects[slot]
+            let rect = GlyphComposerGeometry.visibleWordFrame(rects[slot], scrollOffset: scrollOffset)
             guard GlyphComposerGeometry.flightTargetIsVisible(rect, viewport: textViewport) else { continue }
             let count = min(18, 8 + word.text.count)
             for k in 0..<count {
@@ -179,7 +225,7 @@ struct GlyphMoundCanvas: View {
                 // Старт — внутри кучи: на один ряд ниже её поверхности, чтобы
                 // частицы вылетали ИЗ горки, а не висели над ней.
                 let launchEnv = word.sourceEnvelope ?? GlyphFlight.moundEnvelope(age: launchTime)
-                let startY = base - moundHeight(localStartX, w, launchTime, launchEnv, loudness: word.sourceLevel) + rowHeight
+                let startY = base - moundHeight(localStartX, w, launchTime, launchEnv, loudness: word.sourceLevel) + GlyphMoundStyle.rowHeight
                 let endX = rect.minX + (CGFloat(k) + 0.5) / CGFloat(count) * rect.width
                 let endY = rect.midY
                 let cX = (startX + endX) / 2 + (r2 - 0.3) * 40
@@ -214,8 +260,8 @@ struct GlyphMoundCanvas: View {
     /// Высота кучи в точке x: одна формула для глифов и для старта частиц.
     /// иначе частицы стартовали выше бугра (владелец 03.12.2026).
     /// «Вылетали с горки, а не над ней» — то же требование.
-    private func moundHeight(_ x: CGFloat, _ w: CGFloat, _ t: Double, _ env: Double, loudness: Double? = nil) -> CGFloat {
-        let amplitude = CGFloat(0.75 + 0.25 * min(1, max(0, loudness ?? level)))
+    private func moundHeight(_ x: CGFloat, _ w: CGFloat, _ t: Double, _ env: Double, loudness: Double) -> CGFloat {
+        let amplitude = CGFloat(0.55 + 0.45 * min(1, max(0, loudness)))
         return env * GlyphComposerGeometry.moundPeakHeight * min(1, shape(x, w, t)) * amplitude
     }
 
@@ -244,15 +290,7 @@ struct GlyphMoundCanvas: View {
                        y: a * a * start.y + 2 * a * q * control.y + q * q * end.y)
     }
 
-    private func glyphCharacter(level: Double, column: Int, row: Int) -> Character {
-        let faint = Array(".,:;~-=+'")
-        let low = Array("()/|1?ijltfrxvnuczj")
-        let mid = Array("JUYXCLQ0Zmwqpdbkhao")
-        let high = Array("*#%&8$BMW@")
-        let tier = level < 0.12 ? faint : level < 0.38 ? low : level < 0.62 ? mid : high
-        let index = Int(noise(Double(column), Double(row), Double(tier.count)) * Double(tier.count)) % tier.count
-        return tier[index]
-    }
+
 }
 
 private func clamp01(_ value: Double) -> Double { min(1, max(0, value)) }

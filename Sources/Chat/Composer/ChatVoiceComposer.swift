@@ -92,6 +92,11 @@ struct ChatVoiceComposer: View {
     @State private var glyphFinishTask: Task<Void, Never>?
     @State private var glyphStartTask: Task<Void, Never>?
     @State private var glyphAvailableWidth: CGFloat = 1
+    @State private var glyphLaidOutText = ""
+    @State private var glyphLaidOutWidth: CGFloat = 0
+    @State private var glyphLayoutWords: [String] = []
+    @State private var glyphLayoutFrames: [CGRect] = []
+    @State private var glyphBaseWordCount = 0
     @State private var glyphScrollOffset: CGFloat = 0
     @State private var glyphScrollMetrics = GlyphScrollMetrics()
     @State private var glyphScrollFollow = GlyphScrollFollowState()
@@ -481,9 +486,21 @@ struct ChatVoiceComposer: View {
     }
 
     private var glyphTextHeight: CGFloat {
-        let words = DictationWordReveal.words(in: glyphLayoutText)
-        let frames = GlyphWordLayout.frames(for: words, width: max(1, glyphAvailableWidth))
-        return max(GlyphComposerGeometry.minimumTextHeight, (frames.last?.maxY ?? 0) + 12)
+        max(GlyphComposerGeometry.minimumTextHeight, (glyphLayoutFrames.last?.maxY ?? 0) + 12)
+    }
+
+    private func refreshGlyphLayout() {
+        guard glyphPhase != .idle else { return }
+        let value = glyphLayoutText
+        let width = max(1, glyphAvailableWidth)
+        guard value != glyphLaidOutText || width != glyphLaidOutWidth else { return }
+        let words = DictationWordReveal.words(in: value)
+        let frames = GlyphWordLayout.frames(for: words, width: width)
+        glyphLaidOutText = value
+        glyphLaidOutWidth = width
+        glyphLayoutWords = words
+        glyphLayoutFrames = frames
+        glyphBaseWordCount = DictationWordReveal.words(in: glyphBaseText).count
     }
 
     private var glyphMaximumTextHeight: CGFloat {
@@ -518,22 +535,33 @@ struct ChatVoiceComposer: View {
         .overlay {
             if glyphPhase != .idle {
                 GeometryReader { geometry in
-                    GlyphMoundCanvas(level: glyphLevel, words: glyphWords, phase: glyphPhase,
-                        wordFrames: GlyphComposerGeometry.visibleWordFrames(
-                            GlyphWordLayout.frames(for: DictationWordReveal.words(in: glyphLayoutText), width: geometry.size.width),
-                            scrollOffset: glyphScrollOffset),
+                    GlyphMoundCanvas(words: glyphWords, phase: glyphPhase,
+                        wordFrames: glyphLayoutFrames, scrollOffset: glyphScrollOffset,
                         textViewport: CGRect(x: 0, y: 0, width: geometry.size.width,
                             height: GlyphComposerGeometry.textHeight(for: glyphTextHeight, availableHeight: availableHeight)),
                         moundFrame: GlyphComposerGeometry.footerFrames(in: geometry.size).mound,
-                        baseWordCount: DictationWordReveal.words(in: glyphBaseText).count,
+                        baseWordCount: glyphBaseWordCount,
                         takeStart: glyphTakeStart, phaseStart: glyphPhaseStart)
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 22))
                 .allowsHitTesting(false)
             }
         }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { glyphAvailableWidth = max(1, $0) }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
+            glyphAvailableWidth = max(1, width)
+            refreshGlyphLayout()
+        }
         .padding(.horizontal)
+        .onChange(of: glyphLayoutText) { _, _ in refreshGlyphLayout() }
+        .onChange(of: glyphPhase == .idle) { _, idle in
+            if idle {
+                glyphLaidOutText = ""
+                glyphLaidOutWidth = 0
+                glyphLayoutWords = []
+                glyphLayoutFrames = []
+                glyphBaseWordCount = 0
+            } else { refreshGlyphLayout() }
+        }
         .onChange(of: glyphPartial) { _, value in applyGlyphPartial(value) }
     }
 
@@ -545,9 +573,10 @@ struct ChatVoiceComposer: View {
                     ScrollViewReader { proxy in
                         ScrollView {
                             VStack(spacing: 0) {
-                                GlyphWordsView(text: glyphLayoutText, width: geometry.size.width,
-                                               flights: glyphAllWords,
-                                               baseWordCount: DictationWordReveal.words(in: glyphBaseText).count)
+                                GlyphWordsView(text: glyphLaidOutText, words: glyphLayoutWords,
+                                               frames: glyphLayoutFrames, width: geometry.size.width,
+                                               flights: glyphAllWords, baseWordCount: glyphBaseWordCount)
+                                    .equatable()
                                     .frame(height: glyphTextHeight, alignment: .topLeading)
                                 Color.clear.frame(height: 1).id("glyph-bottom")
                             }
@@ -744,11 +773,10 @@ struct ChatVoiceComposer: View {
                     for word in released {
                         var said = MoundWord(id: glyphNextID, text: word, born: Date(), sourceLevel: glyphLevel)
                         glyphNextID += 1
-                        glyphAllWords.append(said)
                         said.sourceEnvelope = GlyphFlight.moundEnvelope(
                             age: glyphTakeStart.map { said.born.timeIntervalSince($0) } ?? 0,
                             thinkingAge: glyphPhase == .thinking ? glyphPhaseStart.map { said.born.timeIntervalSince($0) } : nil)
-                        glyphAllWords[glyphAllWords.count - 1] = said
+                        glyphAllWords.append(said)
                         glyphWords.append(said)
                     }
                     if glyphWords.count > 6 {
@@ -756,7 +784,7 @@ struct ChatVoiceComposer: View {
                     }
                 }
                 // Печать — по прилёту: текст не обгоняет частицы.
-                let landed = glyphAllWords.filter { Date().timeIntervalSince($0.born) >= GlyphFlight.duration }.count
+                let landed = GlyphFlight.landedCount(in: glyphAllWords, from: glyphLandedCount, at: Date(), born: { $0.born })
                 if landed != glyphLandedCount {
                     glyphLandedCount = landed
                     rebuildGlyphText()
@@ -830,6 +858,7 @@ struct ChatVoiceComposer: View {
         glyphTakeStart = Date()
         glyphPhaseStart = Date()
         glyphPhase = .preparing
+        refreshGlyphLayout()
         // Карточка встаёт на место поля — клавиатуре там делать нечего.
         textFieldFocus.wrappedValue = false
 
