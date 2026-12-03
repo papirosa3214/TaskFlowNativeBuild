@@ -89,6 +89,8 @@ struct ChatVoiceComposer: View {
     @State private var glyphLandingTask: Task<Void, Never>?
     /// Буфер между ASR и экраном: сырое приходит рывками, наружу — ровно.
     @State private var glyphPacer = DictationWordPacer()
+    /// Ширина карточки: по ней считается раскладка слов (и целей частиц).
+    @State private var glyphCardWidth: CGFloat = 0
     @State private var glyphNextID = 0
     @State private var glyphTakeStart: Date?
     @State private var glyphPhaseStart: Date?
@@ -509,7 +511,7 @@ struct ChatVoiceComposer: View {
     private var glyphCard: some View {
         ZStack {
             GlyphMoundCanvas(level: glyphLevel, words: glyphWords, phase: glyphPhase,
-                             fullText: glyphBaseText.isEmpty ? text : glyphBaseText + " " + text,
+                             fullText: glyphDisplayText,
                              takeStart: glyphTakeStart, phaseStart: glyphPhaseStart)
 
             VStack(alignment: .leading, spacing: 0) {
@@ -522,13 +524,14 @@ struct ChatVoiceComposer: View {
                     } else {
                         // Пока идёт диктовка, слова печатаются сюда сами:
                         // править руками в этот момент нечего, поле показывает.
-                        Text(text)
-                            .tfTypeFont(size: 16, weight: .regular)
-                            .foregroundStyle(Color.tfText)
-                            .fixedSize(horizontal: false, vertical: true)
+                        // Слова ставятся по ОДНОЙ раскладке с частицами:
+                        // иначе текст печатался в одном месте, а частицы летели
+                        // в другое (владелец 03.12.2026).
+                        GlyphWordsView(text: glyphDisplayText,
+                                       width: max(120, glyphCardWidth - 32))
+                            .frame(maxWidth: .infinity, alignment: .leading)
                             .accessibilityLabel(placeholder)
                             .accessibilityIdentifier("chat.message")
-                            .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     glyphStatusPill
                         .transition(.opacity)
@@ -542,11 +545,20 @@ struct ChatVoiceComposer: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
         }
-        .frame(minHeight: 136)
+        .frame(minHeight: 136, maxHeight: 320)
+        .background {
+            GeometryReader { proxy in
+                Color.clear
+                    .onAppear { glyphCardWidth = proxy.size.width }
+                    .onChange(of: proxy.size.width) { _, new in glyphCardWidth = new }
+            }
+        }
         .background { Color.clear.voiceRoundedSurface(cornerRadius: 22) }
         .clipShape(RoundedRectangle(cornerRadius: 22))
         .padding(.horizontal)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: glyphPhase)
+        // Окно растёт по мере заполнения, а не прыгает на весь экран.
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: glyphDisplayText)
         .onChange(of: glyphPartial) { _, value in
             applyGlyphPartial(value)
         }
@@ -558,6 +570,11 @@ struct ChatVoiceComposer: View {
     }
 
     private var glyphPartial: String { DictationEngine.shared.partialText }
+
+    /// Что сейчас в поле: текст до диктовки плюс напечатанное.
+    private var glyphDisplayText: String {
+        glyphBaseText.isEmpty ? text : glyphBaseText + " " + text
+    }
 
     /// Состояние записи движка: по нему карточка уходит, если запись
     /// прервалась снаружи, а не по нашей кнопке.

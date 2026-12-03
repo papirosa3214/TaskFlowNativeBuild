@@ -1,4 +1,69 @@
 import SwiftUI
+import UIKit
+
+/// Общая раскладка слов поля.
+///
+/// Одна и та же функция считает и где рисовать слово, и куда к нему лететь
+/// частицам. Раньше раскладка была в двух местах (SwiftUI `Text` и мой расчёт),
+/// поэтому частицы прилетали не к словам.
+enum GlyphWordLayout {
+    static let fontSize: CGFloat = 16
+    static let lineHeight: CGFloat = 19.5
+    static let spacing: CGFloat = 4
+
+    static func frames(for words: [String], width: CGFloat,
+                       inset: CGSize = CGSize(width: 16, height: 12),
+                       rightInset: CGFloat = 76) -> [CGRect] {
+        let font = UIFont.systemFont(ofSize: fontSize)
+        let limit = max(40, width - inset.width - rightInset)
+        var cursor = CGPoint(x: inset.width, y: inset.height)
+        var out: [CGRect] = []
+        out.reserveCapacity(words.count)
+        for word in words {
+            let w = (word as NSString).size(withAttributes: [.font: font]).width
+            if cursor.x + w > inset.width + limit {
+                cursor.x = inset.width
+                cursor.y += lineHeight
+            }
+            out.append(CGRect(x: cursor.x, y: cursor.y, width: w, height: lineHeight))
+            cursor.x += w + spacing
+        }
+        return out
+    }
+
+    static func height(for words: [String], width: CGFloat,
+                       inset: CGSize = CGSize(width: 16, height: 12),
+                       rightInset: CGFloat = 76) -> CGFloat {
+        frames(for: words, width: width, inset: inset, rightInset: rightInset)
+            .last.map { $0.maxY } ?? inset.height
+    }
+}
+
+/// Слова поля, поставленные по общей раскладке — те же координаты, что у частиц.
+struct GlyphWordsView: View {
+    let text: String
+    let width: CGFloat
+
+    private var words: [String] {
+        text.split(separator: " ", omittingEmptySubsequences: true).map(String.init)
+    }
+
+    var body: some View {
+        let frames = GlyphWordLayout.frames(for: words, width: width)
+        ZStack(alignment: .topLeading) {
+            ForEach(Array(words.enumerated()), id: \.offset) { index, word in
+                Text(word)
+                    .tfTypeFont(size: GlyphWordLayout.fontSize, weight: .regular)
+                    .foregroundStyle(Color.tfText)
+                    .fixedSize()
+                    .position(x: frames[index].midX, y: frames[index].midY)
+            }
+        }
+        .frame(width: width, height: max(GlyphWordLayout.lineHeight,
+                                         frames.last.map { $0.maxY } ?? GlyphWordLayout.lineHeight),
+               alignment: .topLeading)
+    }
+}
 
 /// Фаза распознавания: холм поднимается на «слушаю», замирает на «разбираю».
 enum MoundPhase {
@@ -17,14 +82,8 @@ struct MoundWord: Identifiable, Equatable {
 }
 
 /// Холм-куча символов, из которой в строку ввода сыпятся частицы.
-///
-/// Порт браузерного образца, но без пересева глифов: символ в клетке
-/// выбирается один раз от её координат и меняется только при смене уровня,
-/// а «жизнь» идёт плавной синусоидой по альфе. Пересев на каждом кадре и был
-/// причиной дёрганой, «куриной лапой» картинки.
 struct GlyphMoundCanvas: View {
     let level: Double
-    /// Слова текущей диктовки: к ним летят частицы.
     let words: [MoundWord]
     let phase: MoundPhase
     /// Весь текст поля: по нему считается, куда именно легло каждое слово.
@@ -32,12 +91,6 @@ struct GlyphMoundCanvas: View {
     let takeStart: Date?
     let phaseStart: Date?
 
-    var textInset = CGSize(width: 16, height: 12)
-    var textRightInset: CGFloat = 76
-    var textFontSize: CGFloat = 16
-    var lineHeight: CGFloat = 19.5
-
-    /// Клетка крупнее браузерной: на телефоне мелкая сетка превращается в шум.
     private let rows = 10
     private let cellWidth: CGFloat = 6.0
     private let rowHeight: CGFloat = 7.0
@@ -55,8 +108,6 @@ struct GlyphMoundCanvas: View {
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
-
-    // MARK: - время
 
     private func elapsed(_ now: Date) -> Double {
         guard let takeStart else { return 0 }
@@ -77,14 +128,11 @@ struct GlyphMoundCanvas: View {
         }
     }
 
-    // MARK: - рисование
-
     private func draw(_ context: inout GraphicsContext, _ size: CGSize, now: Date) {
         let env = envelope(now)
         guard env > 0.005, size.width > 8 else { return }
         let t = elapsed(now)
         let base = size.height - 6
-
         drawMound(&context, size, t: t, env: env, base: base)
         if !reduceMotion {
             drawParticles(&context, size, t: t, env: env, base: base, now: now)
@@ -108,13 +156,9 @@ struct GlyphMoundCanvas: View {
                 if row == 0, floor > 0.2 { lv = max(lv, 0.18 + 0.3 * floor) }
                 guard lv >= 0 || (d > -12 && abs(x - centre) < w * 0.34) else { continue }
                 if lv < 0 {
-                    // Редкие глифы висят над поверхностью кучи — их немного и
-                    // они не мигают.
                     if noise(Double(column), Double(row)) > 0.06 { continue }
                     lv = 0.08
                 }
-                // Плавное дыхание яркости: у каждой клетки свой период, но
-                // символ не меняется — картинка не «кипит».
                 let breathe = 0.5 + 0.5 * sin(t * 1.6 + Double(column) * 0.21 + Double(row) * 0.37)
                 let alpha = (0.20 + 0.72 * lv) * (0.82 + 0.18 * breathe) * min(1, env * 3)
                 let glyph = glyphCharacter(level: lv, column: column, row: row)
@@ -128,31 +172,13 @@ struct GlyphMoundCanvas: View {
     private func drawParticles(_ context: inout GraphicsContext, _ size: CGSize, t: Double, env: Double, base: CGFloat, now: Date) {
         let w = size.width
         let centre = moundCentre(w, t)
-        let areaWidth = max(40, w - textInset.width - textRightInset)
 
-        // Куда слово легло в поле: раскладываем ВЕСЬ текст, как его видит поле,
-        // и берём последние слова. Раньше считался только хвост, и частицы
-        // летели в левый край, а не туда, где текст реально стоит.
-        var cursor = CGPoint(x: textInset.width, y: textInset.height)
-        var rects: [CGRect] = []
-        // В раскладку идут и уже напечатанные слова, и те, что ещё летят:
-        // иначе летящему слову некуда садиться — его ещё нет в тексте.
+        // Раскладка — та же функция, что рисует слова в поле.
         var sequence = fullText.split(separator: " ", omittingEmptySubsequences: true).map(String.init)
         sequence.append(contentsOf: words.map(\.text))
-        for piece in sequence {
-            let resolved = context.resolve(Text(piece).font(.system(size: textFontSize))) // design-system-guard: ignore — только замер геометрии, текст не рисуется
-            let width = resolved.measure(in: size).width
-            if cursor.x + width > textInset.width + areaWidth {
-                cursor.x = textInset.width
-                cursor.y += lineHeight
-            }
-            rects.append(CGRect(x: cursor.x, y: cursor.y, width: width, height: lineHeight))
-            cursor.x += width + 4
-        }
+        let rects = GlyphWordLayout.frames(for: sequence, width: w)
         let offset = max(0, rects.count - words.count)
 
-        // Летят только свежие слова: старые уже приземлились, их частицы
-        // гаснут, а не висят облаком до конца диктовки.
         for (index, word) in words.enumerated() {
             let slot = offset + index
             guard slot < rects.count else { continue }
@@ -163,16 +189,16 @@ struct GlyphMoundCanvas: View {
             for k in 0..<count {
                 let seed = Double(word.id * 137 + k)
                 let r1 = noise(seed, 1), r2 = noise(seed, 2), r3 = noise(seed, 3), r4 = noise(seed, 4)
-                // Полёт частицы = полёт слова: прилетели — и слово село в текст.
                 let duration = GlyphFlight.duration + (r2 - 0.5) * 0.08
                 let u = (age - r1 * 0.22) / duration
                 guard u > 0, u <= 1.35 else { continue }
 
                 let startX = centre + (r3 - 0.5) * w * 0.13
-                // Старт — на самой поверхности бугра, той же формулой, что рисует глифы.
-                let startY = base - moundHeight(startX, w, t, env) + 2
-                let endX = rect.minX + r4 * rect.width
-                let endY = rect.midY + (r1 - 0.5) * rect.height * 0.7
+                // Старт — внутри кучи: на один ряд ниже её поверхности, чтобы
+                // частицы вылетали ИЗ горки, а не висели над ней.
+                let startY = base - moundHeight(startX, w, t, env) + rowHeight
+                let endX = rect.minX + r4 * max(2, rect.width)
+                let endY = rect.midY
                 let cX = (startX + endX) / 2 + (r2 - 0.3) * 40
                 let cY = min(startY, endY) - 8 - r3 * 22
 
@@ -200,24 +226,20 @@ struct GlyphMoundCanvas: View {
         }
     }
 
-    // MARK: - геометрия
-
     private var accentColor: Color { .white }
 
-    /// Высота кучи в точке x. Одна и та же для глифов и для старта частиц —
+    /// Высота кучи в точке x: одна формула для глифов и для старта частиц.
     /// иначе частицы стартовали выше бугра (владелец 03.12.2026).
+    /// «Вылетали с горки, а не над ней» — то же требование.
     private func moundHeight(_ x: CGFloat, _ w: CGFloat, _ t: Double, _ env: Double) -> CGFloat {
         let loudness = CGFloat(0.55 + 0.45 * min(1, max(0, level)))
         return env * 58 * shape(x, w, t) * loudness
     }
 
-
-
     private func moundCentre(_ w: CGFloat, _ t: Double) -> CGFloat {
         w * CGFloat(0.52 + 0.035 * sin(t * 0.9) + 0.02 * sin(t * 2.3 + 1))
     }
 
-    /// Куча: почти треугольник, сглаженный гауссианой, плюс бегающие горбы.
     private func shape(_ x: CGFloat, _ w: CGFloat, _ t: Double) -> CGFloat {
         let c = moundCentre(w, t)
         let dx = abs(x - c) / (w * 0.33)
@@ -239,7 +261,6 @@ struct GlyphMoundCanvas: View {
                        y: a * a * start.y + 2 * a * q * control.y + q * q * end.y)
     }
 
-    /// Символ клетки стабилен: зависит только от координат и уровня, не от времени.
     private func glyphCharacter(level: Double, column: Int, row: Int) -> Character {
         let faint = Array(".,:;~-=+'")
         let low = Array("()/|1?ijltfrxvnuczj")
@@ -258,7 +279,6 @@ private func smooth(_ value: Double) -> Double {
     return x * x * (3 - 2 * x)
 }
 
-/// Стабильный шум [0, 1): одинаковый на одинаковых входах.
 private func noise(_ a: Double, _ b: Double, _ c: Double = 0) -> Double {
     let s = sin(a * 12.9898 + b * 78.233 + c * 37.719) * 43758.5453
     return s - floor(s)
