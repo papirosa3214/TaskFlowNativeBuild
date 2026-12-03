@@ -105,7 +105,7 @@ enum GlyphComposerGeometry {
                           y: bottom - controlSize, width: controlSize, height: controlSize)
         let mound = CGRect(x: horizontalInset, y: max(0, size.height - footerHeight),
                            width: max(0, stop.minX - horizontalInset * 2),
-                           height: min(footerHeight - 12, bottom))
+                           height: min(footerHeight, size.height))
         return (stop, mound)
     }
 

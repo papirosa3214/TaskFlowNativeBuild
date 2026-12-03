@@ -28,7 +28,7 @@ func check(_ name: String, _ ok: Bool) {
 let frames = GlyphComposerGeometry.footerFrames(in: CGSize(width: 390, height: 300))
 check("stop occupies the rightmost control position", frames.stop.maxX == 390 - GlyphComposerGeometry.horizontalInset)
 check("mound stays to the left of stop", frames.mound.maxX <= frames.stop.minX - GlyphComposerGeometry.horizontalInset)
-check("mound and stop share a bottom baseline", frames.mound.maxY == frames.stop.maxY)
+check("mound reaches floor while stop keeps its inset", frames.mound.maxY == 300 && frames.stop.maxY == 288)
 check("mound has its full tall profile", GlyphComposerGeometry.moundPeakHeight >= 58)
 
 for available: CGFloat in [300, 600, 900] {

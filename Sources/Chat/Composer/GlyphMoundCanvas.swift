@@ -157,12 +157,12 @@ struct GlyphMoundCanvas: View {
         let env = envelope(now)
         guard size.width > 8 else { return }
         let t = elapsed(now)
-        let base = moundFrame.maxY - 6
+        let base = moundFrame.maxY
         if env > 0.005, moundFrame.width > 0 {
             var moundContext = context
             moundContext.clip(to: Path(moundFrame))
             moundContext.translateBy(x: moundFrame.minX, y: moundFrame.minY)
-            drawMound(&moundContext, moundFrame.size, t: t, env: env, base: moundFrame.height - 6, grid: grid, loudness: loudness)
+            drawMound(&moundContext, moundFrame.size, t: t, env: env, base: moundFrame.height, grid: grid, loudness: loudness)
         }
         if !reduceMotion {
             drawParticles(&context, size, t: t, env: env, base: base, now: now)
