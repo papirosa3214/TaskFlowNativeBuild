@@ -204,6 +204,7 @@ struct ChatV1ChatScreen: View {
         // (`ARCHITECTURE-v1.md` §4.8). Запросы уходят только по нажатию;
         // успех новой сессии приходит перечитыванием истории, а не своей
         // строкой в ленте.
+        .chatV1ThreadMenu(chat: chat)
         .chatV1RoomSessionMenu(
             chat: chat,
             currentUserID: session.currentUser?.id,
