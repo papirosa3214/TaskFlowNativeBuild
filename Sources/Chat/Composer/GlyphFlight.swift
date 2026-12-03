@@ -44,7 +44,6 @@ enum GlyphWordLayout {
     static let fontSize: CGFloat = 16
     static let lineHeight: CGFloat = 22
     static let spacing: CGFloat = 4
-    static let minimumHeight: CGFloat = 136
     static let maximumTextHeight: CGFloat = 192
 
     static func frames(widths: [CGFloat], width: CGFloat,
@@ -62,5 +61,30 @@ enum GlyphWordLayout {
             cursor.x += w + spacing
             return rect
         }
+    }
+}
+
+/// Нижний ряд закреплён у низа панели; рост текста двигает только верх.
+enum GlyphComposerGeometry {
+    static let minimumTextHeight: CGFloat = 44
+    static let footerHeight: CGFloat = 56
+    static let controlSize: CGFloat = 44
+    static let horizontalInset: CGFloat = 12
+    static let moundPeakHeight: CGFloat = 32
+
+    static func textHeight(for contentHeight: CGFloat) -> CGFloat {
+        min(GlyphWordLayout.maximumTextHeight, max(minimumTextHeight, contentHeight))
+    }
+
+    static func footerFrames(in size: CGSize) -> (stop: CGRect, mound: CGRect) {
+        let y = max(0, size.height - footerHeight)
+        let stop = CGRect(x: horizontalInset, y: y, width: controlSize, height: controlSize)
+        let moundX = stop.maxX + horizontalInset
+        let mound = CGRect(x: moundX, y: y, width: max(0, size.width - moundX - horizontalInset), height: controlSize)
+        return (stop, mound)
+    }
+
+    static func visibleWordFrames(_ frames: [CGRect], scrollOffset: CGFloat) -> [CGRect] {
+        frames.map { $0.offsetBy(dx: 0, dy: -scrollOffset) }
     }
 }

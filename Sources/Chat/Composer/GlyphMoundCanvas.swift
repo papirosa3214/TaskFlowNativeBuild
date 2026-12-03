@@ -55,7 +55,6 @@ struct MoundWord: Identifiable, Equatable {
     let text: String
     let born: Date
     var sourceLevel: Double = 0.5
-    var sourceBaseY: CGFloat? = nil
     var sourceEnvelope: Double? = nil
 }
 
@@ -66,6 +65,7 @@ struct GlyphMoundCanvas: View {
     let phase: MoundPhase
     /// Прямоугольники того же текстового слоя; на каждом кадре текст не измеряем.
     let wordFrames: [CGRect]
+    let moundFrame: CGRect
     var baseWordCount: Int = 0
     let takeStart: Date?
     let phaseStart: Date?
@@ -110,8 +110,13 @@ struct GlyphMoundCanvas: View {
         let env = envelope(now)
         guard size.width > 8 else { return }
         let t = elapsed(now)
-        let base = size.height - 6
-        if env > 0.005 { drawMound(&context, size, t: t, env: env, base: base) }
+        let base = moundFrame.maxY - 6
+        if env > 0.005, moundFrame.width > 0 {
+            var moundContext = context
+            moundContext.clip(to: Path(moundFrame))
+            moundContext.translateBy(x: moundFrame.minX, y: moundFrame.minY)
+            drawMound(&moundContext, moundFrame.size, t: t, env: env, base: moundFrame.height - 6)
+        }
         if !reduceMotion {
             drawParticles(&context, size, t: t, env: env, base: base, now: now)
         }
@@ -148,7 +153,8 @@ struct GlyphMoundCanvas: View {
     }
 
     private func drawParticles(_ context: inout GraphicsContext, _ size: CGSize, t: Double, env: Double, base: CGFloat, now: Date) {
-        let w = size.width
+        let w = moundFrame.width
+        guard w > 0 else { return }
 
         let rects = wordFrames
 
@@ -166,11 +172,12 @@ struct GlyphMoundCanvas: View {
                 guard u > 0 else { continue }
 
                 let launchTime = max(0, t - age)
-                let startX = moundCentre(w, launchTime) + (r3 - 0.5) * w * 0.13
+                let localStartX = moundCentre(w, launchTime) + (r3 - 0.5) * w * 0.13
+                let startX = moundFrame.minX + localStartX
                 // Старт — внутри кучи: на один ряд ниже её поверхности, чтобы
                 // частицы вылетали ИЗ горки, а не висели над ней.
                 let launchEnv = word.sourceEnvelope ?? GlyphFlight.moundEnvelope(age: launchTime)
-                let startY = (word.sourceBaseY ?? base) - moundHeight(startX, w, launchTime, launchEnv, loudness: word.sourceLevel) + rowHeight
+                let startY = base - moundHeight(localStartX, w, launchTime, launchEnv, loudness: word.sourceLevel) + rowHeight
                 let endX = rect.minX + (CGFloat(k) + 0.5) / CGFloat(count) * rect.width
                 let endY = rect.midY
                 let cX = (startX + endX) / 2 + (r2 - 0.3) * 40
@@ -207,7 +214,7 @@ struct GlyphMoundCanvas: View {
     /// «Вылетали с горки, а не над ней» — то же требование.
     private func moundHeight(_ x: CGFloat, _ w: CGFloat, _ t: Double, _ env: Double, loudness: Double? = nil) -> CGFloat {
         let amplitude = CGFloat(0.55 + 0.45 * min(1, max(0, loudness ?? level)))
-        return env * 58 * shape(x, w, t) * amplitude
+        return env * GlyphComposerGeometry.moundPeakHeight * shape(x, w, t) * amplitude
     }
 
     private func moundCentre(_ w: CGFloat, _ t: Double) -> CGFloat {
