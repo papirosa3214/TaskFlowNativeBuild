@@ -300,6 +300,7 @@ struct ChatVoiceComposer: View {
                 onTap: { isAttachmentDialogPresented = true },
                 onHold: v1Controls.onOpenContext
             )
+            .hintAnchor(HintAnchorID.chatComposerActions)
         } else if let onOpenSession {
             Button(action: onOpenSession) {
                 Image(systemName: "slider.horizontal.3")
@@ -343,6 +344,7 @@ struct ChatVoiceComposer: View {
                 onDictation: startVoiceRecording,
                 onCall: v1Controls.onCall
             )
+            .hintAnchor(HintAnchorID.chatDictation)
         } else {
             Button(action: startVoiceRecording) {
                 Image(systemName: "mic")
