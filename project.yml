@@ -223,6 +223,11 @@ targets:
         TARGETED_DEVICE_FAMILY: "1"
       configs:
         Release:
+          # Владелец 03.12.2026: использовать четыре ядра при доставке на iPhone.
+          # Пофайловый Release сохраняет -O и допускает четыре параллельных пакета.
+          SWIFT_COMPILATION_MODE: singlefile
+          SWIFT_OPTIMIZATION_LEVEL: "-O"
+          OTHER_SWIFT_FLAGS: "$(inherited) -j4 -driver-batch-count 4"
           # Отладочный автопереход на экран (`TASKFLOW_DEBUG_ROUTE`) нужен и в
           # оптимизированной сборке: с 29.10.2026 владелец ставит на телефон
           # Release (Debug-сборка ела процессор — профиль iPhone, 50–100% CPU),

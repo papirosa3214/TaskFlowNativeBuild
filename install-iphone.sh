@@ -48,8 +48,8 @@ CONFIGURATION="${CONFIG:-Release}"
 шаг() { printf '\n\033[1m▸ %s\033[0m\n' "$1"; }
 
 шаг "Забираю свежий main с GitHub"
-# Правки iOS вливаются через PR на GitHub (28.10.2026) — папка на маке сама
-# не обновляется. Только перемотка вперёд: чужие локальные коммиты не трогаем.
+# Правки iOS публикуются прямо в main на GitHub — обновляем папку на Маке
+# только перемоткой вперёд, сохраняя чужие локальные коммиты.
 if [ "$(git branch --show-current)" != "main" ]; then
   git switch main || { echo "Не могу перейти на main: в папке незакоммиченные правки агента. Сборка остановлена."; exit 1; }
 fi
@@ -79,8 +79,8 @@ printf 'Источник кода: GitHub (%s). Приложение стави�
 # (владелец 12.11.2026: «с нуля очень сильно грузятся, Мак кипяток»).
 xcodegen generate --use-cache
 
-# Правила сборки владельца (12.11.2026): одна сборка за раз, только
-# инкрементальная, параллелизм `-jobs 2`, без clean и удаления DerivedData.
+# Правила владельца: одна инкрементальная сборка, без clean и удаления DerivedData.
+# Владелец 03.12.2026 разрешил и поручил параллелизм `-jobs 4`.
 # Уже идёт xcodebuild или тестовый раннер — не начинаем вторую сборку.
 if pgrep -x xcodebuild >/dev/null || pgrep -f 'xctest|XCTRunner' >/dev/null; then
   printf '\n\033[31m✗ Уже идёт сборка или тесты — вторую не запускаю:\033[0m\n'
@@ -107,10 +107,10 @@ xcodebuild \
   -configuration "$CONFIGURATION" \
   -destination "id=$DEVICE_ID" \
   -derivedDataPath build_device \
-  -jobs 2 \
+  -jobs 4 \
   -allowProvisioningUpdates \
   build
-printf '\n▸ Сборка: %s с (команда: xcodebuild -configuration %s -derivedDataPath build_device -jobs 2 build)\n' \
+printf '\n▸ Сборка: %s с (команда: xcodebuild -configuration %s -derivedDataPath build_device -jobs 4 build)\n' \
   "$((SECONDS - BUILD_STARTED))" "$CONFIGURATION"
 
 APP="build_device/Build/Products/$CONFIGURATION-iphoneos/TaskFlow.app"
