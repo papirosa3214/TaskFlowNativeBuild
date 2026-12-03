@@ -18,7 +18,7 @@ struct DictationWordPacer {
     private var lastRelease: TimeInterval
     private var started = false
 
-    init(interval: TimeInterval = 0.14) {
+    init(interval: TimeInterval = GlyphFlight.wordStep) {
         self.interval = interval
         self.lastRelease = 0
     }

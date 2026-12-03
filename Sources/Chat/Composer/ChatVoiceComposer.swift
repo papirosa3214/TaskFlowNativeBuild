@@ -703,17 +703,23 @@ struct ChatVoiceComposer: View {
             while !Task.isCancelled, glyphPhase == .listening {
                 let released = glyphPacer.release(at: ProcessInfo.processInfo.systemUptime)
                 if !released.isEmpty {
+                    // Слово вылетает сейчас, а в поле садится, когда долетят
+                    // частицы — как в образце (flight 0.62).
                     for word in released {
                         let said = MoundWord(id: glyphNextID, text: word, born: Date())
                         glyphNextID += 1
                         glyphWords.append(said)
-                        text = text.isEmpty ? word : text + " " + word
                         glyphAllWords.append(said)
                     }
                     if glyphWords.count > 6 {
                         glyphWords.removeFirst(glyphWords.count - 6)
                     }
-                    glyphLandedCount = glyphAllWords.count
+                }
+                // Печать — по прилёту: текст не обгоняет частицы.
+                let landed = glyphAllWords.filter { Date().timeIntervalSince($0.born) >= GlyphFlight.duration }.count
+                if landed != glyphLandedCount {
+                    glyphLandedCount = landed
+                    rebuildGlyphText()
                 }
                 try? await Task.sleep(for: .milliseconds(60))
             }
