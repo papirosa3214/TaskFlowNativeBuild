@@ -446,16 +446,18 @@ struct ChatVoiceComposer: View {
     ///
     /// `knob` — высота круглой кнопки новой панели: там она одного роста с
     /// капсулой поля и круглым микрофоном (владелец 29.10.2026).
-    @ViewBuilder private func sendButton(knob: CGFloat = 40) -> some View {
+    @ViewBuilder private func sendButton(knob: CGFloat = 40, iconSize: CGFloat = 17,
+                                         iconWeight: Font.Weight = .semibold, hitSize: CGFloat? = nil) -> some View {
         // Квадрат «Стоп» здесь не показывается: остановка — в пилюле над
         // полем ввода (владелец 11.11.2026).
         Button(action: onSendText) {
             Image(systemName: "arrow.up")
-                .tfTypeFont(size: 17, weight: .semibold)
+                .tfTypeFont(size: iconSize, weight: iconWeight)
                 .foregroundStyle((sessionLook ? Color.white : Color.primary).opacity(canSendText ? 1 : (sessionLook ? 0.45 : 0.25)))
                 .frame(width: knob, height: knob)
                 .voiceCircleSurface()
-                .contentShape(Circle())
+                .frame(width: hitSize ?? knob, height: hitSize ?? knob)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .disabled(!canSendText)
@@ -557,15 +559,6 @@ struct ChatVoiceComposer: View {
                 glyphStopButton
                 Spacer(minLength: 0)
             } else {
-                if let v1Controls {
-                    ChatComposerMicKnob(size: 44, flat: true,
-                        callAvailable: v1Controls.onCall != nil,
-                        keyboardVisible: v1Controls.keyboardVisible,
-                        onDictation: startGlyphDictation, onCall: v1Controls.onCall)
-                        .hintAnchor(HintAnchorID.chatDictation)
-                } else { glyphMicButton }
-                sendButton(knob: 40)
-                Spacer(minLength: 12)
                 Button { isAttachmentDialogPresented = true } label: {
                     TFActionIcon(name: "plus", size: 20).frame(width: 44, height: 44)
                 }
@@ -575,13 +568,22 @@ struct ChatVoiceComposer: View {
                 if let v1Controls {
                     Button(action: v1Controls.onOpenContext) {
                         ChatComposerContextDisc(snapshot: v1Controls.context, fraction: v1Controls.fraction)
-                            .frame(width: 25, height: 25).frame(width: 44, height: 44)
+                            .frame(width: 20, height: 20).frame(width: 44, height: 44)
                     }
                     .buttonStyle(.plain).accessibilityLabel("Контекст")
                     .accessibilityValue(v1Controls.context?.summary ?? "Нет замера")
                     .accessibilityIdentifier("chat.context-window")
                     .hintAnchor(HintAnchorID.chatContextWindow)
                 }
+                Spacer(minLength: 12)
+                if let v1Controls {
+                    ChatComposerMicKnob(size: 44, flat: true,
+                        callAvailable: v1Controls.onCall != nil,
+                        keyboardVisible: v1Controls.keyboardVisible,
+                        onDictation: startGlyphDictation, onCall: v1Controls.onCall)
+                        .hintAnchor(HintAnchorID.chatDictation)
+                } else { glyphMicButton }
+                sendButton(knob: 28, iconSize: 16, iconWeight: .regular, hitSize: 44)
             }
         }
         .foregroundStyle(Color.tfText)
@@ -593,8 +595,8 @@ struct ChatVoiceComposer: View {
     private var glyphStopButton: some View {
         Button(action: toggleGlyphDictation) {
             Image(systemName: "stop.fill")
-                .tfTypeFont(size: 13, weight: .regular)
-                .frame(width: 40, height: 40)
+                .tfTypeFont(size: 11, weight: .regular)
+                .frame(width: 28, height: 28)
                 .voiceCircleSurface()
                 .frame(width: GlyphComposerGeometry.controlSize, height: GlyphComposerGeometry.controlSize)
                 .contentShape(Rectangle())
@@ -741,7 +743,7 @@ struct ChatVoiceComposer: View {
         Button(action: toggleGlyphDictation) {
             ZStack {
                 Image(systemName: glyphButtonGlyph)
-                    .tfTypeFont(size: glyphPhase == .listening ? 13 : 17, weight: .regular)
+                    .tfTypeFont(size: glyphPhase == .listening ? 13 : 20, weight: .regular)
                     .foregroundStyle(Color.tfText)
             }
             .frame(width: 44, height: 44)

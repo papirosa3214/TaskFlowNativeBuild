@@ -168,7 +168,7 @@ struct ChatComposerMicKnob: View {
     private var callEnabled: Bool { callAvailable && !keyboardVisible && onCall != nil }
 
     var body: some View {
-        TFActionIcon(name: "mic", size: 19)
+        TFActionIcon(name: "mic", size: flat ? 20 : 19)
             .frame(width: size, height: size)
             .background { if !flat { Color.clear.voiceCircleSurface() } }
             .contentShape(Circle())
