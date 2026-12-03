@@ -206,7 +206,10 @@ struct ChatVoiceComposer: View {
         let compact = composerLayout == .compact
         return VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
-                if compact { compactLeadingButton }
+                // В виде «холм» левая кнопка не нужна: действия уже в меню
+                // сверху (владелец 03.12.2026: «убери крестик с кольцом в круге
+                // слева, всё должно быть в меню вверху»).
+                if compact, composerStyle != .glyph { compactLeadingButton }
                 promptField(compact: compact)
                 // В покое справа микрофон, но как только есть что отправить
                 // или роль отвечает — там же отправка и остановка: в
@@ -499,7 +502,6 @@ struct ChatVoiceComposer: View {
                 }
                 Spacer(minLength: 0)
                 HStack(spacing: 10) {
-                    glyphMenuButton
                     Spacer(minLength: 8)
                     glyphMicButton
                 }
@@ -632,16 +634,22 @@ struct ChatVoiceComposer: View {
         guard glyphPhase == .listening else { return }
         let words = DictationWordReveal.words(in: value)
         guard !words.isEmpty else { return }
+        let now = Date()
         let (merged, firstNew) = DictationWordReveal.merged(previous: glyphInserted, current: words)
 
-        if merged.count > glyphInserted.count, firstNew == glyphInserted.count {
-            let now = Date()
-            for word in merged.dropFirst(firstNew) {
-                glyphWords.append(MoundWord(id: glyphNextID, text: word, born: now))
+        // Летит КАЖДОЕ слово, которого раньше не было, включая те, что ASR
+        // переписал: раньше частицы цеплялись только к чистому приросту хвоста,
+        // и при правке фразы карточка молчала.
+        if merged != glyphInserted {
+            for index in firstNew..<merged.count {
+                if index < glyphInserted.count, merged[index] == glyphInserted[index] { continue }
+                glyphWords.append(MoundWord(id: glyphNextID, text: merged[index], born: now))
                 glyphNextID += 1
             }
-        } else if merged != glyphInserted {
-            glyphWords.removeAll()
+        }
+        // В памяти только свежие слова: у старых частицы давно погасли.
+        if glyphWords.count > 6 {
+            glyphWords.removeFirst(glyphWords.count - 6)
         }
         glyphInserted = merged
 
@@ -682,61 +690,6 @@ struct ChatVoiceComposer: View {
         case .listening: return "Остановить диктовку"
         case .thinking: return "Разбираю запись"
         }
-    }
-
-    /// Одно меню вместо ряда кнопок: вложения, упоминание, режим, сессия,
-    /// контекст, звонок, папка — всё, что раньше стояло на панели.
-    private var glyphMenuButton: some View {
-        Menu {
-            Section("Вложения") {
-                Button { onAttachmentSource(.photo) } label: { Label("Фото", systemImage: "photo") }
-                Button { onAttachmentSource(.file) } label: { Label("Файл", systemImage: "doc") }
-                Button { onAttachmentSource(.camera) } label: { Label("Камера", systemImage: "camera") }
-            }
-            if showsMentionButton {
-                Menu("Упомянуть") {
-                    ForEach(mentionCandidates) { member in
-                        Button(member.name) { insertMention(member) }
-                    }
-                }
-            }
-            if let workMode {
-                Section("Режим") {
-                    Picker("Режим работы", selection: workMode) {
-                        ForEach(availableModes, id: \.self) { mode in
-                            Label(mode.title, systemImage: mode.symbol).tag(mode)
-                        }
-                    }
-                }
-            }
-            if let onOpenSession {
-                Button { onOpenSession() } label: { Label("Сессия", systemImage: "slider.horizontal.3") }
-            }
-            if let v1Controls {
-                Button { v1Controls.onOpenContext() } label: { Label("Контекст", systemImage: "circle.dotted") }
-                if let call = v1Controls.onCall {
-                    Button { call() } label: { Label("Позвонить", systemImage: "phone") }
-                }
-            }
-            if let modelChoice, modelChoice.isAvailable {
-                Button { glyphShowsModelPicker = true } label: { Label("Модель", systemImage: "brain") }
-            }
-            if let workspaceChoice, workspaceChoice.isAvailable {
-                Button { glyphShowsWorkspaceBrowser = true } label: { Label("Папка", systemImage: "folder") }
-            }
-            if let onShowCommands {
-                Button("Навыки и инструменты", systemImage: "slash", action: onShowCommands)
-            }
-        } label: {
-            Image(systemName: "ellipsis")
-                .tfTypeFont(size: 19, weight: .regular)
-                .foregroundStyle(Color.tfSub)
-                .frame(width: 41, height: 41)
-                .contentShape(Rectangle())
-        }
-        .accessibilityLabel("Действия чата")
-        .accessibilityIdentifier("chat.actions")
-        .hintAnchor(HintAnchorID.chatComposerActions)
     }
 
     /// Старт и стоп диктовки. На стопе финальный проход заменяет напечатанное:
