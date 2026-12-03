@@ -113,8 +113,8 @@ enum HintScenarios {
     static let chatComposerControls = HintScenario(
         id: "chat-composer-controls", title: "Панель чата", start: "actions",
         steps: [
-            "actions": HintStep(anchor: HintAnchorID.chatComposerActions, title: "Вложения и контекст",
-                text: "Нажмите плюс, чтобы выбрать фото, файл или камеру. Удерживайте плюс, чтобы увидеть контекст, границы сжатия и действия сессии. Модель, рабочая папка и режим работы находятся в верхнем меню троеточия.", next: "context"),
+            "actions": HintStep(anchor: HintAnchorID.chatComposerActions, title: "Вложения",
+                text: "Нажмите плюс, чтобы выбрать фото, файл или камеру. Отдельный круг рядом открывает состав контекста, новую сессию и компакцию. Модель, рабочая папка и режим работы находятся в верхнем меню троеточия.", next: "context"),
             "context": HintStep(anchor: HintAnchorID.chatContextWindow, title: "Сколько осталось контекста",
                 text: "Здесь размер последнего измеренного окна и лимит фактической модели, а не суммарный расход беседы. Откройте строку, чтобы увидеть свежесть замера, обновить его, сжать контекст или начать новую сессию. После сжатия до нового ответа замер может быть неизвестен. Процент — ориентир, не гарантия места для следующего запроса.", next: "commands"),
             "commands": HintStep(anchor: HintAnchorID.chatComposerActions, title: "Навыки и инструменты",

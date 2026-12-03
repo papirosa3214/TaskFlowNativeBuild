@@ -9,6 +9,7 @@ import Observation
 @Observable
 final class ChatWorkspaceChoice {
     private(set) var state: ChatWorkspaceState?
+    private(set) var errorText: String?
     private var chatID: String?
     private let api = APIClient()
 
@@ -23,27 +24,40 @@ final class ChatWorkspaceChoice {
     func load(chat: RoleChat) async {
         guard chat.composerRoleKeys.count == 1 else {
             state = nil
+            chatID = nil
+            errorText = nil
             return
         }
         chatID = chat.id
-        state = try? await api.request(.get, "/chats/\(chat.id)/workspace")
+        do {
+            state = try await api.request(.get, "/chats/\(chat.id)/workspace")
+            errorText = nil
+        } catch { state = nil; errorText = error.localizedDescription }
     }
 
     /// Содержимое папки для шторки; nil — папки нет или сервер недоступен.
     func browse(_ path: String) async -> ChatFolderListing? {
         guard let chatID else { return nil }
-        return try? await api.request(.get, "/chats/\(chatID)/workspace/browse",
-                                      query: [URLQueryItem(name: "path", value: path)])
+        do {
+            let listing: ChatFolderListing = try await api.request(.get, "/chats/\(chatID)/workspace/browse",
+                query: [URLQueryItem(name: "path", value: path)])
+            errorText = nil
+            return listing
+        } catch { errorText = error.localizedDescription; return nil }
     }
 
-    func select(_ name: String?) async {
-        guard let chatID else { return }
-        if let updated: ChatWorkspaceState = try? await api.request(
-            .put, "/chats/\(chatID)/workspace", body: ["name": name ?? ""]
-        ) {
+    @discardableResult
+    func select(_ name: String?) async -> Bool {
+        guard let chatID else { errorText = "Настройки рабочей папки ещё не загружены"; return false }
+        do {
+            let updated: ChatWorkspaceState = try await api.request(
+                .put, "/chats/\(chatID)/workspace", body: ["name": name ?? ""])
             state = updated
-        }
+            errorText = nil
+            return true
+        } catch { errorText = error.localizedDescription; return false }
     }
+
 }
 
 /// Чип открывает шторку снизу с обзором папок (владелец 27.10.2026: «как
@@ -79,6 +93,10 @@ struct ChatWorkspaceBrowser: View {
     var body: some View {
         NavigationStack {
             List {
+                if let error = choice.errorText {
+                    Text(error).tfText(.body).foregroundStyle(Color.tfRed)
+                    Button("Повторить") { open(path) }
+                }
                 Section {
                     if let parent = listing?.parent {
                         Button { open(parent) } label: {
@@ -106,7 +124,7 @@ struct ChatWorkspaceBrowser: View {
                 if !path.isEmpty {
                     Section {
                         Button {
-                            Task { await choice.select(path); dismiss() }
+                            Task { if await choice.select(path) { dismiss() } }
                         } label: {
                             Text(path == choice.selected ? "Выбрана: \(path)" : "Работать в «\(path)»")
                                 .tfText(.body)
@@ -129,12 +147,9 @@ struct ChatWorkspaceBrowser: View {
             .navigationTitle(listing?.title ?? "Проекты")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Закрыть", systemImage: "xmark") { dismiss() }
-                }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("По умолчанию") {
-                        Task { await choice.select(nil); dismiss() }
+                        Task { if await choice.select(nil) { dismiss() } }
                     }
                 }
             }

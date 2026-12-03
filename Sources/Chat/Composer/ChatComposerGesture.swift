@@ -8,21 +8,21 @@ public enum ChatComposerGesture {
     public static let choiceHeight: CGFloat = 96
     public static let choiceGap: CGFloat = 8
     public enum Decision: Equatable { case tap, holdDictation, call, cancel }
-    public static func choiceRect(call: Bool, buttonSize: CGFloat = 50) -> CGRect {
-        CGRect(x: buttonSize - choiceWidth + 4,
+    public static func choiceRect(call: Bool, buttonSize: CGFloat = 50, leading: Bool = false) -> CGRect {
+        CGRect(x: leading ? 4 : buttonSize - choiceWidth + 4,
                y: -choiceGap - choiceHeight + 4 + (call ? 0 : 44),
                width: choiceWidth - 8, height: 44)
     }
     public static func release(held: TimeInterval, location: CGPoint,
                                choiceWasEnabled: Bool, choiceIsEnabled: Bool,
-                               buttonSize: CGFloat = 50) -> Decision {
+                               buttonSize: CGFloat = 50, leading: Bool = false) -> Decision {
         guard held.isFinite, held >= 0, location.x.isFinite, location.y.isFinite else { return .cancel }
         if choiceWasEnabled && !choiceIsEnabled { return .cancel }
         let inside = CGRect(x: 0, y: 0, width: buttonSize, height: buttonSize).contains(location)
         if held < holdThreshold { return inside ? .tap : .cancel }
         if choiceWasEnabled && choiceIsEnabled {
-            if choiceRect(call: true, buttonSize: buttonSize).contains(location) { return .call }
-            if choiceRect(call: false, buttonSize: buttonSize).contains(location) { return .holdDictation }
+            if choiceRect(call: true, buttonSize: buttonSize, leading: leading).contains(location) { return .call }
+            if choiceRect(call: false, buttonSize: buttonSize, leading: leading).contains(location) { return .holdDictation }
             return .cancel
         }
         return inside ? .holdDictation : .cancel

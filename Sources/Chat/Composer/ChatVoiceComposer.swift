@@ -87,6 +87,9 @@ struct ChatVoiceComposer: View {
     /// Сколько слов уже напечатано в поле (остальные ещё летят).
     @State private var glyphLandedCount = 0
     @State private var glyphLandingTask: Task<Void, Never>?
+    @State private var glyphFinishTask: Task<Void, Never>?
+    @State private var glyphStartTask: Task<Void, Never>?
+    @State private var glyphAvailableWidth: CGFloat = 1
     /// Буфер между ASR и экраном: сырое приходит рывками, наружу — ровно.
     @State private var glyphPacer = DictationWordPacer()
     @State private var glyphNextID = 0
@@ -98,10 +101,6 @@ struct ChatVoiceComposer: View {
     @State private var glyphErrorToken = 0
     /// Источник до диктовки — возвращаем, когда текст приземлился.
     @State private var glyphPreviousSource: DictationEngine.Source?
-    /// Шторки модели и папки из меню карточки: показываем их с корня
-    /// композера, чтобы они не зависели от жизни карточки и её меню.
-    @State private var glyphShowsModelPicker = false
-    @State private var glyphShowsWorkspaceBrowser = false
     @State private var isAttachmentDialogPresented = false
     @State private var preview: VoiceMessage?
     @FocusState private var isTextFieldFocused: Bool
@@ -138,20 +137,15 @@ struct ChatVoiceComposer: View {
         .onChange(of: dictationState) { _, state in
             syncGlyphDictation(state)
         }
-        .tfSheet(isPresented: $glyphShowsModelPicker) {
-            if let modelChoice {
-                ChatModelPickerSheet(choice: modelChoice)
-                    .presentationDetents([.medium, .large])
-            }
-        }
-        .tfSheet(isPresented: $glyphShowsWorkspaceBrowser) {
-            if let workspaceChoice {
-                ChatWorkspaceBrowser(choice: workspaceChoice)
-                    .presentationDetents([.medium, .large])
-                    .presentationDragIndicator(.visible)
-            }
-        }
         .onDisappear {
+            glyphStartTask?.cancel()
+            glyphLandingTask?.cancel()
+            glyphFinishTask?.cancel()
+            if glyphPhase != .idle {
+                text = ChatDictationDraft.appending(glyphInserted.joined(separator: " "), to: glyphBaseText)
+                DictationEngine.shared.cancelRecording()
+                endGlyphTake()
+            }
             voice.cancel()
             player.stop()
         }
@@ -209,16 +203,9 @@ struct ChatVoiceComposer: View {
     /// пропадала, и в чат нельзя было написать (владелец 30.10.2026).
     /// Динамика окна осталась прежней: пока ввода нет — капсула в одну
     /// строку, начали вводить — разворачивается ряд действий.
-    /// Панель ввода. В виде «холм» — только поле и микрофон: всё остальное
-    /// живёт в меню сверху, никаких круглых кнопок на панели
-    /// (владелец 03.12.2026).
-    @ViewBuilder private var promptPanel: some View {
-        if composerStyle == .glyph {
-            glyphTypingPanel
-        } else {
-            standardPanel
-        }
-    }
+    /// Прежние стили ввода; glyph использует отдельную единую панель
+    /// по уточнению владельца 03.12.2026.
+    private var promptPanel: some View { standardPanel }
 
     private var standardPanel: some View {
         let compact = composerLayout == .compact
@@ -249,21 +236,6 @@ struct ChatVoiceComposer: View {
         .background {
             if !compact {
                 Color.clear.voiceRoundedSurface(cornerRadius: 24)
-            }
-        }
-        .opacity(isRecording || preview != nil ? 0 : 1)
-        .matchedGeometryEffect(id: "voiceComposerPill", in: composerNamespace)
-        .padding(.horizontal)
-    }
-
-    /// Чистая панель вида «холм»: поле в капсуле и микрофон (или отправка).
-    private var glyphTypingPanel: some View {
-        HStack(spacing: 8) {
-            promptField(compact: true)
-            if canSendText {
-                sendButton(knob: Self.compactKnobSize)
-            } else {
-                compactMicButton
             }
         }
         .opacity(isRecording || preview != nil ? 0 : 1)
@@ -491,76 +463,110 @@ struct ChatVoiceComposer: View {
     }
 
     @ViewBuilder private var promptComposer: some View {
-        // Панель всё время одна и та же — обычная, с клавиатуры печатается как
-        // всегда. Карточка с холмом встаёт на её место только пока идёт
-        // диктовка, и уходит, когда текст приземлился.
-        if composerStyle == .glyph, glyphPhase != .idle || glyphError != nil {
-            glyphCard
-        } else {
-            promptPanel
-        }
+        if composerStyle == .glyph { glyphCard } else { promptPanel }
     }
 
-    // MARK: - Панель с холмом
+    // MARK: - Единая панель glyph: ширину предлагает контейнер, Canvas её не задаёт.
 
-    /// Карточка из образца: поле сверху, по нему летят частицы из кучи глифов,
-    /// справа счётчик, внизу «…» и микрофон. Встаёт на место панели только на
-    /// время диктовки; всё, что раньше стояло на панели, — в меню «…».
+    private var glyphLayoutText: String {
+        guard glyphPhase != .idle else { return text }
+        return ChatDictationDraft.appending(glyphAllWords.map(\.text).joined(separator: " "), to: glyphBaseText)
+    }
+
+    private var glyphTextHeight: CGFloat {
+        let words = DictationWordReveal.words(in: glyphLayoutText)
+        let frames = GlyphWordLayout.frames(for: words, width: max(1, glyphAvailableWidth))
+        return max(80, (frames.last?.maxY ?? 0) + 12)
+    }
+
     private var glyphCard: some View {
-        ZStack {
-            // Рамка обязательна: без неё Canvas в ZStack забирает всё
-            // предложенное место, композер растягивается и выталкивает ленту
-            // за экран (владелец 03.12.2026).
-            GlyphMoundCanvas(level: glyphLevel, words: glyphWords, phase: glyphPhase,
-                             fullText: glyphDisplayText,
-                             takeStart: glyphTakeStart, phaseStart: glyphPhaseStart)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .clipped()
+        VStack(alignment: .leading, spacing: 0) {
+            if glyphPhase == .idle {
+                TextField(placeholder, text: $text, axis: .vertical)
+                    .lineLimit(3...8)
+                    .tfTypeFont(size: GlyphWordLayout.fontSize, weight: .regular)
+                    .focused(textFieldFocus)
+                    .onSubmit { onSubmitText() }
+                    .textInputAutocapitalization(.sentences)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 16).padding(.top, 12)
+                    .frame(minHeight: 80, alignment: .topLeading)
+                    .accessibilityLabel(placeholder)
+                    .accessibilityIdentifier("chat.message")
+            } else {
+                glyphDictationViewport
+            }
+            if let glyphError {
+                Text(glyphError).tfText(.meta).foregroundStyle(Color.tfSub)
+                    .padding(.horizontal, 16)
+            }
+            glyphToolbar
+        }
+        .frame(minWidth: 0, maxWidth: .infinity, minHeight: GlyphWordLayout.minimumHeight)
+        .background { Color.clear.voiceRoundedSurface(cornerRadius: 22) }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { glyphAvailableWidth = max(1, $0) }
+        .padding(.horizontal)
+        .onChange(of: glyphPartial) { _, value in applyGlyphPartial(value) }
+    }
 
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(alignment: .top, spacing: 10) {
-                    if let glyphError {
-                        Text(glyphError)
-                            .tfTypeFont(size: 13, weight: .regular)
-                            .foregroundStyle(Color.tfSub)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    } else {
-                        // Пока идёт диктовка, слова печатаются сюда сами:
-                        // править руками в этот момент нечего, поле показывает.
-                        // Слова ставятся по ОДНОЙ раскладке с частицами:
-                        // иначе текст печатался в одном месте, а частицы летели
-                        // в другое (владелец 03.12.2026).
-                        GlyphWordsView(text: glyphDisplayText,
-                                       width: max(160, UIScreen.main.bounds.width - 64))
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .clipped()
-                            .accessibilityLabel(placeholder)
-                            .accessibilityIdentifier("chat.message")
+    private var glyphDictationViewport: some View {
+        Color.clear
+            .frame(height: min(GlyphWordLayout.maximumTextHeight, glyphTextHeight))
+            .overlay {
+                GeometryReader { geometry in
+                    ScrollViewReader { proxy in
+                        ScrollView {
+                            GlyphWordsView(text: glyphLayoutText, width: geometry.size.width,
+                                           flights: glyphAllWords,
+                                           baseWordCount: DictationWordReveal.words(in: glyphBaseText).count)
+                                .frame(height: glyphTextHeight, alignment: .topLeading)
+                                .overlay {
+                                    GlyphMoundCanvas(level: glyphLevel, words: glyphWords, phase: glyphPhase,
+                                                     wordFrames: GlyphWordLayout.frames(for: DictationWordReveal.words(in: glyphLayoutText), width: geometry.size.width),
+                                                     baseWordCount: DictationWordReveal.words(in: glyphBaseText).count,
+                                                     takeStart: glyphTakeStart, phaseStart: glyphPhaseStart)
+                                }
+                            Color.clear.frame(height: 1).id("glyph-bottom")
+                        }
+                        .defaultScrollAnchor(.bottom)
+                        .onChange(of: glyphAllWords.count) { _, _ in proxy.scrollTo("glyph-bottom", anchor: .bottom) }
                     }
-                    glyphStatusPill
-                        .transition(.opacity)
-                }
-                Spacer(minLength: 0)
-                HStack(spacing: 10) {
-                    Spacer(minLength: 8)
-                    glyphMicButton
                 }
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
+            .clipped()
+    }
+
+    private var glyphToolbar: some View {
+        HStack(spacing: 4) {
+            if glyphPhase == .idle, let v1Controls {
+                ChatComposerMicKnob(size: 44, flat: true,
+                    callAvailable: v1Controls.onCall != nil,
+                    keyboardVisible: v1Controls.keyboardVisible,
+                    onDictation: startGlyphDictation, onCall: v1Controls.onCall)
+                    .hintAnchor(HintAnchorID.chatDictation)
+            } else { glyphMicButton }
+            sendButton(knob: 40).disabled(glyphPhase != .idle)
+            Button { isAttachmentDialogPresented = true } label: {
+                TFActionIcon(name: "plus", size: 20).frame(width: 44, height: 44)
+            }
+            .buttonStyle(.plain).accessibilityLabel("Вложения")
+            .accessibilityIdentifier("chat.attachments")
+            .hintAnchor(HintAnchorID.chatComposerActions)
+            if let v1Controls {
+                Button(action: v1Controls.onOpenContext) {
+                    ChatComposerContextDisc(snapshot: v1Controls.context, fraction: v1Controls.fraction)
+                        .frame(width: 25, height: 25).frame(width: 44, height: 44)
+                }
+                .buttonStyle(.plain).accessibilityLabel("Контекст")
+                .accessibilityValue(v1Controls.context?.summary ?? "Нет замера")
+                .accessibilityIdentifier("chat.context-window")
+                .hintAnchor(HintAnchorID.chatContextWindow)
+            }
+            Spacer(minLength: 0)
+            glyphStatusPill
         }
-        // Высота карточки фиксирована: рост под текст делаем отдельно и
-        // аккуратно, а не через самоизмерение, которое ломало раскладку.
-        .frame(height: 168)
-        .background { Color.clear.voiceRoundedSurface(cornerRadius: 22) }
-        .clipShape(RoundedRectangle(cornerRadius: 22))
-        .padding(.horizontal)
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: glyphPhase)
-        // Окно растёт по мере заполнения, а не прыгает на весь экран.
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: glyphDisplayText)
-        .onChange(of: glyphPartial) { _, value in
-            applyGlyphPartial(value)
-        }
+        .foregroundStyle(Color.tfText)
+        .padding(.horizontal, 12).padding(.bottom, 8)
     }
 
     /// Микрофон панели: в этом виде — диктовка, в остальных — голосовое.
@@ -569,11 +575,6 @@ struct ChatVoiceComposer: View {
     }
 
     private var glyphPartial: String { DictationEngine.shared.partialText }
-
-    /// Что сейчас в поле: текст до диктовки плюс напечатанное.
-    private var glyphDisplayText: String {
-        glyphBaseText.isEmpty ? text : glyphBaseText + " " + text
-    }
 
     /// Состояние записи движка: по нему карточка уходит, если запись
     /// прервалась снаружи, а не по нашей кнопке.
@@ -641,7 +642,10 @@ struct ChatVoiceComposer: View {
     /// Сбросить дубль и вернуть прежний источник распознавания. Карточка
     /// уходит вместе с `glyphPhase == .idle` — на её место встаёт панель.
     private func endGlyphTake() {
+        glyphLandingTask?.cancel()
+        glyphLandingTask = nil
         glyphPhase = .idle
+        glyphAllWords = []
         glyphPhaseStart = nil
         glyphTakeStart = nil
         glyphInserted = []
@@ -699,16 +703,21 @@ struct ChatVoiceComposer: View {
         glyphLandingTask?.cancel()
         glyphLandedCount = 0
         glyphLandingTask = Task { @MainActor in
-            while !Task.isCancelled, glyphPhase == .listening {
+            while !Task.isCancelled, glyphPhase == .listening || glyphPhase == .thinking {
                 let released = glyphPacer.release(at: ProcessInfo.processInfo.systemUptime)
                 if !released.isEmpty {
                     // Слово вылетает сейчас, а в поле садится, когда долетят
                     // частицы — как в образце (flight 0.62).
                     for word in released {
-                        let said = MoundWord(id: glyphNextID, text: word, born: Date())
+                        var said = MoundWord(id: glyphNextID, text: word, born: Date(), sourceLevel: glyphLevel)
                         glyphNextID += 1
-                        glyphWords.append(said)
                         glyphAllWords.append(said)
+                        said.sourceBaseY = glyphTextHeight - 6
+                        said.sourceEnvelope = GlyphFlight.moundEnvelope(
+                            age: glyphTakeStart.map { said.born.timeIntervalSince($0) } ?? 0,
+                            thinkingAge: glyphPhase == .thinking ? glyphPhaseStart.map { said.born.timeIntervalSince($0) } : nil)
+                        glyphAllWords[glyphAllWords.count - 1] = said
+                        glyphWords.append(said)
                     }
                     if glyphWords.count > 6 {
                         glyphWords.removeFirst(glyphWords.count - 6)
@@ -727,20 +736,18 @@ struct ChatVoiceComposer: View {
 
     /// Поле = база до диктовки + то, что уже отдал пейсер.
     private func rebuildGlyphText() {
-        let tail = glyphAllWords.map(\.text).joined(separator: " ")
+        let tail = glyphAllWords.prefix(glyphLandedCount).map(\.text).joined(separator: " ")
         text = glyphBaseText.isEmpty ? tail : glyphBaseText + (tail.isEmpty ? "" : " " + tail)
     }
 
     private var glyphMicButton: some View {
         Button(action: toggleGlyphDictation) {
             ZStack {
-                Circle()
-                    .fill(Color.tfText.opacity(0.12))
                 Image(systemName: glyphButtonGlyph)
                     .tfTypeFont(size: glyphPhase == .listening ? 13 : 17, weight: .regular)
                     .foregroundStyle(Color.tfText)
             }
-            .frame(width: 41, height: 41)
+            .frame(width: 44, height: 44)
             .contentShape(Circle())
         }
         .buttonStyle(.plain)
@@ -799,8 +806,9 @@ struct ChatVoiceComposer: View {
             DictationEngine.shared.selectSource(.onDevice)
         }
 
-        Task { @MainActor in
+        glyphStartTask = Task { @MainActor in
             await DictationEngine.shared.startRecording()
+            guard !Task.isCancelled else { return }
             guard DictationEngine.shared.recordingState == .recording else {
                 // Причину из движка уже показал syncGlyphDictation; здесь —
                 // только случай, когда состояние не менялось вовсе.
@@ -840,13 +848,30 @@ struct ChatVoiceComposer: View {
     private func finishGlyphDictation() {
         glyphPhase = .thinking
         glyphPhaseStart = Date()
-        Task { @MainActor in
+        glyphFinishTask = Task { @MainActor in
             let transcript = await DictationEngine.shared.stopRecordingAndTranscribe()
-            if let transcript {
-                let final = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !final.isEmpty {
-                    text = glyphBaseText.isEmpty ? final : glyphBaseText + " " + final
+            guard !Task.isCancelled else { return }
+            if let transcript, !transcript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                let finalWords = DictationWordReveal.words(in: transcript)
+                glyphInserted = finalWords
+                glyphAllWords = glyphAllWords.prefix(finalWords.count).enumerated().map { index, old in
+                    MoundWord(id: index, text: finalWords[index], born: old.born, sourceLevel: old.sourceLevel, sourceBaseY: old.sourceBaseY, sourceEnvelope: old.sourceEnvelope)
                 }
+                glyphWords = glyphAllWords.suffix(6).map { $0 }
+                glyphNextID = glyphAllWords.count
+                glyphPacer.update(with: finalWords)
+                glyphLandedCount = min(glyphLandedCount, finalWords.count)
+                rebuildGlyphText()
+                while !Task.isCancelled, glyphPhase == .thinking,
+                      glyphLandedCount < finalWords.count {
+                    try? await Task.sleep(for: .milliseconds(40))
+                }
+                guard !Task.isCancelled else { return }
+                if let last = glyphAllWords.last {
+                    let fadeRemaining = GlyphFlight.duration + 0.18 - Date().timeIntervalSince(last.born)
+                    if fadeRemaining > 0 { try? await Task.sleep(for: .seconds(fadeRemaining)) }
+                }
+                guard !Task.isCancelled else { return }
             }
             endGlyphTake()
         }

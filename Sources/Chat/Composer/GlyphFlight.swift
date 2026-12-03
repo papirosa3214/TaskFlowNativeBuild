@@ -1,4 +1,5 @@
 import Foundation
+import CoreGraphics
 
 /// Тайминги переноса слов из холма в поле — из браузерного образца
 /// (glyph-mound-voice-input.tsx, блок T), а не выдуманные.
@@ -12,4 +13,54 @@ enum GlyphFlight {
     static let duration: TimeInterval = 0.62
     /// Шаг между соседними словами.
     static let wordStep: TimeInterval = 0.3
+
+    static func moundEnvelope(age: TimeInterval, thinkingAge: TimeInterval? = nil) -> Double {
+        if let thinkingAge {
+            let since = max(0, thinkingAge)
+            let start = moundEnvelope(age: age - since)
+            let u = min(1, since / 0.8)
+            let eased = u * u * (3 - 2 * u)
+            return start + (0.24 - start) * eased
+        }
+        let u = min(1, max(0, (age - 0.05) / 0.9))
+        return u * u * (3 - 2 * u)
+    }
+
+    /// Все частицы прибывают одновременно, даже если стартовали с задержкой.
+    static func progress(age: TimeInterval, delay: TimeInterval = 0) -> Double {
+        let start = min(max(0, delay), duration * 0.5)
+        return min(1, max(0, (age - start) / (duration - start)))
+    }
+
+    static func opacity(age: TimeInterval) -> Double {
+        let u = min(1, max(0, (age - duration) / 0.18))
+        return u * u * (3 - 2 * u)
+    }
+}
+
+/// Геометрия композера и слов: принимает ширину контейнера и измеренные
+/// ширины, не обращается к экрану и не зависит от iOS.
+enum GlyphWordLayout {
+    static let fontSize: CGFloat = 16
+    static let lineHeight: CGFloat = 22
+    static let spacing: CGFloat = 4
+    static let minimumHeight: CGFloat = 136
+    static let maximumTextHeight: CGFloat = 192
+
+    static func frames(widths: [CGFloat], width: CGFloat,
+                       inset: CGSize = CGSize(width: 16, height: 12),
+                       rightInset: CGFloat = 16) -> [CGRect] {
+        let available = max(1, width - inset.width - rightInset)
+        var cursor = CGPoint(x: inset.width, y: inset.height)
+        return widths.map { measured in
+            let w = min(available, max(0, measured))
+            if cursor.x > inset.width, cursor.x + w > inset.width + available {
+                cursor.x = inset.width
+                cursor.y += lineHeight
+            }
+            let rect = CGRect(x: cursor.x, y: cursor.y, width: w, height: lineHeight)
+            cursor.x += w + spacing
+            return rect
+        }
+    }
 }

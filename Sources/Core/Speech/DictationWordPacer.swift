@@ -13,7 +13,6 @@ struct DictationWordPacer {
     /// Шаг выдачи, секунды: примерно как речь — не пачками.
     var interval: TimeInterval
 
-    private var phrase: [String] = []
     private var released = 0
     private var lastRelease: TimeInterval
     private var started = false
@@ -30,33 +29,23 @@ struct DictationWordPacer {
     /// отданное не отзываем: назад текст не правим, это делает финальный
     /// проход после остановки.
     mutating func update(with words: [String]) {
-        phrase = words
-        if words.count > released {
-            queue(words[released...])
-        }
+        pending = Array(words.dropFirst(released))
     }
 
     /// Забрать слова, которым пора появиться. `now` — монотонное время.
     mutating func release(at now: TimeInterval) -> [String] {
-        if !started {
-            started = true
-            lastRelease = now
-        }
-        var out: [String] = []
-        while let next = pending.first, now - lastRelease >= interval {
-            out.append(next)
-            pending.removeFirst()
-            released += 1
-            // Шаг накапливаем, а не привязываем к now: при рывке ASR слова
-            // всё равно выходят ровно, а не пачкой за один кадр.
-            lastRelease += interval
-        }
-        return out
+        guard now.isFinite, !pending.isEmpty else { return [] }
+        let step = interval.isFinite && interval > 0 ? interval : GlyphFlight.wordStep
+        guard !started || now - lastRelease >= step else { return [] }
+        started = true
+        lastRelease = now
+        released += 1
+        // Пауза ASR/кадра не создаёт долг: один запуск — одно слово.
+        return [pending.removeFirst()]
     }
 
     /// Сброс к новому дублю диктовки.
     mutating func reset() {
-        phrase = []
         pending = []
         released = 0
         started = false
@@ -67,7 +56,4 @@ struct DictationWordPacer {
 
     private var pending: [String] = []
 
-    private mutating func queue(_ slice: ArraySlice<String>) {
-        pending = Array(slice)
-    }
 }

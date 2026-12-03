@@ -343,6 +343,7 @@ public final class DictationEngine {
             return
         }
         let granted = await AVAudioApplication.requestRecordPermission()
+        guard !Task.isCancelled else { return }
         guard granted else {
             recordingState = .failed("Нет доступа к микрофону — разрешите в Настройках iOS")
             return
@@ -351,6 +352,7 @@ public final class DictationEngine {
         // Иначе первая же серверная диктовка тянула бы веса Parakeet впустую.
         if source == .onDevice, asrManager == nil {
             await downloadModelIfNeeded()
+            guard !Task.isCancelled else { return }
             guard asrManager != nil else { return }
         }
         do {

@@ -581,6 +581,7 @@ struct ChatV1ChatScreen: View {
                     onOpenSession: nil,
                     v1Controls: ChatComposerV1Controls(
                         fraction: composerContextFraction,
+                        context: composerSession.controls.contexts[composerSession.contextRoleID(for: chat)],
                         onOpenContext: { isContextSheetOpen = true },
                         onCall: canStartVoiceCall ? { Task { await voiceSession?.start(chatID: chat.id) } } : nil,
                         keyboardVisible: keyboardUp || composerFocused

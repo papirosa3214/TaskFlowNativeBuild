@@ -6,12 +6,29 @@
   "license": "ISC",
   "licenseURL": "https://lucide.dev/license",
   "licenseFile": "LICENSE",
-  "geometry": "24x24, stroke 2, round caps and joins, template rendering",
+  "geometry": "24x24, stroke 1.5 (owner adjustment 2026-12-03), round caps and joins, template rendering",
   "downloaded": "2026-12-03",
   "icons": [
-    "plus", "mic", "phone", "square-pen", "pin", "pin-off", "pencil", "copy",
-    "archive", "bot", "users", "folder", "paperclip", "git-fork", "image",
-    "camera", "file", "minimize-2", "rotate-ccw", "chevron-left"
+    "plus",
+    "mic",
+    "phone",
+    "square-pen",
+    "pin",
+    "pin-off",
+    "pencil",
+    "copy",
+    "archive",
+    "bot",
+    "users",
+    "folder",
+    "paperclip",
+    "git-fork",
+    "image",
+    "camera",
+    "file",
+    "minimize-2",
+    "rotate-ccw",
+    "chevron-left"
   ],
-  "changes": "stroke=\"currentColor\" заменён на #000000: iOS красит шаблонный ассет сам; геометрия путей не менялась."
+  "changes": "stroke=\"currentColor\" заменён на #000000: iOS красит шаблонный ассет сам; геометрия путей не менялась. По прямому поручению владельца 03.12.2026 stroke-width уменьшен с 2 до 1.5 для согласования с системными иконками; геометрия путей сохранена."
 }

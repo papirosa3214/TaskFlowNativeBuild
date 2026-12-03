@@ -10,6 +10,7 @@ struct ChatComposerV1Controls {
     /// Доля занятого окна из серверного замера; nil — замера нет, и тогда
     /// кольцо нейтральное, без выдуманного нуля.
     let fraction: Double?
+    var context: ChatContextSnapshot? = nil
     /// Удержание «+»: открыть шторку с занятым окном и границами сжатия.
     let onOpenContext: () -> Void
     /// Живой звонок. Есть только там, где он был: личный чат Помощника.
@@ -40,6 +41,45 @@ struct ChatComposerContextRing: View {
             }
         }
         .accessibilityHidden(true)
+    }
+}
+
+/// Заполненный секторный круг. Цвета совпадают с расшифровкой контекста.
+struct ChatComposerContextDisc: View {
+    let snapshot: ChatContextSnapshot?
+    let fraction: Double?
+
+    var body: some View {
+        Canvas { context, size in
+            let centre = CGPoint(x: size.width / 2, y: size.height / 2)
+            let radius = min(size.width, size.height) / 2
+            context.fill(Path(ellipseIn: CGRect(x: 0, y: 0, width: radius * 2, height: radius * 2)),
+                         with: .color(Color.secondary.opacity(0.18)))
+            if let snapshot, let breakdown = snapshot.breakdown,
+               let window = snapshot.contextWindow, window > 0 {
+                var start = -90.0
+                for part in breakdown.parts where part.tokens > 0 {
+                    let end = min(270, start + Double(part.tokens) / Double(window) * 360)
+                    fillSector(&context, centre: centre, radius: radius, start: start, end: end,
+                               color: ChatContextPalette.color(part.id))
+                    start = end
+                }
+            } else if let fraction, fraction.isFinite {
+                fillSector(&context, centre: centre, radius: radius, start: -90,
+                           end: -90 + min(1, max(0, fraction)) * 360, color: ChatContextPalette.color("other"))
+            }
+        }
+        .accessibilityHidden(true)
+    }
+
+    private func fillSector(_ context: inout GraphicsContext, centre: CGPoint, radius: CGFloat,
+                            start: Double, end: Double, color: Color) {
+        guard end > start else { return }
+        var path = Path()
+        path.move(to: centre)
+        path.addArc(center: centre, radius: radius, startAngle: .degrees(start), endAngle: .degrees(end), clockwise: false)
+        path.closeSubpath()
+        context.fill(path, with: .color(color))
     }
 }
 
@@ -112,6 +152,7 @@ struct ChatComposerPlusKnob: View {
 /// The hit regions and highlighted rows use the same geometry as release().
 struct ChatComposerMicKnob: View {
     var size: CGFloat = 50
+    var flat = false
     let callAvailable: Bool
     let keyboardVisible: Bool
     let onDictation: () -> Void
@@ -129,7 +170,7 @@ struct ChatComposerMicKnob: View {
     var body: some View {
         TFActionIcon(name: "mic", size: 19)
             .frame(width: size, height: size)
-            .voiceCircleSurface()
+            .background { if !flat { Color.clear.voiceCircleSurface() } }
             .contentShape(Circle())
             .gesture(DragGesture(minimumDistance: 0)
                 .updating($touchActive) { _, active, _ in active = true }
@@ -142,7 +183,7 @@ struct ChatComposerMicKnob: View {
                     guard !cancelledUntilRelease, let started = pressedAt else { cancelledUntilRelease = false; reset(); return }
                     let decision = ChatComposerGesture.release(held: Date().timeIntervalSince(started),
                         location: value.location, choiceWasEnabled: choiceWasEnabled,
-                        choiceIsEnabled: callEnabled, buttonSize: size)
+                        choiceIsEnabled: callEnabled, buttonSize: size, leading: flat)
                     reset()
                     switch decision {
                     case .tap, .holdDictation: onDictation()
@@ -150,7 +191,7 @@ struct ChatComposerMicKnob: View {
                     case .cancel: break
                     }
                 })
-            .overlay(alignment: .bottomTrailing) {
+            .overlay(alignment: flat ? .bottomLeading : .bottomTrailing) {
                 if showsChoice && callEnabled {
                     choiceColumn.offset(y: -(size + ChatComposerGesture.choiceGap))
                 }
@@ -185,7 +226,7 @@ struct ChatComposerMicKnob: View {
         .accessibilityHidden(true)
     }
     private func choiceRow(_ title: String, icon: String, isCall: Bool) -> some View {
-        let active = ChatComposerGesture.choiceRect(call: isCall, buttonSize: size).contains(location)
+        let active = ChatComposerGesture.choiceRect(call: isCall, buttonSize: size, leading: flat).contains(location)
         return HStack(spacing: 8) {
             TFActionIcon(name: icon, size: 18)
             Text(title).tfText(.action)

@@ -1,67 +1,42 @@
 import SwiftUI
 import UIKit
 
-/// Общая раскладка слов поля.
-///
-/// Одна и та же функция считает и где рисовать слово, и куда к нему лететь
-/// частицам. Раньше раскладка была в двух местах (SwiftUI `Text` и мой расчёт),
-/// поэтому частицы прилетали не к словам.
-enum GlyphWordLayout {
-    static let fontSize: CGFloat = 16
-    static let lineHeight: CGFloat = 19.5
-    static let spacing: CGFloat = 4
-
-    static func frames(for words: [String], width: CGFloat,
-                       inset: CGSize = CGSize(width: 16, height: 12),
-                       rightInset: CGFloat = 76) -> [CGRect] {
+extension GlyphWordLayout {
+    static func frames(for words: [String], width: CGFloat) -> [CGRect] {
         let font = UIFont.systemFont(ofSize: fontSize)
-        let limit = max(40, width - inset.width - rightInset)
-        var cursor = CGPoint(x: inset.width, y: inset.height)
-        var out: [CGRect] = []
-        out.reserveCapacity(words.count)
-        for word in words {
-            let w = (word as NSString).size(withAttributes: [.font: font]).width
-            if cursor.x + w > inset.width + limit {
-                cursor.x = inset.width
-                cursor.y += lineHeight
-            }
-            out.append(CGRect(x: cursor.x, y: cursor.y, width: w, height: lineHeight))
-            cursor.x += w + spacing
-        }
-        return out
-    }
-
-    static func height(for words: [String], width: CGFloat,
-                       inset: CGSize = CGSize(width: 16, height: 12),
-                       rightInset: CGFloat = 76) -> CGFloat {
-        frames(for: words, width: width, inset: inset, rightInset: rightInset)
-            .last.map { $0.maxY } ?? inset.height
+        return frames(widths: words.map { ($0 as NSString).size(withAttributes: [.font: font]).width }, width: width)
     }
 }
 
-/// Слова поля, поставленные по общей раскладке — те же координаты, что у частиц.
+/// Текст и частицы получают одинаковые слова, координаты и момент прилёта.
 struct GlyphWordsView: View {
     let text: String
     let width: CGFloat
-
-    private var words: [String] {
-        text.split(separator: " ", omittingEmptySubsequences: true).map(String.init)
-    }
+    var flights: [MoundWord] = []
+    var baseWordCount = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        let words = DictationWordReveal.words(in: text)
         let frames = GlyphWordLayout.frames(for: words, width: width)
-        ZStack(alignment: .topLeading) {
-            ForEach(Array(words.enumerated()), id: \.offset) { index, word in
-                Text(word)
-                    .tfTypeFont(size: GlyphWordLayout.fontSize, weight: .regular)
-                    .foregroundStyle(Color.tfText)
-                    .fixedSize()
-                    .position(x: frames[index].midX, y: frames[index].midY)
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: flights.isEmpty || reduceMotion)) { timeline in
+            ZStack(alignment: .topLeading) {
+                ForEach(Array(words.enumerated()), id: \.offset) { index, word in
+                    let flight = flights.first { $0.id == index - baseWordCount }
+                    Text(word)
+                        .tfTypeFont(size: GlyphWordLayout.fontSize, weight: .regular)
+                        .foregroundStyle(Color.tfText)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.5)
+                        .frame(width: frames[index].width, height: frames[index].height)
+                        .position(x: frames[index].midX, y: frames[index].midY)
+                        .opacity(reduceMotion ? 1 : flight.map { GlyphFlight.opacity(age: timeline.date.timeIntervalSince($0.born)) } ?? 1)
+                }
             }
         }
-        .frame(width: width, height: max(GlyphWordLayout.lineHeight,
-                                         frames.last.map { $0.maxY } ?? GlyphWordLayout.lineHeight),
-               alignment: .topLeading)
+        .frame(width: width, height: max(GlyphWordLayout.lineHeight, frames.last?.maxY ?? 0), alignment: .topLeading)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(text)
     }
 }
 
@@ -79,6 +54,9 @@ struct MoundWord: Identifiable, Equatable {
     let id: Int
     let text: String
     let born: Date
+    var sourceLevel: Double = 0.5
+    var sourceBaseY: CGFloat? = nil
+    var sourceEnvelope: Double? = nil
 }
 
 /// Холм-куча символов, из которой в строку ввода сыпятся частицы.
@@ -86,8 +64,9 @@ struct GlyphMoundCanvas: View {
     let level: Double
     let words: [MoundWord]
     let phase: MoundPhase
-    /// Весь текст поля: по нему считается, куда именно легло каждое слово.
-    let fullText: String
+    /// Прямоугольники того же текстового слоя; на каждом кадре текст не измеряем.
+    let wordFrames: [CGRect]
+    var baseWordCount: Int = 0
     let takeStart: Date?
     let phaseStart: Date?
 
@@ -120,20 +99,19 @@ struct GlyphMoundCanvas: View {
         case .idle, .preparing:
             return 0
         case .listening:
-            return smooth((t - 0.05) / 0.9)
+            return GlyphFlight.moundEnvelope(age: t)
         case .thinking:
-            guard let phaseStart else { return 0.24 }
-            let since = max(0, now.timeIntervalSince(phaseStart))
-            return 0.24 * (1 - smooth(since / 1.6))
+            let since = phaseStart.map { max(0, now.timeIntervalSince($0)) } ?? 1
+            return GlyphFlight.moundEnvelope(age: t, thinkingAge: since)
         }
     }
 
     private func draw(_ context: inout GraphicsContext, _ size: CGSize, now: Date) {
         let env = envelope(now)
-        guard env > 0.005, size.width > 8 else { return }
+        guard size.width > 8 else { return }
         let t = elapsed(now)
         let base = size.height - 6
-        drawMound(&context, size, t: t, env: env, base: base)
+        if env > 0.005 { drawMound(&context, size, t: t, env: env, base: base) }
         if !reduceMotion {
             drawParticles(&context, size, t: t, env: env, base: base, now: now)
         }
@@ -171,38 +149,34 @@ struct GlyphMoundCanvas: View {
 
     private func drawParticles(_ context: inout GraphicsContext, _ size: CGSize, t: Double, env: Double, base: CGFloat, now: Date) {
         let w = size.width
-        let centre = moundCentre(w, t)
 
-        // Раскладка — та же функция, что рисует слова в поле.
-        var sequence = fullText.split(separator: " ", omittingEmptySubsequences: true).map(String.init)
-        sequence.append(contentsOf: words.map(\.text))
-        let rects = GlyphWordLayout.frames(for: sequence, width: w)
-        let offset = max(0, rects.count - words.count)
+        let rects = wordFrames
 
-        for (index, word) in words.enumerated() {
-            let slot = offset + index
+        for word in words {
+            let slot = baseWordCount + word.id
             guard slot < rects.count else { continue }
             let age = now.timeIntervalSince(word.born)
-            guard age < 1.35 else { continue }
+            guard age >= 0, age < GlyphFlight.duration + 0.18 else { continue }
             let rect = rects[slot]
             let count = min(18, 8 + word.text.count)
             for k in 0..<count {
                 let seed = Double(word.id * 137 + k)
                 let r1 = noise(seed, 1), r2 = noise(seed, 2), r3 = noise(seed, 3), r4 = noise(seed, 4)
-                let duration = GlyphFlight.duration + (r2 - 0.5) * 0.08
-                let u = (age - r1 * 0.22) / duration
-                guard u > 0, u <= 1.35 else { continue }
+                let u = GlyphFlight.progress(age: age, delay: r1 * 0.14)
+                guard u > 0 else { continue }
 
-                let startX = centre + (r3 - 0.5) * w * 0.13
+                let launchTime = max(0, t - age)
+                let startX = moundCentre(w, launchTime) + (r3 - 0.5) * w * 0.13
                 // Старт — внутри кучи: на один ряд ниже её поверхности, чтобы
                 // частицы вылетали ИЗ горки, а не висели над ней.
-                let startY = base - moundHeight(startX, w, t, env) + rowHeight
-                let endX = rect.minX + r4 * max(2, rect.width)
+                let launchEnv = word.sourceEnvelope ?? GlyphFlight.moundEnvelope(age: launchTime)
+                let startY = (word.sourceBaseY ?? base) - moundHeight(startX, w, launchTime, launchEnv, loudness: word.sourceLevel) + rowHeight
+                let endX = rect.minX + (CGFloat(k) + 0.5) / CGFloat(count) * rect.width
                 let endY = rect.midY
                 let cX = (startX + endX) / 2 + (r2 - 0.3) * 40
                 let cY = min(startY, endY) - 8 - r3 * 22
 
-                let fade = u <= 1 ? 1 : 1 - (u - 1) / 0.35
+                let fade = 1 - GlyphFlight.opacity(age: age)
                 let point = bezier(CGPoint(x: startX, y: startY),
                                    CGPoint(x: cX, y: cY),
                                    CGPoint(x: endX, y: endY),
@@ -231,9 +205,9 @@ struct GlyphMoundCanvas: View {
     /// Высота кучи в точке x: одна формула для глифов и для старта частиц.
     /// иначе частицы стартовали выше бугра (владелец 03.12.2026).
     /// «Вылетали с горки, а не над ней» — то же требование.
-    private func moundHeight(_ x: CGFloat, _ w: CGFloat, _ t: Double, _ env: Double) -> CGFloat {
-        let loudness = CGFloat(0.55 + 0.45 * min(1, max(0, level)))
-        return env * 58 * shape(x, w, t) * loudness
+    private func moundHeight(_ x: CGFloat, _ w: CGFloat, _ t: Double, _ env: Double, loudness: Double? = nil) -> CGFloat {
+        let amplitude = CGFloat(0.55 + 0.45 * min(1, max(0, loudness ?? level)))
+        return env * 58 * shape(x, w, t) * amplitude
     }
 
     private func moundCentre(_ w: CGFloat, _ t: Double) -> CGFloat {
@@ -273,11 +247,6 @@ struct GlyphMoundCanvas: View {
 }
 
 private func clamp01(_ value: Double) -> Double { min(1, max(0, value)) }
-
-private func smooth(_ value: Double) -> Double {
-    let x = clamp01(value)
-    return x * x * (3 - 2 * x)
-}
 
 private func noise(_ a: Double, _ b: Double, _ c: Double = 0) -> Double {
     let s = sin(a * 12.9898 + b * 78.233 + c * 37.719) * 43758.5453

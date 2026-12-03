@@ -4,6 +4,15 @@ import XCTest
 #endif
 
 final class ChatComposerGestureTests: XCTestCase {
+    func testLeadingMicrophoneChoiceFitsAndUsesItsRenderedCoordinates() {
+        let rect = ChatComposerGesture.choiceRect(call: true, buttonSize: 44, leading: true)
+        XCTAssertGreaterThanOrEqual(rect.minX, 0)
+        XCTAssertLessThanOrEqual(rect.maxX, ChatComposerGesture.choiceWidth)
+        XCTAssertEqual(ChatComposerGesture.release(held: 0.8, location: CGPoint(x: rect.midX, y: rect.midY),
+            choiceWasEnabled: true, choiceIsEnabled: true, buttonSize: 44, leading: true), .call)
+        XCTAssertEqual(ChatComposerGesture.release(held: 0.1, location: CGPoint(x: 22, y: 22),
+            choiceWasEnabled: true, choiceIsEnabled: true, buttonSize: 44, leading: true), .tap)
+    }
     private func release(_ held: TimeInterval, _ x: CGFloat, _ y: CGFloat, was: Bool = true, now: Bool = true) -> ChatComposerGesture.Decision {
         ChatComposerGesture.release(held: held, location: CGPoint(x: x, y: y), choiceWasEnabled: was, choiceIsEnabled: now)
     }
