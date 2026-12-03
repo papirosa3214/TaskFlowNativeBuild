@@ -89,8 +89,6 @@ struct ChatVoiceComposer: View {
     @State private var glyphLandingTask: Task<Void, Never>?
     /// Буфер между ASR и экраном: сырое приходит рывками, наружу — ровно.
     @State private var glyphPacer = DictationWordPacer()
-    /// Ширина карточки: по ней считается раскладка слов (и целей частиц).
-    @State private var glyphCardWidth: CGFloat = 0
     @State private var glyphNextID = 0
     @State private var glyphTakeStart: Date?
     @State private var glyphPhaseStart: Date?
@@ -510,9 +508,14 @@ struct ChatVoiceComposer: View {
     /// время диктовки; всё, что раньше стояло на панели, — в меню «…».
     private var glyphCard: some View {
         ZStack {
+            // Рамка обязательна: без неё Canvas в ZStack забирает всё
+            // предложенное место, композер растягивается и выталкивает ленту
+            // за экран (владелец 03.12.2026).
             GlyphMoundCanvas(level: glyphLevel, words: glyphWords, phase: glyphPhase,
                              fullText: glyphDisplayText,
                              takeStart: glyphTakeStart, phaseStart: glyphPhaseStart)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .clipped()
 
             VStack(alignment: .leading, spacing: 0) {
                 HStack(alignment: .top, spacing: 10) {
@@ -528,8 +531,9 @@ struct ChatVoiceComposer: View {
                         // иначе текст печатался в одном месте, а частицы летели
                         // в другое (владелец 03.12.2026).
                         GlyphWordsView(text: glyphDisplayText,
-                                       width: max(120, glyphCardWidth - 32))
+                                       width: max(160, UIScreen.main.bounds.width - 64))
                             .frame(maxWidth: .infinity, alignment: .leading)
+                            .clipped()
                             .accessibilityLabel(placeholder)
                             .accessibilityIdentifier("chat.message")
                     }
@@ -545,14 +549,9 @@ struct ChatVoiceComposer: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
         }
-        .frame(minHeight: 136, maxHeight: 320)
-        .background {
-            GeometryReader { proxy in
-                Color.clear
-                    .onAppear { glyphCardWidth = proxy.size.width }
-                    .onChange(of: proxy.size.width) { _, new in glyphCardWidth = new }
-            }
-        }
+        // Высота карточки фиксирована: рост под текст делаем отдельно и
+        // аккуратно, а не через самоизмерение, которое ломало раскладку.
+        .frame(height: 168)
         .background { Color.clear.voiceRoundedSurface(cornerRadius: 22) }
         .clipShape(RoundedRectangle(cornerRadius: 22))
         .padding(.horizontal)
