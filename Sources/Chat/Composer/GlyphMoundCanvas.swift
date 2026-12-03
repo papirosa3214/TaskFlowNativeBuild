@@ -27,6 +27,8 @@ struct GlyphMoundCanvas: View {
     /// Слова текущей диктовки: к ним летят частицы.
     let words: [MoundWord]
     let phase: MoundPhase
+    /// Весь текст поля: по нему считается, куда именно легло каждое слово.
+    let fullText: String
     let takeStart: Date?
     let phaseStart: Date?
 
@@ -94,11 +96,10 @@ struct GlyphMoundCanvas: View {
         let columns = max(1, Int((w - 8) / cellWidth))
         let x0 = (w - CGFloat(columns) * cellWidth) / 2
         let centre = moundCentre(w, t)
-        let loudness = CGFloat(0.55 + 0.45 * min(1, max(0, level)))
 
         for column in 0..<columns {
             let x = x0 + (CGFloat(column) + 0.5) * cellWidth
-            let height = env * 58 * shape(x, w, t) * loudness
+            let height = moundHeight(x, w, t, env)
             let floor = env * exp(-pow((x - centre) / (w * 0.33), 8))
             for row in 0..<rows {
                 let yc = CGFloat(row) * rowHeight + rowHeight / 2
@@ -129,11 +130,17 @@ struct GlyphMoundCanvas: View {
         let centre = moundCentre(w, t)
         let areaWidth = max(40, w - textInset.width - textRightInset)
 
-        // Куда слово легло в поле: считаем по порядку, с переносом строк.
+        // Куда слово легло в поле: раскладываем ВЕСЬ текст, как его видит поле,
+        // и берём последние слова. Раньше считался только хвост, и частицы
+        // летели в левый край, а не туда, где текст реально стоит.
         var cursor = CGPoint(x: textInset.width, y: textInset.height)
         var rects: [CGRect] = []
-        for word in words {
-            let resolved = context.resolve(Text(word.text).font(.system(size: textFontSize))) // design-system-guard: ignore — только замер геометрии, текст не рисуется
+        // В раскладку идут и уже напечатанные слова, и те, что ещё летят:
+        // иначе летящему слову некуда садиться — его ещё нет в тексте.
+        var sequence = fullText.split(separator: " ", omittingEmptySubsequences: true).map(String.init)
+        sequence.append(contentsOf: words.map(\.text))
+        for piece in sequence {
+            let resolved = context.resolve(Text(piece).font(.system(size: textFontSize))) // design-system-guard: ignore — только замер геометрии, текст не рисуется
             let width = resolved.measure(in: size).width
             if cursor.x + width > textInset.width + areaWidth {
                 cursor.x = textInset.width
@@ -142,24 +149,28 @@ struct GlyphMoundCanvas: View {
             rects.append(CGRect(x: cursor.x, y: cursor.y, width: width, height: lineHeight))
             cursor.x += width + 4
         }
+        let offset = max(0, rects.count - words.count)
 
         // Летят только свежие слова: старые уже приземлились, их частицы
         // гаснут, а не висят облаком до конца диктовки.
         for (index, word) in words.enumerated() {
-            guard index < rects.count else { continue }
+            let slot = offset + index
+            guard slot < rects.count else { continue }
             let age = now.timeIntervalSince(word.born)
             guard age < 1.35 else { continue }
-            let rect = rects[index]
+            let rect = rects[slot]
             let count = min(18, 8 + word.text.count)
             for k in 0..<count {
                 let seed = Double(word.id * 137 + k)
                 let r1 = noise(seed, 1), r2 = noise(seed, 2), r3 = noise(seed, 3), r4 = noise(seed, 4)
-                let duration = 0.5 + r2 * 0.25
+                // Полёт частицы = полёт слова: прилетели — и слово село в текст.
+                let duration = GlyphFlight.duration + (r2 - 0.5) * 0.08
                 let u = (age - r1 * 0.22) / duration
                 guard u > 0, u <= 1.35 else { continue }
 
                 let startX = centre + (r3 - 0.5) * w * 0.13
-                let startY = base - env * 58 * shape(startX, w, t) + 4
+                // Старт — на самой поверхности бугра, той же формулой, что рисует глифы.
+                let startY = base - moundHeight(startX, w, t, env) + 2
                 let endX = rect.minX + r4 * rect.width
                 let endY = rect.midY + (r1 - 0.5) * rect.height * 0.7
                 let cX = (startX + endX) / 2 + (r2 - 0.3) * 40
@@ -192,6 +203,15 @@ struct GlyphMoundCanvas: View {
     // MARK: - геометрия
 
     private var accentColor: Color { .white }
+
+    /// Высота кучи в точке x. Одна и та же для глифов и для старта частиц —
+    /// иначе частицы стартовали выше бугра (владелец 03.12.2026).
+    private func moundHeight(_ x: CGFloat, _ w: CGFloat, _ t: Double, _ env: Double) -> CGFloat {
+        let loudness = CGFloat(0.55 + 0.45 * min(1, max(0, level)))
+        return env * 58 * shape(x, w, t) * loudness
+    }
+
+
 
     private func moundCentre(_ w: CGFloat, _ t: Double) -> CGFloat {
         w * CGFloat(0.52 + 0.035 * sin(t * 0.9) + 0.02 * sin(t * 2.3 + 1))
