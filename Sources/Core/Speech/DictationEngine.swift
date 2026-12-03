@@ -163,9 +163,11 @@ public final class DictationEngine {
     public private(set) var partialText: String = ""
 
     private var previewPolicy = DictationPartialPolicy()
-    private let previewLock = NSLock()
-    private var previewBuffer: AVAudioPCMBuffer?
-    private var previewOffset: AVAudioFrameCount = 0
+    /// Куски звука для превью живут в отдельном классе: `feedPreview` приходит
+    /// с аудио-потока, а движок — `@MainActor`, и его свойства оттуда
+    /// недоступны (сборка: «main actor-isolated property … can not be
+    /// referenced from a nonisolated context»).
+    private nonisolated let previewStore = DictationPreviewStore()
     private var previewRunning = false
 
     private init() {
@@ -470,35 +472,9 @@ public final class DictationEngine {
     /// Приходит с аудио-потока: копируем кусок в свой буфер под замком и
     /// просим главный поток решить, пора ли распознавать.
     private nonisolated func feedPreview(_ chunk: AVAudioPCMBuffer) {
-        previewLock.lock()
-        if previewBuffer == nil || previewBuffer?.format.sampleRate != chunk.format.sampleRate {
-            previewBuffer = AVAudioPCMBuffer(
-                pcmFormat: chunk.format,
-                frameCapacity: AVAudioFrameCount(chunk.format.sampleRate * 90)
-            )
-            previewOffset = 0
-        }
-        guard let buffer = previewBuffer,
-              let source = chunk.floatChannelData,
-              let destination = buffer.floatChannelData
-        else {
-            previewLock.unlock()
-            return
-        }
-        let remaining = buffer.frameCapacity - previewOffset
-        let toCopy = min(remaining, chunk.frameLength)
-        if toCopy > 0 {
-            for channel in 0..<Int(min(buffer.format.channelCount, chunk.format.channelCount)) {
-                (destination[channel] + Int(previewOffset)).update(from: source[channel], count: Int(toCopy))
-            }
-            previewOffset += toCopy
-        }
-        let sampleCount = Int(previewOffset)
-        let sampleRate = buffer.format.sampleRate
-        previewLock.unlock()
-
+        guard let snapshot = previewStore.append(chunk) else { return }
         Task { @MainActor [weak self] in
-            self?.schedulePreview(sampleCount: sampleCount, sampleRate: sampleRate)
+            self?.schedulePreview(sampleCount: snapshot.samples, sampleRate: snapshot.sampleRate)
         }
     }
 
@@ -534,25 +510,11 @@ public final class DictationEngine {
     /// Копия первых `frames` кадров накопленного звука: распознавание не должно
     /// читать буфер, в который прямо сейчас пишет микрофон.
     private func previewSnapshot(frames: AVAudioFrameCount) -> AVAudioPCMBuffer? {
-        previewLock.lock()
-        defer { previewLock.unlock() }
-        guard let buffer = previewBuffer, frames > 0, frames <= buffer.frameCapacity,
-              let source = buffer.floatChannelData,
-              let snapshot = AVAudioPCMBuffer(pcmFormat: buffer.format, frameCapacity: frames),
-              let destination = snapshot.floatChannelData
-        else { return nil }
-        for channel in 0..<Int(buffer.format.channelCount) {
-            destination[channel].update(from: source[channel], count: Int(frames))
-        }
-        snapshot.frameLength = frames
-        return snapshot
+        previewStore.copy(frames: frames)
     }
 
     private func previewReset() {
-        previewLock.lock()
-        previewBuffer = nil
-        previewOffset = 0
-        previewLock.unlock()
+        previewStore.reset()
         previewPolicy.reset()
         previewRunning = false
     }
@@ -670,5 +632,70 @@ private final class MicRecorder {
         buffer = nil
         writeOffset = 0
         return result
+    }
+}
+
+
+// MARK: - Буфер звука для превью
+
+/// Накопительный буфер для повторных проходов ASR.
+///
+/// Отдельный класс, а не свойства движка: `feedPreview` приходит с аудио-потока
+/// (`nonisolated`), а `DictationEngine` — `@MainActor`, поэтому его состояние
+/// оттуда недоступно. Замок внутри, снаружи — только три операции.
+private final class DictationPreviewStore: @unchecked Sendable {
+    private let lock = NSLock()
+    private var buffer: AVAudioPCMBuffer?
+    private var offset: AVAudioFrameCount = 0
+
+    /// Дописать кусок с микрофона. Возвращает, сколько сэмплов уже накоплено
+    /// и с какой частотой, — по ним решается, пора ли распознавать снова.
+    func append(_ chunk: AVAudioPCMBuffer) -> (samples: Int, sampleRate: Double)? {
+        lock.lock()
+        defer { lock.unlock() }
+        if buffer == nil || buffer?.format.sampleRate != chunk.format.sampleRate {
+            buffer = AVAudioPCMBuffer(
+                pcmFormat: chunk.format,
+                frameCapacity: AVAudioFrameCount(chunk.format.sampleRate * 90)
+            )
+            offset = 0
+        }
+        guard let buffer,
+              let source = chunk.floatChannelData,
+              let destination = buffer.floatChannelData
+        else { return nil }
+        let remaining = buffer.frameCapacity - offset
+        let toCopy = min(remaining, chunk.frameLength)
+        if toCopy > 0 {
+            for channel in 0..<Int(min(buffer.format.channelCount, chunk.format.channelCount)) {
+                (destination[channel] + Int(offset)).update(from: source[channel], count: Int(toCopy))
+            }
+            offset += toCopy
+        }
+        return (Int(offset), buffer.format.sampleRate)
+    }
+
+    /// Копия первых `frames` кадров: распознавание не должно читать буфер,
+    /// в который прямо сейчас пишет микрофон.
+    func copy(frames: AVAudioFrameCount) -> AVAudioPCMBuffer? {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let buffer, frames > 0, frames <= buffer.frameCapacity,
+              let source = buffer.floatChannelData,
+              let snapshot = AVAudioPCMBuffer(pcmFormat: buffer.format, frameCapacity: frames),
+              let destination = snapshot.floatChannelData
+        else { return nil }
+        for channel in 0..<Int(buffer.format.channelCount) {
+            destination[channel].update(from: source[channel], count: Int(frames))
+        }
+        snapshot.frameLength = frames
+        return snapshot
+    }
+
+    func reset() {
+        lock.lock()
+        buffer = nil
+        offset = 0
+        lock.unlock()
     }
 }
