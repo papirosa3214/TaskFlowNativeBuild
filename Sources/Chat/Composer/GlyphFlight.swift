@@ -44,7 +44,6 @@ enum GlyphWordLayout {
     static let fontSize: CGFloat = 16
     static let lineHeight: CGFloat = 22
     static let spacing: CGFloat = 4
-    static let maximumTextHeight: CGFloat = 192
 
     static func frames(widths: [CGFloat], width: CGFloat,
                        inset: CGSize = CGSize(width: 16, height: 12),
@@ -67,24 +66,70 @@ enum GlyphWordLayout {
 /// Нижний ряд закреплён у низа панели; рост текста двигает только верх.
 enum GlyphComposerGeometry {
     static let minimumTextHeight: CGFloat = 44
-    static let footerHeight: CGFloat = 56
+    static let footerHeight: CGFloat = 84
     static let controlSize: CGFloat = 44
     static let horizontalInset: CGFloat = 12
-    static let moundPeakHeight: CGFloat = 32
+    static let moundPeakHeight: CGFloat = 58
 
-    static func textHeight(for contentHeight: CGFloat) -> CGFloat {
-        min(GlyphWordLayout.maximumTextHeight, max(minimumTextHeight, contentHeight))
+    static func maximumTextHeight(availableHeight: CGFloat?) -> CGFloat {
+        // Старые места вызова без измерения контейнера сохраняют прежний бюджет.
+        guard let availableHeight else { return 192 }
+        return max(minimumTextHeight, availableHeight - footerHeight - 12)
+    }
+
+    static func textHeight(for contentHeight: CGFloat, availableHeight: CGFloat? = nil) -> CGFloat {
+        min(maximumTextHeight(availableHeight: availableHeight), max(minimumTextHeight, contentHeight))
+    }
+
+    static func showsSend(isFocused: Bool, hasDraft: Bool) -> Bool {
+        isFocused || hasDraft
     }
 
     static func footerFrames(in size: CGSize) -> (stop: CGRect, mound: CGRect) {
-        let y = max(0, size.height - footerHeight)
-        let stop = CGRect(x: horizontalInset, y: y, width: controlSize, height: controlSize)
-        let moundX = stop.maxX + horizontalInset
-        let mound = CGRect(x: moundX, y: y, width: max(0, size.width - moundX - horizontalInset), height: controlSize)
+        let bottom = max(controlSize, size.height - 12)
+        let stop = CGRect(x: max(horizontalInset, size.width - horizontalInset - controlSize),
+                          y: bottom - controlSize, width: controlSize, height: controlSize)
+        let mound = CGRect(x: horizontalInset, y: max(0, size.height - footerHeight),
+                           width: max(0, stop.minX - horizontalInset * 2),
+                           height: min(footerHeight - 12, bottom))
         return (stop, mound)
+    }
+
+    static func flightTargetIsVisible(_ rect: CGRect, viewport: CGRect) -> Bool {
+        !rect.isEmpty && viewport.contains(rect)
     }
 
     static func visibleWordFrames(_ frames: [CGRect], scrollOffset: CGFloat) -> [CGRect] {
         frames.map { $0.offsetBy(dx: 0, dy: -scrollOffset) }
+    }
+}
+
+struct GlyphScrollMetrics: Equatable {
+    var offset: CGFloat = 0
+    var contentHeight: CGFloat = 0
+    var containerHeight: CGFloat = 0
+    var distanceToBottom: CGFloat { max(0, contentHeight - containerHeight - offset) }
+    func needsBottomAlignment(comparedTo previous: Self) -> Bool {
+        contentHeight != previous.contentHeight || containerHeight != previous.containerHeight
+    }
+
+}
+
+/// Геометрия от новых слов не должна отменять ручную прокрутку.
+struct GlyphScrollFollowState {
+    private(set) var followsBottom = true
+    private(set) var isInteracting = false
+    var shouldFollow: Bool { followsBottom && !isInteracting }
+
+    mutating func beginInteraction() { isInteracting = true }
+
+    mutating func updateDistanceToBottom(_ distance: CGFloat) {
+        if isInteracting { followsBottom = distance <= 24 }
+    }
+
+    mutating func endInteraction(distanceToBottom: CGFloat) {
+        guard isInteracting else { return }
+        followsBottom = distanceToBottom <= 24
+        isInteracting = false
     }
 }

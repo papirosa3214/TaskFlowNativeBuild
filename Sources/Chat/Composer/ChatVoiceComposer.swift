@@ -48,6 +48,8 @@ struct ChatVoiceComposer: View {
     /// и левая кнопка остаётся меню вложений.
     var onOpenSession: (() -> Void)? = nil
     var v1Controls: ChatComposerV1Controls? = nil
+    /// Доступное место над клавиатурой, за вычетом остальных строк композера.
+    var availableHeight: CGFloat? = nil
     /// Вложения и режим работы — в панель сессии (владелец 29.10.2026: «в
     /// полосках то, что там есть, просто добавь в эту страничку»).
     var sessionAttachments: ((ChatAttachmentSource) -> Void)? = nil
@@ -91,6 +93,8 @@ struct ChatVoiceComposer: View {
     @State private var glyphStartTask: Task<Void, Never>?
     @State private var glyphAvailableWidth: CGFloat = 1
     @State private var glyphScrollOffset: CGFloat = 0
+    @State private var glyphScrollMetrics = GlyphScrollMetrics()
+    @State private var glyphScrollFollow = GlyphScrollFollowState()
     /// Буфер между ASR и экраном: сырое приходит рывками, наружу — ровно.
     @State private var glyphPacer = DictationWordPacer()
     @State private var glyphNextID = 0
@@ -482,18 +486,22 @@ struct ChatVoiceComposer: View {
         return max(GlyphComposerGeometry.minimumTextHeight, (frames.last?.maxY ?? 0) + 12)
     }
 
+    private var glyphMaximumTextHeight: CGFloat {
+        GlyphComposerGeometry.maximumTextHeight(availableHeight: availableHeight)
+    }
+
     private var glyphCard: some View {
         VStack(alignment: .leading, spacing: 0) {
             if glyphPhase == .idle {
                 TextField(placeholder, text: $text, axis: .vertical)
-                    .lineLimit(1...8)
+                    .lineLimit(1...max(1, Int((glyphMaximumTextHeight - 24) / GlyphWordLayout.lineHeight)))
                     .tfTypeFont(size: GlyphWordLayout.fontSize, weight: .regular)
                     .focused(textFieldFocus)
                     .onSubmit { onSubmitText() }
                     .textInputAutocapitalization(.sentences)
-                    .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 16).padding(.top, 12)
-                    .frame(minHeight: GlyphComposerGeometry.minimumTextHeight, alignment: .topLeading)
+                    .frame(minHeight: GlyphComposerGeometry.minimumTextHeight, maxHeight: glyphMaximumTextHeight, alignment: .topLeading)
+                    .fixedSize(horizontal: false, vertical: true)
                     .accessibilityLabel(placeholder)
                     .accessibilityIdentifier("chat.message")
             } else {
@@ -514,6 +522,8 @@ struct ChatVoiceComposer: View {
                         wordFrames: GlyphComposerGeometry.visibleWordFrames(
                             GlyphWordLayout.frames(for: DictationWordReveal.words(in: glyphLayoutText), width: geometry.size.width),
                             scrollOffset: glyphScrollOffset),
+                        textViewport: CGRect(x: 0, y: 0, width: geometry.size.width,
+                            height: GlyphComposerGeometry.textHeight(for: glyphTextHeight, availableHeight: availableHeight)),
                         moundFrame: GlyphComposerGeometry.footerFrames(in: geometry.size).mound,
                         baseWordCount: DictationWordReveal.words(in: glyphBaseText).count,
                         takeStart: glyphTakeStart, phaseStart: glyphPhaseStart)
@@ -529,7 +539,7 @@ struct ChatVoiceComposer: View {
 
     private var glyphDictationViewport: some View {
         Color.clear
-            .frame(height: GlyphComposerGeometry.textHeight(for: glyphTextHeight))
+            .frame(height: GlyphComposerGeometry.textHeight(for: glyphTextHeight, availableHeight: availableHeight))
             .overlay {
                 GeometryReader { geometry in
                     ScrollViewReader { proxy in
@@ -542,11 +552,31 @@ struct ChatVoiceComposer: View {
                                 Color.clear.frame(height: 1).id("glyph-bottom")
                             }
                         }
-                        .defaultScrollAnchor(.bottom)
-                        .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, offset in
-                            glyphScrollOffset = max(0, offset)
+                        .onScrollGeometryChange(for: GlyphScrollMetrics.self) { geometry in
+                            GlyphScrollMetrics(
+                                offset: geometry.contentOffset.y + geometry.contentInsets.top,
+                                contentHeight: geometry.contentSize.height + geometry.contentInsets.top + geometry.contentInsets.bottom,
+                                containerHeight: geometry.containerSize.height)
+                        } action: { old, current in
+                            glyphScrollMetrics = current
+                            glyphScrollOffset = max(0, current.offset)
+                            glyphScrollFollow.updateDistanceToBottom(current.distanceToBottom)
+                            if current.needsBottomAlignment(comparedTo: old), glyphScrollFollow.shouldFollow {
+                                proxy.scrollTo("glyph-bottom", anchor: .bottom)
+                            }
                         }
-                        .onChange(of: glyphAllWords.count) { _, _ in proxy.scrollTo("glyph-bottom", anchor: .bottom) }
+                        .onScrollPhaseChange { _, phase in
+                            switch phase {
+                            case .tracking, .interacting, .decelerating:
+                                glyphScrollFollow.beginInteraction()
+                            case .idle:
+                                glyphScrollFollow.endInteraction(distanceToBottom: glyphScrollMetrics.distanceToBottom)
+                            case .animating:
+                                break
+                            @unknown default:
+                                break
+                            }
+                        }
                     }
                 }
             }
@@ -556,8 +586,8 @@ struct ChatVoiceComposer: View {
     private var glyphToolbar: some View {
         HStack(spacing: 4) {
             if glyphPhase != .idle {
-                glyphStopButton
                 Spacer(minLength: 0)
+                glyphStopButton
             } else {
                 Button { isAttachmentDialogPresented = true } label: {
                     TFActionIcon(name: "plus", size: 20).frame(width: 44, height: 44)
@@ -583,13 +613,16 @@ struct ChatVoiceComposer: View {
                         onDictation: startGlyphDictation, onCall: v1Controls.onCall)
                         .hintAnchor(HintAnchorID.chatDictation)
                 } else { glyphMicButton }
-                sendButton(knob: 28, iconSize: 16, iconWeight: .regular, hitSize: 44)
+                if GlyphComposerGeometry.showsSend(isFocused: textFieldFocus.wrappedValue,
+                                                   hasDraft: !text.isEmpty || canSendText) {
+                    sendButton(knob: 28, iconSize: 16, iconWeight: .regular, hitSize: 44)
+                }
             }
         }
         .foregroundStyle(Color.tfText)
-        .frame(height: GlyphComposerGeometry.controlSize)
+        .frame(height: GlyphComposerGeometry.footerHeight - 12, alignment: .bottom)
         .padding(.horizontal, GlyphComposerGeometry.horizontalInset)
-        .padding(.bottom, GlyphComposerGeometry.footerHeight - GlyphComposerGeometry.controlSize)
+        .padding(.bottom, 12)
     }
 
     private var glyphStopButton: some View {
@@ -791,6 +824,8 @@ struct ChatVoiceComposer: View {
         glyphLandedCount = 0
         glyphNextID = 0
         glyphScrollOffset = 0
+        glyphScrollMetrics = GlyphScrollMetrics()
+        glyphScrollFollow = GlyphScrollFollowState()
         glyphPacer.reset()
         glyphTakeStart = Date()
         glyphPhaseStart = Date()

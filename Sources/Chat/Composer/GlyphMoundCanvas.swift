@@ -65,14 +65,15 @@ struct GlyphMoundCanvas: View {
     let phase: MoundPhase
     /// Прямоугольники того же текстового слоя; на каждом кадре текст не измеряем.
     let wordFrames: [CGRect]
+    let textViewport: CGRect
     let moundFrame: CGRect
     var baseWordCount: Int = 0
     let takeStart: Date?
     let phaseStart: Date?
 
-    private let rows = 10
-    private let cellWidth: CGFloat = 6.0
-    private let rowHeight: CGFloat = 7.0
+    private let rows = 14
+    private let cellWidth: CGFloat = 5.0
+    private let rowHeight: CGFloat = 5.5
     private let glyphFont: CGFloat = 8.4
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -164,6 +165,7 @@ struct GlyphMoundCanvas: View {
             let age = now.timeIntervalSince(word.born)
             guard age >= 0, age < GlyphFlight.duration + 0.18 else { continue }
             let rect = rects[slot]
+            guard GlyphComposerGeometry.flightTargetIsVisible(rect, viewport: textViewport) else { continue }
             let count = min(18, 8 + word.text.count)
             for k in 0..<count {
                 let seed = Double(word.id * 137 + k)
@@ -213,8 +215,8 @@ struct GlyphMoundCanvas: View {
     /// иначе частицы стартовали выше бугра (владелец 03.12.2026).
     /// «Вылетали с горки, а не над ней» — то же требование.
     private func moundHeight(_ x: CGFloat, _ w: CGFloat, _ t: Double, _ env: Double, loudness: Double? = nil) -> CGFloat {
-        let amplitude = CGFloat(0.55 + 0.45 * min(1, max(0, loudness ?? level)))
-        return env * GlyphComposerGeometry.moundPeakHeight * shape(x, w, t) * amplitude
+        let amplitude = CGFloat(0.75 + 0.25 * min(1, max(0, loudness ?? level)))
+        return env * GlyphComposerGeometry.moundPeakHeight * min(1, shape(x, w, t)) * amplitude
     }
 
     private func moundCentre(_ w: CGFloat, _ t: Double) -> CGFloat {

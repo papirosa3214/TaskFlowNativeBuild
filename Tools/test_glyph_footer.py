@@ -63,14 +63,14 @@ func check(_ name: String, _ ok: Bool) {
 for width: CGFloat in [180, 280, 320, 430] {
     for height: CGFloat in [100, 160, 248] {
         let f = GlyphComposerGeometry.footerFrames(in: CGSize(width: width, height: height))
-        check("same control row \(width)x\(height)", f.stop.midY == f.mound.midY && f.stop.height == f.mound.height)
-        check("mound does not cover stop \(width)x\(height)", f.mound.minX >= f.stop.maxX + 12)
+        check("same bottom baseline \(width)x\(height)", f.stop.maxY == f.mound.maxY && f.stop.height == 44)
+        check("mound does not cover stop \(width)x\(height)", f.mound.maxX <= f.stop.minX - 12)
         check("footer inside panel \(width)x\(height)", f.mound.maxX <= width && f.stop.maxY <= height && f.mound.maxY <= height)
         check("footer stays anchored at bottom \(width)x\(height)", height - f.stop.midY == 34)
     }
 }
 check("text grows before scrolling", GlyphComposerGeometry.textHeight(for: 100) > GlyphComposerGeometry.textHeight(for: 50))
-check("text height capped for long dictation", GlyphComposerGeometry.textHeight(for: 10000) == GlyphWordLayout.maximumTextHeight)
+check("text height capped for long dictation", GlyphComposerGeometry.textHeight(for: 10000, availableHeight: 600) == GlyphComposerGeometry.maximumTextHeight(availableHeight: 600))
 let original = CGRect(x: 16, y: 190, width: 70, height: 22)
 let visible = GlyphComposerGeometry.visibleWordFrames([original], scrollOffset: 150)[0]
 check("particles use visible scrolled word coordinates", visible.minY == 40 && visible.minX == original.minX)

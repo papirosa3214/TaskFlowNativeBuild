@@ -72,6 +72,9 @@ struct ChatV1ChatScreen: View {
     @State private var isStopping = false
     @State private var showsComposerCommands = false
     @State private var keyboardUp = false
+    @State private var chatAvailableHeight: CGFloat = 0
+    @State private var composerAccessoriesHeight: CGFloat = 0
+    @State private var composerInputAccessoriesHeight: CGFloat = 0
     @State private var renamedTitle: String?
     @State private var isBranching = false
     private static let bottomID = "chat-v1-bottom"
@@ -171,6 +174,7 @@ struct ChatV1ChatScreen: View {
             // Панель ввода — та же нижняя панель, что у прежней комнаты:
             // лента уходит под неё, стекло только на пилюле и поле.
             .chatComposerBar { composerChrome }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { chatAvailableHeight = $0 }
             .hideComposerScrollEdgeEffect()
             .onChange(of: scrollDownTick) { _, _ in
                 withAnimation(TFMotion.standard) {
@@ -404,6 +408,15 @@ struct ChatV1ChatScreen: View {
     /// Низ экрана: пилюля прежней комнаты и то же поле. Своего вида нет.
     private var composerChrome: some View {
         VStack(spacing: 0) {
+            composerAccessories
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { composerAccessoriesHeight = $0 }
+            composer
+        }
+        .padding(.bottom, composerFocused ? TFSpacing.sm : 0)
+    }
+
+    private var composerAccessories: some View {
+        VStack(spacing: 0) {
             ChatWorkPlanStrip(
                 chatID: chat.id,
                 members: chat.members,
@@ -466,9 +479,12 @@ struct ChatV1ChatScreen: View {
                 .padding(.horizontal, TFSpacing.lg)
                 .accessibilityIdentifier("chat.replyDraft")
             }
-            composer
         }
-        .padding(.bottom, composerFocused ? TFSpacing.sm : 0)
+    }
+
+    private var composerAvailableHeight: CGFloat {
+        max(0, chatAvailableHeight - composerAccessoriesHeight - composerInputAccessoriesHeight
+            - TFSpacing.sm * 3 - (composerFocused ? TFSpacing.sm : 0))
     }
 
     /// Живой звонок — только владельцу и только в личной переписке с
@@ -487,7 +503,7 @@ struct ChatV1ChatScreen: View {
             // Сообщения над полем держат свой боковой отступ. Сама панель ввода
             // стоит без него: у `ChatVoiceComposer` уже есть свой, и два
             // подряд сжимали карточку (владелец 20.11.2026: «на всю ширину»).
-            Group {
+            VStack(spacing: TFSpacing.sm) {
             if chat.isAssistantOnly, let error = composerSession.modelChoice.errorText {
                 Text(error).tfText(.meta)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -542,6 +558,7 @@ struct ChatV1ChatScreen: View {
             }
             }
             .padding(.horizontal, TFSpacing.screenHorizontal)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { composerInputAccessoriesHeight = $0 }
             if isReadOnlyDirectRoom {
                 // Личка двух ролей: владелец читает, пишет — в личной комнате роли.
                 Text("Личная переписка ролей — только чтение")
@@ -580,6 +597,7 @@ struct ChatV1ChatScreen: View {
                         onOpenContext: { isContextSheetOpen = true },
                         keyboardVisible: keyboardUp || composerFocused
                     ),
+                    availableHeight: composerAvailableHeight,
                     sessionWorkMode: $workMode,
                     sessionAvailableWorkModes: ChatSessionWorkModePolicy.allModes,
                     onShowCommands: chat.hasOwnSettings ? { showsComposerCommands = true } : nil,
