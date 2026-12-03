@@ -412,7 +412,9 @@ struct ChatV1ChatScreen: View {
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { composerAccessoriesHeight = $0 }
             composer
         }
-        .padding(.bottom, composerFocused ? TFSpacing.sm : 0)
+        // Зазор до клавиатуры вдвое меньше, а без клавиатуры полоска «домой»
+        // была слишком широкой (владелец 04.12.2026).
+        .padding(.bottom, composerFocused ? TFSpacing.composerKeyboardGap : 0)
     }
 
     private var composerAccessories: some View {
