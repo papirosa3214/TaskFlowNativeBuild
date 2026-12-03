@@ -37,6 +37,8 @@ public enum ChatComposerLayoutPolicy {
         switch style {
         case .standard: return .full
         case .unified: return (isFocused || hasText) ? .full : .compact
+        // Панель с холмом всегда полная: холм не живёт в одну строку.
+        case .glyph: return .full
         }
     }
 

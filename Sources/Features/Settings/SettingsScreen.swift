@@ -32,6 +32,14 @@ struct SettingsScreen: View {
         )
     }
 
+    /// Тумблер «Композер с холмом»: включает третий вид панели ввода.
+    private var glyphComposerBinding: Binding<Bool> {
+        Binding(
+            get: { ChatComposerStyle.resolve(composerStyleRaw) == .glyph },
+            set: { composerStyleRaw = ($0 ? ChatComposerStyle.glyph : .standard).rawValue }
+        )
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             ScrollView {
@@ -169,6 +177,11 @@ struct SettingsScreen: View {
             TFDivider(inset: rowDividerInset)
             toggleRow(icon: "text.bubble", title: "Новая панель ввода",
                       isOn: composerStyleBinding, toggleIdentifier: "settings.chat-composer-style")
+            // Третий вид — холм: поле, глифы по громкости, все действия в меню
+            // (владелец 03.12.2026). Включение снимает «Новую панель».
+            TFDivider(inset: rowDividerInset)
+            toggleRow(icon: "waveform", title: "Композер с холмом",
+                      isOn: glyphComposerBinding, toggleIdentifier: "settings.chat-composer-glyph")
         }
     }
 

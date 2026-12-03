@@ -11,6 +11,8 @@ import Foundation
 public enum ChatComposerStyle: String, CaseIterable, Identifiable, Sendable {
     case standard
     case unified
+    /// Новый композер: поле, холм из символов и одно меню на все действия.
+    case glyph
 
     public var id: String { rawValue }
 
@@ -25,6 +27,7 @@ public enum ChatComposerStyle: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .standard: "Родная"
         case .unified: "Новая"
+        case .glyph: "С холмом"
         }
     }
 
@@ -33,6 +36,7 @@ public enum ChatComposerStyle: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .standard: "как сейчас: поле в капсуле, ряд действий под ним"
         case .unified: "по макету: поле и чипы в одной капсуле, всё в одну строку"
+        case .glyph: "поле, живой холм из символов и все действия в одном меню"
         }
     }
 

@@ -76,6 +76,10 @@ struct ChatVoiceComposer: View {
 
     @State private var player = VoicePlayer()
     @State private var isRecording = false
+    /// Диктовка нового композера идёт через `DictationEngine`, не через
+    /// голосовые сообщения: там есть частичный текст для холма.
+    @State private var glyphDictating = false
+    @State private var glyphWords: [String] = []
     @State private var isAttachmentDialogPresented = false
     @State private var preview: VoiceMessage?
     @FocusState private var isTextFieldFocused: Bool
@@ -417,7 +421,133 @@ struct ChatVoiceComposer: View {
     }
 
     @ViewBuilder private var promptComposer: some View {
-        promptPanel
+        // Третий вид: всё, что раньше стояло на панели, уходит в одно меню,
+        // на виду остаются поле, холм, микрофон и отправка.
+        if composerStyle == .glyph {
+            glyphPanel
+        } else {
+            promptPanel
+        }
+    }
+
+    // MARK: - Панель с холмом
+
+    /// Поле, под ним холм из символов, справа «…» и микрофон (или отправка).
+    private var glyphPanel: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            TextField(placeholder, text: $text, axis: .vertical)
+                .lineLimit(1...5)
+                .tfTypeFont(size: 16, weight: .regular)
+                .focused(textFieldFocus)
+                .onSubmit { if !(isRecording || preview != nil) { onSubmitText() } }
+                .accessibilityLabel(placeholder)
+                .accessibilityIdentifier("chat.message")
+                .padding(.horizontal, 16)
+                .padding(.top, 12)
+
+            GlyphMoundCanvas(level: glyphLevel, words: glyphWords, height: 30,
+                             tint: .secondary, accent: .primary)
+                .padding(.horizontal, 14)
+
+            HStack(spacing: 10) {
+                glyphMenuButton
+                Spacer(minLength: 8)
+                if canSendText {
+                    sendButton(knob: Self.compactKnobSize)
+                } else {
+                    glyphMicButton
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.bottom, 8)
+        }
+        .background { Color.clear.voiceRoundedSurface(cornerRadius: 24) }
+        .padding(.horizontal)
+        .onChange(of: glyphPartial) { _, value in
+            let words = DictationWordReveal.words(in: value)
+            glyphWords = words.isEmpty ? [] : Array(words.suffix(4))
+        }
+    }
+
+    private var glyphPartial: String { DictationEngine.shared.partialText }
+
+    /// Пока не пишем — холм спокойный; при записи дышит громкостью.
+    private var glyphLevel: Double {
+        glyphDictating ? DictationEngine.shared.currentLevel : 0
+    }
+
+    private var glyphMicButton: some View {
+        Button(action: toggleGlyphDictation) {
+            Image(systemName: glyphDictating ? "stop.fill" : "mic")
+                .tfTypeFont(size: 19, weight: .regular)
+                .foregroundStyle(glyphDictating ? Color.red : Color.secondary)
+                .frame(width: Self.compactKnobSize, height: Self.compactKnobSize)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(glyphDictating ? "Остановить диктовку" : "Начать диктовку")
+        .accessibilityIdentifier("chat.voice")
+        .hintAnchor(HintAnchorID.chatDictation)
+    }
+
+    /// Одно меню вместо ряда кнопок: вложения, упоминание, сессия, контекст,
+    /// звонок, папка — всё, что раньше стояло на панели.
+    private var glyphMenuButton: some View {
+        Menu {
+            Button { onAttachmentSource(.photo) } label: { Label("Фото", systemImage: "photo") }
+            Button { onAttachmentSource(.file) } label: { Label("Файл", systemImage: "doc") }
+            Button { onAttachmentSource(.camera) } label: { Label("Камера", systemImage: "camera") }
+            if showsMentionButton {
+                Menu("Упомянуть") {
+                    ForEach(mentionCandidates) { member in
+                        Button(member.name) { insertMention(member) }
+                    }
+                }
+            }
+            if let onOpenSession {
+                Button { onOpenSession() } label: { Label("Сессия", systemImage: "slider.horizontal.3") }
+            }
+            if let v1Controls {
+                Button { v1Controls.onOpenContext() } label: { Label("Контекст", systemImage: "circle.dotted") }
+                if let call = v1Controls.onCall {
+                    Button { call() } label: { Label("Позвонить", systemImage: "phone") }
+                }
+            }
+            if let workspaceChoice, workspaceChoice.isAvailable {
+                ChatWorkspaceMenu(choice: workspaceChoice) {
+                    Label("Папка", systemImage: "folder")
+                }
+            }
+        } label: {
+            Image(systemName: "ellipsis")
+                .tfTypeFont(size: 19, weight: .regular)
+                .foregroundStyle(Color.secondary)
+                .frame(width: Self.compactKnobSize, height: Self.compactKnobSize)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel("Действия чата")
+        .accessibilityIdentifier("chat.actions")
+        .hintAnchor(HintAnchorID.chatComposerActions)
+    }
+
+    /// Диктовка холма: старт и стоп через `DictationEngine`, текст — в черновик.
+    private func toggleGlyphDictation() {
+        if glyphDictating {
+            glyphDictating = false
+            Task { @MainActor in
+                if let transcript = await DictationEngine.shared.stopRecordingAndTranscribe(),
+                   !transcript.isEmpty {
+                    text = text.isEmpty ? transcript : text + " " + transcript
+                }
+                glyphWords = []
+            }
+        } else {
+            glyphWords = []
+            Task { @MainActor in
+                await DictationEngine.shared.startRecording()
+                glyphDictating = DictationEngine.shared.recordingState == .recording
+            }
+        }
     }
 
     /// Выбор адресата рядом со скрепкой и режимом работы.

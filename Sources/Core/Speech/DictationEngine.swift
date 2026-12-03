@@ -150,6 +150,26 @@ public final class DictationEngine {
     private var decoderState: TdtDecoderState?
     private let recorder = MicRecorder()
 
+    // MARK: - Живое превью (частичный текст)
+
+    /// Что Parakeet «слышит» прямо сейчас. Пусто, пока не началось превью.
+    ///
+    /// Настоящего стриминга у TDT в этой сборке нет (`StreamingUnifiedAsrManager`
+    /// требует другой набор весов `parakeet_unified_*`, а он не скачан), поэтому
+    /// превью — это повторное распознавание уже записанного куска: громоздко по
+    /// звуку, зато без второго набора моделей и без сети. Проходы троттлятся
+    /// `DictationPartialPolicy`, финальный текст по-прежнему даёт батч-проход
+    /// ниже — превью его не подменяет.
+    public private(set) var partialText: String = ""
+
+    private var previewPolicy = DictationPartialPolicy()
+    /// Куски звука для превью живут в отдельном классе: `feedPreview` приходит
+    /// с аудио-потока, а движок — `@MainActor`, и его свойства оттуда
+    /// недоступны (сборка: «main actor-isolated property … can not be
+    /// referenced from a nonisolated context»).
+    private nonisolated let previewStore = DictationPreviewStore()
+    private var previewRunning = false
+
     private init() {
         let raw = UserDefaults.standard.string(forKey: Self.selectedModelKey) ?? ""
         selectedModel = ModelChoice(rawValue: raw) ?? .v3
@@ -305,6 +325,14 @@ public final class DictationEngine {
                     )
                 }
             }
+            partialText = ""
+            previewPolicy.start(at: ProcessInfo.processInfo.systemUptime)
+            previewReset()
+            if source == .onDevice {
+                recorder.onChunk = { [weak self] chunk in
+                    self?.feedPreview(chunk)
+                }
+            }
             try recorder.start()
             recordingState = .recording
         } catch {
@@ -319,8 +347,11 @@ public final class DictationEngine {
     @discardableResult
     public func stopRecordingAndTranscribe() async -> String? {
         guard recordingState == .recording else { return nil }
+        recorder.onChunk = nil
         let buffer = recorder.stop()
         currentLevel = 0
+        partialText = ""
+        previewReset()
         guard let buffer, buffer.frameLength > 0 else {
             recordingState = .idle
             return nil
@@ -428,9 +459,64 @@ public final class DictationEngine {
 
     public func cancelRecording() {
         guard recordingState == .recording else { return }
+        recorder.onChunk = nil
         _ = recorder.stop()
         currentLevel = 0
+        partialText = ""
+        previewReset()
         recordingState = .idle
+    }
+
+    // MARK: - Превью: накопление и повторное распознавание
+
+    /// Приходит с аудио-потока: копируем кусок в свой буфер под замком и
+    /// просим главный поток решить, пора ли распознавать.
+    private nonisolated func feedPreview(_ chunk: AVAudioPCMBuffer) {
+        guard let snapshot = previewStore.append(chunk) else { return }
+        Task { @MainActor [weak self] in
+            self?.schedulePreview(sampleCount: snapshot.samples, sampleRate: snapshot.sampleRate)
+        }
+    }
+
+    /// Решает, запускать ли ещё один проход превью. Правило — в
+    /// `DictationPartialPolicy` (host-тест `Tools/test_dictation_partial.py`).
+    private func schedulePreview(sampleCount: Int, sampleRate: Double) {
+        guard source == .onDevice,
+              recordingState == .recording,
+              let asrManager,
+              !previewRunning
+        else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        guard previewPolicy.shouldRun(
+            now: now,
+            sampleCount: sampleCount,
+            isRunning: previewRunning,
+            sampleRate: sampleRate
+        ) else { return }
+        guard let snapshot = previewSnapshot(frames: AVAudioFrameCount(sampleCount)) else { return }
+        previewPolicy.markRan(now: now, sampleCount: sampleCount)
+        previewRunning = true
+        Task { [weak self] in
+            guard let self else { return }
+            defer { self.previewRunning = false }
+            guard var state = try? TdtDecoderState() else { return }
+            guard let result = try? await asrManager.transcribe(snapshot, decoderState: &state, language: .russian) else { return }
+            let text = result.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !text.isEmpty, self.recordingState == .recording else { return }
+            self.partialText = text
+        }
+    }
+
+    /// Копия первых `frames` кадров накопленного звука: распознавание не должно
+    /// читать буфер, в который прямо сейчас пишет микрофон.
+    private func previewSnapshot(frames: AVAudioFrameCount) -> AVAudioPCMBuffer? {
+        previewStore.copy(frames: frames)
+    }
+
+    private func previewReset() {
+        previewStore.reset()
+        previewPolicy.reset()
+        previewRunning = false
     }
 
     private static func message(_ error: Error) -> String {
@@ -451,6 +537,9 @@ private final class MicRecorder {
     /// (averageDecibels, peakDecibels) по последнему tap-колбэку — вызывается
     /// на аудио-потоке, не на MainActor (см. `append` ниже).
     var onLevel: ((Float, Float) -> Void)?
+    /// Копия каждого куска записи — для живого превью. Именно копия: движок
+    /// переиспользует свой буфер, как только колбэк вернётся.
+    var onChunk: ((AVAudioPCMBuffer) -> Void)?
 
     /// 90с с запасом — диктовка задачи или абзаца заметки короче на порядок;
     /// хвост, который не влез, тихо не пишется (не роняем запись целиком).
@@ -500,6 +589,16 @@ private final class MicRecorder {
         }
         writeOffset += toCopy
         reportLevel(src[0], frameCount: Int(tapBuffer.frameLength))
+
+        if let onChunk,
+           let copy = AVAudioPCMBuffer(pcmFormat: tapBuffer.format, frameCapacity: tapBuffer.frameLength),
+           let copyData = copy.floatChannelData {
+            copy.frameLength = tapBuffer.frameLength
+            for channel in 0..<Int(tapBuffer.format.channelCount) {
+                copyData[channel].update(from: src[channel], count: Int(tapBuffer.frameLength))
+            }
+            onChunk(copy)
+        }
     }
 
     /// Децибелы из сырых сэмплов — тот же смысл, что `AVAudioRecorder`
@@ -533,5 +632,70 @@ private final class MicRecorder {
         buffer = nil
         writeOffset = 0
         return result
+    }
+}
+
+
+// MARK: - Буфер звука для превью
+
+/// Накопительный буфер для повторных проходов ASR.
+///
+/// Отдельный класс, а не свойства движка: `feedPreview` приходит с аудио-потока
+/// (`nonisolated`), а `DictationEngine` — `@MainActor`, поэтому его состояние
+/// оттуда недоступно. Замок внутри, снаружи — только три операции.
+private final class DictationPreviewStore: @unchecked Sendable {
+    private let lock = NSLock()
+    private var buffer: AVAudioPCMBuffer?
+    private var offset: AVAudioFrameCount = 0
+
+    /// Дописать кусок с микрофона. Возвращает, сколько сэмплов уже накоплено
+    /// и с какой частотой, — по ним решается, пора ли распознавать снова.
+    func append(_ chunk: AVAudioPCMBuffer) -> (samples: Int, sampleRate: Double)? {
+        lock.lock()
+        defer { lock.unlock() }
+        if buffer == nil || buffer?.format.sampleRate != chunk.format.sampleRate {
+            buffer = AVAudioPCMBuffer(
+                pcmFormat: chunk.format,
+                frameCapacity: AVAudioFrameCount(chunk.format.sampleRate * 90)
+            )
+            offset = 0
+        }
+        guard let buffer,
+              let source = chunk.floatChannelData,
+              let destination = buffer.floatChannelData
+        else { return nil }
+        let remaining = buffer.frameCapacity - offset
+        let toCopy = min(remaining, chunk.frameLength)
+        if toCopy > 0 {
+            for channel in 0..<Int(min(buffer.format.channelCount, chunk.format.channelCount)) {
+                (destination[channel] + Int(offset)).update(from: source[channel], count: Int(toCopy))
+            }
+            offset += toCopy
+        }
+        return (Int(offset), buffer.format.sampleRate)
+    }
+
+    /// Копия первых `frames` кадров: распознавание не должно читать буфер,
+    /// в который прямо сейчас пишет микрофон.
+    func copy(frames: AVAudioFrameCount) -> AVAudioPCMBuffer? {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let buffer, frames > 0, frames <= buffer.frameCapacity,
+              let source = buffer.floatChannelData,
+              let snapshot = AVAudioPCMBuffer(pcmFormat: buffer.format, frameCapacity: frames),
+              let destination = snapshot.floatChannelData
+        else { return nil }
+        for channel in 0..<Int(buffer.format.channelCount) {
+            destination[channel].update(from: source[channel], count: Int(frames))
+        }
+        snapshot.frameLength = frames
+        return snapshot
+    }
+
+    func reset() {
+        lock.lock()
+        buffer = nil
+        offset = 0
+        lock.unlock()
     }
 }
