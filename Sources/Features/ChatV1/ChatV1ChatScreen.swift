@@ -190,21 +190,16 @@ struct ChatV1ChatScreen: View {
         // Голосовые сохранённой строки рисует прежний пузырь, который берёт
         // плеер из окружения — один на всю комнату.
         .environment(player)
-        // Верхней кнопки звонка больше нет: звонок запускается с микрофона
-        // композера (проект композера 03.12.2026: «отдельная верхняя кнопка
-        // звонка переносится к микрофону, чтобы не было двух мест запуска»).
+        // Голосовой разговор — справа в шапке рядом с меню (владелец 03.12.2026).
         .navigationTitle(renamedTitle ?? chat.title ?? "Чат")
         .navigationBarTitleDisplayMode(.inline)
-        // Верхнее меню комнаты: «Новая сессия» и «Сжать сессию»
-        // (`ARCHITECTURE-v1.md` §4.8). Запросы уходят только по нажатию;
-        // успех новой сессии приходит перечитыванием истории, а не своей
-        // строкой в ленте.
+        // Меню треда и отдельный голосовой разговор в шапке.
         .chatV1ThreadMenu(chat: chat, isReadOnly: isReadOnlyDirectRoom,
             composerSession: composerSession, workMode: $workMode,
             onOpenChat: { openRoute?(.roleChat(id: $0.id)) },
-            onRenamed: { renamedTitle = $0 }, onShowCommands: { showsComposerCommands = true })
-        // Шторка контекста из удержания «+»: тот же серверный замер, что
-        // заполняет кольцо (Task 3 плана композера).
+            onRenamed: { renamedTitle = $0 }, onShowCommands: { showsComposerCommands = true },
+            onCall: canStartVoiceCall ? { Task { await voiceSession?.start(chatID: chat.id) } } : nil)
+        // Отдельный круг контекста открывает замер и действия сессии.
         .tfSheet(isPresented: $isContextSheetOpen) {
             ChatV1ContextSheet(chat: chat, controls: composerSession.controls,
                 refreshHistory: { _ = await reloadHistory() })
@@ -478,7 +473,7 @@ struct ChatV1ChatScreen: View {
 
     /// Живой звонок — только владельцу и только в личной переписке с
     /// Помощником владельца: то же условие, что было у кнопки в шапке
-    /// (`RoleChatRoomScreen.swift:858-866`), теперь у микрофона композера.
+    /// (`RoleChatRoomScreen.swift:858-866`), у кнопки звонка в шапке.
     private var canStartVoiceCall: Bool {
         session.currentUser?.role == .owner
             && chat.kind == "direct"
@@ -583,7 +578,6 @@ struct ChatV1ChatScreen: View {
                         fraction: composerContextFraction,
                         context: composerSession.controls.contexts[composerSession.contextRoleID(for: chat)],
                         onOpenContext: { isContextSheetOpen = true },
-                        onCall: canStartVoiceCall ? { Task { await voiceSession?.start(chatID: chat.id) } } : nil,
                         keyboardVisible: keyboardUp || composerFocused
                     ),
                     sessionWorkMode: $workMode,

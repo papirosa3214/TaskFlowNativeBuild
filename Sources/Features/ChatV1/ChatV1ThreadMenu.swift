@@ -13,6 +13,7 @@ private struct ChatV1ThreadMenuModifier: ViewModifier {
     let onOpenChat: (RoleChat) -> Void
     let onRenamed: (String?) -> Void
     let onShowCommands: () -> Void
+    let onCall: (() -> Void)?
     @Environment(\.openRoute) private var openRoute
     @Environment(SessionStore.self) private var session
     @Environment(\.dismiss) private var dismiss
@@ -38,6 +39,13 @@ private struct ChatV1ThreadMenuModifier: ViewModifier {
             .toolbar(.hidden, for: .tabBar)
             .toolbar {
                 if canEdit { ToolbarItem(placement: .topBarTrailing) { newThreadButton } }
+                if let onCall {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button(action: onCall) { TFActionIcon(name: "phone") }
+                            .accessibilityLabel("Голосовой разговор")
+                            .accessibilityIdentifier("chat.voiceCall")
+                    }
+                }
                 ToolbarItem(placement: .topBarTrailing) { menu }
             }
             .tfSheet(isPresented: $showsModel) { ChatModelPickerSheet(choice: composerSession.modelChoice) }
@@ -164,8 +172,9 @@ private struct ChatV1ThreadMenuModifier: ViewModifier {
 extension View {
     func chatV1ThreadMenu(chat: RoleChat, isReadOnly: Bool, composerSession: ChatV1ComposerSession,
                          workMode: Binding<RoleChatWorkMode>, onOpenChat: @escaping (RoleChat) -> Void,
-                         onRenamed: @escaping (String?) -> Void, onShowCommands: @escaping () -> Void) -> some View {
+                         onRenamed: @escaping (String?) -> Void, onShowCommands: @escaping () -> Void,
+                         onCall: (() -> Void)? = nil) -> some View {
         modifier(ChatV1ThreadMenuModifier(chat: chat, isReadOnly: isReadOnly, composerSession: composerSession,
-                 workMode: workMode, onOpenChat: onOpenChat, onRenamed: onRenamed, onShowCommands: onShowCommands))
+                 workMode: workMode, onOpenChat: onOpenChat, onRenamed: onRenamed, onShowCommands: onShowCommands, onCall: onCall))
     }
 }
