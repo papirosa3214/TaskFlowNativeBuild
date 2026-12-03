@@ -44,4 +44,11 @@ public extension APIClient {
     func secretaryVoiceToken(voice: SecretaryVoice, chatID: String, mode: SecretaryVoiceMode = .standard) async throws -> SecretaryVoiceToken {
         try await request(.post, "/secretary/voice-token", body: mode.requestFields(voice: voice.rawValue, chatID: chatID))
     }
+
+    /// Явный отбой фиксирует окончание; сохранение текста завершает серверный воркер.
+    func endSecretaryVoiceCall(roomID: String) async throws {
+        let allowed = CharacterSet.urlPathAllowed.subtracting(CharacterSet(charactersIn: "/"))
+        guard let id = roomID.addingPercentEncoding(withAllowedCharacters: allowed) else { return }
+        try await requestVoid(.post, "/secretary/voice-calls/\(id)/end")
+    }
 }

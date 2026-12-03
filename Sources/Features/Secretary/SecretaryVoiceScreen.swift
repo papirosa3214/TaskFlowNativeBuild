@@ -86,6 +86,7 @@ final class SecretaryVoiceViewModel {
 
     private var room: Room?
     private var connectionID: UUID?
+    @ObservationIgnored private var callRoomID: String?
     private var callStartedAt = Date()
     private let api = APIClient()
     private var agentIdentity: Participant.Identity?
@@ -106,6 +107,7 @@ final class SecretaryVoiceViewModel {
             room.add(delegate: self)
             let token = try await api.secretaryVoiceToken(voice: .current, chatID: chatID, mode: mode)
             guard self.connectionID == connectionID else { return }
+            callRoomID = token.room
             try await room.connect(url: token.url, token: token.token)
             guard self.connectionID == connectionID else { await room.disconnect(); return }
             try await room.localParticipant.setMicrophone(enabled: true)
@@ -137,6 +139,8 @@ final class SecretaryVoiceViewModel {
         connectionID = nil
         presentation.end()
         let previousRoom = room
+        let endedCallID = callRoomID
+        callRoomID = nil
         room = nil
         agentIdentity = nil
         micLevel = 0
@@ -144,6 +148,11 @@ final class SecretaryVoiceViewModel {
         previousRoom?.remove(delegate: self)
         await endVoiceActivity()
         await previousRoom?.disconnect()
+        // Сетевое подтверждение не удерживает микрофон и аудиосессию.
+        if let endedCallID {
+            do { try await api.endSecretaryVoiceCall(roomID: endedCallID) }
+            catch { ClientLog.shared.add("voice:end-notification-failed") }
+        }
     }
 
     /// Тап по кольцу — оборвать ответ Помощника владельца (RPC `interrupt` в воркере).
