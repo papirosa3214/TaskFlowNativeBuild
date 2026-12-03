@@ -54,8 +54,6 @@ public enum AppRoute: Hashable {
     case integrations
     case fontSettings
     case voiceModels
-    /// Голос озвучки ответов: системный синтез по выбору владельца.
-    case speechVoice
     /// LOCK-218: Настройки → ИИ → выбор голоса Помощника владельца с прослушиванием.
     case secretaryVoicePicker
     /// LOCK-179: серверный AI — провайдеры и модели Pi (`/api/runtime/*`).

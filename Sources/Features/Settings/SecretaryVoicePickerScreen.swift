@@ -36,6 +36,9 @@ struct SecretaryVoicePickerScreen: View {
                     .tfText(.action)
                     .foregroundStyle(Color.tfSub)
                     .padding(.horizontal, TFSpacing.lg)
+                TFDivider()
+                    .padding(.vertical, TFSpacing.xs)
+                SpeechVoiceSection()
             }
             .padding(.horizontal, TFSpacing.screenHorizontal)
             .padding(.top, TFSpacing.sm)

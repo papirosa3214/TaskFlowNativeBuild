@@ -97,8 +97,6 @@ private func routeContent(_ route: AppRoute) -> some View {
         VoiceModelsScreen().tfSuppressRedOutline()
     case .secretaryVoicePicker:
         SecretaryVoicePickerScreen().tfSuppressRedOutline()
-    case .speechVoice:
-        SpeechVoiceSettingsScreen().tfSuppressRedOutline()
     case .jevSettings:
         JevSettingsScreen().tfSuppressRedOutline()
     case .memoryObserverSettings:

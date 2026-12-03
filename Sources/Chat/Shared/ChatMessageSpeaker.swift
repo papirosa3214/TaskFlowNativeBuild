@@ -22,6 +22,11 @@ final class ChatMessageSpeaker: NSObject, ObservableObject {
     /// русский голос по умолчанию и обычная скорость.
     static let voiceStorageKey = "chat.speech.voiceID"
     static let rateStorageKey = "chat.speech.rate"
+    /// Провайдер озвучки: `system` — синтез на устройстве, иначе id облачного
+    /// провайдера из каталога сервера.
+    static let providerStorageKey = "chat.speech.provider"
+    /// Голос облачного провайдера (имя из каталога сервера).
+    static let cloudVoiceKey = "chat.speech.cloudVoice"
 
     private var storedVoiceID: String? {
         guard let value = UserDefaults.standard.string(forKey: Self.voiceStorageKey),
@@ -47,6 +52,10 @@ final class ChatMessageSpeaker: NSObject, ObservableObject {
     @Published private(set) var speakingID: String?
 
     private let synthesizer = AVSpeechSynthesizer()
+    /// Клиент для облачного синтеза (ключи остаются на сервере).
+    private let api = APIClient()
+    /// Файл облачного синтеза (`audio/mp4` с сервера).
+    private var audioPlayer: AVAudioPlayer?
 
     private override init() {
         super.init()
@@ -61,8 +70,52 @@ final class ChatMessageSpeaker: NSObject, ObservableObject {
     func toggle(id: String, text: String) {
         if speakingID == id {
             stop()
-        } else {
+            return
+        }
+        let provider = UserDefaults.standard.string(forKey: Self.providerStorageKey) ?? "system"
+        if provider == "system" {
             speak(id: id, text: text)
+        } else {
+            readCloud(id: id, text: text, provider: provider)
+        }
+    }
+
+    /// Чтение ответа облачным провайдером: текст уходит на 110, обратно — m4a
+    /// (`POST /api/speech/tts`); ключи провайдера в телефон не попадают.
+    private func readCloud(id: String, text: String, provider: String) {
+        let prepared = ChatSpeechText.prepare(text)
+        guard !prepared.isEmpty else { return }
+        stop()
+        speakingID = id
+        Task { @MainActor [weak self] in
+            do {
+                let stored = UserDefaults.standard.string(forKey: Self.cloudVoiceKey) ?? ""
+                let data = try await api.speechAudio(
+                    text: prepared,
+                    provider: provider,
+                    voice: stored.isEmpty ? nil : stored
+                )
+                self?.play(data: data, id: id)
+            } catch {
+                self?.finish()
+            }
+        }
+    }
+
+    /// Проиграть готовый файл сервера: образец голоса или озвучку ответа.
+    func play(data: Data, id: String) {
+        stop()
+        do {
+            let session = AVAudioSession.sharedInstance()
+            try session.setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
+            try session.setActive(true)
+            let player = try AVAudioPlayer(data: data)
+            player.delegate = self
+            audioPlayer = player
+            speakingID = id
+            player.play()
+        } catch {
+            finish()
         }
     }
 
@@ -96,6 +149,8 @@ final class ChatMessageSpeaker: NSObject, ObservableObject {
         if synthesizer.isSpeaking || synthesizer.isPaused {
             synthesizer.stopSpeaking(at: .immediate)
         }
+        audioPlayer?.stop()
+        audioPlayer = nil
         finish()
     }
 
@@ -200,5 +255,15 @@ enum ChatSpeechText {
             scalars.append(scalar)
         }
         return String(scalars)
+    }
+}
+
+extension ChatMessageSpeaker: AVAudioPlayerDelegate {
+    // Как и у синтезатора: конец файла снимает подсветку и отдаёт звук системе.
+    nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
+        Task { @MainActor [weak self] in
+            self?.audioPlayer = nil
+            self?.finish()
+        }
     }
 }
