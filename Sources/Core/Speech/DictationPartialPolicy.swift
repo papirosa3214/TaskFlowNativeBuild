@@ -65,3 +65,27 @@ public struct DictationPartialPolicy {
         startedAt = nil
     }
 }
+
+/// Разбор частичного текста на слова с устойчивой идентичностью.
+///
+/// ASR отдаёт всю фразу заново на каждом проходе, поэтому вид не может просто
+/// перерисовать список: уже показанные слова обязаны остаться на месте, иначе
+/// каждые 0.7 с анимация начиналась бы сначала. Здесь считается, сколько слов
+/// совпало с прошлым проходом — всё, что после этого, новое.
+public enum DictationWordReveal {
+    /// Слова частичного текста. Режем по пробельным, как это делает движок.
+    public static func words(in text: String) -> [String] {
+        text.split(whereSeparator: { $0 == " " || $0 == "\n" || $0 == "\t" || $0 == "\r" })
+            .map(String.init)
+    }
+
+    /// Свести прошлый проход с текущим: общий префикс сохраняет позиции.
+    /// `firstNew` — индекс первого слова, которое надо анимировать.
+    public static func merged(previous: [String], current: [String]) -> (words: [String], firstNew: Int) {
+        var shared = 0
+        while shared < previous.count, shared < current.count, previous[shared] == current[shared] {
+            shared += 1
+        }
+        return (current, shared)
+    }
+}

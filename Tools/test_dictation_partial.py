@@ -56,6 +56,20 @@ policy.reset()
 policy.start(at: 100)
 check("after reset", policy.shouldRun(now: 100.1, sampleCount: 8000, isRunning: false, sampleRate: 16000), true)
 
+// ---- слова частичного текста ----
+let w1 = DictationWordReveal.words(in: "  привет   мир ")
+check("words split", w1 == ["привет", "мир"], true)
+let (m1, f1) = DictationWordReveal.merged(previous: ["привет"], current: ["привет", "мир", "как"])
+check("prefix kept", m1.count == 3 && f1 == 1, true)
+let (m2, f2) = DictationWordReveal.merged(previous: ["привет", "мир"], current: ["привет", "мир"])
+check("nothing new", m2.count == 2 && f2 == 2, true)
+let (m3, f3) = DictationWordReveal.merged(previous: ["привет", "мир"], current: ["привет", "мiр", "как"])
+check("rewrite restarts at divergence", m3.count == 3 && f3 == 1, true)
+let (m4, f4) = DictationWordReveal.merged(previous: ["а", "б"], current: ["в"])
+check("shorter current", m4 == ["в"] && f4 == 0, true)
+let empty = DictationWordReveal.words(in: "   ")
+check("empty text", empty.isEmpty, true)
+
 print("FAILURES=\(failures)")
 exit(failures == 0 ? 0 : 1)
 """

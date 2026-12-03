@@ -1226,8 +1226,8 @@ production-файлах.
 - только `.onDevice`; серверная диктовка превью не делает (лишний трафик);
 - финальный текст по-прежнему даёт батч-проход `stopRecordingAndTranscribe`;
   `partialText` его не подменяет и в черновик не пишется;
-- визуал (холм) — отдельный слой композера, читает `partialText` и
-  `currentLevel`; замена `VoiceRecordingWaveformView` касается только
+- визуал — `ChatDictationMoundView` (`Sources/Chat/Composer/`), читает `partialText` и
+  `currentLevel`; замена `VoiceRecordingWaveformView` в `ChatVoiceComposer` касается только
   диктовки, запись голосовых сообщений остаётся как была.
 
 ### 4.15. Меню треда и материалы — завершение проверки 03.12.2026
