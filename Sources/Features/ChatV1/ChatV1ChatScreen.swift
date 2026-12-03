@@ -412,7 +412,7 @@ struct ChatV1ChatScreen: View {
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { composerAccessoriesHeight = $0 }
             composer
         }
-        .padding(.bottom, composerFocused ? TFSpacing.sm : 0)
+        .padding(.bottom, composerFocused ? TFSpacing.xs : 0)
     }
 
     private var composerAccessories: some View {
@@ -444,9 +444,8 @@ struct ChatV1ChatScreen: View {
                     // хода, у каждого хода своё первое слово.
                     workStartedAt: workStartedAt,
                     workingWordSeed: workStartedAt.map(ChatComposerWorkStatus.seed(for:)),
-                    // Владелец 20.11.2026: отступ до поля ввода вдвое меньше,
-                    // линии под чек-листом нет. 03.12.2026: ещё минус 1 pt.
-                    bottomGap: TFSpacing.xs - 1,
+                    // Владелец 04.12.2026: зазор до поля уменьшен вдвое.
+                    bottomGap: (TFSpacing.xs - 1) / 2,
                     showsPlanTrailingDivider: false
                 )
                 // Пилюля стояла слишком высоко у поля ввода: небольшой отступ
@@ -484,7 +483,9 @@ struct ChatV1ChatScreen: View {
 
     private var composerAvailableHeight: CGFloat {
         max(0, chatAvailableHeight - composerAccessoriesHeight - composerInputAccessoriesHeight
-            - TFSpacing.sm * 3 - (composerFocused ? TFSpacing.sm : 0))
+            - TFSpacing.sm - TFSpacing.xs
+            - (composerInputAccessoriesHeight > 0 ? TFSpacing.sm : 0)
+            - (composerFocused ? TFSpacing.xs : 0))
     }
 
     /// Живой звонок — только владельцу и только в личной переписке с
@@ -499,7 +500,7 @@ struct ChatV1ChatScreen: View {
     }
 
     private var composer: some View {
-        VStack(spacing: TFSpacing.sm) {
+        VStack(spacing: 0) {
             // Сообщения над полем держат свой боковой отступ. Сама панель ввода
             // стоит без него: у `ChatVoiceComposer` уже есть свой, и два
             // подряд сжимали карточку (владелец 20.11.2026: «на всю ширину»).
@@ -559,6 +560,7 @@ struct ChatV1ChatScreen: View {
             }
             .padding(.horizontal, TFSpacing.screenHorizontal)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { composerInputAccessoriesHeight = $0 }
+            .padding(.bottom, composerInputAccessoriesHeight > 0 ? TFSpacing.sm : 0)
             if isReadOnlyDirectRoom {
                 // Личка двух ролей: владелец читает, пишет — в личной комнате роли.
                 Text("Личная переписка ролей — только чтение")
@@ -610,7 +612,8 @@ struct ChatV1ChatScreen: View {
                 )
             }
         }
-        .padding(.vertical, TFSpacing.sm)
+        .padding(.top, TFSpacing.sm)
+        .padding(.bottom, TFSpacing.xs)
         .fileImporter(isPresented: $isFileImporterPresented, allowedContentTypes: [.item]) { result in
             handleFileImport(result)
         }

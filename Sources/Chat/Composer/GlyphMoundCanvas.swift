@@ -220,7 +220,7 @@ struct GlyphMoundCanvas: View {
                 guard u > 0 else { continue }
 
                 let launchTime = max(0, t - age)
-                let localStartX = moundCentre(w, launchTime) + (r3 - 0.5) * w * 0.13
+                let localStartX = moundCentre(w, launchTime) + (r3 - 0.5) * w * 0.70
                 let startX = moundFrame.minX + localStartX
                 // Старт — внутри кучи: на один ряд ниже её поверхности, чтобы
                 // частицы вылетали ИЗ горки, а не висели над ней.
@@ -271,16 +271,17 @@ struct GlyphMoundCanvas: View {
 
     private func shape(_ x: CGFloat, _ w: CGFloat, _ t: Double) -> CGFloat {
         let c = moundCentre(w, t)
-        let dx = abs(x - c) / (w * 0.33)
+        let dx = abs(x - c) / (w * 0.50)
         let triangle = dx < 1 ? pow(1 - dx, 1.15) : 0
-        let gauss = exp(-pow((x - c) / (w * 0.15), 2))
+        let gauss = exp(-pow((x - c) / (w * 0.24), 2))
         let offset = w * CGFloat(0.1 * sin(t * 1.3 + 1))
         let secondary = 0.3 * exp(-pow((x - c - offset) / (w * 0.06), 2))
         let offset2 = w * CGFloat(-0.14 * sin(t * 0.7 + 2))
         let third = CGFloat(0.22 * max(0, sin(t * 1.9))) * exp(-pow((x - c - offset2) / (w * 0.05), 2))
         let beat = CGFloat(0.78 + 0.16 * (0.5 + 0.5 * sin(t * 6.2)) * (0.5 + 0.5 * sin(t * 2.9 + 1)))
         let pile = (0.6 * triangle + 0.4 * gauss + secondary + third) / 1.05
-        return pile * beat
+        let edgeFade = min(1, max(0, min(x, w - x) / 6))
+        return (0.18 + 0.82 * pile * beat) * edgeFade
     }
 
     private func bezier(_ start: CGPoint, _ control: CGPoint, _ end: CGPoint, _ u: Double) -> CGPoint {

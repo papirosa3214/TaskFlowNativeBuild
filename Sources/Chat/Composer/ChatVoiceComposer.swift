@@ -552,7 +552,6 @@ struct ChatVoiceComposer: View {
             refreshGlyphLayout()
         }
         .padding(.horizontal)
-        .onChange(of: glyphLayoutText) { _, _ in refreshGlyphLayout() }
         .onChange(of: glyphPhase == .idle) { _, idle in
             if idle {
                 glyphLaidOutText = ""
@@ -782,6 +781,7 @@ struct ChatVoiceComposer: View {
                     if glyphWords.count > 6 {
                         glyphWords.removeFirst(glyphWords.count - 6)
                     }
+                    refreshGlyphLayout()
                 }
                 // Печать — по прилёту: текст не обгоняет частицы.
                 let landed = GlyphFlight.landedCount(in: glyphAllWords, from: glyphLandedCount, at: Date(), born: { $0.born })
@@ -935,6 +935,7 @@ struct ChatVoiceComposer: View {
                 glyphNextID = glyphAllWords.count
                 glyphPacer.update(with: finalWords)
                 glyphLandedCount = min(glyphLandedCount, finalWords.count)
+                refreshGlyphLayout()
                 rebuildGlyphText()
                 while !Task.isCancelled, glyphPhase == .thinking,
                       glyphLandedCount < finalWords.count {
