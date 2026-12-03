@@ -465,15 +465,8 @@ struct ChatVoiceComposer: View {
                 Circle().fill(.red).frame(width: 8, height: 8)
                 Text(recordingDuration).tfText(.body).monospacedDigit().foregroundStyle(Color.primary)
             }
-            // Диктовка: холм из символов, дышащий громкостью, и слова,
-            // которые поднимаются из вершины по мере распознавания
-            // (`DictationEngine.partialText`). Полосатая волна осталась для
-            // записи голосовых сообщений.
-            ChatDictationMoundView(level: recordingLevel,
-                                   text: DictationEngine.shared.partialText,
-                                   color: .red.mix(with: .black, by: 0.45),
-                                   peakColor: .red,
-                                   maxHeight: 34)
+            VoiceRecordingWaveformView(level: recordingLevel, elapsed: recordingElapsed,
+                                       color: .red.mix(with: .black, by: 0.55), peakColor: .red, maxHeight: 30)
                 .frame(maxWidth: .infinity)
             Button(action: stopVoiceRecording) {
                 Image(systemName: "stop.fill")
