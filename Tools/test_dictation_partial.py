@@ -5,6 +5,13 @@
 поэтому проверяется на хосте, без симулятора (правило AGENT-CYCLE: логику
 проверяем host-тестом, симулятор — только по поручению).
 
+Покрывает:
+  * выключенный флаг «слова расшифровываются сразу» (проходов нет вовсе);
+  * шаг ~0.4 с и бюджет нового звука в СЕКУНДАХ, одинаковый на 48 и 16 кГц;
+  * окно maximumDuration (и то, что reset+start его действительно заводят);
+  * серию ошибок: упавший проход не съедает звук, после трёх — пауза, успех
+    возвращает обычный шаг.
+
 Запуск: python3 Tools/test_dictation_partial.py
 """
 import pathlib
@@ -25,36 +32,80 @@ func check(_ name: String, _ got: Bool, _ want: Bool) {
     print("\(ok ? "PASS" : "FAIL") \(name): got=\(got) want=\(want)")
 }
 
-var policy = DictationPartialPolicy(interval: 0.7, minimumNewSamples: 8000, maximumDuration: 40)
+// ---- флаг владельца: выключено — проходов нет ----
+var off = DictationPartialPolicy()
+off.start(at: 0)
+check("disabled beats audio", off.shouldRun(now: 1.0, sampleCount: 999_999, isRunning: false,
+                                             sampleRate: 48000, isEnabled: false), false)
+check("disabled beats first pass", off.shouldRun(now: 0.1, sampleCount: 48000, isRunning: false,
+                                                 sampleRate: 48000, isEnabled: false), false)
+check("enabled first pass", off.shouldRun(now: 0.1, sampleCount: 48000, isRunning: false,
+                                          sampleRate: 48000, isEnabled: true), true)
 
-// до старта и без звука прохода нет
-check("no audio", policy.shouldRun(now: 0, sampleCount: 0, isRunning: false, sampleRate: 16000), false)
+// ---- бюджет нового звука считается в секундах, а не в сэмплах ----
+let defaults = DictationPartialPolicy()
+check("default interval 0.4", defaults.interval == 0.4, true)
+check("default new audio 0.25s", defaults.minimumNewDuration == 0.25, true)
+check("budget at 48k", defaults.requiredNewSamples(sampleRate: 48000) == 12000, true)
+check("budget at 16k", defaults.requiredNewSamples(sampleRate: 16000) == 4000, true)
 
-// первая порция: 0.5 с звука — можно
-policy.start(at: 0)
-check("first batch", policy.shouldRun(now: 0.1, sampleCount: 8000, isRunning: false, sampleRate: 16000), true)
-policy.markRan(now: 0.1, sampleCount: 8000)
+// ---- шаг проходов на реальной частоте микрофона (48 кГц) ----
+var p = DictationPartialPolicy()
+check("no audio", p.shouldRun(now: 0, sampleCount: 0, isRunning: false, sampleRate: 48000), false)
+p.start(at: 0)
+check("first batch", p.shouldRun(now: 0.1, sampleCount: 12000, isRunning: false, sampleRate: 48000), true)
+p.markRan(now: 0.1, sampleCount: 12000)
 
-// 0.4 с спустя — рано по интервалу, даже если звук есть
-check("too soon", policy.shouldRun(now: 0.5, sampleCount: 16384, isRunning: false, sampleRate: 16000), false)
+// 0.2 с спустя — рано по интервалу, хотя звук есть
+check("too soon at 0.3s", p.shouldRun(now: 0.3, sampleCount: 24000, isRunning: false, sampleRate: 48000), false)
+// 0.45 с спустя — проход разрешён: слова идут каждые ~0.4 с, а не после стопа
+check("interval passed at 0.55s", p.shouldRun(now: 0.55, sampleCount: 24000, isRunning: false, sampleRate: 48000), true)
+p.markRan(now: 0.55, sampleCount: 24000)
 
-// 1.0 с спустя и звука хватает — можно
-check("interval passed", policy.shouldRun(now: 1.0, sampleCount: 16384, isRunning: false, sampleRate: 16000), true)
-policy.markRan(now: 1.0, sampleCount: 16384)
+// прошло много времени, но нового звука 0.1 с (<0.25) — рано
+check("little new audio", p.shouldRun(now: 1.5, sampleCount: 28800, isRunning: false, sampleRate: 48000), false)
+// +0.33 с нового звука — можно
+check("enough new audio", p.shouldRun(now: 1.5, sampleCount: 40000, isRunning: false, sampleRate: 48000), true)
+p.markRan(now: 1.5, sampleCount: 40000)
 
-// 1.9 с спустя, но нового звука мало (2000 < 8000) — рано
-check("little new audio", policy.shouldRun(now: 1.9, sampleCount: 18384, isRunning: false, sampleRate: 16000), false)
+check("already running", p.shouldRun(now: 2.0, sampleCount: 60000, isRunning: true, sampleRate: 48000), false)
 
-// предыдущий проход ещё идёт — второй не запускаем
-check("already running", policy.shouldRun(now: 2.0, sampleCount: 32000, isRunning: true, sampleRate: 16000), false)
+// ---- та же политика на 16 кГц: бюджет пересчитывается, а не «залипает» ----
+var q = DictationPartialPolicy()
+q.start(at: 0)
+check("16k first pass", q.shouldRun(now: 0.05, sampleCount: 4000, isRunning: false, sampleRate: 16000), true)
+q.markRan(now: 0.05, sampleCount: 4000)
+check("16k too soon", q.shouldRun(now: 0.2, sampleCount: 16000, isRunning: false, sampleRate: 16000), false)
+check("16k ok", q.shouldRun(now: 0.5, sampleCount: 16000, isRunning: false, sampleRate: 16000), true)
 
-// за пределом maximumDuration — превью замирает
-check("past maximum", policy.shouldRun(now: 41, sampleCount: 200000, isRunning: false, sampleRate: 16000), false)
+// ---- окно maximumDuration: заводится только если reset идёт ДО start ----
+var w = DictationPartialPolicy()
+w.reset()
+w.start(at: 0)
+check("window inside", w.shouldRun(now: 39, sampleCount: 2_000_000, isRunning: false, sampleRate: 48000), true)
+check("past maximum", w.shouldRun(now: 41, sampleCount: 2_000_000, isRunning: false, sampleRate: 48000), false)
 
-// reset и новый старт снова разрешают проход
-policy.reset()
-policy.start(at: 100)
-check("after reset", policy.shouldRun(now: 100.1, sampleCount: 8000, isRunning: false, sampleRate: 16000), true)
+// ---- ошибки: упавший проход не съедает накопленный звук ----
+var f = DictationPartialPolicy()
+f.start(at: 0)
+check("failure case first", f.shouldRun(now: 0.1, sampleCount: 12000, isRunning: false, sampleRate: 48000), true)
+f.markRan(now: 0.1, sampleCount: 12000)
+f.markFailed(now: 0.12)
+// будь бюджет съеден, здесь было бы false (12000-12000 < 12000)
+check("failure keeps audio", f.shouldRun(now: 0.6, sampleCount: 12000, isRunning: false, sampleRate: 48000), true)
+check("failure counted", f.failureCount == 1, true)
+
+// ---- серия провалов: пауза вместо холостого круга, успех её снимает ----
+var b = DictationPartialPolicy()
+b.start(at: 0)
+b.markRan(now: 0.1, sampleCount: 12000); b.markFailed(now: 0.11)
+b.markRan(now: 0.51, sampleCount: 24000); b.markFailed(now: 0.52)
+b.markRan(now: 0.92, sampleCount: 36000); b.markFailed(now: 0.93)
+check("three failures back off", b.effectiveInterval == 1.2, true)
+check("backoff blocks 0.5s", b.shouldRun(now: 1.43, sampleCount: 36000, isRunning: false, sampleRate: 48000), false)
+check("backoff opens at 1.2s", b.shouldRun(now: 2.18, sampleCount: 36000, isRunning: false, sampleRate: 48000), true)
+b.markSucceeded()
+check("success restores", b.effectiveInterval == 0.4 && b.failureCount == 0, true)
 
 // ---- слова частичного текста ----
 let w1 = DictationWordReveal.words(in: "  привет   мир ")

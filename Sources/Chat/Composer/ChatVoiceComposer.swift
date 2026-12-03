@@ -85,6 +85,16 @@ struct ChatVoiceComposer: View {
     @State private var glyphNextID = 0
     @State private var glyphTakeStart: Date?
     @State private var glyphPhaseStart: Date?
+    /// Почему диктовка не пошла: показываем в карточке, а не молчим.
+    @State private var glyphError: String?
+    /// Поколение причины: старая отложенная уборка не гасит новую причину.
+    @State private var glyphErrorToken = 0
+    /// Источник до диктовки — возвращаем, когда текст приземлился.
+    @State private var glyphPreviousSource: DictationEngine.Source?
+    /// Шторки модели и папки из меню карточки: показываем их с корня
+    /// композера, чтобы они не зависели от жизни карточки и её меню.
+    @State private var glyphShowsModelPicker = false
+    @State private var glyphShowsWorkspaceBrowser = false
     @State private var isAttachmentDialogPresented = false
     @State private var preview: VoiceMessage?
     @FocusState private var isTextFieldFocused: Bool
@@ -114,6 +124,25 @@ struct ChatVoiceComposer: View {
             Button("Файл") { onAttachmentSource(.file) }
             Button("Камера") { onAttachmentSource(.camera) }
             Button("Отмена", role: .cancel) {}
+        }
+        // Карточка с холмом живёт только на время диктовки: если движок
+        // остановился сам (прервали запись, выключили диктовку), причина
+        // видна словами, а напечатанное остаётся в поле.
+        .onChange(of: dictationState) { _, state in
+            syncGlyphDictation(state)
+        }
+        .tfSheet(isPresented: $glyphShowsModelPicker) {
+            if let modelChoice {
+                ChatModelPickerSheet(choice: modelChoice)
+                    .presentationDetents([.medium, .large])
+            }
+        }
+        .tfSheet(isPresented: $glyphShowsWorkspaceBrowser) {
+            if let workspaceChoice {
+                ChatWorkspaceBrowser(choice: workspaceChoice)
+                    .presentationDetents([.medium, .large])
+                    .presentationDragIndicator(.visible)
+            }
         }
         .onDisappear {
             voice.cancel()
@@ -429,7 +458,7 @@ struct ChatVoiceComposer: View {
         // Панель всё время одна и та же — обычная, с клавиатуры печатается как
         // всегда. Карточка с холмом встаёт на её место только пока идёт
         // диктовка, и уходит, когда текст приземлился.
-        if composerStyle == .glyph, glyphPhase != .idle {
+        if composerStyle == .glyph, glyphPhase != .idle || glyphError != nil {
             glyphCard
         } else {
             promptPanel
@@ -439,7 +468,8 @@ struct ChatVoiceComposer: View {
     // MARK: - Панель с холмом
 
     /// Карточка из образца: поле сверху, по нему летят частицы из кучи глифов,
-    /// справа счётчик, внизу «…» и микрофон.
+    /// справа счётчик, внизу «…» и микрофон. Встаёт на место панели только на
+    /// время диктовки; всё, что раньше стояло на панели, — в меню «…».
     private var glyphCard: some View {
         ZStack {
             GlyphMoundCanvas(level: glyphLevel, words: glyphWords, phase: glyphPhase,
@@ -447,20 +477,29 @@ struct ChatVoiceComposer: View {
 
             VStack(alignment: .leading, spacing: 0) {
                 HStack(alignment: .top, spacing: 10) {
-                    // Пока идёт диктовка, слова печатаются сюда сами: править
-                    // руками в этот момент нечего, поле только показывает.
-                    TextField(placeholder, text: $text, axis: .vertical)
-                        .lineLimit(1...3)
-                        .tfTypeFont(size: 16, weight: .regular)
-                        .disabled(true)
-                        .accessibilityLabel(placeholder)
-                        .accessibilityIdentifier("chat.message")
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    if let glyphError {
+                        Text(glyphError)
+                            .tfTypeFont(size: 13, weight: .regular)
+                            .foregroundStyle(Color.tfSub)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    } else {
+                        // Пока идёт диктовка, слова печатаются сюда сами:
+                        // править руками в этот момент нечего, поле показывает.
+                        TextField(placeholder, text: $text, axis: .vertical)
+                            .lineLimit(1...3)
+                            .tfTypeFont(size: 16, weight: .regular)
+                            .foregroundStyle(Color.tfText)
+                            .disabled(true)
+                            .accessibilityLabel(placeholder)
+                            .accessibilityIdentifier("chat.message")
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
                     glyphStatusPill
                         .transition(.opacity)
                 }
                 Spacer(minLength: 0)
                 HStack(spacing: 10) {
+                    glyphMenuButton
                     Spacer(minLength: 8)
                     glyphMicButton
                 }
@@ -485,35 +524,105 @@ struct ChatVoiceComposer: View {
 
     private var glyphPartial: String { DictationEngine.shared.partialText }
 
+    /// Состояние записи движка: по нему карточка уходит, если запись
+    /// прервалась снаружи, а не по нашей кнопке.
+    private var dictationState: DictationEngine.RecordingState { DictationEngine.shared.recordingState }
+
     /// Громкость микрофона добавляет амплитуду куче; без записи она спит.
     private var glyphLevel: Double {
         glyphPhase == .listening ? min(1, max(0, DictationEngine.shared.currentLevel)) : 0
     }
 
-    private var glyphStatusPill: some View {
-        TimelineView(.periodic(from: .now, by: 0.5)) { _ in
-            HStack(spacing: 5) {
-                Circle()
-                    .fill(Color.primary.opacity(glyphPhase == .thinking ? 0.4 : 1))
-                    .frame(width: 5, height: 5)
-                Text(glyphStatusText)
-                    .tfTypeFont(size: 11, weight: .regular)
-                    .monospacedDigit()
-                    .foregroundStyle(Color.tfSub)
+    /// Счётчик и точка статуса. На причине отказа пилюля не рисуется:
+    /// в карточке уже стоит текст причины.
+    @ViewBuilder private var glyphStatusPill: some View {
+        if glyphError == nil {
+            TimelineView(.periodic(from: .now, by: 0.5)) { _ in
+                HStack(spacing: 5) {
+                    Circle()
+                        .fill(Color.tfText.opacity(glyphPhase == .thinking ? 0.4 : 1))
+                        .frame(width: 5, height: 5)
+                    Text(glyphStatusText)
+                        .tfTypeFont(size: 11, weight: .regular)
+                        .monospacedDigit()
+                        .foregroundStyle(Color.tfSub)
+                }
             }
         }
     }
 
     private var glyphStatusText: String {
+        if glyphError != nil { return "" }
         switch glyphPhase {
         case .idle:
             return ""
+        case .preparing:
+            if case .downloading(let progress) = DictationEngine.shared.modelState {
+                return "Модель \(Int(progress * 100))%"
+            }
+            return "Готовлю"
         case .thinking:
             return "Разбираю"
         case .listening:
             guard let start = glyphTakeStart else { return "0:00" }
             let seconds = max(0, Int(Date().timeIntervalSince(start)))
             return String(format: "0:%02d", min(59, seconds))
+        }
+    }
+
+    /// Движок может остановиться сам: прервали запись, выключили диктовку в
+    /// настройках, микрофон отобрали. Карточка не должна висеть мёртвой —
+    /// причину показываем словами, напечатанное оставляем в поле.
+    private func syncGlyphDictation(_ state: DictationEngine.RecordingState) {
+        guard glyphPhase == .preparing || glyphPhase == .listening else { return }
+        switch state {
+        case .failed(let message):
+            glyphError = message
+            endGlyphTake()
+            scheduleGlyphErrorDismiss()
+        case .idle:
+            endGlyphTake()
+        case .recording, .transcribing:
+            break
+        }
+    }
+
+    /// Сбросить дубль и вернуть прежний источник распознавания. Карточка
+    /// уходит вместе с `glyphPhase == .idle` — на её место встаёт панель.
+    private func endGlyphTake() {
+        glyphPhase = .idle
+        glyphPhaseStart = nil
+        glyphTakeStart = nil
+        glyphInserted = []
+        glyphWords = []
+        glyphBaseText = ""
+        if let previous = glyphPreviousSource, previous != DictationEngine.shared.source {
+            DictationEngine.shared.selectSource(previous)
+        }
+        glyphPreviousSource = nil
+    }
+
+    /// Причина видна 4 секунды, потом карточка уходит и возвращается
+    /// обычная панель: держать её дольше — значит не дать печатать.
+    private func scheduleGlyphErrorDismiss() {
+        glyphErrorToken &+= 1
+        let token = glyphErrorToken
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(4))
+            guard token == glyphErrorToken else { return }
+            glyphError = nil
+        }
+    }
+
+    /// Что сказать, если запись не началась, а движок не назвал причину.
+    private var glyphStartFailureMessage: String {
+        switch DictationEngine.shared.modelState {
+        case .failed(let message):
+            return message
+        case .notDownloaded:
+            return "Модель не скачана — Настройки → Приложение"
+        case .unknown, .downloading, .ready:
+            return "Диктовка не началась"
         }
     }
 
@@ -544,10 +653,10 @@ struct ChatVoiceComposer: View {
         Button(action: toggleGlyphDictation) {
             ZStack {
                 Circle()
-                    .fill(Color.primary.opacity(0.12))
+                    .fill(Color.tfText.opacity(0.12))
                 Image(systemName: glyphButtonGlyph)
                     .tfTypeFont(size: glyphPhase == .listening ? 13 : 17, weight: .regular)
-                    .foregroundStyle(glyphPhase == .listening ? Color.red : Color.primary)
+                    .foregroundStyle(Color.tfText)
             }
             .frame(width: 41, height: 41)
             .contentShape(Circle())
@@ -560,31 +669,43 @@ struct ChatVoiceComposer: View {
 
     private var glyphButtonGlyph: String {
         switch glyphPhase {
-        case .idle: return "mic"
+        case .idle: return glyphError == nil ? "mic" : "xmark"
+        case .preparing, .thinking: return "ellipsis"
         case .listening: return "stop.fill"
-        case .thinking: return "ellipsis"
         }
     }
 
     private var glyphButtonLabel: String {
         switch glyphPhase {
-        case .idle: return "Начать диктовку"
+        case .idle: return glyphError == nil ? "Начать диктовку" : "Закрыть"
+        case .preparing: return "Готовлю модель"
         case .listening: return "Остановить диктовку"
         case .thinking: return "Разбираю запись"
         }
     }
 
-    /// Одно меню вместо ряда кнопок: вложения, упоминание, сессия, контекст,
-    /// звонок, папка — всё, что раньше стояло на панели.
+    /// Одно меню вместо ряда кнопок: вложения, упоминание, режим, сессия,
+    /// контекст, звонок, папка — всё, что раньше стояло на панели.
     private var glyphMenuButton: some View {
         Menu {
-            Button { onAttachmentSource(.photo) } label: { Label("Фото", systemImage: "photo") }
-            Button { onAttachmentSource(.file) } label: { Label("Файл", systemImage: "doc") }
-            Button { onAttachmentSource(.camera) } label: { Label("Камера", systemImage: "camera") }
+            Section("Вложения") {
+                Button { onAttachmentSource(.photo) } label: { Label("Фото", systemImage: "photo") }
+                Button { onAttachmentSource(.file) } label: { Label("Файл", systemImage: "doc") }
+                Button { onAttachmentSource(.camera) } label: { Label("Камера", systemImage: "camera") }
+            }
             if showsMentionButton {
                 Menu("Упомянуть") {
                     ForEach(mentionCandidates) { member in
                         Button(member.name) { insertMention(member) }
+                    }
+                }
+            }
+            if let workMode {
+                Section("Режим") {
+                    Picker("Режим работы", selection: workMode) {
+                        ForEach(availableModes, id: \.self) { mode in
+                            Label(mode.title, systemImage: mode.symbol).tag(mode)
+                        }
                     }
                 }
             }
@@ -597,15 +718,19 @@ struct ChatVoiceComposer: View {
                     Button { call() } label: { Label("Позвонить", systemImage: "phone") }
                 }
             }
+            if let modelChoice, modelChoice.isAvailable {
+                Button { glyphShowsModelPicker = true } label: { Label("Модель", systemImage: "brain") }
+            }
             if let workspaceChoice, workspaceChoice.isAvailable {
-                ChatWorkspaceMenu(choice: workspaceChoice) {
-                    Label("Папка", systemImage: "folder")
-                }
+                Button { glyphShowsWorkspaceBrowser = true } label: { Label("Папка", systemImage: "folder") }
+            }
+            if let onShowCommands {
+                Button("Навыки и инструменты", systemImage: "slash", action: onShowCommands)
             }
         } label: {
             Image(systemName: "ellipsis")
                 .tfTypeFont(size: 19, weight: .regular)
-                .foregroundStyle(Color.secondary)
+                .foregroundStyle(Color.tfSub)
                 .frame(width: 41, height: 41)
                 .contentShape(Rectangle())
         }
@@ -616,48 +741,83 @@ struct ChatVoiceComposer: View {
 
     /// Старт и стоп диктовки. На стопе финальный проход заменяет напечатанное:
     /// он точнее частичных, поэтому текст перезаписывается целиком.
+    ///
+    /// Поток «слова по ходу речи» даёт только телефонный распознаватель,
+    /// и только когда в движке включён живой предпросмотр (тумблер «Композер
+    /// с холмом» в настройках). Выключен — карточка честно показывает
+    /// «Разбираю», а текст приходит после стопа, как у обычной диктовки.
+    /// Если модель не готова, в карточке видно, сколько скачано; если запись
+    /// не началась — причину словами, а не тишину.
     private func startGlyphDictation() {
         guard glyphPhase == .idle, !isRecording else { return }
+        glyphError = nil
         glyphBaseText = text
         glyphInserted = []
         glyphWords = []
         glyphNextID = 0
         glyphTakeStart = Date()
         glyphPhaseStart = Date()
-        glyphPhase = .listening
+        glyphPhase = .preparing
+        // Карточка встаёт на место поля — клавиатуре там делать нечего.
+        textFieldFocus.wrappedValue = false
+
+        let previous = DictationEngine.shared.source
+        glyphPreviousSource = previous
+        // Сервер отдаёт текст одним куском после стопа, поэтому на время
+        // диктовки источник — телефон; после стопа вернём прежний.
+        if previous != .onDevice {
+            DictationEngine.shared.selectSource(.onDevice)
+        }
+
         Task { @MainActor in
             await DictationEngine.shared.startRecording()
-            if DictationEngine.shared.recordingState != .recording {
-                glyphPhase = .idle
-                glyphTakeStart = nil
-                glyphPhaseStart = nil
+            guard DictationEngine.shared.recordingState == .recording else {
+                // Причину из движка уже показал syncGlyphDictation; здесь —
+                // только случай, когда состояние не менялось вовсе.
+                if DictationEngine.shared.recordingState == .idle, glyphPhase == .preparing {
+                    glyphError = glyphStartFailureMessage
+                    endGlyphTake()
+                    scheduleGlyphErrorDismiss()
+                }
+                return
             }
+            glyphPhase = .listening
+            glyphPhaseStart = Date()
+            // Первый проход мог прийти, пока грузилась модель.
+            applyGlyphPartial(DictationEngine.shared.partialText)
         }
     }
 
     private func toggleGlyphDictation() {
         switch glyphPhase {
         case .listening:
-            glyphPhase = .thinking
-            glyphPhaseStart = Date()
-            Task { @MainActor in
-                if let transcript = await DictationEngine.shared.stopRecordingAndTranscribe() {
-                    let final = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
-                    if !final.isEmpty {
-                        text = glyphBaseText.isEmpty ? final : glyphBaseText + " " + final
-                    }
-                }
-                glyphPhase = .idle
-                glyphInserted = []
-                glyphWords = []
-                glyphTakeStart = nil
-                glyphPhaseStart = nil
-                glyphBaseText = ""
-            }
-        case .thinking:
+            finishGlyphDictation()
+        case .preparing, .thinking:
+            // Модель грузится или идёт разбор — ждём, нажатие ничего не меняет.
             break
         case .idle:
-            startGlyphDictation()
+            if glyphError != nil {
+                glyphError = nil
+            } else {
+                startGlyphDictation()
+            }
+        }
+    }
+
+    /// Стоп: карточка показывает «Разбираю», пока идёт финальный проход;
+    /// когда текст приземлился, карточка уходит и возвращается панель.
+    private func finishGlyphDictation() {
+        glyphPhase = .thinking
+        glyphPhaseStart = Date()
+        Task { @MainActor in
+            let transcript = await DictationEngine.shared.stopRecordingAndTranscribe()
+            if let transcript {
+                let final = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !final.isEmpty {
+                    text = glyphBaseText.isEmpty ? final : glyphBaseText + " " + final
+                }
+            }
+            endGlyphTake()
         }
     }
 

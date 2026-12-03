@@ -3,6 +3,8 @@ import SwiftUI
 /// Фаза распознавания: холм поднимается на «слушаю», замирает на «разбираю».
 enum MoundPhase {
     case idle
+    /// Микрофон ещё не пишет: грузится модель. Холма нет — незачем врать.
+    case preparing
     case listening
     case thinking
 }
@@ -68,7 +70,7 @@ struct GlyphMoundCanvas: View {
     private func envelope(_ now: Date) -> Double {
         let t = elapsed(now)
         switch phase {
-        case .idle:
+        case .idle, .preparing:
             return 0
         case .listening:
             return smooth((t - 0.05) / 1.0)
@@ -141,6 +143,7 @@ struct GlyphMoundCanvas: View {
         let areaWidth = max(40, w - textInset.width - textRightInset)
 
         // Куда слово легло в поле: считаем по порядку, с переносом строк.
+        let now = Date()
         var cursor = CGPoint(x: textInset.width, y: textInset.height)
         var rects: [CGRect] = []
 
@@ -153,7 +156,6 @@ struct GlyphMoundCanvas: View {
             }
             rects.append(CGRect(x: cursor.x, y: cursor.y, width: width, height: lineHeight))
             cursor.x += width + 4
-            _ = word
         }
 
         for (index, word) in words.enumerated() {
@@ -167,11 +169,8 @@ struct GlyphMoundCanvas: View {
                 let r3 = noise(seed, 3)
                 let r4 = noise(seed, 4)
                 let born = word.born.addingTimeInterval(r1 * 0.3)
-                let age = Date().timeIntervalSince(born)
-                _ = age
-                _ = t
                 let duration = 0.42 + r2 * 0.22
-                let u = max(0, (Date().timeIntervalSince(born)) / duration)
+                let u = max(0, now.timeIntervalSince(born) / duration)
                 guard u <= 1.45 else { continue }
 
                 let startX = centre + (r3 - 0.5) * w * 0.13

@@ -32,11 +32,19 @@ struct SettingsScreen: View {
         )
     }
 
-    /// Тумблер «Композер с холмом»: включает третий вид панели ввода.
+    /// Тумблер «Композер с холмом»: включает третий вид панели ввода и —
+    /// вместе с ним — поток частичных слов в движке диктовки. Вид без потока
+    /// показывал бы пустое поле до стопа, поэтому переключаются вместе.
     private var glyphComposerBinding: Binding<Bool> {
         Binding(
             get: { ChatComposerStyle.resolve(composerStyleRaw) == .glyph },
-            set: { composerStyleRaw = ($0 ? ChatComposerStyle.glyph : .standard).rawValue }
+            set: { enabled in
+                composerStyleRaw = (enabled ? ChatComposerStyle.glyph : .standard).rawValue
+                // `setLivePreviewEnabled` живёт в `DictationEngine` (агент
+                // стриминга): включает/выключает живой предпросмотр, а не
+                // только внешний вид панели.
+                DictationEngine.shared.setLivePreviewEnabled(enabled)
+            }
         )
     }
 
@@ -62,6 +70,13 @@ struct SettingsScreen: View {
         .tfNativeHeader("Настройки")
         .tfScreenBackground()
         .environment(viewModel)
+        // Выбран холм — поток частичных слов должен быть включён и после
+        // перезапуска: настройка движка живёт отдельно от вида панели.
+        .task {
+            if ChatComposerStyle.resolve(composerStyleRaw) == .glyph {
+                DictationEngine.shared.setLivePreviewEnabled(true)
+            }
+        }
         .tfBottomSheet(isPresented: $appIconSheetOpen) {
             AppIconPickerSheet(selection: $appIcon) { appIconSheetOpen = false }
         }
@@ -179,8 +194,11 @@ struct SettingsScreen: View {
                       isOn: composerStyleBinding, toggleIdentifier: "settings.chat-composer-style")
             // Третий вид — холм: поле, глифы по громкости, все действия в меню
             // (владелец 03.12.2026). Включение снимает «Новую панель».
+            // Дополнительно включает поток: слова печатаются сразу, по ходу речи
+            // (владелец 03.12.2026, вечер: «чтобы слова сразу расшифровывались»).
             TFDivider(inset: rowDividerInset)
             toggleRow(icon: "waveform", title: "Композер с холмом",
+                      subtitle: "слова печатаются сразу, по ходу речи",
                       isOn: glyphComposerBinding, toggleIdentifier: "settings.chat-composer-glyph")
         }
     }
@@ -331,9 +349,10 @@ struct SettingsScreen: View {
         .buttonStyle(.plain)
     }
 
-    private func toggleRow(icon: String, title: String, isOn: Binding<Bool>, toggleIdentifier: String? = nil) -> some View {
+    private func toggleRow(icon: String, title: String, subtitle: String? = nil,
+                           isOn: Binding<Bool>, toggleIdentifier: String? = nil) -> some View {
         TFListRow(
-            icon: icon, iconStyle: .plain, title: title,
+            icon: icon, iconStyle: .plain, title: title, subtitle: subtitle,
             trailing: AnyView(
                 Group {
                     if let toggleIdentifier {

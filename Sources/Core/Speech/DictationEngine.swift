@@ -117,6 +117,7 @@ public final class DictationEngine {
     private static let selectedModelKey = "dictation.selectedModel"
     private static let enabledKey = "dictation.isEnabled"
     private static let sourceKey = "dictation.source"
+    private static let livePreviewKey = "dictation.livePreview"
 
     /// Выбранная модель переживает перезапуск: выбор владельца не должен
     /// сбрасываться к v3 при каждом входе в настройки.
@@ -127,6 +128,12 @@ public final class DictationEngine {
     /// Источник распознавания переживает перезапуск — выбор владельца не
     /// должен сбрасываться к телефону при каждом входе в настройки.
     public private(set) var source: Source
+    /// «Слова расшифровываются сразу»: печатать частичный текст по мере речи,
+    /// а не после остановки. По умолчанию ВЫКЛЮЧЕНО — работает прежняя
+    /// батч-диктовка (нажал → сказал → отпустил → текст). Включает композер,
+    /// когда владелец включает «Композер с холмом»; выключение гасит и
+    /// частичный текст, и накопленный буфер превью.
+    public private(set) var isLivePreviewEnabled: Bool
 
     public private(set) var modelState: ModelState = .unknown
     public private(set) var recordingState: RecordingState = .idle
@@ -169,6 +176,19 @@ public final class DictationEngine {
     /// referenced from a nonisolated context»).
     private nonisolated let previewStore = DictationPreviewStore()
     private var previewRunning = false
+    /// Текущий проход превью. Хранится, чтобы отменить его на стопе/отмене и
+    /// дождаться перед финальным распознаванием: два `transcribe` на одном
+    /// `AsrManager` одновременно — гонка внутреннего состояния декодера.
+    private var previewTask: Task<Void, Never>?
+    /// Номер сессии превью. Растёт на каждом сбросе; проход, начатый до
+    /// сброса, по этому номеру понимает, что его результат уже не нужен.
+    private var previewGeneration = 0
+    /// Когда стартовал текущий проход — для сторожа зависаний.
+    private var previewStartedAt: TimeInterval = 0
+    /// Проход дольше этого считаем зависшим. `defer` снимает флаг на ошибке,
+    /// но не на зависшем `transcribe`: без сторожа одно залипание глушит
+    /// превью до конца диктовки, и слова снова появляются только после стопа.
+    private let previewStallTimeout: TimeInterval = 6
 
     private init() {
         let raw = UserDefaults.standard.string(forKey: Self.selectedModelKey) ?? ""
@@ -176,6 +196,7 @@ public final class DictationEngine {
         isEnabled = UserDefaults.standard.object(forKey: Self.enabledKey) as? Bool ?? true
         let storedSource = UserDefaults.standard.string(forKey: Self.sourceKey) ?? ""
         source = Source(rawValue: storedSource) ?? .onDevice
+        isLivePreviewEnabled = UserDefaults.standard.object(forKey: Self.livePreviewKey) as? Bool ?? false
         refreshModelState()
     }
 
@@ -195,6 +216,25 @@ public final class DictationEngine {
         isEnabled = enabled
         UserDefaults.standard.set(enabled, forKey: Self.enabledKey)
         if !enabled { cancelRecording() }
+    }
+
+    /// Переключатель «слова расшифровываются сразу».
+    ///
+    /// Включён — во время записи идут повторные проходы ASR и `partialText`
+    /// обновляется каждые ~0.4 с. Выключен — проходов нет вовсе (работает
+    /// батч-диктовка), а экран и буфер очищаются: иначе после выключения
+    /// осталась бы полуфраза от последнего прохода и звук в памяти.
+    public func setLivePreviewEnabled(_ enabled: Bool) {
+        guard enabled != isLivePreviewEnabled else { return }
+        isLivePreviewEnabled = enabled
+        UserDefaults.standard.set(enabled, forKey: Self.livePreviewKey)
+        if !enabled {
+            partialText = ""
+            previewReset()
+        }
+        // Запись уже идёт: включили — начинаем кормить превью с этого места,
+        // выключили — перестаём копировать куски звука на аудио-потоке.
+        if recordingState == .recording { installPreviewFeed() }
     }
 
     /// Переключение источника распознавания. Запись, начатая на одном
@@ -326,15 +366,13 @@ public final class DictationEngine {
                 }
             }
             partialText = ""
-            previewPolicy.start(at: ProcessInfo.processInfo.systemUptime)
+            // Порядок важен: reset гасит startedAt, start — заводит. Наоборот
+            // (start → reset) окно maximumDuration не включалось никогда.
             previewReset()
-            if source == .onDevice {
-                recorder.onChunk = { [weak self] chunk in
-                    self?.feedPreview(chunk)
-                }
-            }
+            previewPolicy.start(at: ProcessInfo.processInfo.systemUptime)
             try recorder.start()
             recordingState = .recording
+            installPreviewFeed()
         } catch {
             recordingState = .failed(Self.message(error))
         }
@@ -348,6 +386,7 @@ public final class DictationEngine {
     public func stopRecordingAndTranscribe() async -> String? {
         guard recordingState == .recording else { return nil }
         recorder.onChunk = nil
+        let pendingPreview = previewTask
         let buffer = recorder.stop()
         currentLevel = 0
         partialText = ""
@@ -365,6 +404,10 @@ public final class DictationEngine {
             }
             return text
         }
+        // Проход превью отменён выше; дожидаемся его завершения, чтобы финальный
+        // батч не делил `AsrManager` с ним: два `transcribe` одновременно
+        // гоняют внутреннее состояние декодера и дают рваный текст.
+        await pendingPreview?.value
         guard let asrManager, decoderState != nil else {
             recordingState = .idle
             return nil
@@ -458,12 +501,14 @@ public final class DictationEngine {
     }
 
     public func cancelRecording() {
+        // Чистим экран и превью ДО проверки состояния: после ошибки записи
+        // состояние `.failed`, а полуфраза от превью на экране осталась бы.
+        partialText = ""
+        previewReset()
         guard recordingState == .recording else { return }
         recorder.onChunk = nil
         _ = recorder.stop()
         currentLevel = 0
-        partialText = ""
-        previewReset()
         recordingState = .idle
     }
 
@@ -478,32 +523,74 @@ public final class DictationEngine {
         }
     }
 
+    /// Кормить ли превью кусками звука. Выключенный флаг означает «ни прохода,
+    /// ни копии буфера»: копировать звук на аудио-потоке даром не нужно.
+    private func installPreviewFeed() {
+        guard source == .onDevice, isLivePreviewEnabled, recordingState == .recording else {
+            recorder.onChunk = nil
+            return
+        }
+        recorder.onChunk = { [weak self] chunk in
+            self?.feedPreview(chunk)
+        }
+    }
+
     /// Решает, запускать ли ещё один проход превью. Правило — в
     /// `DictationPartialPolicy` (host-тест `Tools/test_dictation_partial.py`).
     private func schedulePreview(sampleCount: Int, sampleRate: Double) {
-        guard source == .onDevice,
+        guard isLivePreviewEnabled,
+              source == .onDevice,
               recordingState == .recording,
-              let asrManager,
-              !previewRunning
+              let asrManager
         else { return }
         let now = ProcessInfo.processInfo.systemUptime
+        if previewRunning {
+            // Зависший проход не должен глушить превью до конца диктовки:
+            // отменяем его, считаем провалом (звук не потрачен) и начинаем
+            // новую сессию, чтобы старый результат не перебил новый текст.
+            guard now - previewStartedAt > previewStallTimeout else { return }
+            previewTask?.cancel()
+            previewTask = nil
+            previewRunning = false
+            previewGeneration &+= 1
+            previewPolicy.markFailed(now: now)
+        }
         guard previewPolicy.shouldRun(
             now: now,
             sampleCount: sampleCount,
             isRunning: previewRunning,
-            sampleRate: sampleRate
+            sampleRate: sampleRate,
+            isEnabled: isLivePreviewEnabled
         ) else { return }
         guard let snapshot = previewSnapshot(frames: AVAudioFrameCount(sampleCount)) else { return }
         previewPolicy.markRan(now: now, sampleCount: sampleCount)
         previewRunning = true
-        Task { [weak self] in
+        previewStartedAt = now
+        let generation = previewGeneration
+        previewTask = Task { [weak self] in
             guard let self else { return }
-            defer { self.previewRunning = false }
-            guard var state = try? TdtDecoderState() else { return }
-            guard let result = try? await asrManager.transcribe(snapshot, decoderState: &state, language: .russian) else { return }
-            let text = result.text.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !text.isEmpty, self.recordingState == .recording else { return }
-            self.partialText = text
+            // Флаг снимается на ЛЮБОМ выходе — ошибка, отмена, уход из записи.
+            // Раньше здесь стоял `defer` после `guard let self`, и это работало,
+            // но при сбросе сессии старый проход мог погасить флаг нового:
+            // поэтому снимаем только «свой» флаг, по номеру сессии.
+            defer {
+                if self.previewGeneration == generation { self.previewRunning = false }
+            }
+            do {
+                var state = try TdtDecoderState()
+                let result = try await asrManager.transcribe(snapshot, decoderState: &state, language: .russian)
+                guard self.previewGeneration == generation,
+                      self.recordingState == .recording
+                else { return }
+                self.previewPolicy.markSucceeded()
+                let text = result.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                // Пустой ответ не затирает уже показанное: иначе на паузе
+                // между словами текст мигал бы в ноль.
+                if !text.isEmpty { self.partialText = text }
+            } catch {
+                guard self.previewGeneration == generation else { return }
+                self.previewPolicy.markFailed(now: ProcessInfo.processInfo.systemUptime)
+            }
         }
     }
 
@@ -514,6 +601,11 @@ public final class DictationEngine {
     }
 
     private func previewReset() {
+        // Новая сессия: инкремент номера делает результат любого летящего
+        // прохода недействительным, отмена освобождает `AsrManager` пораньше.
+        previewGeneration &+= 1
+        previewTask?.cancel()
+        previewTask = nil
         previewStore.reset()
         previewPolicy.reset()
         previewRunning = false
