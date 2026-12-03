@@ -120,9 +120,13 @@ public extension APIClient {
     }
 
     /// Ветка от сообщения: новый чат с теми же участниками и своей сессией роли.
-    func createChatBranch(chatID: String, messageID: String) async throws -> RoleChat {
-        struct Body: Encodable { let message_id: String }
-        let response: RoleChatEnvelope = try await request(.post, "/chats/\(chatID)/branch", body: Body(message_id: messageID))
+    func createChatBranch(chatID: String, messageID: String, contextMode: String? = nil) async throws -> RoleChat {
+        struct Body: Encodable {
+            let message_id: String
+            let context_mode: String?
+        }
+        let body = Body(message_id: messageID, context_mode: contextMode)
+        let response: RoleChatEnvelope = try await request(.post, "/chats/\(chatID)/branch", body: body)
         return response.chat
     }
 

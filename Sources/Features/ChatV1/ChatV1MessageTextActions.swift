@@ -28,6 +28,10 @@ struct ChatV1MessageTextActions: ViewModifier {
     var messageID: String? = nil
     var onReply: (ChatOwnerReply.Target) -> Void = { _ in }
 
+    /// Ветка от сохранённого сообщения: обработчик из окружения, строка про
+    /// сеть не знает.
+    @Environment(\.chatForkAction) private var forkAction
+
     /// Один общий проигрыватель на приложение (`ChatMessageSpeaker`): две роли
     /// вслух одновременно не читаются.
     @ObservedObject private var speaker = ChatMessageSpeaker.shared
@@ -44,6 +48,12 @@ struct ChatV1MessageTextActions: ViewModifier {
                         Label("Ответить", systemImage: "arrowshape.turn.up.left")
                     }
                     .accessibilityIdentifier("chat.replyAction")
+                }
+                if let messageID, let forkAction, let text, !text.isEmpty {
+                    Button { forkAction(messageID) } label: {
+                        Label("Ветка от сообщения", systemImage: "arrow.triangle.branch")
+                    }
+                    .accessibilityIdentifier("chat.forkAction")
                 }
                 if let messageID, let text, !text.isEmpty {
                     // Озвучка ответа (владелец 02.12.2026): та же кнопка, что

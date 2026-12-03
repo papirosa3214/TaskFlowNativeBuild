@@ -40,6 +40,8 @@ struct ChatV1ChatScreen: View {
     /// голосовой пузырь сохранённой строки через окружение. Второго плеера
     /// и своей логики воспроизведения экран не заводит.
     @State private var player = VoicePlayer()
+    /// Ошибка ветвления от сообщения.
+    @State private var branchError: String?
     /// Вложения композера: что догружено, сколько загрузок в пути и что не
     /// догрузилось — своё состояние и своя загрузка (`ChatV1Attachments`,
     /// `ARCHITECTURE-v1.md` §4.2). Экран только читает его и передаёт `id`
@@ -205,6 +207,15 @@ struct ChatV1ChatScreen: View {
         // успех новой сессии приходит перечитыванием истории, а не своей
         // строкой в ленте.
         .chatV1ThreadMenu(chat: chat)
+        // Ветка от сообщения: существующий серверный POST /chats/:id/branch в
+        // режиме inherited (Task 2 плана композера).
+        .environment(\.chatForkAction) { messageID in
+            Task { await openBranch(from: messageID) }
+        }
+        .overlay(alignment: .top) {
+            TFErrorBanner(branchError, variant: .inline)
+                .padding(.horizontal, TFSpacing.screenHorizontal)
+        }
         .chatV1RoomSessionMenu(
             chat: chat,
             currentUserID: session.currentUser?.id,
@@ -637,6 +648,17 @@ struct ChatV1ChatScreen: View {
     }
 
     /// Окно закрылось: вложение, выбранное в нём, открывается только теперь.
+    /// Ветка от сохранённой строки: мод inherited — ветка получает снимок
+    /// родительской сессии до точки ответвления.
+    private func openBranch(from messageID: String) async {
+        do {
+            let branch = try await api.createChatBranch(chatID: chat.id, messageID: messageID, contextMode: "inherited")
+            openRoute?(.roleChat(id: branch.id))
+        } catch {
+            branchError = error.localizedDescription
+        }
+    }
+
     private func sessionPopoverDidDismiss() {
         guard let source = composerSession.takePendingAttachment() else { return }
         presentAttachmentSource(source)
