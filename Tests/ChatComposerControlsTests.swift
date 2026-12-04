@@ -3,6 +3,13 @@ import XCTest
 @testable import TaskFlow
 
 final class ChatComposerControlsTests: XCTestCase {
+    func testCompactModePresentationPreservesAvailableModes() {
+        XCTAssertEqual(RoleChatWorkMode.available(for: ["developer"]), [.work, .plan, .goal])
+        XCTAssertEqual(RoleChatWorkMode.available(for: ["researcher"]), [.work, .plan, .goal, .deepResearch])
+        XCTAssertEqual(RoleChatWorkMode.allCases.map(\.composerTitle), ["Работа", "План", "Цель", "Ресерч"])
+        XCTAssertEqual(RoleChatWorkMode.allCases.map(\.actionIcon), ["zap", "list-todo", "target", "search"])
+        XCTAssertEqual(RoleChatWorkMode.deepResearch.rawValue, "deep_research")
+    }
     func testSameModelFromTwoProvidersRemainsTwoChoices() throws {
         let options = try JSONDecoder().decode([RoleModelOption].self, from: Data(#"[{"id":"a/shared","title":"Shared","provider":"a","modelID":"shared","contextWindow":1000},{"id":"b/shared","title":"Shared","provider":"b","modelID":"shared","contextWindow":2000}]"#.utf8))
         let groups = RoleModelOption.grouped(options)

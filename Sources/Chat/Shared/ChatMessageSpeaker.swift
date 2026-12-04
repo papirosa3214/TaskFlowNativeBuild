@@ -50,6 +50,12 @@ final class ChatMessageSpeaker: NSObject, ObservableObject {
     /// Какую строку читаем сейчас. `nil` — тишина. По этому id строка рисует
     /// «стоп» вместо динамика.
     @Published private(set) var speakingID: String?
+    @Published private(set) var errorText: String?
+    @Published private(set) var isLoading = false
+    private var cloudTask: Task<Void, Never>?
+    private var playbackGeneration = 0
+    private var currentUtteranceID: ObjectIdentifier?
+    private var audioSessionActive = false
 
     private let synthesizer = AVSpeechSynthesizer()
     /// Клиент для облачного синтеза (ключи остаются на сервере).
@@ -82,39 +88,58 @@ final class ChatMessageSpeaker: NSObject, ObservableObject {
 
     /// Чтение ответа облачным провайдером: текст уходит на 110, обратно — m4a
     /// (`POST /api/speech/tts`); ключи провайдера в телефон не попадают.
-    private func readCloud(id: String, text: String, provider: String) {
+    private func readCloud(id: String, text: String, provider: String, voice: String? = nil) {
         let prepared = ChatSpeechText.prepare(text)
         guard !prepared.isEmpty else { return }
         stop()
+        errorText = nil
         speakingID = id
-        Task { @MainActor [weak self] in
+        isLoading = true
+        let generation = playbackGeneration
+        let api = self.api
+        cloudTask = Task { @MainActor [weak self] in
             do {
                 let stored = UserDefaults.standard.string(forKey: Self.cloudVoiceKey) ?? ""
                 let data = try await api.speechAudio(
                     text: prepared,
                     provider: provider,
-                    voice: stored.isEmpty ? nil : stored
+                    voice: voice ?? (stored.isEmpty ? nil : stored)
                 )
-                self?.play(data: data, id: id)
+                guard let self, !Task.isCancelled, self.playbackGeneration == generation else { return }
+                self.play(data: data, id: id)
             } catch {
-                self?.finish()
+                guard let self, !Task.isCancelled, self.playbackGeneration == generation else { return }
+                self.errorText = "Озвучка: " + error.localizedDescription
+                self.finish()
             }
         }
+    }
+
+    func preview(provider: String, voice: String) {
+        readCloud(id: "preview", text: "Так звучит выбранный голос. Ответы будут читаться так.",
+                  provider: provider, voice: voice)
     }
 
     /// Проиграть готовый файл сервера: образец голоса или озвучку ответа.
     func play(data: Data, id: String) {
         stop()
+        errorText = nil
         do {
             let session = AVAudioSession.sharedInstance()
             try session.setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
             try session.setActive(true)
+            audioSessionActive = true
             let player = try AVAudioPlayer(data: data)
             player.delegate = self
             audioPlayer = player
             speakingID = id
-            player.play()
+            guard player.play() else {
+                throw NSError(domain: "ChatMessageSpeaker", code: 1,
+                              userInfo: [NSLocalizedDescriptionKey: "Не удалось запустить воспроизведение"])
+            }
         } catch {
+            audioPlayer = nil
+            errorText = "Озвучка: " + error.localizedDescription
             finish()
         }
     }
@@ -123,6 +148,7 @@ final class ChatMessageSpeaker: NSObject, ObservableObject {
         let prepared = ChatSpeechText.prepare(text)
         guard !prepared.isEmpty else { return }
         stop()
+        errorText = nil
 
         // Категория и активность сессии — до `speak`: иначе первый слог
         // съедался, пока сессия поднималась.
@@ -130,6 +156,7 @@ final class ChatMessageSpeaker: NSObject, ObservableObject {
             let session = AVAudioSession.sharedInstance()
             try session.setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
             try session.setActive(true)
+            audioSessionActive = true
         } catch {
             // Сессия не поднялась — читаем как есть, без своего звука.
         }
@@ -142,10 +169,16 @@ final class ChatMessageSpeaker: NSObject, ObservableObject {
         utterance.preUtteranceDelay = 0
 
         speakingID = id
+        currentUtteranceID = ObjectIdentifier(utterance)
         synthesizer.speak(utterance)
     }
 
     func stop() {
+        errorText = nil
+        currentUtteranceID = nil
+        playbackGeneration &+= 1
+        cloudTask?.cancel()
+        cloudTask = nil
         if synthesizer.isSpeaking || synthesizer.isPaused {
             synthesizer.stopSpeaking(at: .immediate)
         }
@@ -156,23 +189,32 @@ final class ChatMessageSpeaker: NSObject, ObservableObject {
 
     /// Конец чтения: снять подсветку, отдать звук обратно системе.
     fileprivate func finish() {
-        guard speakingID != nil else { return }
+        isLoading = false
         speakingID = nil
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        if audioSessionActive {
+            audioSessionActive = false
+            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        }
     }
 }
 
 extension ChatMessageSpeaker: AVSpeechSynthesizerDelegate {
     // Делегат приходит не с главного актора: обработку пересаживаем сюда.
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
+        let identity = ObjectIdentifier(utterance)
         Task { @MainActor [weak self] in
-            self?.finish()
+            guard let self, self.currentUtteranceID == identity else { return }
+            self.currentUtteranceID = nil
+            self.finish()
         }
     }
 
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
+        let identity = ObjectIdentifier(utterance)
         Task { @MainActor [weak self] in
-            self?.finish()
+            guard let self, self.currentUtteranceID == identity else { return }
+            self.currentUtteranceID = nil
+            self.finish()
         }
     }
 }
@@ -261,9 +303,12 @@ enum ChatSpeechText {
 extension ChatMessageSpeaker: AVAudioPlayerDelegate {
     // Как и у синтезатора: конец файла снимает подсветку и отдаёт звук системе.
     nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
+        let identity = ObjectIdentifier(player)
         Task { @MainActor [weak self] in
-            self?.audioPlayer = nil
-            self?.finish()
+            guard let self, self.audioPlayer.map({ ObjectIdentifier($0) }) == identity else { return }
+            self.audioPlayer = nil
+            if !flag { self.errorText = "Озвучка: воспроизведение прервано ошибкой" }
+            self.finish()
         }
     }
 }

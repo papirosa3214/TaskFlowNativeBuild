@@ -78,7 +78,9 @@ private struct ChatV1ThreadMenuModifier: ViewModifier {
         } else if !roles.isEmpty {
             Menu {
                 ForEach(roles, id: \.id) { role in
-                    Button(role.name) { Task { await createThread(roleID: role.id) } }
+                    Button { Task { await createThread(roleID: role.id) } } label: {
+                        Label { Text(role.name) } icon: { TFActionIcon(name: "bot") }
+                    }
                 }
             } label: { TFActionIcon(name: "square-pen") }
             .accessibilityLabel("Новый тред с ролью").accessibilityIdentifier("chat.threadNew")
@@ -91,15 +93,14 @@ private struct ChatV1ThreadMenuModifier: ViewModifier {
             if canEdit, chat.hasOwnSettings {
                 Section {
                     Button { showsModel = true } label: {
-                        Label("Модель: " + (composerSession.modelChoice.effectiveTitle ?? "Нет данных"), systemImage: "cpu")
+                        Label { Text("Модель: " + (composerSession.modelChoice.effectiveTitle ?? "Нет данных")) } icon: { TFActionIcon(name: "cpu") }
                     }.accessibilityIdentifier("chat.session.model")
                     Button { showsWorkspace = true } label: {
                         Label { Text("Рабочая папка: " + composerSession.workspaceChoice.title) } icon: { TFActionIcon(name: "folder") }
                     }.accessibilityIdentifier("chat.workspace")
-                    Picker("Режим работы", selection: $workMode) {
-                        ForEach(RoleChatWorkMode.available(in: chat), id: \.self) { Text($0.title).tag($0) }
-                    }.accessibilityIdentifier("chat.session.workMode")
-                    Button("Навыки и инструменты", systemImage: "slash", action: onShowCommands)
+                    Button(action: onShowCommands) {
+                        Label { Text("Навыки и инструменты") } icon: { TFActionIcon(name: "slash") }
+                    }
                 }
             }
             Section {
@@ -127,7 +128,7 @@ private struct ChatV1ThreadMenuModifier: ViewModifier {
                     }.accessibilityIdentifier("chat.thread." + section.rawValue)
                 }
             }
-        } label: { Image(systemName: "ellipsis") }
+        } label: { TFActionIcon(name: "ellipsis") }
         .disabled(actions.pending != nil)
         .accessibilityLabel("Меню треда").accessibilityIdentifier("chat.threadMenu")
     }

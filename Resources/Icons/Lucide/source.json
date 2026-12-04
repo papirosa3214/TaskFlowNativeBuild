@@ -28,7 +28,15 @@
     "file",
     "minimize-2",
     "rotate-ccw",
-    "chevron-left"
+    "chevron-left",
+    "cpu",
+    "slash",
+    "ellipsis",
+    "zap",
+    "list-todo",
+    "target",
+    "search",
+    "chevron-down"
   ],
   "changes": "stroke=\"currentColor\" заменён на #000000: iOS красит шаблонный ассет сам; геометрия путей не менялась. По прямому поручению владельца 03.12.2026 stroke-width уменьшен с 2 до 1.5 для согласования с системными иконками; геометрия путей сохранена."
 }

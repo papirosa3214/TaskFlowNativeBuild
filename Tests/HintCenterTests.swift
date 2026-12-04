@@ -518,6 +518,23 @@ final class HintCenterTests: XCTestCase {
         XCTAssertNil(center.active)
     }
 
+    func testComposerHintIncludesBottomModeChoice() {
+        let suite = "test-composer-mode-" + UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let center = HintCenter(defaults: defaults, scenarios: [HintScenarios.chatComposerControls])
+        center.start("chat-composer-controls")
+        center.next()
+        XCTAssertEqual(center.active?.step, "context")
+        center.next()
+        XCTAssertEqual(center.active?.step, "mode")
+        XCTAssertEqual(center.currentStep?.anchor, "chat.composer.workMode")
+        center.next()
+        XCTAssertEqual(center.active?.step, "commands")
+        center.next()
+        XCTAssertNil(center.active)
+    }
+
     func testDictationHintExplainsEditableDraft() {
         let center = HintCenter(defaults: defaults, scenarios: [HintScenarios.chatDictation])
         center.start("chat-dictation")

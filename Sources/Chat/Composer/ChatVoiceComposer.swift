@@ -637,7 +637,11 @@ struct ChatVoiceComposer: View {
                     .accessibilityIdentifier("chat.context-window")
                     .hintAnchor(HintAnchorID.chatContextWindow)
                 }
-                Spacer(minLength: 12)
+                if let workMode {
+                    glyphModeMenu(workMode)
+                } else {
+                    Spacer(minLength: 12)
+                }
                 if let v1Controls {
                     ChatComposerMicKnob(size: 44, flat: true,
                         callAvailable: v1Controls.onCall != nil,
@@ -656,6 +660,30 @@ struct ChatVoiceComposer: View {
             + (glyphPhase == .idle ? 0 : GlyphComposerGeometry.moundExtraHeight), alignment: .bottom)
         .padding(.horizontal, GlyphComposerGeometry.horizontalInset)
         .padding(.bottom, 12)
+    }
+
+    private func glyphModeMenu(_ selection: Binding<RoleChatWorkMode>) -> some View {
+        Menu {
+            Picker("Режим работы", selection: selection) {
+                ForEach(availableModes, id: \.self) { mode in
+                    Label { Text(mode.composerTitle) } icon: { TFActionIcon(name: mode.actionIcon) }
+                        .tag(mode)
+                }
+            }
+        } label: {
+            HStack(spacing: 5) {
+                TFActionIcon(name: selection.wrappedValue.actionIcon, size: 16)
+                Text(selection.wrappedValue.composerTitle).tfText(.action).lineLimit(1)
+                TFActionIcon(name: "chevron-down", size: 12)
+            }
+            .frame(minHeight: 44)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .accessibilityLabel("Режим работы")
+        .accessibilityValue(selection.wrappedValue.title)
+        .accessibilityIdentifier("chat.session.workMode")
+        .hintAnchor(HintAnchorID.chatWorkMode)
     }
 
     private var glyphStopButton: some View {

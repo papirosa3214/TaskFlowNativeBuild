@@ -44,7 +44,7 @@ public extension APIClient {
             .post,
             "/speech/tts",
             body: SpeechTTSRequest(text: text, provider: provider, voice: voice),
-            timeout: 45
+            timeout: 30
         )
         return data
     }

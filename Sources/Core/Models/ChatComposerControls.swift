@@ -46,6 +46,12 @@ public enum RoleChatWorkMode: String, CaseIterable, Codable {
     var title: String {
         switch self { case .work: "Работа"; case .plan: "Планирование"; case .goal: "Цель"; case .deepResearch: "Исследование" }
     }
+    var composerTitle: String {
+        switch self { case .work: "Работа"; case .plan: "План"; case .goal: "Цель"; case .deepResearch: "Ресерч" }
+    }
+    var actionIcon: String {
+        switch self { case .work: "zap"; case .plan: "list-todo"; case .goal: "target"; case .deepResearch: "search" }
+    }
     var symbol: String {
         switch self { case .work: "bolt"; case .plan: "list.bullet.clipboard"; case .goal: "scope"; case .deepResearch: "magnifyingglass" }
     }

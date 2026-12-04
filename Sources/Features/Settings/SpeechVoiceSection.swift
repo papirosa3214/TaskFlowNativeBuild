@@ -17,7 +17,7 @@ struct SpeechVoiceSection: View {
     @ObservedObject private var speaker = ChatMessageSpeaker.shared
     @State private var providers: [SpeechProvider] = []
     @State private var systemVoices: [AVSpeechSynthesisVoice] = []
-    @State private var busy = false
+    private var busy: Bool { speaker.isLoading }
     @State private var errorText: String?
 
     private var provider: SpeechProvider? {
@@ -34,7 +34,7 @@ struct SpeechVoiceSection: View {
             if let provider {
                 Picker("Провайдер", selection: $providerID) {
                     ForEach(providers) { item in
-                        Text(item.available ? item.title : "\\(item.title) — недоступен")
+                        Text(item.available ? item.title : "\(item.title) — недоступен")
                             .tag(item.id)
                     }
                 }
@@ -67,7 +67,7 @@ struct SpeechVoiceSection: View {
                     .padding(.horizontal, TFSpacing.lg)
             }
 
-            if let errorText {
+            if let errorText = errorText ?? speaker.errorText {
                 Text(errorText)
                     .tfText(.action)
                     .foregroundStyle(Color.tfRed)
@@ -75,6 +75,14 @@ struct SpeechVoiceSection: View {
             }
         }
         .task { await load() }
+        .onChange(of: providerID) { _, _ in
+            speaker.stop()
+            cloudVoiceID = ""
+            errorText = nil
+        }
+        .onDisappear {
+            if speaker.speakingID == "preview" { speaker.stop() }
+        }
     }
 
     private var localVoices: some View {
@@ -101,7 +109,7 @@ struct SpeechVoiceSection: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityIdentifier("settings.speech-voice.\\(voice.identifier)")
+                    .accessibilityIdentifier("settings.speech-voice.\(voice.identifier)")
                 }
             }
         }
@@ -122,7 +130,7 @@ struct SpeechVoiceSection: View {
                             Spacer()
                             if busy {
                                 TFLoading(.inline)
-                            } else if (cloudVoiceID.isEmpty ? provider.defaultVoice : cloudVoiceID) == voice {
+                            } else if (provider.voices.contains(cloudVoiceID) ? cloudVoiceID : provider.defaultVoice) == voice {
                                 Image(systemName: "checkmark").foregroundStyle(Color.tfRed)
                             }
                         }
@@ -132,7 +140,7 @@ struct SpeechVoiceSection: View {
                     }
                     .buttonStyle(.plain)
                     .disabled(!provider.available || busy)
-                    .accessibilityIdentifier("settings.speech-cloud.\\(voice)")
+                    .accessibilityIdentifier("settings.speech-cloud.\(voice)")
                 }
             }
         }
@@ -147,25 +155,12 @@ struct SpeechVoiceSection: View {
                 providerID = first.id
             }
         } catch {
-            errorText = "Каталог озвучки: \\(error.localizedDescription)"
+            errorText = "Каталог озвучки: \(error.localizedDescription)"
         }
     }
 
     private func preview(provider: SpeechProvider, voice: String) {
-        busy = true
         errorText = nil
-        Task {
-            defer { Task { @MainActor in busy = false } }
-            do {
-                let data = try await api.speechAudio(
-                    text: "Так звучит голос \\(voice). Ответы ролей будут читаться так.",
-                    provider: provider.id,
-                    voice: voice
-                )
-                await MainActor.run { speaker.play(data: data, id: "preview-\\(voice)") }
-            } catch {
-                await MainActor.run { errorText = "Озвучка: \\(error.localizedDescription)" }
-            }
-        }
+        speaker.preview(provider: provider.id, voice: voice)
     }
 }
