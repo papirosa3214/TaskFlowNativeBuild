@@ -629,7 +629,7 @@ struct ChatVoiceComposer: View {
                 .hintAnchor(HintAnchorID.chatComposerActions)
                 if let v1Controls {
                     Button(action: v1Controls.onOpenContext) {
-                        ChatComposerContextDisc(snapshot: v1Controls.context, fraction: v1Controls.fraction)
+                        ChatComposerContextDisc(fraction: v1Controls.fraction)
                             .frame(width: 20, height: 20).frame(width: 44, height: 44)
                     }
                     .buttonStyle(.plain).accessibilityLabel("Контекст")
@@ -671,10 +671,13 @@ struct ChatVoiceComposer: View {
                 }
             }
         } label: {
-            HStack(spacing: 5) {
-                TFActionIcon(name: selection.wrappedValue.actionIcon, size: 16)
-                Text(selection.wrappedValue.composerTitle).tfText(.action).lineLimit(1)
-                TFActionIcon(name: "chevron-down", size: 12)
+            HStack(spacing: 0) {
+                TFActionIcon(name: selection.wrappedValue.actionIcon, size: 20)
+                    .frame(width: 44, height: 44)
+                HStack(spacing: 5) {
+                    Text(selection.wrappedValue.composerTitle).tfText(.action).lineLimit(1)
+                    TFActionIcon(name: "chevron-down", size: 12)
+                }
             }
             .frame(minHeight: 44)
             .frame(maxWidth: .infinity, alignment: .leading)

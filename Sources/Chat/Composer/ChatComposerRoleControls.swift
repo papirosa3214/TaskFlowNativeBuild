@@ -8,10 +8,10 @@ import SwiftUI
 /// «общий `ChatVoiceComposer` подключает новый вид явным параметром»).
 struct ChatComposerV1Controls {
     /// Доля занятого окна из серверного замера; nil — замера нет, и тогда
-    /// кольцо нейтральное, без выдуманного нуля.
+    /// индикатор показывает отсутствие замера, без выдуманного нуля.
     let fraction: Double?
     var context: ChatContextSnapshot? = nil
-    /// Удержание «+»: открыть шторку с занятым окном и границами сжатия.
+    /// Открыть шторку с занятым окном и границами сжатия.
     let onOpenContext: () -> Void
     /// Живой звонок. Есть только там, где он был: личный чат Помощника.
     var onCall: (() -> Void)? = nil
@@ -44,42 +44,59 @@ struct ChatComposerContextRing: View {
     }
 }
 
-/// Заполненный секторный круг. Цвета совпадают с расшифровкой контекста.
+/// Только проекция готового серверного замера в геометрию UI.
+enum ChatContextGaugeGeometry {
+    static func needleAngle(fraction: Double?) -> Double? {
+        guard let fraction, fraction.isFinite else { return nil }
+        return 135 + 270 * min(1, max(0, fraction))
+    }
+}
+
+/// Контекст: шкала со стрелкой; неизвестное значение — прочерк без стрелки.
+/// Нажатие по-прежнему открывает полный состав контекста.
 struct ChatComposerContextDisc: View {
-    let snapshot: ChatContextSnapshot?
     let fraction: Double?
 
     var body: some View {
         Canvas { context, size in
             let centre = CGPoint(x: size.width / 2, y: size.height / 2)
-            let radius = min(size.width, size.height) / 2
-            context.fill(Path(ellipseIn: CGRect(x: 0, y: 0, width: radius * 2, height: radius * 2)),
-                         with: .color(Color.secondary.opacity(0.18)))
-            if let snapshot, let breakdown = snapshot.breakdown,
-               let window = snapshot.contextWindow, window > 0 {
-                var start = -90.0
-                for part in breakdown.parts where part.tokens > 0 {
-                    let end = min(270, start + Double(part.tokens) / Double(window) * 360)
-                    fillSector(&context, centre: centre, radius: radius, start: start, end: end,
-                               color: ChatContextPalette.color(part.id))
-                    start = end
-                }
-            } else if let fraction, fraction.isFinite {
-                fillSector(&context, centre: centre, radius: radius, start: -90,
-                           end: -90 + min(1, max(0, fraction)) * 360, color: ChatContextPalette.color("other"))
+            let radius = max(0, min(size.width, size.height) / 2 - 1.5)
+            let stroke = StrokeStyle(lineWidth: 1.5, lineCap: .round)
+            var scale = Path()
+            scale.addArc(center: centre, radius: radius, startAngle: .degrees(135),
+                         endAngle: .degrees(405), clockwise: false)
+            context.stroke(scale, with: .color(Color.tfSub.opacity(0.65)), style: stroke)
+            for degree in [135.0, 202.5, 270, 337.5, 405] {
+                var tick = Path()
+                tick.move(to: point(centre, radius: radius * 0.78, degrees: degree))
+                tick.addLine(to: point(centre, radius: radius, degrees: degree))
+                context.stroke(tick, with: .color(Color.tfSub), style: stroke)
+            }
+            if let angle = ChatContextGaugeGeometry.needleAngle(fraction: fraction) {
+                var used = Path()
+                used.addArc(center: centre, radius: radius, startAngle: .degrees(135),
+                            endAngle: .degrees(angle), clockwise: false)
+                context.stroke(used, with: .color(Color.tfText), style: stroke)
+                var needle = Path()
+                needle.move(to: centre)
+                needle.addLine(to: point(centre, radius: radius * 0.63, degrees: angle))
+                context.stroke(needle, with: .color(Color.tfText), style: stroke)
+                context.fill(Path(ellipseIn: CGRect(x: centre.x - 1.2, y: centre.y - 1.2,
+                                                   width: 2.4, height: 2.4)), with: .color(Color.tfText))
+            } else {
+                var unknown = Path()
+                unknown.move(to: CGPoint(x: centre.x - 1.5, y: centre.y))
+                unknown.addLine(to: CGPoint(x: centre.x + 1.5, y: centre.y))
+                context.stroke(unknown, with: .color(Color.tfSub), style: stroke)
             }
         }
         .accessibilityHidden(true)
     }
 
-    private func fillSector(_ context: inout GraphicsContext, centre: CGPoint, radius: CGFloat,
-                            start: Double, end: Double, color: Color) {
-        guard end > start else { return }
-        var path = Path()
-        path.move(to: centre)
-        path.addArc(center: centre, radius: radius, startAngle: .degrees(start), endAngle: .degrees(end), clockwise: false)
-        path.closeSubpath()
-        context.fill(path, with: .color(color))
+    private func point(_ centre: CGPoint, radius: CGFloat, degrees: Double) -> CGPoint {
+        let angle = degrees * .pi / 180
+        return CGPoint(x: centre.x + radius * CGFloat(cos(angle)),
+                       y: centre.y + radius * CGFloat(sin(angle)))
     }
 }
 
