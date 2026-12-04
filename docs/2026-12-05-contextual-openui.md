@@ -40,3 +40,6 @@ OpenUI Lang и переводит его в прежние widget-блоки v1.
 
 [Серверный отчёт и точный состав изменений](https://github.com/papirosa3214/New-Todoist/blob/main/docs/2026-12-05-contextual-openui.md).
 [Первичный технический разбор](2026-12-04-generative-ui-iphone.md).
+
+
+Продолжение: [действия подключённых приложений — план и точка продолжения](2026-12-05-generative-ui-actions-plan.md).
