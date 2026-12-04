@@ -535,7 +535,13 @@ struct ChatVoiceComposer: View {
             glyphToolbar
         }
         .frame(minWidth: 0, maxWidth: .infinity)
-        .background { Color.clear.voiceRoundedSurface(cornerRadius: 22) }
+        .background {
+            Color.clear.voiceRoundedSurface(cornerRadius: 22)
+                .overlay {
+                    GlyphMoundBackdrop(visible: glyphPhase == .idle)
+                        .clipShape(RoundedRectangle(cornerRadius: 22))
+                }
+        }
         .overlay {
             if glyphPhase != .idle {
                 GeometryReader { geometry in

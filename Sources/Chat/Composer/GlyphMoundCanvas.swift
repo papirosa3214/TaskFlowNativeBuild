@@ -99,6 +99,102 @@ struct MoundWord: Identifiable, Equatable {
     var sourceEnvelope: Double? = nil
 }
 
+/// Два кадра на ключ размера/темы: набор текста не запускает растеризацию.
+struct GlyphBackdropCache<Key: Equatable, Frame> {
+    private var key: Key?
+    private(set) var frames: [Frame] = []
+
+    mutating func prepare(for key: Key, render: (Double) -> Frame?) {
+        guard self.key != key else { return }
+        frames = [1.2, 3.8].compactMap(render)
+        self.key = key
+    }
+}
+
+enum GlyphBackdropPlayback {
+    static func shouldAnimate(visible: Bool, active: Bool, reduceMotion: Bool, lowPower: Bool) -> Bool {
+        visible && active && !reduceMotion && !lowPower
+    }
+}
+
+/// Бледная текстура под полем и кнопками; активная диктовка рисуется отдельно.
+struct GlyphMoundBackdrop: View {
+    let visible: Bool
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.displayScale) private var displayScale
+    @State private var lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
+    @State private var isPresented = false
+    @State private var cache = GlyphBackdropCache<RenderKey, CGImage>()
+
+    private struct RenderKey: Hashable {
+        let width: CGFloat
+        let scale: CGFloat
+        let dark: Bool
+    }
+
+    var body: some View {
+        GeometryReader { geometry in
+            let height = GlyphComposerGeometry.footerHeight + GlyphComposerGeometry.moundExtraHeight
+            let frame = GlyphComposerGeometry.footerFrames(in: CGSize(width: geometry.size.width, height: height)).mound
+            let key = RenderKey(width: frame.width, scale: displayScale, dark: colorScheme == .dark)
+            let moving = GlyphBackdropPlayback.shouldAnimate(visible: visible && isPresented, active: scenePhase == .active,
+                                                            reduceMotion: reduceMotion, lowPower: lowPower)
+            Group {
+                if cache.frames.count == 2 {
+                    if moving {
+                        GlyphBackdropBlend(frames: cache.frames, scale: displayScale)
+                    } else {
+                        Image(decorative: cache.frames[0], scale: displayScale).resizable()
+                    }
+                }
+            }
+            .frame(width: frame.width, height: height)
+            .opacity(visible ? 0.12 : 0)
+            .position(x: frame.midX, y: geometry.size.height - height / 2)
+            .task(id: key) { @MainActor in
+                guard key.width > 8, key.scale > 0 else { return }
+                cache.prepare(for: key) { time in
+                    let size = CGSize(width: key.width, height: height)
+                    let renderer = ImageRenderer(content:
+                        GlyphMoundCanvas(words: [], phase: .idle, wordFrames: [], textViewport: .zero,
+                                         moundFrame: CGRect(origin: .zero, size: size),
+                                         takeStart: nil, phaseStart: nil, frozenTime: time)
+                            .frame(width: size.width, height: size.height)
+                            .environment(\.colorScheme, colorScheme))
+                    renderer.scale = key.scale
+                    return renderer.cgImage
+                }
+            }
+        }
+        .onAppear { isPresented = true }
+        .onDisappear { isPresented = false }
+        .onReceive(NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange)
+            .receive(on: RunLoop.main)) { _ in
+                lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
+            }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Анимируются только opacity двух готовых изображений, без кадрового Canvas.
+private struct GlyphBackdropBlend: View {
+    let frames: [CGImage]
+    let scale: CGFloat
+    @State private var blend = false
+
+    var body: some View {
+        ZStack {
+            Image(decorative: frames[0], scale: scale).resizable().opacity(blend ? 0 : 1)
+            Image(decorative: frames[1], scale: scale).resizable().opacity(blend ? 1 : 0)
+        }
+        .animation(.easeInOut(duration: 5).repeatForever(autoreverses: true), value: blend)
+        .onAppear { blend = true }
+    }
+}
+
 /// Холм-куча символов, из которой в строку ввода сыпятся частицы.
 struct GlyphMoundCanvas: View {
     let words: [MoundWord]
@@ -111,6 +207,8 @@ struct GlyphMoundCanvas: View {
     var baseWordCount: Int = 0
     let takeStart: Date?
     let phaseStart: Date?
+    /// Внутренний offscreen-кадр: фиксированная фаза, без часов и микрофона.
+    var frozenTime: Double? = nil
 
     @State private var grid = GlyphMoundGrid(width: 0)
     @State private var lastListeningLevel: Double = 0
@@ -118,6 +216,26 @@ struct GlyphMoundCanvas: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        if let frozenTime {
+            frozenCanvas(at: frozenTime)
+        } else {
+            liveCanvas
+        }
+    }
+
+    private func frozenCanvas(at time: Double) -> some View {
+        let preparedGrid = GlyphMoundGrid(width: moundFrame.width)
+        return Canvas { context, size in
+            drawMound(&context, size, t: time, env: 1, base: size.height,
+                      grid: preparedGrid, loudness: 0.15)
+        } symbols: {
+            ForEach(GlyphMoundStyle.characters.indices, id: \.self) { index in
+                GlyphMoundSymbol(character: GlyphMoundStyle.characters[index]).equatable().tag(index)
+            }
+        }
+    }
+
+    @ViewBuilder private var liveCanvas: some View {
         let loudness = phase == .listening ? min(1, max(0, DictationEngine.shared.currentLevel)) : lastListeningLevel
         let preparedGrid = grid
         TimelineView(.animation(minimumInterval: 1.0 / 60.0,
