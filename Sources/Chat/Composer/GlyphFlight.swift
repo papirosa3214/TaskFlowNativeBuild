@@ -83,7 +83,8 @@ enum GlyphComposerGeometry {
     static let footerHeight: CGFloat = 84
     static let controlSize: CGFloat = 44
     static let horizontalInset: CGFloat = 12
-    static let moundPeakHeight: CGFloat = 58
+    static let moundExtraHeight: CGFloat = 14
+    static let moundPeakHeight: CGFloat = 58 + moundExtraHeight
 
     static func maximumTextHeight(availableHeight: CGFloat?) -> CGFloat {
         // Старые места вызова без измерения контейнера сохраняют прежний бюджет.
@@ -103,9 +104,9 @@ enum GlyphComposerGeometry {
         let bottom = max(controlSize, size.height - 12)
         let stop = CGRect(x: max(horizontalInset, size.width - horizontalInset - controlSize),
                           y: bottom - controlSize, width: controlSize, height: controlSize)
-        let mound = CGRect(x: horizontalInset, y: max(0, size.height - footerHeight),
+        let mound = CGRect(x: horizontalInset, y: max(0, size.height - footerHeight - moundExtraHeight),
                            width: max(0, stop.minX - horizontalInset * 2),
-                           height: min(footerHeight, size.height))
+                           height: min(footerHeight + moundExtraHeight, size.height))
         return (stop, mound)
     }
 
@@ -120,7 +121,7 @@ enum GlyphComposerGeometry {
 
 /// Исходная текстура: геометрия и выбор символов готовятся только по ширине.
 enum GlyphMoundStyle {
-    static let rows = 10
+    static let rows = 12
     static let cellWidth: CGFloat = 6
     static let rowHeight: CGFloat = 7
     static let fontSize: CGFloat = 8.4

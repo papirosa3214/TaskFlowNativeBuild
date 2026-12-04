@@ -503,8 +503,12 @@ struct ChatVoiceComposer: View {
         glyphBaseWordCount = DictationWordReveal.words(in: glyphBaseText).count
     }
 
+    private var glyphHeightBudget: CGFloat? {
+        availableHeight.map { $0 - (glyphPhase == .idle ? 0 : GlyphComposerGeometry.moundExtraHeight) }
+    }
+
     private var glyphMaximumTextHeight: CGFloat {
-        GlyphComposerGeometry.maximumTextHeight(availableHeight: availableHeight)
+        GlyphComposerGeometry.maximumTextHeight(availableHeight: glyphHeightBudget)
     }
 
     private var glyphCard: some View {
@@ -538,7 +542,7 @@ struct ChatVoiceComposer: View {
                     GlyphMoundCanvas(words: glyphWords, phase: glyphPhase,
                         wordFrames: glyphLayoutFrames, scrollOffset: glyphScrollOffset,
                         textViewport: CGRect(x: 0, y: 0, width: geometry.size.width,
-                            height: GlyphComposerGeometry.textHeight(for: glyphTextHeight, availableHeight: availableHeight)),
+                            height: GlyphComposerGeometry.textHeight(for: glyphTextHeight, availableHeight: glyphHeightBudget)),
                         moundFrame: GlyphComposerGeometry.footerFrames(in: geometry.size).mound,
                         baseWordCount: glyphBaseWordCount,
                         takeStart: glyphTakeStart, phaseStart: glyphPhaseStart)
@@ -566,7 +570,7 @@ struct ChatVoiceComposer: View {
 
     private var glyphDictationViewport: some View {
         Color.clear
-            .frame(height: GlyphComposerGeometry.textHeight(for: glyphTextHeight, availableHeight: availableHeight))
+            .frame(height: GlyphComposerGeometry.textHeight(for: glyphTextHeight, availableHeight: glyphHeightBudget))
             .overlay {
                 GeometryReader { geometry in
                     ScrollViewReader { proxy in
@@ -648,7 +652,8 @@ struct ChatVoiceComposer: View {
             }
         }
         .foregroundStyle(Color.tfText)
-        .frame(height: GlyphComposerGeometry.footerHeight - 12, alignment: .bottom)
+        .frame(height: GlyphComposerGeometry.footerHeight - 12
+            + (glyphPhase == .idle ? 0 : GlyphComposerGeometry.moundExtraHeight), alignment: .bottom)
         .padding(.horizontal, GlyphComposerGeometry.horizontalInset)
         .padding(.bottom, 12)
     }
@@ -742,13 +747,8 @@ struct ChatVoiceComposer: View {
         }
     }
 
-    /// Печать по мере говорения: ASR отдаёт фразу заново на каждом проходе,
-    /// поэтому в поле уходит только хвост, а общий префикс не дублируется.
-    /// Сырое распознавание не печатаем напрямую: отдаём его пейсеру.
-    ///
-    /// ASR приходит рывками — то тишина, то сразу четыре слова. Пейсер держит
-    /// буфер и выдаёт по слову ровным шагом, поэтому текст и частицы идут
-    /// согласованно, а не пачками.
+    /// Исправления ASR обновляют уже выпущенный префикс без повторного полёта.
+    /// Новый хвост остаётся в очереди анимации.
     private func applyGlyphPartial(_ value: String) {
         guard glyphPhase == .listening else { return }
         let words = DictationWordReveal.words(in: value)
@@ -756,6 +756,15 @@ struct ChatVoiceComposer: View {
         guard words != glyphInserted else { return }
         glyphPacer.update(with: words)
         glyphInserted = words
+        glyphAllWords = glyphAllWords.prefix(glyphPacer.releasedCount).enumerated().map { index, old in
+            MoundWord(id: index, text: words[index], born: old.born,
+                      sourceLevel: old.sourceLevel, sourceEnvelope: old.sourceEnvelope)
+        }
+        glyphNextID = glyphAllWords.count
+        glyphWords = Array(glyphAllWords.suffix(6))
+        glyphLandedCount = min(glyphLandedCount, glyphAllWords.count)
+        refreshGlyphLayout()
+        rebuildGlyphText()
     }
 
     /// Петля выдачи: забирает у пейсера готовые слова, ставит их в поле и
@@ -764,7 +773,7 @@ struct ChatVoiceComposer: View {
         glyphLandingTask?.cancel()
         glyphLandedCount = 0
         glyphLandingTask = Task { @MainActor in
-            while !Task.isCancelled, glyphPhase == .listening || glyphPhase == .thinking {
+            while !Task.isCancelled, glyphPhase == .listening {
                 let released = glyphPacer.release(at: ProcessInfo.processInfo.systemUptime)
                 if !released.isEmpty {
                     // Слово вылетает сейчас, а в поле садится, когда долетят
@@ -917,37 +926,18 @@ struct ChatVoiceComposer: View {
         endGlyphTake()
     }
 
-    /// Стоп: карточка показывает «Разбираю», пока идёт финальный проход;
-    /// когда текст приземлился, карточка уходит и возвращается панель.
+    /// Финальная расшифровка сразу становится черновиком: очередь полётов
+    /// не должна задерживать возвращение кнопки отправки.
     private func finishGlyphDictation() {
         glyphPhase = .thinking
         glyphPhaseStart = Date()
+        glyphLandingTask?.cancel()
         glyphFinishTask = Task { @MainActor in
             let transcript = await DictationEngine.shared.stopRecordingAndTranscribe()
             guard !Task.isCancelled else { return }
-            if let transcript, !transcript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                let finalWords = DictationWordReveal.words(in: transcript)
-                glyphInserted = finalWords
-                glyphAllWords = glyphAllWords.prefix(finalWords.count).enumerated().map { index, old in
-                    MoundWord(id: index, text: finalWords[index], born: old.born, sourceLevel: old.sourceLevel, sourceEnvelope: old.sourceEnvelope)
-                }
-                glyphWords = glyphAllWords.suffix(6).map { $0 }
-                glyphNextID = glyphAllWords.count
-                glyphPacer.update(with: finalWords)
-                glyphLandedCount = min(glyphLandedCount, finalWords.count)
-                refreshGlyphLayout()
-                rebuildGlyphText()
-                while !Task.isCancelled, glyphPhase == .thinking,
-                      glyphLandedCount < finalWords.count {
-                    try? await Task.sleep(for: .milliseconds(40))
-                }
-                guard !Task.isCancelled else { return }
-                if let last = glyphAllWords.last {
-                    let fadeRemaining = GlyphFlight.duration + 0.18 - Date().timeIntervalSince(last.born)
-                    if fadeRemaining > 0 { try? await Task.sleep(for: .seconds(fadeRemaining)) }
-                }
-                guard !Task.isCancelled else { return }
-            }
+            let final = transcript?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let tail = final.isEmpty ? glyphInserted.joined(separator: " ") : final
+            text = ChatDictationDraft.appending(tail, to: glyphBaseText)
             endGlyphTake()
         }
     }

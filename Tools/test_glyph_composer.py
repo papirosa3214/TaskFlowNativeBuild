@@ -24,6 +24,18 @@ corrected.update(with: ["один", "старый", "хвост"])
 _ = corrected.release(at: 0)
 corrected.update(with: ["один"])
 check("shorter ASR clears stale pending words", corrected.release(at: 1).isEmpty)
+var burst = DictationWordPacer()
+burst.update(with: (0..<20).map(String.init))
+var caught: [String] = []
+for tick in 0...10 { caught += burst.release(at: Double(tick) * 0.06) }
+check("large ASR burst catches up continuously within a second", caught.count >= 10)
+var revision = DictationWordPacer()
+revision.update(with: ["я", "кривой", "текст"])
+_ = revision.release(at: 0)
+_ = revision.release(at: 0.31)
+revision.update(with: ["я"])
+revision.update(with: ["я", "говорю", "правильно"])
+check("short ASR revision does not skip next word", revision.release(at: 1) == ["говорю"])
 var invalid = DictationWordPacer()
 invalid.update(with: ["a", "b"])
 check("invalid time releases nothing", invalid.release(at: .infinity).isEmpty)
@@ -46,6 +58,106 @@ with tempfile.TemporaryDirectory(prefix="tf-glyph-host-") as temp:
     main.write_text(harness)
     executable = temp / "tests"
     subprocess.run(["swiftc", "-j", "1", str(root / "Sources/Chat/Composer/GlyphFlight.swift"), str(root / "Sources/Core/Speech/DictationWordPacer.swift"), str(main), "-o", str(executable)], check=True, timeout=30)
+    subprocess.run([str(executable)], timeout=30, check=True)
+
+# Исполняем методы живого обновления и завершения из настоящего композера.
+import os
+composer_path = Path(os.environ.get("GLYPH_COMPOSER_SOURCE", root / "Sources/Chat/Composer/ChatVoiceComposer.swift"))
+composer_source = composer_path.read_text()
+def method_body(marker):
+    start = composer_source.index(marker)
+    opening = composer_source.index("{", start)
+    end, depth = opening + 1, 1
+    while depth:
+        depth += (composer_source[end] == "{") - (composer_source[end] == "}")
+        end += 1
+    return composer_source[start:end].replace("private func", "func", 1)
+
+presentation = r'''
+import Foundation
+struct MoundWord {
+    let id: Int
+    let text: String
+    let born: Date
+    var sourceLevel: Double = 0
+    var sourceEnvelope: Double = 1
+}
+enum ChatDictationDraft {
+    static func appending(_ transcript: String, to draft: String) -> String {
+        draft.isEmpty ? transcript : draft + (transcript.isEmpty ? "" : " " + transcript)
+    }
+}
+@MainActor final class DictationEngine {
+    static let shared = DictationEngine()
+    var result: String?
+    func stopRecordingAndTranscribe() async -> String? { result }
+}
+@MainActor final class Presentation {
+    enum Phase { case idle, listening, thinking }
+    var glyphPhase = Phase.listening
+    var glyphPhaseStart: Date?
+    var glyphLandingTask: Task<Void, Never>?
+    var glyphFinishTask: Task<Void, Never>?
+    var glyphInserted: [String] = []
+    var glyphAllWords: [MoundWord] = []
+    var glyphWords: [MoundWord] = []
+    var glyphPacer = DictationWordPacer()
+    var glyphNextID = 0
+    var glyphLandedCount = 0
+    var glyphBaseText = "черновик"
+    var text = "черновик"
+    func refreshGlyphLayout() {}
+    func rebuildGlyphText() {
+        text = ChatDictationDraft.appending(glyphAllWords.prefix(glyphLandedCount).map(\.text).joined(separator: " "), to: glyphBaseText)
+    }
+    func endGlyphTake() { glyphPhase = .idle }
+'''
+presentation += method_body("private func applyGlyphPartial") + "\n" + method_body("private func finishGlyphDictation")
+presentation += r'''
+}
+@main struct PresentationTests {
+    @MainActor static func main() async {
+        var failures = 0
+        func check(_ name: String, _ ok: Bool) {
+            print("\(ok ? "PASS" : "FAIL") \(name)")
+            if !ok { failures += 1 }
+        }
+        let live = Presentation()
+        live.applyGlyphPartial("я кривой текст")
+        for tick in 0...2 {
+            for word in live.glyphPacer.release(at: Double(tick)) {
+                live.glyphAllWords.append(MoundWord(id: tick, text: word, born: .distantPast))
+            }
+        }
+        live.glyphLandedCount = 3
+        live.applyGlyphPartial("я говорю правильно")
+        check("visible ASR revision updates immediately", live.text == "черновик я говорю правильно")
+        check("revision retains flight identity", live.glyphAllWords.allSatisfy { $0.born == .distantPast })
+        live.applyGlyphPartial("я")
+        check("shorter hypothesis removes stale visible tail", live.text == "черновик я")
+
+        for final in [Optional("полная финальная фраза"), nil, Optional("  ")] {
+            let h = Presentation()
+            h.glyphInserted = ["живой", "хвост"]
+            DictationEngine.shared.result = final
+            h.finishGlyphDictation()
+            try? await Task.sleep(for: .milliseconds(100))
+            let expected = final?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            check("stop commits draft without flight queue", h.text == "черновик " + (expected.isEmpty ? "живой хвост" : expected))
+            check("stop returns composer to idle", h.glyphPhase == .idle)
+            h.glyphFinishTask?.cancel()
+            await h.glyphFinishTask?.value
+        }
+        exit(failures == 0 ? 0 : 1)
+    }
+}
+'''
+with tempfile.TemporaryDirectory(prefix="tf-glyph-presentation-") as temp:
+    temp = Path(temp)
+    main = temp / "Presentation.swift"
+    main.write_text(presentation)
+    executable = temp / "tests"
+    subprocess.run(["swiftc", "-j", "1", "-parse-as-library", str(root / "Sources/Chat/Composer/GlyphFlight.swift"), str(root / "Sources/Core/Speech/DictationWordPacer.swift"), str(root / "Sources/Core/Speech/DictationPreviewText.swift"), str(main), "-o", str(executable)], check=True, timeout=30)
     subprocess.run([str(executable)], timeout=30, check=True)
 
 # Исполняем сам метод запуска из production; аудио и загрузка модели заменены
@@ -122,4 +234,4 @@ with tempfile.TemporaryDirectory(prefix="tf-dictation-cancel-") as temp:
     main.write_text(stubs + method + runner)
     executable = temp / "tests"
     subprocess.run(["swiftc", "-j", "1", "-parse-as-library", str(main), "-o", str(executable)], check=True, timeout=30)
-    raise SystemExit(subprocess.run([str(executable)], timeout=30).returncode)
+    subprocess.run([str(executable)], timeout=30, check=True)
