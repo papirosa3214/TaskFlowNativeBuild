@@ -227,6 +227,13 @@ struct SettingsScreen: View {
             TFDivider(inset: rowDividerInset)
             navRow(icon: "iphone", title: "Приложение (телефон и сервер)", route: .voiceModels)
             TFDivider(inset: rowDividerInset)
+            NavigationLink { PromptLibrarySettingsScreen() } label: {
+                TFListRow(icon: "book", iconStyle: .plain, title: "База знаний: заготовки промптов",
+                          titleStyle: .body, verticalPadding: TFSpacing.xs, chevron: .shown)
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("settings.promptLibrary")
+            TFDivider(inset: rowDividerInset)
             NavigationLink(value: AppRoute.secretaryVoicePicker) {
                 TFListRow(icon: "waveform", iconStyle: .plain, title: "Голос Помощника владельца",
                           titleStyle: .body, verticalPadding: TFSpacing.xs,
