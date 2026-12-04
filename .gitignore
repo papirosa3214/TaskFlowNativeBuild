@@ -79,3 +79,5 @@ shots/
 /AGENT-WORK-SCOPES.md
 /AGENT-WORK-SCOPES/
 /docs/реестр-сводка.md
+# Занятый симулятор не выкладываем: это состояние машины, а не код.
+sim-lease
