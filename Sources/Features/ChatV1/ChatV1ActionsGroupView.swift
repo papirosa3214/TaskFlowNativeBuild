@@ -27,6 +27,11 @@ enum ChatV1ActionSegment: Equatable {
             run = []
         }
         for row in rows {
+            if row.toolGroup != nil {
+                flush()
+                result.append(.row(row))
+                continue
+            }
             switch row.payload {
             case .step, .thinking:
                 run.append(row)

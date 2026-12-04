@@ -17,6 +17,15 @@ struct ChatV1ActivityBlockView: View {
     @State private var artifact: ToolResultArtifactRequest?
 
     var body: some View {
+        if let group = row.toolGroup {
+            ChatV1ToolGroupView(group: group, identity: row.id)
+        } else {
+            activityBody
+        }
+    }
+
+    @ViewBuilder
+    private var activityBody: some View {
         switch row.payload {
         case let .step(title, state, detail, output):
             let answer = (output ?? "").trimmingCharacters(in: .whitespacesAndNewlines)

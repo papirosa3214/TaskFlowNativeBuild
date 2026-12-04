@@ -63,6 +63,35 @@ extension ChatV1LiveStore {
 
 @MainActor
 final class ChatV1LiveStoreTests: XCTestCase {
+    func testToolGroupSnapshotReconnectDoesNotDuplicateOrRollback() throws {
+        let store = makeStore()
+        let a = MessageBlockV1(blockID: "group-a", type: "tool_group", revision: 3,
+            status: .complete, kind: .unknown(.object(["group_id": .string("group-a")])))
+        let b = MessageBlockV1(blockID: "group-b", type: "tool_group", revision: 2,
+            status: .complete, kind: .unknown(.object(["group_id": .string("group-b")])))
+        let snapshot = message(revision: 10, eventSeq: 10, status: .streaming, blocks: [a, b])
+        store.installSnapshot(snapshot)
+        store.installSnapshot(snapshot)
+        XCTAssertEqual(store.message(id: messageID)?.blocks.map(\.blockID), ["group-a", "group-b"])
+        XCTAssertEqual(feed().count, 1)
+        store.installSnapshot(message(revision: 9, eventSeq: 9, status: .streaming, blocks: [a]))
+        XCTAssertEqual(store.message(id: messageID)?.blocks.count, 2)
+        let next = MessageBlockV1(blockID: "group-b", type: "tool_group", revision: 4,
+            status: .complete, kind: .unknown(.object(["group_id": .string("group-b"), "completed": .number(2)])))
+        store.applyAndFlush(event(seq: 11, revision: 11, type: .blockComplete, payload: .blockComplete(next)))
+        XCTAssertEqual(store.message(id: messageID)?.blocks.count, 2)
+        XCTAssertEqual(store.message(id: messageID)?.eventSeq, 11)
+        XCTAssertEqual(store.message(id: messageID)?.blocks.last?.revision, 4)
+    }
+
+    func testToolGroupSnapshotRejectsForeignConversation() {
+        let store = makeStore()
+        store.installSnapshot(message(revision: 10, eventSeq: 10, status: .streaming,
+            blocks: [], conversationID: "other"))
+        XCTAssertNil(store.message(id: messageID))
+        XCTAssertTrue(feed().isEmpty)
+    }
+
     // MARK: - Вспомогательное
 
     private let conversation = "chat-1"

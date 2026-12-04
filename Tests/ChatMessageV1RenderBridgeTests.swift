@@ -351,6 +351,30 @@ final class ChatMessageV1RenderBridgeTests: XCTestCase {
         XCTAssertEqual(rows[1].payload, .text(content: "второй", isStreaming: false))
     }
 
+    func testToolGroupSnapshotRendersOneStableRow() throws {
+        let block = #"""
+        {"block_id":"group-a","type":"tool_group","revision":1,"status":"complete",
+         "data":{"group_id":"group-a","title":"Инструменты","status":"running",
+         "total":10,"completed":2,"duration_ms":2400,"summary":"Выполнено 2 из 10 инструментов",
+         "tools":[{"id":"call-a","name":"read","status":"running","args":"path","output":"partial"}]}}
+        """#
+        let message = try Self.message(blocks: [block])
+        let row = try XCTUnwrap(ChatMessageV1RenderBridge.rows(for: message).first)
+        XCTAssertEqual(row.id.blockID, "group-a")
+        XCTAssertEqual(row.blockType, "tool_group")
+        XCTAssertEqual(row.toolGroup?.total, 10)
+        XCTAssertEqual(row.toolGroup?.completed, 2)
+        XCTAssertEqual(row.toolGroup?.summary, "Выполнено 2 из 10 инструментов")
+        XCTAssertEqual(row.toolGroup?.tools.first?.args, "path")
+        XCTAssertEqual(row.toolGroup?.tools.first?.output, "partial")
+        let restored = try XCTUnwrap(ChatMessageV1(json: NewChatCore.JSONValue.parse(message.jsonData)))
+        XCTAssertEqual(ChatMessageV1RenderBridge.rows(for: restored), [row])
+        let updated = block.replacingOccurrences(of: "\"revision\":1", with: "\"revision\":2")
+            .replacingOccurrences(of: "\"completed\":2", with: "\"completed\":3")
+        let next = try XCTUnwrap(ChatMessageV1RenderBridge.rows(for: Self.message(blocks: [updated])).first)
+        XCTAssertEqual(row.id, next.id)
+    }
+
     // MARK: - Фикстуры
 
     private static func textRow(conversation: String, message: String, block: String) throws -> ChatMessageV1RenderRow {

@@ -32,6 +32,7 @@ SUPPORT = [
     'Sources/Core/Common/JSONValue.swift',
     'Sources/Core/Models/AgentComponent.swift',
     'Sources/Core/Models/ChatServerBlock.swift',
+    'Sources/Core/Models/ChatToolGroup.swift',
 ]
 TESTS = 'Tests/ChatMessageV1RenderBridgeTests.swift'
 
