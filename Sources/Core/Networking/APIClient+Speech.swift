@@ -6,7 +6,7 @@ import Foundation
 public struct SpeechProvider: Decodable, Identifiable, Sendable {
     public let id: String
     public let title: String
-    /// `local` — синтез на устройстве, `cloud` — синтез на сервере.
+    /// `local` — синтез iPhone, `server` — локальный движок на .110, `cloud` — внешний провайдер.
     public let kind: String
     public let available: Bool
     public let detail: String
@@ -38,7 +38,7 @@ public extension APIClient {
         return response.providers
     }
 
-    /// Синтез облачным провайдером: сервер отдаёт готовый `audio/mp4`.
+    /// Серверный синтез: готовый WAV локального движка либо аудио облачного провайдера.
     func speechAudio(text: String, provider: String, voice: String?) async throws -> Data {
         let (data, _) = try await requestRaw(
             .post,
