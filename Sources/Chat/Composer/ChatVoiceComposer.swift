@@ -48,6 +48,8 @@ struct ChatVoiceComposer: View {
     /// и левая кнопка остаётся меню вложений.
     var onOpenSession: (() -> Void)? = nil
     var v1Controls: ChatComposerV1Controls? = nil
+    /// «База знаний»: заготовки промптов и навыки (владелец 04.12.2026).
+    var onOpenPromptLibrary: (() -> Void)? = nil
     /// Доступное место над клавиатурой, за вычетом остальных строк композера.
     var availableHeight: CGFloat? = nil
     /// Вложения и режим работы — в панель сессии (владелец 29.10.2026: «в
@@ -634,6 +636,13 @@ struct ChatVoiceComposer: View {
                 .buttonStyle(.plain).accessibilityLabel("Вложения")
                 .accessibilityIdentifier("chat.attachments")
                 .hintAnchor(HintAnchorID.chatComposerActions)
+                if let onOpenPromptLibrary {
+                    Button(action: onOpenPromptLibrary) {
+                        TFActionIcon(name: "book", size: 20).frame(width: 44, height: 44)
+                    }
+                    .buttonStyle(.plain).accessibilityLabel("База знаний")
+                    .accessibilityIdentifier("chat.promptLibrary")
+                }
                 if let v1Controls {
                     Button(action: v1Controls.onOpenContext) {
                         ChatComposerContextDisc(fraction: v1Controls.fraction)

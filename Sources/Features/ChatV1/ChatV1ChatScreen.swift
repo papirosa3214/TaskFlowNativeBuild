@@ -38,6 +38,7 @@ struct ChatV1ChatScreen: View {
     @State private var voice = RoleChatVoiceController()
     /// Шторка контекста из удержания «+» в композере (Task 3 плана).
     @State private var isContextSheetOpen = false
+    @State private var isPromptLibraryOpen = false
     /// Один проигрыватель на комнату — прежний `VoicePlayer`: его читает
     /// голосовой пузырь сохранённой строки через окружение. Второго плеера
     /// и своей логики воспроизведения экран не заводит.
@@ -204,6 +205,11 @@ struct ChatV1ChatScreen: View {
             onRenamed: { renamedTitle = $0 }, onShowCommands: { showsComposerCommands = true },
             onCall: canStartVoiceCall ? { Task { await voiceSession?.start(chatID: chat.id) } } : nil)
         // Отдельный круг контекста открывает замер и действия сессии.
+        // «База знаний»: заготовки промптов и навыки роли (владелец 04.12.2026).
+        .tfSheet(isPresented: $isPromptLibraryOpen) {
+            ChatPromptLibrarySheet(role: chat.members.first(where: { $0.composerRoleKey != nil })?.composerRoleKey ?? "secretary",
+                onInsert: { draft = [draft, $0].filter { !$0.isEmpty }.joined(separator: "\n\n") })
+        }
         .tfSheet(isPresented: $isContextSheetOpen) {
             ChatV1ContextSheet(chat: chat, controls: composerSession.controls,
                 refreshHistory: { _ = await reloadHistory() })
@@ -593,6 +599,7 @@ struct ChatV1ChatScreen: View {
                     // Настройки есть только у личного чата: в чате задачи и
                     // группе левая кнопка открывает вложения (владелец 05.11.2026).
                     onOpenSession: nil,
+                    onOpenPromptLibrary: { isPromptLibraryOpen = true },
                     v1Controls: ChatComposerV1Controls(
                         fraction: composerContextFraction,
                         context: composerSession.controls.contexts[composerSession.contextRoleID(for: chat)],

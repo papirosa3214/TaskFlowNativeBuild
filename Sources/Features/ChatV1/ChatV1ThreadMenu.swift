@@ -98,9 +98,6 @@ private struct ChatV1ThreadMenuModifier: ViewModifier {
                     Button { showsWorkspace = true } label: {
                         Label { Text("Рабочая папка: " + composerSession.workspaceChoice.title) } icon: { TFActionIcon(name: "folder") }
                     }.accessibilityIdentifier("chat.workspace")
-                    Button(action: onShowCommands) {
-                        Label { Text("Навыки и инструменты") } icon: { TFActionIcon(name: "wrench") }
-                    }
                 }
             }
             Section {
