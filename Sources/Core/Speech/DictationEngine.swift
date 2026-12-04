@@ -154,41 +154,40 @@ public final class DictationEngine {
     private var feedbackTask: Task<Void, Never>?
 
     private var asrManager: AsrManager?
+    /// Те же веса, что держит `asrManager`, — их переиспользует превью:
+    /// второй загрузки на диск и второго комплекта моделей нет.
+    private var loadedModels: AsrModels?
     private var decoderState: TdtDecoderState?
     private let recorder = MicRecorder()
 
-    // MARK: - Живое превью (частичный текст)
+    // MARK: - Живое превью (псевдо-стриминг)
 
     /// Что Parakeet «слышит» прямо сейчас. Пусто, пока не началось превью.
     ///
-    /// Настоящего стриминга у TDT в этой сборке нет (`StreamingUnifiedAsrManager`
-    /// требует другой набор весов `parakeet_unified_*`, а он не скачан), поэтому
-    /// превью — это повторное распознавание уже записанного куска: громоздко по
-    /// звуку, зато без второго набора моделей и без сети. Проходы троттлятся
-    /// `DictationPartialPolicy`, финальный текст по-прежнему даёт батч-проход
-    /// ниже — превью его не подменяет.
+    /// Владелец 04.12.2026: промежуточные слова выходили кривыми и потом сами
+    /// исправлялись. Причина была в устройстве превью, а не в модели: каждый
+    /// проход перечитывал накопленный кусок с НУЛЯ и со свежим декодером, а
+    /// последнее слово прихода приходило обрезанным. Теперь превью идёт через
+    /// `SlidingWindowAsrManager` из FluidAudio — псевдо-стриминг на тех же
+    /// весах TDT v3 (никаких новых загрузок): одно окно скользит по звуку,
+    /// токены накапливаются, подтверждённое больше не переписывается.
+    /// Финальный текст по-прежнему даёт батч-проход ниже — превью его не
+    /// подменяет.
     public private(set) var partialText: String = ""
 
-    private var previewPolicy = DictationPartialPolicy()
-    /// Куски звука для превью живут в отдельном классе: `feedPreview` приходит
-    /// с аудио-потока, а движок — `@MainActor`, и его свойства оттуда
-    /// недоступны (сборка: «main actor-isolated property … can not be
-    /// referenced from a nonisolated context»).
-    private nonisolated let previewStore = DictationPreviewStore()
-    private var previewRunning = false
-    /// Текущий проход превью. Хранится, чтобы отменить его на стопе/отмене и
-    /// дождаться перед финальным распознаванием: два `transcribe` на одном
-    /// `AsrManager` одновременно — гонка внутреннего состояния декодера.
-    private var previewTask: Task<Void, Never>?
-    /// Номер сессии превью. Растёт на каждом сбросе; проход, начатый до
-    /// сброса, по этому номеру понимает, что его результат уже не нужен.
+    /// Накопитель показанного текста: подтверждённое + плавающее.
+    private var previewText = DictationPreviewText()
+    /// Куски звука от микрофона к менеджеру превью. Живёт в отдельном
+    /// классе: `feedPreview` приходит с аудио-потока, а движок — `@MainActor`.
+    private nonisolated let previewPipe = DictationPreviewPipe()
+    /// Задачи превью: подача звука и чтение обновлений.
+    private var previewTasks: [Task<Void, Never>] = []
+    /// Менеджер скользящего окна текущей диктовки — нужен, чтобы погасить
+    /// его при сбросе, а не оставлять висеть до конца жизни приложения.
+    private var previewManager: SlidingWindowAsrManager?
+    /// Номер сессии превью. Растёт на каждом сбросе; обновление, пришедшее
+    /// после сброса, по этому номеру понимает, что его текст уже не нужен.
     private var previewGeneration = 0
-    /// Когда стартовал текущий проход — для сторожа зависаний.
-    private var previewStartedAt: TimeInterval = 0
-    /// Проход дольше этого считаем зависшим. `defer` снимает флаг на ошибке,
-    /// но не на зависшем `transcribe`: без сторожа одно залипание глушит
-    /// превью до конца диктовки, и слова снова появляются только после стопа.
-    private let previewStallTimeout: TimeInterval = 6
 
     private init() {
         let raw = UserDefaults.standard.string(forKey: Self.selectedModelKey) ?? ""
@@ -323,6 +322,7 @@ public final class DictationEngine {
             let manager = AsrManager(config: .default)
             try await manager.loadModels(models)
             asrManager = manager
+            loadedModels = models
             decoderState = try TdtDecoderState()
             modelState = .ready
         } catch {
@@ -368,10 +368,7 @@ public final class DictationEngine {
                 }
             }
             partialText = ""
-            // Порядок важен: reset гасит startedAt, start — заводит. Наоборот
-            // (start → reset) окно maximumDuration не включалось никогда.
             previewReset()
-            previewPolicy.start(at: ProcessInfo.processInfo.systemUptime)
             try recorder.start()
             recordingState = .recording
             installPreviewFeed()
@@ -388,11 +385,15 @@ public final class DictationEngine {
     public func stopRecordingAndTranscribe() async -> String? {
         guard recordingState == .recording else { return nil }
         recorder.onChunk = nil
-        let pendingPreview = previewTask
+        // Превью гасим ДО батч-прохода и дожидаемся: два распознавания на
+        // одном наборе весов одновременно дают рваный текст.
+        let preview = stopPreview()
+        previewGeneration &+= 1
+        previewText = DictationPreviewText()
         let buffer = recorder.stop()
         currentLevel = 0
         partialText = ""
-        previewReset()
+        await preview?.cancel()
         guard let buffer, buffer.frameLength > 0 else {
             recordingState = .idle
             return nil
@@ -406,10 +407,6 @@ public final class DictationEngine {
             }
             return text
         }
-        // Проход превью отменён выше; дожидаемся его завершения, чтобы финальный
-        // батч не делил `AsrManager` с ним: два `transcribe` одновременно
-        // гоняют внутреннее состояние декодера и дают рваный текст.
-        await pendingPreview?.value
         guard let asrManager, decoderState != nil else {
             recordingState = .idle
             return nil
@@ -514,103 +511,134 @@ public final class DictationEngine {
         recordingState = .idle
     }
 
-    // MARK: - Превью: накопление и повторное распознавание
+    // MARK: - Превью: скользящее окно
 
-    /// Приходит с аудио-потока: копируем кусок в свой буфер под замком и
-    /// просим главный поток решить, пора ли распознавать.
+    /// Приходит с аудио-потока.
     private nonisolated func feedPreview(_ chunk: AVAudioPCMBuffer) {
-        guard let snapshot = previewStore.append(chunk) else { return }
-        Task { @MainActor [weak self] in
-            self?.schedulePreview(sampleCount: snapshot.samples, sampleRate: snapshot.sampleRate)
-        }
+        previewPipe.push(chunk)
     }
 
-    /// Кормить ли превью кусками звука. Выключенный флаг означает «ни прохода,
+    /// Кормить ли превью кусками звука. Выключенный флаг означает «ни окна,
     /// ни копии буфера»: копировать звук на аудио-потоке даром не нужно.
     private func installPreviewFeed() {
         guard source == .onDevice, isLivePreviewEnabled, recordingState == .recording else {
             recorder.onChunk = nil
+            discardPreview()
             return
         }
         recorder.onChunk = { [weak self] chunk in
             self?.feedPreview(chunk)
         }
+        startPreview()
     }
 
-    /// Решает, запускать ли ещё один проход превью. Правило — в
-    /// `DictationPartialPolicy` (host-тест `Tools/test_dictation_partial.py`).
-    private func schedulePreview(sampleCount: Int, sampleRate: Double) {
-        guard isLivePreviewEnabled,
-              source == .onDevice,
-              recordingState == .recording,
-              let asrManager
+    /// Поднять сессию превью: менеджер скользящего окна на уже загруженных
+    /// весах TDT v3 и чтение его обновлений.
+    ///
+    /// Отдельная сессия на каждую диктовку: `SlidingWindowAsrManager` держит
+    /// накопленные токены и подтверждённый текст, переносить их в следующую
+    /// запись нельзя. Веса при этом не перезагружаются — берём тот же
+    /// `AsrModels`, что уже держит батч-проход.
+    private func startPreview() {
+        guard source == .onDevice, isLivePreviewEnabled, recordingState == .recording,
+              let models = loadedModels
         else { return }
-        let now = ProcessInfo.processInfo.systemUptime
-        if previewRunning {
-            // Зависший проход не должен глушить превью до конца диктовки:
-            // отменяем его, считаем провалом (звук не потрачен) и начинаем
-            // новую сессию, чтобы старый результат не перебил новый текст.
-            guard now - previewStartedAt > previewStallTimeout else { return }
-            previewTask?.cancel()
-            previewTask = nil
-            previewRunning = false
-            previewGeneration &+= 1
-            previewPolicy.markFailed(now: now)
-        }
-        guard previewPolicy.shouldRun(
-            now: now,
-            sampleCount: sampleCount,
-            isRunning: previewRunning,
-            sampleRate: sampleRate,
-            isEnabled: isLivePreviewEnabled
-        ) else { return }
-        guard let snapshot = previewSnapshot(frames: AVAudioFrameCount(sampleCount)) else { return }
-        previewPolicy.markRan(now: now, sampleCount: sampleCount)
-        previewRunning = true
-        previewStartedAt = now
+        previewGeneration &+= 1
         let generation = previewGeneration
-        previewTask = Task { [weak self] in
-            guard let self else { return }
-            // Флаг снимается на ЛЮБОМ выходе — ошибка, отмена, уход из записи.
-            // Раньше здесь стоял `defer` после `guard let self`, и это работало,
-            // но при сбросе сессии старый проход мог погасить флаг нового:
-            // поэтому снимаем только «свой» флаг, по номеру сессии.
-            defer {
-                if self.previewGeneration == generation { self.previewRunning = false }
+        previewText = DictationPreviewText()
+        // Окно подобрано под диктовку фразы: чанк 2 с, слева 1.5 с контекста,
+        // справа 0.5 с — последнее слово больше не приходит обрезанным.
+        // Вся сумма (4 с) обязана влезать в 15 с модели, иначе `validate()`
+        // бросит `invalidConfiguration` (SlidingWindowAsrManager.swift:814-826).
+        let config = SlidingWindowAsrConfig(
+            chunkSeconds: 2.0,
+            hypothesisChunkSeconds: 0.5,
+            leftContextSeconds: 1.5,
+            rightContextSeconds: 0.5,
+            minContextForConfirmation: 2.0,
+            confirmationThreshold: 0.8,
+            language: .russian
+        )
+        let manager = SlidingWindowAsrManager(config: config)
+        let chunks = previewPipe.open()
+        previewManager = manager
+        // Читатель подписывается ДО старта движка: подписка на `AsyncStream`
+        // создаёт канал обновлений, и окна, отправленные до неё, потерялись бы.
+        previewTasks.append(Task { [weak self, manager] in
+            for await update in await manager.transcriptionUpdates {
+                let confirmed = await manager.confirmedTranscript
+                await MainActor.run {
+                    self?.applyPreview(generation: generation, confirmed: confirmed, volatile: update.text)
+                }
             }
+        })
+        previewTasks.append(Task { [weak self, manager] in
+            // Даём читателю подписаться: звук за это время копится в канале и
+            // не теряется, а первое окно уже будет кому отдать.
+            try? await Task.sleep(for: .milliseconds(80))
             do {
-                var state = try TdtDecoderState()
-                let result = try await asrManager.transcribe(snapshot, decoderState: &state, language: .russian)
-                guard self.previewGeneration == generation,
-                      self.recordingState == .recording
-                else { return }
-                self.previewPolicy.markSucceeded()
-                let text = result.text.trimmingCharacters(in: .whitespacesAndNewlines)
-                // Пустой ответ не затирает уже показанное: иначе на паузе
-                // между словами текст мигал бы в ноль.
-                if !text.isEmpty { self.partialText = text }
+                try await manager.loadModels(models)
+                try await manager.startStreaming(source: .microphone)
             } catch {
-                guard self.previewGeneration == generation else { return }
-                self.previewPolicy.markFailed(now: ProcessInfo.processInfo.systemUptime)
+                await MainActor.run { self?.previewFailed(generation) }
+                return
             }
-        }
+            for await chunk in chunks {
+                await manager.streamAudio(chunk)
+            }
+            _ = try? await manager.finish()
+        })
     }
 
-    /// Копия первых `frames` кадров накопленного звука: распознавание не должно
-    /// читать буфер, в который прямо сейчас пишет микрофон.
-    private func previewSnapshot(frames: AVAudioFrameCount) -> AVAudioPCMBuffer? {
-        previewStore.copy(frames: frames)
+    /// Показать накопленное: подтверждённое не переписывается, плавающее
+    /// обновляется. Пустое обновление не затирает уже показанное — иначе на
+    /// паузе между словами текст мигал бы в ноль.
+    private func applyPreview(generation: Int, confirmed: String, volatile: String) {
+        guard previewGeneration == generation, recordingState == .recording else { return }
+        previewText.confirmed = confirmed
+        previewText.volatile = volatile
+        let shown = previewText.display
+        guard !shown.isEmpty, shown != partialText else { return }
+        partialText = shown
+    }
+
+    /// Превью сломалось: гасим его до конца диктовки, но запись не трогаем —
+    /// микрофон необязательный ускоритель, финальный текст даст батч-проход.
+    private func previewFailed(_ generation: Int) {
+        guard previewGeneration == generation else { return }
+        partialText = ""
+        previewReset()
+    }
+
+    /// Погасить сессию превью и вернуть менеджер вызывающему.
+    ///
+    /// Менеджер возвращается, а не гасится тут же: перед батч-проходом его
+    /// надо ДОЖДАТЬСЯ (`await manager.cancel()`), иначе два распознавания на
+    /// одном CoreML-наборе пойдут одновременно и дадут рваный текст.
+    @discardableResult
+    private func stopPreview() -> SlidingWindowAsrManager? {
+        previewPipe.close()
+        for task in previewTasks { task.cancel() }
+        previewTasks.removeAll()
+        let manager = previewManager
+        previewManager = nil
+        return manager
+    }
+
+    /// Погасить превью, не дожидаясь менеджера. Годится там, где сразу после
+    /// него нет батч-прохода: отмена записи, выключение флага, ошибка превью.
+    private func discardPreview() {
+        if let manager = stopPreview() {
+            Task { await manager.cancel() }
+        }
     }
 
     private func previewReset() {
         // Новая сессия: инкремент номера делает результат любого летящего
-        // прохода недействительным, отмена освобождает `AsrManager` пораньше.
+        // обновления недействительным.
         previewGeneration &+= 1
-        previewTask?.cancel()
-        previewTask = nil
-        previewStore.reset()
-        previewPolicy.reset()
-        previewRunning = false
+        discardPreview()
+        previewText = DictationPreviewText()
     }
 
     private static func message(_ error: Error) -> String {
@@ -730,66 +758,43 @@ private final class MicRecorder {
 }
 
 
-// MARK: - Буфер звука для превью
+// MARK: - Канал звука для превью
 
-/// Накопительный буфер для повторных проходов ASR.
+/// Канал от микрофона к менеджеру скользящего окна.
 ///
-/// Отдельный класс, а не свойства движка: `feedPreview` приходит с аудио-потока
-/// (`nonisolated`), а `DictationEngine` — `@MainActor`, поэтому его состояние
-/// оттуда недоступно. Замок внутри, снаружи — только три операции.
-private final class DictationPreviewStore: @unchecked Sendable {
+/// Отдельный класс, а не свойства движка: `feedPreview` приходит с
+/// аудио-потока (`nonisolated`), а `DictationEngine` — `@MainActor`.
+/// Замок внутри, снаружи — открыть поток, положить кусок, закрыть.
+private final class DictationPreviewPipe: @unchecked Sendable {
     private let lock = NSLock()
-    private var buffer: AVAudioPCMBuffer?
-    private var offset: AVAudioFrameCount = 0
+    private var continuation: AsyncStream<AVAudioPCMBuffer>.Continuation?
 
-    /// Дописать кусок с микрофона. Возвращает, сколько сэмплов уже накоплено
-    /// и с какой частотой, — по ним решается, пора ли распознавать снова.
-    func append(_ chunk: AVAudioPCMBuffer) -> (samples: Int, sampleRate: Double)? {
+    /// Открыть новый поток кусков. Прошлый, если был, закрывается: две
+    /// диктовки не должны делить один канал.
+    func open() -> AsyncStream<AVAudioPCMBuffer> {
         lock.lock()
         defer { lock.unlock() }
-        if buffer == nil || buffer?.format.sampleRate != chunk.format.sampleRate {
-            buffer = AVAudioPCMBuffer(
-                pcmFormat: chunk.format,
-                frameCapacity: AVAudioFrameCount(chunk.format.sampleRate * 90)
-            )
-            offset = 0
-        }
-        guard let buffer,
-              let source = chunk.floatChannelData,
-              let destination = buffer.floatChannelData
-        else { return nil }
-        let remaining = buffer.frameCapacity - offset
-        let toCopy = min(remaining, chunk.frameLength)
-        if toCopy > 0 {
-            for channel in 0..<Int(min(buffer.format.channelCount, chunk.format.channelCount)) {
-                (destination[channel] + Int(offset)).update(from: source[channel], count: Int(toCopy))
-            }
-            offset += toCopy
-        }
-        return (Int(offset), buffer.format.sampleRate)
+        continuation?.finish()
+        let (stream, continuation) = AsyncStream<AVAudioPCMBuffer>.makeStream()
+        self.continuation = continuation
+        return stream
     }
 
-    /// Копия первых `frames` кадров: распознавание не должно читать буфер,
-    /// в который прямо сейчас пишет микрофон.
-    func copy(frames: AVAudioFrameCount) -> AVAudioPCMBuffer? {
+    /// Положить кусок с аудио-потока. Кусок уже копия (см. `MicRecorder.append`),
+    /// поэтому дальше он живёт сам.
+    func push(_ chunk: AVAudioPCMBuffer) {
         lock.lock()
-        defer { lock.unlock() }
-        guard let buffer, frames > 0, frames <= buffer.frameCapacity,
-              let source = buffer.floatChannelData,
-              let snapshot = AVAudioPCMBuffer(pcmFormat: buffer.format, frameCapacity: frames),
-              let destination = snapshot.floatChannelData
-        else { return nil }
-        for channel in 0..<Int(buffer.format.channelCount) {
-            destination[channel].update(from: source[channel], count: Int(frames))
-        }
-        snapshot.frameLength = frames
-        return snapshot
-    }
-
-    func reset() {
-        lock.lock()
-        buffer = nil
-        offset = 0
+        let continuation = self.continuation
         lock.unlock()
+        continuation?.yield(chunk)
+    }
+
+    /// Закрыть поток: читающая задача завершится сама.
+    func close() {
+        lock.lock()
+        let continuation = self.continuation
+        self.continuation = nil
+        lock.unlock()
+        continuation?.finish()
     }
 }
