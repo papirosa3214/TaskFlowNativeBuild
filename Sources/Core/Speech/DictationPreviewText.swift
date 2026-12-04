@@ -1,41 +1,23 @@
 import Foundation
 
-/// Накопленный текст живого превью: подтверждённое уже не меняется, плавающее
-/// ещё может переписаться следующим окном.
-///
 /// Владелец 04.12.2026: промежуточные слова выходили кривыми и потом сами
-/// исправлялись. Раньше каждый проход распознавал накопленный звук заново со
-/// свежим декодером, и весь текст каждый раз собирался с нуля — отсюда скачки.
-/// Теперь `SlidingWindowAsrManager` копит токены и сам делит текст на
-/// подтверждённый и плавающий; здесь остаётся склейка, которую можно проверить
-/// host-тестом без iOS (`Tools/test_dictation_preview.py`).
-///
-/// Логика нарочно тупая: никакой «умной» правки текста. Пустое плавающее не
-/// стирает подтверждённое, а пустое подтверждённое не добавляет лишнего
-/// пробела — и всё.
+/// исправлялись. Повторный разбор показал потерю окон при низкой уверенности.
+/// Уже выданные ASR-окнами части токенов. Библиотека убрала перекрытие
+/// окон и нормализовала границы слов; здесь только сборка текста показа.
+/// Подтверждение по confidence не управляет накоплением всей фразы.
 public struct DictationPreviewText: Equatable {
-    /// Уже подтверждённое окном: не переписывается следующими проходами.
-    public var confirmed: String = ""
-    /// Плавающее: последнее окно, может смениться следующим.
-    public var volatile: String = ""
+    private var pieces = ""
 
-    public init(confirmed: String = "", volatile: String = "") {
-        self.confirmed = confirmed
-        self.volatile = volatile
+    public init() {}
+
+    public mutating func append(tokens: [String]) {
+        pieces += tokens.joined()
     }
 
-    /// Что показывать на экране: подтверждённое, затем плавающее, по одному
-    /// пробелу. Уже обрезанное по краям, чтобы не давать двойных пробелов.
     public var display: String {
-        let head = confirmed.trimmingCharacters(in: .whitespacesAndNewlines)
-        let tail = volatile.trimmingCharacters(in: .whitespacesAndNewlines)
-        if head.isEmpty { return tail }
-        if tail.isEmpty { return head }
-        return head + " " + tail
+        pieces.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    /// Есть ли что показывать: пустая склейка не должна затирать уже
-    /// показанный текст на паузе между словами.
     public var isEmpty: Bool { display.isEmpty }
 }
 

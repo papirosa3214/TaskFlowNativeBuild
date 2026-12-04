@@ -31,10 +31,7 @@ enum GlyphFlight {
     static func moundEnvelope(age: TimeInterval, thinkingAge: TimeInterval? = nil) -> Double {
         if let thinkingAge {
             let since = max(0, thinkingAge)
-            let start = moundEnvelope(age: age - since)
-            let u = min(1, since / 0.8)
-            let eased = u * u * (3 - 2 * u)
-            return start + (0.24 - start) * eased
+            return moundEnvelope(age: age - since)
         }
         let u = min(1, max(0, (age - 0.05) / 0.9))
         return u * u * (3 - 2 * u)
@@ -83,7 +80,7 @@ enum GlyphComposerGeometry {
     static let footerHeight: CGFloat = 84
     static let controlSize: CGFloat = 44
     static let horizontalInset: CGFloat = 12
-    static let moundExtraHeight: CGFloat = 14
+    static let moundExtraHeight: CGFloat = 42
     static let moundPeakHeight: CGFloat = 58 + moundExtraHeight
 
     static func maximumTextHeight(availableHeight: CGFloat?) -> CGFloat {
@@ -121,7 +118,7 @@ enum GlyphComposerGeometry {
 
 /// Исходная текстура: геометрия и выбор символов готовятся только по ширине.
 enum GlyphMoundStyle {
-    static let rows = 12
+    static let rows = 16
     static let cellWidth: CGFloat = 6
     static let rowHeight: CGFloat = 7
     static let fontSize: CGFloat = 8.4

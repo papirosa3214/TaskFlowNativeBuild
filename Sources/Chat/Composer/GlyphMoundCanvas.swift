@@ -81,7 +81,7 @@ private struct GlyphMoundSymbol: View, Equatable {
     }
 }
 
-/// Фаза распознавания: холм поднимается на «слушаю», замирает на «разбираю».
+/// Фаза распознавания: холм поднимается на «слушаю» и сохраняет высоту на «разбираю».
 enum MoundPhase {
     case idle
     /// Микрофон ещё не пишет: грузится модель. Холма нет — незачем врать.
@@ -113,11 +113,12 @@ struct GlyphMoundCanvas: View {
     let phaseStart: Date?
 
     @State private var grid = GlyphMoundGrid(width: 0)
+    @State private var lastListeningLevel: Double = 0
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let loudness = phase == .listening ? min(1, max(0, DictationEngine.shared.currentLevel)) : 0
+        let loudness = phase == .listening ? min(1, max(0, DictationEngine.shared.currentLevel)) : lastListeningLevel
         let preparedGrid = grid
         TimelineView(.animation(minimumInterval: 1.0 / 60.0,
                                 paused: reduceMotion || phase == .preparing || phase == .idle)) { timeline in
@@ -129,6 +130,9 @@ struct GlyphMoundCanvas: View {
                     GlyphMoundSymbol(character: GlyphMoundStyle.characters[index]).equatable().tag(index)
                 }
             }
+        }
+        .onChange(of: loudness, initial: true) { _, value in
+            if phase == .listening { lastListeningLevel = value }
         }
         .onChange(of: moundFrame.width, initial: true) { _, width in grid = GlyphMoundGrid(width: width) }
         .allowsHitTesting(false)

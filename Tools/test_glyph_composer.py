@@ -3,8 +3,12 @@
 from pathlib import Path
 import subprocess
 import tempfile
+import os
 
 root = Path(__file__).resolve().parents[1]
+flight_source = Path(os.environ.get("GLYPH_FLIGHT_SOURCE", root / "Sources/Chat/Composer/GlyphFlight.swift"))
+canvas_source = Path(os.environ.get("GLYPH_CANVAS_SOURCE", root / "Sources/Chat/Composer/GlyphMoundCanvas.swift")).read_text()
+loudness_expression = next(line.strip().split("let loudness = ", 1)[1] for line in canvas_source.splitlines() if "let loudness = " in line)
 harness = r'''
 import Foundation
 var failures = 0
@@ -12,6 +16,15 @@ func check(_ name: String, _ value: Bool) {
     if !value { failures += 1 }
     print("\(value ? "PASS" : "FAIL") \(name)")
 }
+enum TestPhase { case listening, thinking }
+enum DictationEngine {
+    struct Meter { var currentLevel: Double = 0.8 }
+    static let shared = Meter()
+}
+let lastListeningLevel: Double = 0.8
+let phase = TestPhase.thinking
+let heldLoudness: Double = __LOUDNESS__
+check("finalization retains last recorded mound amplitude", heldLoudness == lastListeningLevel)
 var pacer = DictationWordPacer()
 _ = pacer.release(at: 0)
 pacer.update(with: ["раз", "два", "три"])
@@ -40,6 +53,10 @@ var invalid = DictationWordPacer()
 invalid.update(with: ["a", "b"])
 check("invalid time releases nothing", invalid.release(at: .infinity).isEmpty)
 check("quick stop keeps mound height continuous", abs(GlyphFlight.moundEnvelope(age: 0.2, thinkingAge: 0) - GlyphFlight.moundEnvelope(age: 0.2)) < 0.000001)
+for stopAge in [0.2, 1.0, 20.0] {
+    let atStop = GlyphFlight.moundEnvelope(age: stopAge)
+    check("mound does not shrink while finalizing at \(stopAge)", abs(GlyphFlight.moundEnvelope(age: stopAge + 2, thinkingAge: 2) - atStop) < 0.000001)
+}
 for delay in [0.0, 0.05, 0.14, 0.3] {
     check("particle arrives at the common deadline \(delay)", GlyphFlight.progress(age: GlyphFlight.duration, delay: delay) == 1)
 }
@@ -55,13 +72,12 @@ exit(failures == 0 ? 0 : 1)
 with tempfile.TemporaryDirectory(prefix="tf-glyph-host-") as temp:
     temp = Path(temp)
     main = temp / "main.swift"
-    main.write_text(harness)
+    main.write_text(harness.replace("__LOUDNESS__", loudness_expression))
     executable = temp / "tests"
-    subprocess.run(["swiftc", "-j", "1", str(root / "Sources/Chat/Composer/GlyphFlight.swift"), str(root / "Sources/Core/Speech/DictationWordPacer.swift"), str(main), "-o", str(executable)], check=True, timeout=30)
+    subprocess.run(["swiftc", "-j", "1", str(flight_source), str(root / "Sources/Core/Speech/DictationWordPacer.swift"), str(main), "-o", str(executable)], check=True, timeout=30)
     subprocess.run([str(executable)], timeout=30, check=True)
 
 # Исполняем методы живого обновления и завершения из настоящего композера.
-import os
 composer_path = Path(os.environ.get("GLYPH_COMPOSER_SOURCE", root / "Sources/Chat/Composer/ChatVoiceComposer.swift"))
 composer_source = composer_path.read_text()
 def method_body(marker):
@@ -136,6 +152,20 @@ presentation += r'''
         live.applyGlyphPartial("я")
         check("shorter hypothesis removes stale visible tail", live.text == "черновик я")
 
+        let long = Presentation()
+        for chunk in 0..<60 {
+            long.applyGlyphPartial((0...chunk).map { "слово\($0)" }.joined(separator: " "))
+            for word in long.glyphPacer.release(at: Double(chunk)) {
+                long.glyphAllWords.append(MoundWord(id: chunk, text: word, born: .distantPast))
+            }
+            long.glyphLandedCount = long.glyphAllWords.count
+            long.rebuildGlyphText()
+        }
+        check("long take keeps producing flights beyond first rows", long.glyphAllWords.count == 60)
+        check("long take reaches draft before stop", long.text.hasSuffix("слово59"))
+        let frames = GlyphWordLayout.frames(widths: long.glyphAllWords.map { _ in CGFloat(60) }, width: 300)
+        check("live content grows beyond two rows", (frames.last?.maxY ?? 0) > GlyphWordLayout.lineHeight * 2)
+
         for final in [Optional("полная финальная фраза"), nil, Optional("  ")] {
             let h = Presentation()
             h.glyphInserted = ["живой", "хвост"]
@@ -157,7 +187,7 @@ with tempfile.TemporaryDirectory(prefix="tf-glyph-presentation-") as temp:
     main = temp / "Presentation.swift"
     main.write_text(presentation)
     executable = temp / "tests"
-    subprocess.run(["swiftc", "-j", "1", "-parse-as-library", str(root / "Sources/Chat/Composer/GlyphFlight.swift"), str(root / "Sources/Core/Speech/DictationWordPacer.swift"), str(root / "Sources/Core/Speech/DictationPreviewText.swift"), str(main), "-o", str(executable)], check=True, timeout=30)
+    subprocess.run(["swiftc", "-j", "1", "-parse-as-library", str(flight_source), str(root / "Sources/Core/Speech/DictationWordPacer.swift"), str(root / "Sources/Core/Speech/DictationPreviewText.swift"), str(main), "-o", str(executable)], check=True, timeout=30)
     subprocess.run([str(executable)], timeout=30, check=True)
 
 # Исполняем сам метод запуска из production; аудио и загрузка модели заменены

@@ -1,121 +1,135 @@
 #!/usr/bin/env python3
-"""Host-тест склейки текста живого превью (DictationPreviewText).
+"""Run the production preview reader with successive low-confidence ASR windows.
 
-Зачем: 04.12.2026 владелец заметил, что промежуточные слова при диктовке
-выходят кривыми, а после отпускания микрофона становятся нормальными.
-Причина — превью перечитывало накопленный звук заново со свежим декодером.
-Теперь превью копит текст окнами (`SlidingWindowAsrManager`), и в нём есть
-подтверждённая часть, которую нельзя переписывать, и плавающая, которую
-следующее окно заменит.
-
-Проверяется только чистая склейка, без iOS: покрытие — пустые части, края,
-порядок слов и то, что пустое обновление не затирает показанное.
+No audio, CoreML, simulator or network: only the delivery/display boundary is
+stubbed. Token pieces preserve library-provided leading spaces and subwords.
 """
-
-import pathlib
+from pathlib import Path
 import subprocess
-import sys
 import tempfile
 
-SOURCE = pathlib.Path(
-    "/Users/max/Проекты/TaskFlowNativeBuild/Sources/Core/Speech/DictationPreviewText.swift"
-)
+ROOT = Path(__file__).resolve().parents[1]
+source = (ROOT / 'Sources/Core/Speech/DictationEngine.swift').read_text()
 
-HARNESS = r"""
+def block_after(marker):
+    start = source.index(marker) + len(marker)
+    end, depth = start, 1
+    while depth:
+        depth += (source[end] == '{') - (source[end] == '}')
+        end += 1
+    return source[start:end - 1]
+
+fluid = ROOT / 'build_device/SourcePackages/checkouts/FluidAudio/Sources/FluidAudio/ASR/Parakeet'
+def swift_type(path, marker):
+    text = path.read_text()
+    start = text.index(marker)
+    opening = text.index('{', start)
+    end, depth = opening + 1, 1
+    while depth:
+        depth += (text[end] == '{') - (text[end] == '}')
+        end += 1
+    return text[start:end]
+
+# Public data definitions from the installed dependency, not a substitute for
+# its tokens property. Recognition itself remains outside this host test.
+upstream_types = swift_type(fluid / 'AsrTypes.swift', 'public struct TokenTiming:') + '\n'
+upstream_types += swift_type(fluid / 'SlidingWindow/SlidingWindowAsrManager.swift', 'public struct SlidingWindowTranscriptionUpdate:')
+
+reader = block_after('previewTasks.append(Task { [weak self, manager] in')
+marker = 'private func applyPreview('
+start = source.index(marker)
+opening = source.index('{', start)
+method = source[start:opening + 1] + block_after(source[start:opening + 1]) + '}'
+
+harness = r'''
 import Foundation
-
-var failures = 0
-func check(_ name: String, _ value: Bool, _ expected: Bool = true) {
-    if value != expected {
-        print("ПРОВАЛ: \(name) — получено \(value), ждали \(expected)")
-        failures += 1
+__UPSTREAM_TYPES__
+typealias Update = SlidingWindowTranscriptionUpdate
+extension SlidingWindowTranscriptionUpdate {
+    init(text: String, tokens: [String]) {
+        self.init(text: text, isConfirmed: false, confidence: 0.2, timestamp: Date(),
+                  tokenTimings: tokens.enumerated().map { index, piece in
+            TokenTiming(token: piece, tokenId: index, startTime: Double(index),
+                        endTime: Double(index) + 1, confidence: 0.2)
+        })
     }
 }
-
-// ---- пустое превью ----
-let empty = DictationPreviewText()
-check("empty display", empty.display.isEmpty, true)
-check("empty is empty", empty.isEmpty, true)
-
-// ---- только плавающее: на старте подтверждённого ещё нет ----
-let volatileOnly = DictationPreviewText(volatile: "привет как")
-check("volatile only", volatileOnly.display == "привет как", true)
-check("volatile not empty", volatileOnly.isEmpty, false)
-
-// ---- только подтверждённое: пауза, плавающее пустое ----
-let confirmedOnly = DictationPreviewText(confirmed: "привет")
-check("confirmed only", confirmedOnly.display == "привет", true)
-
-// ---- обе части: ровно один пробел ----
-let both = DictationPreviewText(confirmed: "привет как", volatile: "дела")
-check("both parts", both.display == "привет как дела", true)
-
-// ---- края: пробелы и переводы строк не дают двойных пробелов ----
-let padded = DictationPreviewText(confirmed: "  привет \n", volatile: " дела  ")
-check("trimmed edges", padded.display == "привет дела", true)
-
-// ---- пробельное плавающее не добавляет хвостового пробела ----
-let blankTail = DictationPreviewText(confirmed: "привет", volatile: "   ")
-check("blank tail", blankTail.display == "привет", true)
-
-// ---- плавающее, которое стало пустым, не затирает подтверждённое ----
-var live = DictationPreviewText(confirmed: "привет как", volatile: "дела")
-let before = live.display
-live.volatile = ""
-check("volatile cleared keeps confirmed", live.display == "привет как", true)
-check("volatile cleared changes text", live.display != before, true)
-
-// ---- следующее окно подтвердило плавающее: текст не задваивается ----
-var step = DictationPreviewText(confirmed: "привет", volatile: "как")
-step.confirmed = "привет как"
-step.volatile = "дела"
-check("confirm promotes without duplication", step.display == "привет как дела", true)
-
-// ---- слова для пословной анимации ----
-let words = DictationWordReveal.words(in: "  привет   как\nдела ")
-check("words split", words == ["привет", "как", "дела"], true)
-check("empty text words", DictationWordReveal.words(in: "   ").isEmpty, true)
-
-// ---- анимация: общий префикс сохраняет позиции ----
-let (merged, firstNew) = DictationWordReveal.merged(
-    previous: ["привет", "как"], current: ["привет", "как", "дела"])
-check("merge words", merged == ["привет", "как", "дела"], true)
-check("merge firstNew", firstNew == 2, true)
-
-let (restart, restartIndex) = DictationWordReveal.merged(
-    previous: ["привет", "мир"], current: ["привет", "мiр", "как"])
-check("rewrite restarts at divergence", restart.count == 3 && restartIndex == 1, true)
-
-print("FAILURES=\(failures)")
-exit(failures == 0 ? 0 : 1)
-"""
-
-
-def main() -> int:
-    if not SOURCE.exists():
-        print(f"нет файла {SOURCE}")
-        return 1
-    with tempfile.TemporaryDirectory() as tmp:
-        harness = pathlib.Path(tmp) / "main.swift"
-        harness.write_text(HARNESS)
-        binary = pathlib.Path(tmp) / "preview"
-        compile_ = subprocess.run(
-            ["xcrun", "swiftc", "-j", "1", "-O", str(SOURCE), str(harness), "-o", str(binary)],
-            capture_output=True,
-            text=True,
-        )
-        if compile_.returncode != 0:
-            print("КОМПИЛЯЦИЯ УПАЛА:")
-            print(compile_.stderr[-2000:])
-            return 1
-        run = subprocess.run([str(binary)], capture_output=True, text=True)
-        print(run.stdout, end="")
-        if run.stderr.strip():
-            print(run.stderr[-1000:])
-        print("---")
-        print("OK" if run.returncode == 0 else "ПРОВАЛ")
-        return run.returncode
-
-
-if __name__ == "__main__":
-    sys.exit(main())
+actor Manager {
+    var confirmedTranscript: String { "" }
+    let windows: [Update]
+    init(_ windows: [Update]) { self.windows = windows }
+    var transcriptionUpdates: AsyncStream<Update> {
+        AsyncStream { continuation in
+            for update in windows { continuation.yield(update) }
+            continuation.finish()
+        }
+    }
+}
+@MainActor final class Engine {
+    enum State { case recording, idle }
+    var previewGeneration = 1
+    var recordingState = State.recording
+    var previewText = DictationPreviewText()
+    var partialText = ""
+    var snapshots: [String] = []
+    func read(_ manager: Manager, generation: Int = 1) async {
+        let task = Task { [weak self, manager] in
+            __READER__
+        }
+        await task.value
+    }
+    __METHOD__
+}
+@main struct PreviewTests {
+    @MainActor static func main() async {
+        var failures = 0
+        func check(_ name: String, _ ok: Bool) {
+            print("\(ok ? "PASS" : "FAIL") \(name)")
+            if !ok { failures += 1 }
+        }
+        let windows = [
+            Update(text: "я говорю", tokens: [" я", " гово", "рю"]),
+            Update(text: "дальше", tokens: [" даль", "ше"]),
+            Update(text: "весь текст", tokens: [" весь", " текст"])
+        ]
+        let e = Engine()
+        await e.read(Manager(windows))
+        check("unconfirmed windows accumulate beyond initial fragment", e.partialText == "я говорю дальше весь текст")
+        let repeated = Engine()
+        await repeated.read(Manager([
+            Update(text: "да", tokens: [" да"]),
+            Update(text: "да", tokens: [" да"]),
+            Update(text: "", tokens: [])
+        ]))
+        check("genuine repeated words survive", repeated.partialText == "да да")
+        let subword = Engine()
+        await subword.read(Manager([
+            Update(text: "рас", tokens: [" рас"]),
+            Update(text: "познавание", tokens: ["позна", "вание"])
+        ]))
+        check("subword across windows has no invented space", subword.partialText == "распознавание")
+        let long = Engine()
+        for chunk in 0..<40 {
+            await long.read(Manager([Update(text: "слово\(chunk)", tokens: [" слово\(chunk)"])]))
+            check("live transcript keeps growing at window \(chunk)", DictationWordReveal.words(in: long.partialText).count == chunk + 1)
+        }
+        let stale = Engine()
+        await stale.read(Manager(windows), generation: 0)
+        check("old take cannot update current draft", stale.partialText.isEmpty)
+        let stopped = Engine()
+        stopped.recordingState = .idle
+        await stopped.read(Manager(windows))
+        check("stopped recording ignores delayed update", stopped.partialText.isEmpty)
+        exit(failures == 0 ? 0 : 1)
+    }
+}
+'''.replace('__READER__', reader).replace('__METHOD__', method).replace('__UPSTREAM_TYPES__', upstream_types)
+with tempfile.TemporaryDirectory(prefix='tf-preview-windows-') as tmp:
+    tmp = Path(tmp)
+    main = tmp / 'Preview.swift'
+    main.write_text(harness)
+    binary = tmp / 'preview'
+    subprocess.run(['swiftc', '-j', '1', '-parse-as-library',
+                    str(ROOT / 'Sources/Core/Speech/DictationPreviewText.swift'),
+                    str(main), '-o', str(binary)], check=True, timeout=30)
+    subprocess.run([str(binary)], check=True, timeout=30)

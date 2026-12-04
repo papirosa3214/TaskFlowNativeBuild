@@ -170,12 +170,12 @@ public final class DictationEngine {
     /// последнее слово прихода приходило обрезанным. Теперь превью идёт через
     /// `SlidingWindowAsrManager` из FluidAudio — псевдо-стриминг на тех же
     /// весах TDT v3 (никаких новых загрузок): одно окно скользит по звуку,
-    /// токены накапливаются, подтверждённое больше не переписывается.
+    /// уже выданные токены всех окон накапливаются для показа.
     /// Финальный текст по-прежнему даёт батч-проход ниже — превью его не
     /// подменяет.
     public private(set) var partialText: String = ""
 
-    /// Накопитель показанного текста: подтверждённое + плавающее.
+    /// Накопитель уже выданных библиотекой частей токенов всех окон.
     private var previewText = DictationPreviewText()
     /// Куски звука от микрофона к менеджеру превью. Живёт в отдельном
     /// классе: `feedPreview` приходит с аудио-потока, а движок — `@MainActor`.
@@ -566,9 +566,8 @@ public final class DictationEngine {
         // создаёт канал обновлений, и окна, отправленные до неё, потерялись бы.
         previewTasks.append(Task { [weak self, manager] in
             for await update in await manager.transcriptionUpdates {
-                let confirmed = await manager.confirmedTranscript
                 await MainActor.run {
-                    self?.applyPreview(generation: generation, confirmed: confirmed, volatile: update.text)
+                    self?.applyPreview(generation: generation, tokens: update.tokens)
                 }
             }
         })
@@ -590,13 +589,12 @@ public final class DictationEngine {
         })
     }
 
-    /// Показать накопленное: подтверждённое не переписывается, плавающее
-    /// обновляется. Пустое обновление не затирает уже показанное — иначе на
-    /// паузе между словами текст мигал бы в ноль.
-    private func applyPreview(generation: Int, confirmed: String, volatile: String) {
+    /// update.tokens — новые нормализованные части после библиотечного
+    /// удаления перекрытия. Не заменяем ими прежнее окно и не добавляем
+    /// пробелы: токен следующего окна может быть продолжением слова.
+    private func applyPreview(generation: Int, tokens: [String]) {
         guard previewGeneration == generation, recordingState == .recording else { return }
-        previewText.confirmed = confirmed
-        previewText.volatile = volatile
+        previewText.append(tokens: tokens)
         let shown = previewText.display
         guard !shown.isEmpty, shown != partialText else { return }
         partialText = shown
