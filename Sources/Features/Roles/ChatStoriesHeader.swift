@@ -73,7 +73,7 @@ enum ChatStoriesLayout {
     /// Ширина места одной роли в ряду.
     static let cell: CGFloat = 80
     static let topPadding: CGFloat = TFSpacing.xs
-    static let nameGap: CGFloat = 4
+    static let nameGap: CGFloat = 0
     static let nameHeight: CGFloat = 18
     static let bottomPadding: CGFloat = TFSpacing.xs
     /// Отступ ряда слева: кружок первой роли стоит по краю текста списка.
@@ -370,8 +370,8 @@ struct ChatStoriesFlight: View {
 
 /// Поле поиска корня раздела. Своё, а не `.searchable`: системное приклеено к
 /// заголовку, и вставить ряд над ним нельзя (выбор владельца 12.11.2026).
-/// Подпись та же, что у системного поиска на экранах ролей. Плоская «впадина»
-/// системной заливки полей, без стекла — как в Telegram.
+/// Подпись та же, что у системного поиска на экранах ролей.
+/// Выраженная поверхность с верхним бликом и тенью отделяет ввод от фона.
 struct ChatsSearchField: View {
     var topGap: CGFloat = 0
     @Binding var text: String
@@ -394,8 +394,8 @@ struct ChatsSearchField: View {
             field
                 .scaleEffect(x: 1, y: focused ? 1 : max(0.001, shape.visibleHeight / ChatStoriesLayout.fieldHeight), anchor: .top)
                 .frame(height: focused ? ChatStoriesLayout.fieldHeight : shape.visibleHeight, alignment: .top)
-                .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
                 .clipShape(Capsule())
+                .background { searchSurface }
                 .opacity(focused ? 1 : shape.opacity)
                 .frame(height: ChatStoriesLayout.fieldHeight, alignment: .top)
                 .offset(y: shape.translation)
@@ -409,8 +409,8 @@ struct ChatsSearchField: View {
             field
                 .opacity(Double(max(0, 1 - shrink / (ChatStoriesLayout.fieldHeight * (topGap > 0 ? 1 : 0.5)))))
                 .frame(height: visible, alignment: .bottom)
-                .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
                 .clipShape(Capsule())
+                .background { searchSurface }
                 .frame(height: ChatStoriesLayout.fieldHeight, alignment: .top)
                 .offset(y: shrink)
                 .padding(.horizontal, TFSpacing.screenHorizontal)
@@ -420,11 +420,26 @@ struct ChatsSearchField: View {
         }
     }
 
+    private var searchSurface: some View {
+        Capsule()
+            .fill(LinearGradient(colors: [Color.tfCard2, Color.tfCard],
+                                 startPoint: .top, endPoint: .bottom))
+            .overlay {
+                Capsule()
+                    .strokeBorder(LinearGradient(colors: [Color.tfText.opacity(focused ? 0.32 : 0.18), Color.tfStroke],
+                                                 startPoint: .top, endPoint: .bottom),
+                                  lineWidth: TFBorder.width)
+            }
+            .shadow(color: .black.opacity(0.2), radius: 3, x: 0, y: 2)
+    }
+
     private var field: some View {
         HStack(spacing: TFSpacing.xs) {
             Image(systemName: "magnifyingglass")
-                .foregroundStyle(Color.tfDim)
-            TextField(ChatsSystemSearch.prompt, text: $text)
+                .foregroundStyle(Color.tfSub)
+            TextField(text: $text, prompt: Text(ChatsSystemSearch.prompt).foregroundStyle(Color.tfSub)) {
+                Text(ChatsSystemSearch.prompt)
+            }
                 .focused($focused)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()

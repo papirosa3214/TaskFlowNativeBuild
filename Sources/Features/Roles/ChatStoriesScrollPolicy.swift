@@ -31,6 +31,13 @@ struct ChatStoriesScrollPolicy {
     /// - Parameter wasExpanded: в момент отпускания ряд был виден больше чем
     ///   наполовину, то есть его ещё не задвинули пальцем.
     func target(offset y: CGFloat, wasExpanded: Bool, searchStart: CGFloat? = nil, searchRelease: CGFloat? = nil) -> CGFloat {
+        // Когда палец уже вытянул ряд из-под шапки, решает положение
+        // отпускания. Доводчик поиска не должен снова прятать аватарки,
+        // даже если жест начался у полностью схлопнутого поиска.
+        if rowHeight > 0, let release = searchRelease, release < rowHeight {
+            let threshold = wasExpanded ? expandedReturnFraction : 0.5
+            return release < rowHeight * threshold ? 0 : rowHeight
+        }
         // Состояние поиска определяет пройденное пальцем расстояние,
         // а не рассчитанный системой инерционный конец прокрутки.
         if let start = searchStart, let release = searchRelease, searchHeight > 0,

@@ -13,6 +13,35 @@ final class ChatStoriesScrollTests: XCTestCase {
         ChatStoriesScrollPolicy(rowHeight: row, searchHeight: search, limit: limit)
     }
 
+    @objc func testPullingStoriesFromVisibleSearchKeepsThemExpanded() {
+        XCTAssertEqual(policy().target(offset: 0, wasExpanded: true,
+                                        searchStart: row, searchRelease: 0), 0)
+    }
+
+    @objc func testPullingStoriesFromHiddenSearchKeepsThemExpanded() {
+        XCTAssertEqual(policy().target(offset: 0, wasExpanded: false,
+                                        searchStart: row + search, searchRelease: row * 0.2), 0)
+    }
+
+    @objc func testActualStoryReleaseWinsOverPredictedMomentum() {
+        for start in [row, row + search] {
+            for projected in [-30.0, row, row + search * 3] {
+                XCTAssertEqual(policy().target(offset: projected, wasExpanded: false,
+                                                searchStart: start, searchRelease: row * 0.3), 0)
+            }
+        }
+    }
+
+    @objc func testSmallPullDoesNotRevealStoriesOnMomentumAlone() {
+        XCTAssertEqual(policy().target(offset: 0, wasExpanded: false,
+                                        searchStart: row, searchRelease: row * 0.8), row)
+    }
+
+    @objc func testExpandedStoriesStillCollapseAfterDeliberatePush() {
+        XCTAssertEqual(policy().target(offset: 0, wasExpanded: true,
+                                        searchStart: 0, searchRelease: row * 0.8), row)
+    }
+
     @objc func testSearchFlingCannotHideVisibleField() {
         XCTAssertEqual(policy().target(offset: row + search * 3, wasExpanded: false,
                                         searchStart: row, searchRelease: row + search * 0.2), row)

@@ -379,7 +379,7 @@ struct RoleChatsScreen: View {
     /// в шапке (владелец 11.11.2026: «при переходе из чатов в чаты роли идёт
     /// задержка с появлением списка и поля ввода»). `LazyVStack` строит только
     /// то, что видно, — остальное достраивается по прокрутке.
-    private var sessionSearchGap: CGFloat { openedScope == nil ? 16 : 0 }
+    private var sessionSearchGap: CGFloat { openedScope == nil ? TFSpacing.xs : 0 }
     private var sessionSearchHeight: CGFloat { ChatStoriesLayout.searchHeight + sessionSearchGap }
 
     private var chatScroll: some View {
