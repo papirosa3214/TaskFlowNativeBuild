@@ -165,7 +165,6 @@ struct ChatV1ProjectedMessageRow: View {
                 ChatHandoffCard(handoff: handoff)
             }
             if let steps = saved.steps,
-               !row.message.blocks.contains(where: { $0.type == "tool_group" }),
                RoleWorkFooter.shouldShowWork(hasDetails: steps.hasDetails, isSelecting: false) {
                 RoleWorkBar(message: saved.row, stepDetailLoader: stepDetailLoader)
             }

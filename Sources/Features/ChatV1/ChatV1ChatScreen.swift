@@ -929,8 +929,6 @@ struct ChatV1ChatScreen: View {
         observer = realtime.addChatObserver(chatID: chat.id, includeGlobal: true) { event in
             Task { @MainActor in
                 switch event {
-                case let .roleChatV1Snapshot(_, _, message):
-                    store.installSnapshot(message)
                 case let .roleChatV1Event(_, _, event):
                     // Событие уходит в хранилище и в базу; экран увидит текст
                     // из наблюдения базы, а не из памяти.
@@ -1004,10 +1002,6 @@ struct ChatV1ChatScreen: View {
                 api: api,
                 store: LocalStore.shared
             )
-            // Opening an already running chat must not wait for the next tool event.
-            if let snapshots = try? await api.roleChatV1Snapshots(id: chat.id) {
-                for snapshot in snapshots { store.installSnapshot(snapshot) }
-            }
             // Признак «старше окна ещё есть» приходит с первой страницей:
             // длинный чат догружается курсом `before:`, а не считается
             // закончившимся на 200 строках.
@@ -1046,12 +1040,6 @@ struct ChatV1ChatScreen: View {
         // ходу строку ещё пришлют.
         let needsSnapshot = store.requiresSnapshot(messageID)
         do {
-            if needsSnapshot,
-               let active = try? await api.roleChatV1Snapshots(id: chat.id),
-               let snapshot = active.first(where: { $0.messageID == messageID }) {
-                store.installSnapshot(snapshot)
-                return
-            }
             let row = needsSnapshot
                 ? try await ChatV1HistoryLoading.savedRow(
                     messageID: messageID, chatID: chat.id, api: api)

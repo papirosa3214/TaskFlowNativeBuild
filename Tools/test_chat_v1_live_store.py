@@ -106,12 +106,7 @@ def main() -> int:
         (tmp / 'StandLocalStore.swift').write_text(STUB)
         (tmp / 'main.swift').write_text(
             'import Foundation\n'
-            'import XCTest\n'
-            'let all = ChatV1LiveStoreTests.defaultTestSuite\n'
-            'let patterns = Array(CommandLine.arguments.dropFirst())\n'
-            'let suite = XCTestSuite(name: \"Selected\")\n'
-            'for case let test as XCTestCase in all.tests where patterns.isEmpty || patterns.contains(where: {test.name.contains($0)}) { suite.addTest(test) }\n'
-            'guard !suite.tests.isEmpty else { exit(2) }\n'
+            'let suite = ChatV1LiveStoreTests.defaultTestSuite\n'
             'suite.run()\n'
             'exit(suite.testRun!.hasSucceeded ? 0 : 1)\n'
         )
@@ -130,7 +125,7 @@ def main() -> int:
             return 2
 
         print('== стенд собран — живое хранилище чата v1')
-        result = subprocess.run([str(binary), *sys.argv[1:]])
+        result = subprocess.run([str(binary)])
         print('== GREEN' if result.returncode == 0 else '== RED')
         return result.returncode
 

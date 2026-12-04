@@ -510,9 +510,6 @@ final class HintCenterTests: XCTestCase {
     }
 
     func testRoleActionHintCompletesWithoutChangingWork() {
-        let suiteName = "tool-group-hint-" + UUID().uuidString
-        let defaults = UserDefaults(suiteName: suiteName)!
-        defer { defaults.removePersistentDomain(forName: suiteName) }
         let center = HintCenter(defaults: defaults, scenarios: [HintScenarios.roleActions])
         center.start("role-actions")
         XCTAssertEqual(center.active?.step, "actions")

@@ -63,7 +63,6 @@ public struct ChatMessageV1RenderRow: Equatable, Sendable {
     /// `nil` — сервер его не прислал; на живом ходе тогда рисуется сам текст.
     public let serverTail: String?
     public let payload: Payload
-    public var toolGroup: ChatToolGroup? = nil
 }
 
 /// Чистый мост канонических сообщений v1 к экрану.
@@ -79,9 +78,7 @@ public struct ChatMessageV1RenderRow: Equatable, Sendable {
 public enum ChatMessageV1RenderBridge {
     public static func rows(for message: NewChatCore.ChatMessageV1) -> [ChatMessageV1RenderRow] {
         message.blocks.compactMap { block -> ChatMessageV1RenderRow? in
-            let group = ChatToolGroup.decode(block)
-            let groupPayload = group.map { ChatMessageV1RenderRow.Payload.step(title: $0.title, state: $0.status, detail: nil, output: nil) }
-            guard let payload = groupPayload ?? payload(for: block) else { return nil }
+            guard let payload = payload(for: block) else { return nil }
             return ChatMessageV1RenderRow(
                 id: .init(conversationID: message.conversationID,
                           messageID: message.messageID,
@@ -95,8 +92,7 @@ public enum ChatMessageV1RenderBridge {
                     key: "\(message.conversationID)|\(message.messageID)|\(block.blockID)|\(block.revision)"
                 ),
                 serverTail: block.textTail,
-                payload: payload,
-                toolGroup: group
+                payload: payload
             )
         }
     }

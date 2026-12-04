@@ -1,4 +1,3 @@
-import NewChatCore
 import Foundation
 
 private struct RoleChatsEnvelope: Decodable { let chats: [RoleChat] }
@@ -153,18 +152,6 @@ public extension APIClient {
         if projection == .list { query.append(URLQueryItem(name: "projection", value: "list")) }
         let response: RoleChatMessagesEnvelope = try await request(.get, "/chats/\(id)/messages", query: query)
         return response.messages
-    }
-
-    /// Full active publisher state, from the existing authenticated live endpoint.
-    func roleChatV1Snapshots(id: String) async throws -> [NewChatCore.ChatMessageV1] {
-        struct Envelope: Decodable { let messages_v1: [JSONValue]? }
-        let envelope: Envelope = try await request(.get, "/chats/\(id)/live")
-        return try (envelope.messages_v1 ?? []).compactMap { value in
-            let json = try NewChatCore.JSONValue.parse(JSONEncoder().encode(value))
-            guard let snapshot = NewChatCore.ChatMessageV1(json: json),
-                  snapshot.conversationID == id else { return nil }
-            return snapshot
-        }
     }
 
     /// `GET /api/chats/:chatId/messages/:messageId/steps/:stepId` — тело

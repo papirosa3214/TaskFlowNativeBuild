@@ -52,7 +52,6 @@ public enum RealtimeEvent: Sendable {
     /// равен идентификатору сохранённой строки, поэтому ответ из потока и
     /// запись истории — одно и то же сообщение.
     case roleChatV1Event(chatId: String, messageID: String, event: MessageEventV1)
-    case roleChatV1Snapshot(chatId: String, messageID: String, message: ChatMessageV1)
     /// Ход шага карточки дельтами (`tasks:live:start/patch/end`). Клиент
     /// сокета собирает из них `.taskLive`, экраны его не видят.
     case taskLiveDelta(RoleChatLiveDelta)
@@ -102,12 +101,6 @@ public enum RealtimeEvent: Sendable {
         let event: JSONValue
     }
 
-    private struct RoleChatV1SnapshotEnvelope: Decodable {
-        let chat_id: String
-        let message_id: String
-        let message: JSONValue
-    }
-
     /// Дерево модели приложения → дерево `NewChatCore.JSONValue`.
     /// Ветви у них одинаковые, модули — разные; ядро принимает только своё.
     private static func coreJSONValue(_ value: JSONValue) -> NewChatCore.JSONValue {
@@ -133,7 +126,7 @@ public enum RealtimeEvent: Sendable {
     /// держится только ради карточки Live Activity (она живёт на `task:*`).
     private static let backgroundIrrelevant: Set<String> = [
         "chats:live", "chats:live:start", "chats:live:patch", "chats:live:end",
-        "chats:live:interrupt", "chats:live:resume", "chats:v1:event", "chats:v1:snapshot",
+        "chats:live:interrupt", "chats:live:resume", "chats:v1:event",
         "tasks:live", "tasks:live:start", "tasks:live:patch", "tasks:live:end",
     ]
 
@@ -231,13 +224,6 @@ public enum RealtimeEvent: Sendable {
                 return .unknown(type: envelope.type, raw: rawValue())
             }
             return .roleChatLiveDelta(delta)
-        case "chats:v1:snapshot":
-            guard let payload = try? decoder.decode(RoleChatV1SnapshotEnvelope.self, from: data),
-                  let message = ChatMessageV1(json: coreJSONValue(payload.message)),
-                  message.conversationID == payload.chat_id,
-                  message.messageID == payload.message_id
-            else { return .unknown(type: envelope.type, raw: rawValue()) }
-            return .roleChatV1Snapshot(chatId: payload.chat_id, messageID: payload.message_id, message: message)
         case "chats:v1:event":
             // Конверт нового контракта: `{type, chat_id, message_id, event}`.
             // Внутренние поля `event` разбирает ядро; здесь только конверт.

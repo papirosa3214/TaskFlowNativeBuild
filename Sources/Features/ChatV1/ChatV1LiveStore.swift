@@ -117,19 +117,6 @@ public final class ChatV1LiveStore {
         }
     }
 
-    /// Install the existing server message state; no local regrouping or replay log.
-    public func installSnapshot(_ snapshot: ChatMessageV1) {
-        guard snapshot.conversationID == conversationID, snapshot.status == .streaming else { return }
-        if let current = states[snapshot.messageID] {
-            guard current.lastSequence <= snapshot.eventSeq else { return }
-            if current.isTerminal, current.lastErrorCode != "snapshot_unavailable" { return }
-            if current.message == snapshot, !current.requiresSnapshot { return }
-        }
-        states[snapshot.messageID] = MessageStateV1(snapshot: snapshot)
-        resolveSnapshot(messageID: snapshot.messageID)
-        writeNow(snapshot)
-    }
-
     /// Сохранённой строки закрывшегося хода ещё нет: ждать её будет `chat:new`,
     /// а не повторный запрос истории на каждое следующее событие.
     public func dropClosed(_ messageID: String) {
