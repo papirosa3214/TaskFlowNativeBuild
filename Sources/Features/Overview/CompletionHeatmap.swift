@@ -5,6 +5,8 @@ struct CompletionDay: Identifiable {
     var id: Date { date }
     let date: Date
     let count: Int
+    let replies: Int
+    let chats: Int
     let month: Int
     let monthLabel: String
     let accessibilityLabel: String
@@ -14,12 +16,14 @@ struct CompletionDay: Identifiable {
     let rightShade: Color
     let frontShade: Color
 
-    init(date: Date, count: Int, maxCount: Int, now: Date, calendar: Calendar) {
+    init(date: Date, count: Int, replies: Int = 0, chats: Int = 0, maxCount: Int, now: Date, calendar: Calendar) {
         self.date = date
         self.count = count
+        self.replies = replies
+        self.chats = chats
         month = calendar.component(.month, from: date)
         monthLabel = date.formatted(.dateTime.month(.abbreviated))
-        accessibilityLabel = date.formatted(date: .abbreviated, time: .omitted) + ": на проверку \(count)"
+        accessibilityLabel = date.formatted(date: .abbreviated, time: .omitted) + ": обращений \(count), ответов \(replies), чатов \(chats)"
         shortLabel = date.formatted(.dateTime.day().month(.abbreviated))
         isFuture = date > calendar.startOfDay(for: now)
         let color = HeatmapShade.shade(count, maxCount: maxCount)
@@ -30,19 +34,16 @@ struct CompletionDay: Identifiable {
 }
 
 enum CompletionCalendar {
-    static let initialDays = days(dates: [])
-    static func days(dates: [Date], now: Date = .now, calendar: Calendar = .current) -> [CompletionDay] {
-        let today = calendar.startOfDay(for: now)
-        let weekday = calendar.component(.weekday, from: today)
-        let monday = calendar.date(byAdding: .day, value: -((weekday + 5) % 7), to: today)!
-        let start = calendar.date(byAdding: .day, value: -175, to: monday)!
-        let counts = Dictionary(grouping: dates, by: { calendar.startOfDay(for: $0) }).mapValues(\.count)
-        let dates = (0..<182).map { calendar.date(byAdding: .day, value: $0, to: start)! }
-        let maxCount = max(1, dates.map { counts[$0, default: 0] }.max() ?? 1)
-        return dates.map { date in
-            CompletionDay(date: date, count: counts[date, default: 0], maxCount: maxCount, now: now, calendar: calendar)
+    /// A fixed-size UI skeleton while the server history is loading.
+    static let initialDays: [CompletionDay] = {
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for: Date())
+        let monday = calendar.date(byAdding: .day, value: -((calendar.component(.weekday, from: today) + 5) % 7), to: today)!
+        return (0..<182).map { offset in
+            let date = calendar.date(byAdding: .day, value: offset - 175, to: monday)!
+            return CompletionDay(date: date, count: 0, maxCount: 1, now: today, calendar: calendar)
         }
-    }
+    }()
 }
 
 /// Подписи месяцев на карте: соседние не слипаются в «MayJun».
@@ -157,7 +158,6 @@ enum HeatmapShade {
 
 struct CompletionHeatmap: View {
     var depth: CGFloat = 0
-    @Environment(TaskStore.self) private var store
     @State private var selected: Date?
     @State private var selectedPoint: CGPoint?
     @State private var selectedObstacles: [CGRect] = []
@@ -166,6 +166,9 @@ struct CompletionHeatmap: View {
     @State private var days = CompletionCalendar.initialDays
     @State private var archiveError = false
     @State private var historyLoaded = false
+    @State private var activityRevision = 0
+    @State private var activityObserver: UUID?
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.tfTypeSettingsEnabled) private var typeSettingsEnabled
     /// Кегль подписи месяца в плоском режиме — тот же `.micro`
     /// (ступень `.caption2`, 11 pt на дефолтном размере текста).
@@ -185,10 +188,10 @@ struct CompletionHeatmap: View {
     }
 
     private var historyRevision: String {
-        "\(realtime.connectionRevision):" + realtime.taskRevisions.sorted { $0.key < $1.key }.map { "\($0.key):\($0.value)" }.joined(separator: ",")
+        "\(realtime.connectionRevision):\(activityRevision):\(TimeZone.current.identifier):\(scenePhase == .active)"
     }
 
-    /// Самый продуктивный день поднявшейся карты — заполняет левый нижний угол,
+    /// Самый активный день поднявшейся карты — заполняет левый нижний угол,
     /// который при объёме остаётся пустым.
     private var recordDay: CompletionDay? {
         days.filter { $0.count > 0 && $0.isFuture == false }
@@ -236,7 +239,7 @@ struct CompletionHeatmap: View {
                         .tfText(.micro).foregroundStyle(Color.tfSub)
                 }
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Сегодня, на проверку: \(day.count), \(day.shortLabel)")
+                .accessibilityLabel("Сегодня, обращений: \(day.count), \(day.shortLabel)")
                 .accessibilityIdentifier("overview.heatmap.today")
                 .opacity(eased)
                 .offset(y: 10 * (1 - eased))
@@ -296,7 +299,7 @@ struct CompletionHeatmap: View {
                 }
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { sceneWidth = $0 }
             HStack(spacing: 5) {
-                Text("Меньше")
+                Text("Обращения · Меньше")
                 // Sample the complete ramp in a compact legend; all 32 steps remain in the map.
                 ForEach([0, 1, 8, 16, 24, 32], id: \.self) { step in
                     RoundedRectangle(cornerRadius: 2)
@@ -309,31 +312,43 @@ struct CompletionHeatmap: View {
                 Button("История недоступна · Повторить") { Task { await loadArchive() } }.tfText(.meta)
             }
         }
-        .task(id: historyRevision) { await loadArchive() }
-    }
-    private struct ReviewHistory: Decodable {
-        struct Entry: Decodable {
-            let task_id: String
-            let submitted_at: String
+        .task(id: historyRevision) {
+            guard scenePhase == .active else { return }
+            await loadArchive()
         }
-        let entries: [Entry]
+        .onAppear {
+            guard activityObserver == nil else { return }
+            activityObserver = realtime.addObserver { event in
+                switch event {
+                case .roleChatMessage, .chatNew: activityRevision += 1
+                default: break
+                }
+            }
+        }
+        .onDisappear {
+            if let activityObserver { realtime.removeObserver(activityObserver) }
+            activityObserver = nil
+        }
     }
     private func loadArchive() async {
         do {
-            let response: ReviewHistory = try await APIClient().request(.get, "/stats/review-history")
-            // Дубль `task_id` в ответе не должен ронять экран: сервер сегодня отдаёт
-            // по одной строке на задачу, но контракт этого не обещает.
-            let reviewDates = Dictionary(
-                response.entries.compactMap { entry in
-                    DateFormats.sqliteUTC(entry.submitted_at).map { (entry.task_id, $0) }
-                },
-                uniquingKeysWith: { _, later in later }
+            let response: OverviewChatActivity = try await APIClient().request(
+                .get, "/stats/chat-activity",
+                query: [URLQueryItem(name: "time_zone", value: TimeZone.current.identifier)], caching: false
             )
-            days = CompletionCalendar.days(dates: Array(reviewDates.values))
+            let entries = try response.displayDays()
+            try Task.checkCancellation()
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = TimeZone(identifier: response.time_zone)!
+            let maxCount = max(1, entries.map(\.requests).max() ?? 1)
+            days = entries.map {
+                CompletionDay(date: $0.date, count: $0.requests, replies: $0.replies, chats: $0.chats,
+                              maxCount: maxCount, now: .now, calendar: calendar)
+            }
             historyLoaded = true
             archiveError = false
         } catch is CancellationError { }
-        catch { archiveError = true }
+        catch { if !Task.isCancelled { archiveError = true } }
     }
 }
 
@@ -343,10 +358,12 @@ private struct HeatmapDayCallout: View {
     let sceneSize: CGSize
     let obstacles: [CGRect]
 
+    private var detailLabel: String { "Ответов \(day.replies) · Чатов \(day.chats)" }
+
     private var labelSize: CGSize {
         let dateWidth = CGFloat(day.shortLabel.count) * 8
         let countWidth = CGFloat(String(day.count).count) * 14 + 8
-        return CGSize(width: max(dateWidth, countWidth), height: 48)
+        return CGSize(width: max(dateWidth, countWidth, CGFloat(detailLabel.count) * 6), height: 64)
     }
 
     private var underlineWidth: CGFloat { CGFloat(String(day.count).count) * 14 + 8 }
@@ -432,6 +449,9 @@ private struct HeatmapDayCallout: View {
                     .tfText(.taskTitle)
                     .foregroundStyle(day.shade)
                     .accessibilityIdentifier("overview.heatmap.selection.count")
+                Text(detailLabel)
+                    .tfText(.micro)
+                    .foregroundStyle(Color.tfSub)
             }
             .frame(width: labelSize.width, height: labelSize.height, alignment: .center)
             .position(center)
