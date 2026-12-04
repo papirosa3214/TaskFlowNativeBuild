@@ -147,6 +147,7 @@ struct ChatVoiceComposer: View {
         .onChange(of: dictationState) { _, state in
             syncGlyphDictation(state)
         }
+        .onAppear { startGlyphPreviewIfRequested() }
         .onDisappear {
             glyphStartTask?.cancel()
             glyphLandingTask?.cancel()
@@ -520,7 +521,7 @@ struct ChatVoiceComposer: View {
                     .focused(textFieldFocus)
                     .onSubmit { onSubmitText() }
                     .textInputAutocapitalization(.sentences)
-                    .padding(.horizontal, 16).padding(.top, 12)
+                    .padding(.horizontal, 16).padding(.top, 8)
                     .frame(minHeight: GlyphComposerGeometry.minimumTextHeight, maxHeight: glyphMaximumTextHeight, alignment: .topLeading)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityLabel(placeholder)
@@ -662,10 +663,10 @@ struct ChatVoiceComposer: View {
             }
         }
         .foregroundStyle(Color.tfText)
-        .frame(height: GlyphComposerGeometry.footerHeight - 12
+        .frame(height: GlyphComposerGeometry.footerHeight - GlyphComposerGeometry.footerBottomInset
             + (glyphPhase == .idle ? 0 : GlyphComposerGeometry.moundExtraHeight), alignment: .bottom)
         .padding(.horizontal, GlyphComposerGeometry.horizontalInset)
-        .padding(.bottom, 12)
+        .padding(.bottom, GlyphComposerGeometry.footerBottomInset)
     }
 
     private func glyphModeMenu(_ selection: Binding<RoleChatWorkMode>) -> some View {
@@ -715,6 +716,28 @@ struct ChatVoiceComposer: View {
     }
 
     private var glyphPartial: String { DictationEngine.shared.partialText }
+
+    /// Отладка раскладки: `TASKFLOW_GLYPH_PREVIEW=1 simctl launch` показывает
+    /// карточку без микрофона — чтобы проверять вид в симуляторе, а не гадать.
+    private func startGlyphPreviewIfRequested() {
+        #if DEBUG
+        guard ProcessInfo.processInfo.environment["TASKFLOW_GLYPH_PREVIEW"] == "1",
+              glyphPhase == .idle else { return }
+        glyphBaseText = ""
+        glyphAllWords = []
+        glyphNextID = 0
+        glyphTakeStart = Date().addingTimeInterval(-1.2)
+        glyphPhaseStart = Date()
+        glyphPhase = .listening
+        let sample = ["тест", "раскладки", "холма"]
+        glyphWords = sample.enumerated().map { index, word in
+            MoundWord(id: index, text: word, born: Date().addingTimeInterval(-0.9 + Double(index) * 0.1))
+        }
+        glyphAllWords = glyphWords
+        glyphLandedCount = sample.count
+        rebuildGlyphText()
+        #endif
+    }
 
     /// Состояние записи движка: по нему карточка уходит, если запись
     /// прервалась снаружи, а не по нашей кнопке.

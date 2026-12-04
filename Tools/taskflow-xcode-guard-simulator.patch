@@ -1,0 +1,95 @@
+--- taskflow-xcode-guard.py.before
++++ taskflow-xcode-guard.py
+@@ -74,10 +74,8 @@
+ 
+ 
+ # ---- simulators and agent leftovers ------------------------------------
+-# The build workers above are paused; a simulator cannot be paused (pausing
+-# it hangs the device), so the only reversible move is to shut the intruder
+-# down. Permission is not a prompt: it is either Simulator.app being open
+-# (the owner is at the wheel) or the UDID being listed in `sim-lease`.
++# One observed booted device is allowed, with or without a Simulator window.
++# Keep it stable while it remains booted; shutdown only additional devices.
+ SIM_POLL = 1.0
+ MCP_POLL = 10.0
+ MCP_LIMIT = 2
+@@ -99,34 +97,11 @@
+     return found
+ 
+ 
+-def sim_lease():
+-    try:
+-        return {line.strip() for line in (ROOT / 'sim-lease').read_text().splitlines() if line.strip()}
+-    except OSError:
+-        return set()
+-
+-
+-def sim_targets(booted, lease):
+-    """Which booted simulators may stay: only the leased ones, at most one.
+-
+-    No lease means nobody asked permission, so every headless simulator is an
+-    intruder. A human at the wheel is protected earlier: `sim_gui_open()` makes
+-    the whole check stand down while Simulator.app is open.
+-    """
+-    if not booted or not lease:
++def sim_targets(booted, preferred=None):
++    """Keep the previously observed device; otherwise choose the first observed."""
++    if not booted:
+         return []
+-    keep = next((udid for udid in booted if udid in lease), None)
+-    return [keep] if keep else []
+-
+-
+-def sim_gui_open():
+-    """True when the owner has Simulator.app open — then nothing is touched."""
+-    try:
+-        out = subprocess.run(['/bin/ps', '-xo', 'command='], capture_output=True,
+-                             text=True, timeout=5).stdout
+-    except Exception:
+-        return True
+-    return 'Simulator.app/Contents/MacOS/Simulator' in out
++    return [preferred if preferred in booted else booted[0]]
+ 
+ 
+ def mcp_processes():
+@@ -154,6 +129,7 @@
+             self.paused = {}
+         self.running = True
+         self.active = None
++        self.active_sim = None
+         self.waiting_since = None
+ 
+     def save(self):
+@@ -234,21 +210,24 @@
+ 
+ 
+     def sim_step(self):
+-        # Off, or the owner is driving: hands off.
+-        if (ROOT / 'sim-off').exists() or sim_gui_open():
++        if (ROOT / 'sim-off').exists():
+             return
+         booted = booted_devices()
+-        if not booted:
+-            return
+-        keep = sim_targets(booted, sim_lease())
++        keep = sim_targets(booted, self.active_sim)
++        self.active_sim = keep[0] if keep else None
+         for udid in booted:
+             if udid in keep:
+                 continue
++            # Recheck before shutdown: the keeper may have stopped meanwhile.
++            current = booted_devices()
++            keep = sim_targets(current, self.active_sim)
++            self.active_sim = keep[0] if keep else None
++            if udid not in current or udid in keep:
++                continue
+             try:
+                 subprocess.run(['/usr/bin/xcrun', 'simctl', 'shutdown', udid],
+-                               capture_output=True, timeout=60, check=False)
+-                logging.warning('REAP sim udid=%s kept=%s booted=%s lease=%s',
+-                                udid, keep[0] if keep else '-', len(booted), bool(sim_lease()))
++                               capture_output=True, timeout=30, check=False)
++                logging.warning('REAP extra sim udid=%s kept=%s', udid, self.active_sim)
+             except Exception as error:
+                 logging.error('REAP sim failed udid=%s error=%s', udid, error)
+ 

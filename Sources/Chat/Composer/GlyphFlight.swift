@@ -77,7 +77,10 @@ enum GlyphWordLayout {
 /// Нижний ряд закреплён у низа панели; рост текста двигает только верх.
 enum GlyphComposerGeometry {
     static let minimumTextHeight: CGFloat = 44
-    static let footerHeight: CGFloat = 84
+    // Владелец 04.12.2026: ряд кнопок компактнее — воздух вокруг микрофона,
+    // отправить и плюса уменьшен, текст получает больше места.
+    static let footerBottomInset: CGFloat = 8
+    static let footerHeight: CGFloat = 64
     static let controlSize: CGFloat = 44
     static let horizontalInset: CGFloat = 12
     static let moundExtraHeight: CGFloat = 42
@@ -86,7 +89,7 @@ enum GlyphComposerGeometry {
     static func maximumTextHeight(availableHeight: CGFloat?) -> CGFloat {
         // Старые места вызова без измерения контейнера сохраняют прежний бюджет.
         guard let availableHeight else { return 192 }
-        return max(minimumTextHeight, availableHeight - footerHeight - 12)
+        return max(minimumTextHeight, availableHeight - footerHeight - footerBottomInset)
     }
 
     static func textHeight(for contentHeight: CGFloat, availableHeight: CGFloat? = nil) -> CGFloat {
@@ -98,7 +101,7 @@ enum GlyphComposerGeometry {
     }
 
     static func footerFrames(in size: CGSize) -> (stop: CGRect, mound: CGRect) {
-        let bottom = max(controlSize, size.height - 12)
+        let bottom = max(controlSize, size.height - footerBottomInset)
         let stop = CGRect(x: max(horizontalInset, size.width - horizontalInset - controlSize),
                           y: bottom - controlSize, width: controlSize, height: controlSize)
         let mound = CGRect(x: horizontalInset, y: max(0, size.height - footerHeight - moundExtraHeight),
