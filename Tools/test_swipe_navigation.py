@@ -19,7 +19,7 @@ CASES = [
     (120, False, False, True, "backToChatRoot"),       # из переписки → корень чата
     (120, True, False, False, "none"),                 # Обзор открыт — вправо некуда
     (-120, True, True, True, "hideOverview"),          # корень Обзора → чат
-    (-120, True, True, False, "backToOverviewRoot"),   # вложенный экран Обзора → его корень
+    (-120, True, True, False, "none"),                 # вложенный экран Обзора — системный свайп-назад
     (-120, False, True, True, "none"),                 # чат открыт — влево некуда
     (5, False, True, True, "none"),                    # микро-сдвиг не свайп
 ]

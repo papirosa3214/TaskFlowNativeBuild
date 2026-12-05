@@ -6,8 +6,9 @@ import Foundation
 /// переписки роли. Владелец: «из роли свайпаю — не попадаю в раздел чатов,
 /// а сразу в обзор». Правило теперь такое:
 ///   • внутри стека чата сначала возвращаемся в его корень;
-///   • внутри стека «Обзора» — сначала в корень «Обзора»;
-///   • на корне чата — открываем «Обзор», на корне «Обзора» — закрываем.
+///   • на корне чата — открываем «Обзор», на корне «Обзора» — закрываем;
+///   • внутри стека «Обзора» ничего не делаем: там работает системный
+///     свайп-назад самого `NavigationStack`.
 public enum SwipeNavigationTarget: Equatable {
     case backToChatRoot
     case backToOverviewRoot
@@ -37,6 +38,9 @@ public enum SwipeNavigation {
             return .none
         }
         guard translation < 0, isOverviewShown else { return .none }
-        return overviewPathIsEmpty ? .hideOverview : .backToOverviewRoot
+        // Вложенный экран «Обзора» закрывает сам NavigationStack своим
+        // свайпом-назад. Свой переход здесь дал бы двойной шаг — раздел
+        // закрывался и «Обзор» уезжал в чат одним жестом (владелец 05.12.2026).
+        return overviewPathIsEmpty ? .hideOverview : .none
     }
 }
