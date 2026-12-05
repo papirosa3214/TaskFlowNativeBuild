@@ -235,6 +235,17 @@ final class TaskFormViewModel {
     var pendingInsertAfterStepID: String?
     var loadedTask: ApiTask? { originalTask }
 
+    /// Подпись расписания карточки (владелец 05.12.2026): сервер хранит тип
+    /// правила и выражение, клиент подписывает той же функцией, что экран рутин.
+    var routineScheduleLabel: String? {
+        guard let kind = originalTask?.routineRuleKind, !kind.isEmpty else { return nil }
+        let label = RoutineFormat.fallbackRuleLabel(kind: kind, expr: originalTask?.routineRuleExpr)
+        if let time = originalTask?.routineTimeLocal, !time.isEmpty, kind != interval {
+            return "\(label), \(time)"
+        }
+        return label
+    }
+
     private var originalTask: ApiTask?
     /// Роль на момент загрузки карточки — чтобы не отправлять
     /// `owner_selected_role` при каждом сохранении, если владелец её не менял.

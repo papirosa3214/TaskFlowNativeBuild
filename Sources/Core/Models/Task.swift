@@ -113,6 +113,11 @@ public struct ApiTask: Codable, Identifiable, Sendable, Hashable {
     /// (`routine_title`), клиент только показывает ярлык «рутина»: рутина —
     /// запланированная автоматика, а не карточка, которую завёл автомат.
     public let routineTitle: String?
+    /// Расписание живёт в карточке (владелец 05.12.2026): тип правила,
+    /// выражение и время приходят с сервера, клиент только подписывает.
+    public let routineRuleKind: String?
+    public let routineRuleExpr: String?
+    public let routineTimeLocal: String?
     /// Есть ли у задачи УТВЕРЖДЁННЫЙ collaboration plan (LOCK-246/247) —
     /// для ярлыка «есть план» в строке списка. Тот же приём, что и
     /// childrenCount.
@@ -265,6 +270,9 @@ public struct ApiTask: Codable, Identifiable, Sendable, Hashable {
         case childrenCount = "children_count"
         case hasCollaborationPlan = "has_collaboration_plan"
         case routineTitle = "routine_title"
+        case routineRuleKind = "routine_rule_kind"
+        case routineRuleExpr = "routine_rule_expr"
+        case routineTimeLocal = "routine_time_local"
         case planResponsibleId = "plan_responsible_id"
         case planTeam = "plan_team"
         case planResponsibleAvatarUrl = "plan_responsible_avatar_url"
@@ -342,6 +350,9 @@ public struct ApiTask: Codable, Identifiable, Sendable, Hashable {
         hasCollaborationPlan = try c.decodeIntBool(forKey: .hasCollaborationPlan)
         let routine = try c.decodeIfPresent(String.self, forKey: .routineTitle)
         routineTitle = (routine?.isEmpty == false) ? routine : nil
+        routineRuleKind = try c.decodeIfPresent(String.self, forKey: .routineRuleKind)
+        routineRuleExpr = try c.decodeIfPresent(String.self, forKey: .routineRuleExpr)
+        routineTimeLocal = try c.decodeIfPresent(String.self, forKey: .routineTimeLocal)
         planResponsibleId = try c.decodeIfPresent(String.self, forKey: .planResponsibleId)
         planTeam = (try c.decodeIfPresent(String.self, forKey: .planTeam))?.split(separator: ",").map(String.init) ?? []
         planResponsibleAvatarUrl = try c.decodeIfPresent(String.self, forKey: .planResponsibleAvatarUrl)
@@ -426,6 +437,9 @@ public struct ApiTask: Codable, Identifiable, Sendable, Hashable {
         try c.encode(childrenCount, forKey: .childrenCount)
         try c.encode(hasCollaborationPlan ? 1 : 0, forKey: .hasCollaborationPlan)
         try c.encodeIfPresent(routineTitle, forKey: .routineTitle)
+        try c.encodeIfPresent(routineRuleKind, forKey: .routineRuleKind)
+        try c.encodeIfPresent(routineRuleExpr, forKey: .routineRuleExpr)
+        try c.encodeIfPresent(routineTimeLocal, forKey: .routineTimeLocal)
         try c.encodeIfPresent(planResponsibleId, forKey: .planResponsibleId)
         if !planTeam.isEmpty { try c.encode(planTeam.joined(separator: ","), forKey: .planTeam) }
         try c.encodeIfPresent(planResponsibleAvatarUrl, forKey: .planResponsibleAvatarUrl)
