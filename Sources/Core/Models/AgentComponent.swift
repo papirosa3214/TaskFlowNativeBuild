@@ -29,6 +29,8 @@ public enum AgentComponentKind: String, CaseIterable, Sendable {
     case heatmap, compare
     // ```widget и ```tf-json
     case progress, chart
+    // Карта и маршрут для визуального плана поездки (05.12.2026).
+    case map, route
     // ```tf-json
     case text, heading, list, table, status, diagram, report, handoff, command, link, widget, html
 }
@@ -52,5 +54,6 @@ public enum AgentComponentRegistry {
         .weather, .metrics, .progress, .checklist, .card, .chart,
         .statusBoard, .barsList, .chain, .ladder, .timeline,
         .calendarGrid, .heatmap, .compare, .table,
+        .map, .route,
     ]
 }

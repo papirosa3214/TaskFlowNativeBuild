@@ -342,8 +342,30 @@ enum WidgetFallback {
         case "heatmap": return heatmap(data)
         case "compare": return compare(data)
         case "table": return table(data)
+        case "map": return mapText(data)
+        case "route": return routeText(data)
         default: return generic(data)
         }
+    }
+
+    /// Карта: смысл блока — что рядом и на каком расстоянии. Без координат
+    /// текст бесполезен, поэтому печатаем только имена и метры.
+    static func mapText(_ data: WidgetData) -> String {
+        let points = data.array("points").compactMap { item -> String? in
+            guard let name = item.string("name") else { return nil }
+            return item.number("distance_m").map { "\(name) — \(Int($0.rounded())) м" } ?? name
+        }
+        guard !points.isEmpty else { return "Карта без точек" }
+        return (data.string("title").map { $0 + "\n" } ?? "") + points.joined(separator: "\n")
+    }
+
+    /// Маршрут: «откуда → куда, режим, километры, минуты».
+    static func routeText(_ data: WidgetData) -> String {
+        let head = [data.string("from"), data.string("to")].compactMap { $0 }.joined(separator: " → ")
+        let facts = [data.number("distance_km").map { "\(WidgetData.format($0)) км" },
+                     data.number("duration_min").map { "\(WidgetData.format($0)) мин" },
+                     data.string("mode")].compactMap { $0 }
+        return [head, facts.joined(separator: " · ")].filter { !$0.isEmpty }.joined(separator: "\n")
     }
 
     // MARK: Восемь новых типов

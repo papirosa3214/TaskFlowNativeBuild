@@ -78,6 +78,8 @@ struct ChatWidgetView: View {
         case .heatmap: HeatmapWidget(data: data)
         case .compare: CompareWidget(data: data)
         case .table: tableWidget(data)
+        case .map: MapWidget(data: data)
+        case .route: RouteWidget(data: data)
         // Имена из общего реестра, которые виджетом не рисуются.
         case .text, .heading, .list, .status, .diagram, .report, .handoff,
              .command, .link, .widget, .html:
