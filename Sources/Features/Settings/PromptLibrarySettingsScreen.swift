@@ -4,7 +4,7 @@ import SwiftUI
 /// но списком с правкой, созданием, импортом из файла и удалением
 /// (владелец 04.12.2026: «просты добавь и их сохранение в настройках»).
 struct PromptLibrarySettingsScreen: View {
-    @Environment(APIClient.self) private var api
+    private let api = APIClient()
     @State private var snippets: [PromptSnippet] = []
     @State private var editing: PromptSnippet?
     @State private var isEditorOpen = false
@@ -36,7 +36,7 @@ struct PromptLibrarySettingsScreen: View {
                         } label: { Label("Удалить", systemImage: "trash") }
                     }
                 }
-                if isLoading { ProgressView() }
+                if isLoading { TFLoading(.inline) }
                 if let errorText { Text(errorText).tfText(.meta).foregroundStyle(Color.tfCoral) }
             }
             Section {
@@ -47,7 +47,7 @@ struct PromptLibrarySettingsScreen: View {
         .navigationTitle("База знаний")
         .navigationBarTitleDisplayMode(.inline)
         .task { await reload() }
-        .sheet(isPresented: $isEditorOpen) {
+        .tfSheet(isPresented: $isEditorOpen) {
             PromptSnippetEditor(snippet: editing) { title, when, body in
                 if let editing {
                     try await api.updatePromptSnippet(id: editing.id, title: title, whenToUse: when, body: body)
@@ -57,7 +57,7 @@ struct PromptLibrarySettingsScreen: View {
                 await reload()
             }
         }
-        .sheet(isPresented: $isImportOpen) {
+        .tfSheet(isPresented: $isImportOpen) {
             PromptSnippetImport { text in
                 _ = try await api.importPromptSnippets(text: text)
                 await reload()

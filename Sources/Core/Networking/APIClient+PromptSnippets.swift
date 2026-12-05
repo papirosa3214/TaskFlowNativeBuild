@@ -26,7 +26,7 @@ struct PromptLibrarySkill: Identifiable, Decodable, Equatable {
     let description: String?
 }
 
-public extension APIClient {
+extension APIClient {
     /// `GET /api/prompt-snippets` — заготовки владельца. Сервер при первом
     /// заходе кладёт готовые, поэтому пустой список означает «всё удалено».
     func promptSnippets() async throws -> [PromptSnippet] {

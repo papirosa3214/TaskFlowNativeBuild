@@ -11,7 +11,7 @@ struct ChatPromptLibrarySheet: View {
     let role: String
     let onInsert: (String) -> Void
 
-    @Environment(APIClient.self) private var api
+    private let api = APIClient()
     @Environment(\.dismiss) private var dismiss
     @State private var snippets: [PromptSnippet] = []
     @State private var skills: [PromptLibrarySkill] = []
@@ -59,7 +59,7 @@ struct ChatPromptLibrarySheet: View {
                 }
             }
             .task { await reload() }
-            .sheet(isPresented: $isEditorOpen) {
+            .tfSheet(isPresented: $isEditorOpen) {
                 PromptSnippetEditor(snippet: editing) { title, when, body in
                     if let editing {
                         try await api.updatePromptSnippet(id: editing.id, title: title, whenToUse: when, body: body)
@@ -69,7 +69,7 @@ struct ChatPromptLibrarySheet: View {
                     await reload()
                 }
             }
-            .sheet(isPresented: $isImportOpen) {
+            .tfSheet(isPresented: $isImportOpen) {
                 PromptSnippetImport { text in
                     _ = try await api.importPromptSnippets(text: text)
                     await reload()
@@ -81,7 +81,7 @@ struct ChatPromptLibrarySheet: View {
     @ViewBuilder
     private var snippetRows: some View {
         if isLoading {
-            ProgressView().listRowBackground(Color.clear)
+            TFLoading(.inline).listRowBackground(Color.clear)
         }
         ForEach(filteredSnippets) { snippet in
             Button {
@@ -89,7 +89,7 @@ struct ChatPromptLibrarySheet: View {
             } label: {
                 HStack(alignment: .top, spacing: 10) {
                     Image(systemName: selected.contains(snippet.id) ? "checkmark.circle.fill" : "circle")
-                        .foregroundStyle(selected.contains(snippet.id) ? Color.tfAccent : Color.tfDim)
+                        .foregroundStyle(selected.contains(snippet.id) ? Color.accentColor : Color.tfDim)
                     VStack(alignment: .leading, spacing: 3) {
                         Text(snippet.title).tfText(.body).foregroundStyle(Color.tfText)
                         if !snippet.whenToUse.isEmpty {

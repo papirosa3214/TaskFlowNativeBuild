@@ -599,13 +599,13 @@ struct ChatV1ChatScreen: View {
                     // Настройки есть только у личного чата: в чате задачи и
                     // группе левая кнопка открывает вложения (владелец 05.11.2026).
                     onOpenSession: nil,
-                    onOpenPromptLibrary: { isPromptLibraryOpen = true },
                     v1Controls: ChatComposerV1Controls(
                         fraction: composerContextFraction,
                         context: composerSession.controls.contexts[composerSession.contextRoleID(for: chat)],
                         onOpenContext: { isContextSheetOpen = true },
                         keyboardVisible: keyboardUp || composerFocused
                     ),
+                    onOpenPromptLibrary: { isPromptLibraryOpen = true },
                     availableHeight: composerAvailableHeight,
                     sessionWorkMode: $workMode,
                     sessionAvailableWorkModes: ChatSessionWorkModePolicy.allModes,
