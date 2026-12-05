@@ -150,6 +150,9 @@ public struct ApiSchedulePreview: Decodable, Hashable {
 /// Тело `POST /api/schedules`.
 public struct ApiScheduleCreateRequest: Encodable {
     public var title: String
+    /// Карточка, на которую вешается расписание (владелец 05.12.2026):
+    /// рутина и задача — один механизм, отдельная карточка-шаблон не нужна.
+    public var taskId: String?
     public var ruleKind: String
     public var ruleExpr: String?
     public var timeLocal: String
@@ -166,8 +169,10 @@ public struct ApiScheduleCreateRequest: Encodable {
         timezone: String,
         catchUp: Bool,
         overlapPolicy: String,
-        taskPayload: ApiSchedulePayload
+        taskPayload: ApiSchedulePayload,
+        taskId: String? = nil
     ) {
+        self.taskId = taskId
         self.title = title
         self.ruleKind = ruleKind
         self.ruleExpr = ruleExpr
@@ -180,12 +185,26 @@ public struct ApiScheduleCreateRequest: Encodable {
 
     enum CodingKeys: String, CodingKey {
         case title, timezone
+        case taskId = "task_id"
         case ruleKind = "rule_kind"
         case ruleExpr = "rule_expr"
         case timeLocal = "time_local"
         case catchUp = "catch_up"
         case overlapPolicy = "overlap_policy"
         case taskPayload = "task_payload"
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(title, forKey: .title)
+        try c.encode(ruleKind, forKey: .ruleKind)
+        try c.encodeIfPresent(ruleExpr, forKey: .ruleExpr)
+        try c.encode(timeLocal, forKey: .timeLocal)
+        try c.encode(timezone, forKey: .timezone)
+        try c.encode(catchUp, forKey: .catchUp)
+        try c.encode(overlapPolicy, forKey: .overlapPolicy)
+        try c.encode(taskPayload, forKey: .taskPayload)
+        try c.encodeIfPresent(taskId, forKey: .taskId)
     }
 }
 

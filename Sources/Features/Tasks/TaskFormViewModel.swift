@@ -1205,11 +1205,14 @@ final class TaskFormViewModel {
             timezone: RoutineFormat.localTimezone,
             catchUp: true,
             overlapPolicy: "skip",
-            taskPayload: payload
+            taskPayload: payload,
+            // Расписание вешается на уже созданную карточку — второй
+            // карточки-шаблона больше нет (владелец 05.12.2026).
+            taskId: taskID
         )
         do {
             _ = try await apiClient.createSchedule(request)
-            routineNotice = "Рутина создана — задача будет создаваться снова по расписанию"
+            routineNotice = "Расписание сохранено в карточке — она будет включаться по нему"
         } catch {
             routineNotice = "Задача создана, но рутину создать не удалось: \(Self.message(error))"
         }
