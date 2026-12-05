@@ -837,6 +837,53 @@ def thin_client_gate(root: str) -> int:
     return module.gate(root)
 
 
+ICON_NAME_PATTERN = re.compile(r'TFActionIcon\(name:\s*"([A-Za-z0-9][A-Za-z0-9\-]*)"')
+ACTION_ICON_BLOCK_PATTERN = re.compile(r'actionIcon: String \{([^}]*)\}', re.S)
+QUOTED_PATTERN = re.compile(r'"([A-Za-z0-9][A-Za-z0-9\-]*)"')
+
+
+def icon_names_in(text: str):
+    """Имена иконок из литералов и из вычисляемых `actionIcon`."""
+    for raw in ICON_NAME_PATTERN.findall(text):
+        yield raw
+    for block in ACTION_ICON_BLOCK_PATTERN.findall(text):
+        for raw in QUOTED_PATTERN.findall(block):
+            yield raw
+
+
+def icon_asset_gate(root: str) -> int:
+    """Иконки `TFActionIcon` без ассета (владелец 05.12.2026).
+
+    `TFActionIcon(name:)` рисует `Image("Lucide-<name>")`. Если в каталоге
+    ассета нет, `Image` не падает и не предупреждает: кнопка занимает свои
+    44 pt и не рисует ничего — на телефоне это выглядит как «место есть,
+    иконки нет» (так пропала кнопка базы знаний в композере). Сборка при
+    этом зелёная, поэтому проверка нужна отдельным гейтом.
+    """
+    assets = os.path.join(root, "Resources", "Assets.xcassets")
+    if not os.path.isdir(assets):
+        return 0
+    missing = {}
+    for path in sorted(walk_sources(root)):
+        try:
+            text = Path(path).read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        for raw in icon_names_in(text):
+            name = raw[len("Lucide-"):] if raw.startswith("Lucide-") else raw
+            if name in missing:
+                continue
+            if not os.path.isdir(os.path.join(assets, "Lucide-%s.imageset" % name)):
+                missing[name] = os.path.relpath(path, root)
+    if not missing:
+        return 0
+    print("Иконка без ассета — кнопка останется пустой:")
+    for name in sorted(missing):
+        print("  error  Lucide-%s.imageset нет в каталоге, а имя берётся в %s"
+              % (name, missing[name]))
+    return 1
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Сторож дизайн-системы TaskFlow")
     parser.add_argument("--root", default=os.environ.get("SRCROOT") or os.getcwd())
@@ -902,7 +949,7 @@ def main() -> int:
         for path in sorted(walk_sources(root)):
             findings.extend(scan_file(path))
         findings.extend(scan_screen_headings(root))
-        return max(render(findings, baseline), thin_client_gate(root))
+        return max(render(findings, baseline), thin_client_gate(root), icon_asset_gate(root))
 
     if args.diff is not None:
         added, untracked = diff_added_lines(root, args.diff)
@@ -918,7 +965,7 @@ def main() -> int:
         for path in untracked:
             findings.extend(scan_file(path))
         findings.extend(scan_screen_headings(root, affected=set(added) | set(untracked)))
-        return render(findings)
+        return max(render(findings), icon_asset_gate(root))
 
     if args.paths:
         findings = []
@@ -937,7 +984,7 @@ def main() -> int:
     for path in sorted(walk_sources(root)):
         findings.extend(scan_file(path))
     findings.extend(scan_screen_headings(root))
-    return max(render(findings, baseline), thin_client_gate(root))
+    return max(render(findings, baseline), thin_client_gate(root), icon_asset_gate(root))
 
 
 if __name__ == "__main__":
