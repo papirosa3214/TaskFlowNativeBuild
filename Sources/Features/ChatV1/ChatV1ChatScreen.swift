@@ -60,6 +60,7 @@ struct ChatV1ChatScreen: View {
     @FocusState private var composerFocused: Bool
     /// Пилюля над полем: отложенные и работающие роли. Хранит сервер.
     @State private var composerStatus = ChatComposerStatus.empty
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// План ролей: ревизия растит перечитывание, событие кладётся в полосу
     /// без повторного запроса (как у прежней комнаты).
     @State private var workPlanRevision = 0
@@ -178,7 +179,7 @@ struct ChatV1ChatScreen: View {
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { chatAvailableHeight = $0 }
             .hideComposerScrollEdgeEffect()
             .onChange(of: scrollDownTick) { _, _ in
-                withAnimation(TFMotion.standard) {
+                withAnimation(TFMotion.animation(TFMotion.standard, reduceMotion: reduceMotion)) {
                     feedPosition.scrollTo(edge: .bottom)
                 }
             }

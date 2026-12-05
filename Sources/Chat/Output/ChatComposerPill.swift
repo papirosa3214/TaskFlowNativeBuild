@@ -43,6 +43,7 @@ struct ChatComposerPill: View {
     @State private var openPart: PanelPart? = nil
     private var expanded: Bool { openPart != nil }
     @Namespace private var glassNamespace
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showsQueued = false
     /// Какое отложенное сообщение показано в окошке очереди: по одному.
     @State private var queuedIndex = 0
@@ -64,7 +65,7 @@ struct ChatComposerPill: View {
     /// Нажатие на сегмент: открыть его часть панели или закрыть. Части без
     /// содержимого не открываются — иначе остаётся пустая плашка-полоска.
     private func togglePart(_ part: PanelPart) {
-        withAnimation(TFMotion.standard) {
+        withAnimation(TFMotion.animation(TFMotion.standard, reduceMotion: reduceMotion)) {
             if openPart == part { openPart = nil; return }
             let hasContent: Bool
             switch part {
@@ -97,6 +98,13 @@ struct ChatComposerPill: View {
             TFGlassGroup(spacing: TFSpacing.sm) {
                 if openPartHasContent {
                     panel
+                        // Раскрытие идёт из пилюли: масштаб от неё, а не «фейд
+                        // из воздуха» — так поверхность читается как один слой
+                        // (HIG: движение начинается там, где было нажатие).
+                        .transition(.asymmetric(
+                            insertion: .scale(scale: 0.92, anchor: .bottom).combined(with: .opacity),
+                            removal: .opacity
+                        ))
                         .tfGlassID("pill", in: glassNamespace)
                 } else {
                     // Кружок на фиксированном расстоянии от пилюли, стекло не
@@ -115,10 +123,10 @@ struct ChatComposerPill: View {
                     .frame(minHeight: TFHitTarget.min)
                 }
             }
-            .animation(TFMotion.standard, value: expanded)
-            .animation(TFMotion.standard, value: stretches)
-            .animation(TFMotion.standard, value: showsScrollDown)
-            .animation(TFMotion.standard, value: segmentKey)
+            .animation(TFMotion.animation(TFMotion.standard, reduceMotion: reduceMotion), value: expanded)
+            .animation(TFMotion.animation(TFMotion.standard, reduceMotion: reduceMotion), value: stretches)
+            .animation(TFMotion.animation(TFMotion.standard, reduceMotion: reduceMotion), value: showsScrollDown)
+            .animation(TFMotion.animation(TFMotion.standard, reduceMotion: reduceMotion), value: segmentKey)
             // Содержимое панели исчезло (план выполнен и убран, роли закончили):
             // забываем «раскрыто», иначе панель раскроется пустой или сама
             // выскочит открытой при следующем плане.
@@ -408,7 +416,9 @@ struct ChatComposerPill: View {
     }
 
     private func collapse() {
-        withAnimation(TFMotion.standard) { openPart = nil }
+        // Закрытие по тапу — короткий отклик (HIG: отклик на нажатие короче
+        // раскрытия), открытие остаётся основной пружиной.
+        withAnimation(TFMotion.animation(TFMotion.tap, reduceMotion: reduceMotion)) { openPart = nil }
     }
 
     private func section(_ title: String) -> some View {

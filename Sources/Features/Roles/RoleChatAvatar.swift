@@ -35,18 +35,11 @@ struct RoleChatAvatar: View {
     }
 
     var body: some View {
-        if let path = avatarURL,
-           let url = URL(string: APIClient.baseURL.absoluteString + path) {
-            AsyncImage(url: url) { phase in
-                if case .success(let image) = phase {
-                    TFAvatar(size: size, image: image, initials: initials, tint: tint, userID: userID)
-                } else {
-                    TFAvatar(size: size, initials: initials, tint: tint, userID: userID)
-                }
-            }
-        } else {
-            TFAvatar(size: size, initials: initials, tint: tint, userID: userID)
-        }
+        // Путь отдаём в TFAvatar: он грузит картинку через SDWebImage с кэшем.
+        // Раньше здесь стоял AsyncImage без кэша — при каждом обновлении строки
+        // и при быстром скролле картинка качалась заново, и аватар мигал
+        // заглушкой (владелец 05.12.2026: «когда сворачиваются эти аватары»).
+        TFAvatar(size: size, initials: initials, tint: tint, userID: userID, urlPath: avatarURL)
     }
 }
 
