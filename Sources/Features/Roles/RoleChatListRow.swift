@@ -174,19 +174,14 @@ struct RoleMemberAvatar: View {
         // Внешний агент: серверная картинка — чужой краб, не портрет. Пока
         // владелец не поставил своё фото, рисуем инициалы. Своё фото читает
         // `TFAvatar` из `AvatarCrop`, серверный адрес сюда не подмешиваем.
+        // Картинку грузит TFAvatar (SDWebImage с кэшем). Раньше здесь стоял
+        // AsyncImage без кэша: при прокрутке списка строки пересоздаются, и
+        // аватар каждый раз скачивался заново — кружки в шапке и строки чатов
+        // подрагивали заглушкой вместо фото (владелец 05.12.2026).
         if RoleAvatarAsset.isExternalChatRole(roleKey: member.roleKey, userID: member.id) {
             TFAvatar(size: size, initials: initials, tint: tint, userID: member.id)
-        } else if let path = member.avatarURL,
-           let url = URL(string: APIClient.baseURL.absoluteString + path) {
-            AsyncImage(url: url) { phase in
-                if case .success(let image) = phase {
-                    TFAvatar(size: size, image: image, initials: initials, tint: tint, userID: member.id)
-                } else {
-                    TFAvatar(size: size, initials: initials, tint: tint, userID: member.id)
-                }
-            }
         } else {
-            TFAvatar(size: size, initials: initials, tint: tint, userID: member.id)
+            TFAvatar(size: size, initials: initials, tint: tint, userID: member.id, urlPath: member.avatarURL)
         }
     }
 }

@@ -257,8 +257,12 @@ struct ChatStoriesFlight: View {
     /// Тап по стопке раскрывает ряд.
     let onTapStack: () -> Void
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     var body: some View {
-        let p = motion.progress
+        // «Уменьшить движение»: кружки не летят по экрану, а меняются на месте —
+        // промежуточный кадр берётся по ближайшему краю (HIG, Motion).
+        let p = reduceMotion ? (motion.progress >= 0.5 ? 1 : 0) : motion.progress
         // Слой не убирается, а прячется: собранный заново, он грузил бы
         // картинки кружков с нуля, и в момент подмены ряда мелькали одни
         // подписи без аватарок.
@@ -324,10 +328,12 @@ struct ChatStoriesFlight: View {
                     .opacity(alpha)
                     .zIndex(Double(-index))
                 // Подписи гаснут в начале сбора — дальше кружки уезжают от них.
-                ChatStoryName(name: story.name)
-                    .position(x: rowX,
-                              y: rowTop + ChatStoriesLayout.topPadding + ChatStoriesLayout.box + ChatStoriesLayout.nameGap + ChatStoriesLayout.nameHeight / 2)
-                    .opacity(Double(max(0, (p - 0.75) / 0.25)))
+                if p > 0.75 {
+                    ChatStoryName(name: story.name)
+                        .position(x: rowX,
+                                  y: rowTop + ChatStoriesLayout.topPadding + ChatStoriesLayout.box + ChatStoriesLayout.nameGap + ChatStoriesLayout.nameHeight / 2)
+                        .opacity(Double((p - 0.75) / 0.25))
+                }
             }
             if p < 0.02, stackCount > 0 {
                 Color.clear
@@ -353,9 +359,17 @@ struct ChatStoriesFlight: View {
     }
 
     /// Ширина системного заголовка в шапке (17 pt, полужирный).
+    /// Ширина заголовка запоминается: раньше она считалась через UIKit на
+    /// каждом кадре полёта кружков (по два вызова на тело), и на быстром
+    /// скролле это давало заметный подхват кадра (владелец 05.12.2026).
+    private static var titleWidths: [String: CGFloat] = [:]
+
     private static func titleWidth(_ title: String) -> CGFloat {
+        if let cached = titleWidths[title] { return cached }
         let font = UIFont.systemFont(ofSize: 17, weight: .semibold)
-        return ceil((title as NSString).size(withAttributes: [.font: font]).width)
+        let width = ceil((title as NSString).size(withAttributes: [.font: font]).width)
+        titleWidths[title] = width
+        return width
     }
 
     /// Высота строки состояния: шапка начинается под ней.
