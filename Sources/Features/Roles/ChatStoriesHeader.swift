@@ -395,6 +395,7 @@ struct ChatsSearchField: View {
     var rowHeight: CGFloat = 0
     var protectedCollapse = false
     @FocusState private var focused: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         // Как в Telegram (владелец 12.11.2026, скриншоты): при прокрутке вверх
@@ -418,6 +419,12 @@ struct ChatsSearchField: View {
                 .padding(.bottom, TFSpacing.xs)
                 .allowsHitTesting(focused || shape.fraction < 0.7)
                 .accessibilityHidden(!focused && shape.fraction >= 1)
+                // Доводчик после отпускания пальца: лента встаёт на место
+                // пружиной и отбивается, а не щёлкает (владелец 05.12.2026).
+                // Пока палец ведёт, значение меняется мелко — пружина почти
+                // не видна, а на отпускании догоняет положение упруго.
+                .animation(reduceMotion ? nil : TFMotion.settle, value: shape.fraction)
+                .animation(reduceMotion ? nil : TFMotion.settle, value: focused)
                 .zIndex(1)
         } else {
             field
@@ -427,6 +434,7 @@ struct ChatsSearchField: View {
                 .background { searchSurface }
                 .frame(height: ChatStoriesLayout.fieldHeight, alignment: .top)
                 .offset(y: shrink)
+                .animation(reduceMotion ? nil : TFMotion.settle, value: shrink)
                 .padding(.horizontal, TFSpacing.screenHorizontal)
                 .padding(.top, topGap)
                 .padding(.bottom, TFSpacing.xs)

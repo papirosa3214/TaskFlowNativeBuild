@@ -18,6 +18,10 @@ public enum TFMotion {
     public static let sheet: Animation = .spring(duration: 0.3, bounce: 0.15)
     /// После жеста с импульсом (свайп, бросок) — лёгкий отскок.
     public static let fling: Animation = .spring(duration: 0.4, bounce: 0.2)
+    /// Доводчик после отпускания пальца: панель доезжает и отбивается обратно
+    /// с заметной упругостью (владелец 05.12.2026: «надо более упруго, оно
+    /// как-то влияло на что-то»). Длительность та же, отскок больше.
+    public static let settle: Animation = .spring(duration: 0.42, bounce: 0.34)
     /// Замена при «Уменьшить движение»: затухание без смещения.
     public static let reduced: Animation = .easeInOut(duration: 0.2)
 
