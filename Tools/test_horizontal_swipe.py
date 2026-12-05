@@ -49,6 +49,11 @@ check("короткий толчок", act(30, 5, 100, 0, false), nil)
 check("обратный свайп из обзора", act(-120, 10, -60, 0, true), "hide")
 check("вправо в открытом обзоре — ничего", act(120, 10, 60, 0, true), nil)
 check("влево в чате — ничего", act(-120, 10, -60, 0, false), nil)
+// Начало слежения за пальцем: вертикаль сильнее — это лента, не свайп.
+check("скролл вверх не перехватываем", HorizontalSwipeDecision.shouldTrack(velocity: CGPoint(x: 10, y: 600)), false)
+check("скролл вниз не перехватываем", HorizontalSwipeDecision.shouldTrack(velocity: CGPoint(x: -20, y: -700)), false)
+check("горизонтальный свайп перехватываем", HorizontalSwipeDecision.shouldTrack(velocity: CGPoint(x: 400, y: 60)), true)
+check("медленный свайп почти по горизонтали перехватываем", HorizontalSwipeDecision.shouldTrack(velocity: CGPoint(x: 120, y: 60)), true)
 print(fails == 0 ? "GREEN" : "RED \(fails)")
 exit(fails == 0 ? 0 : 1)
 '''

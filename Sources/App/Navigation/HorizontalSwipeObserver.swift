@@ -16,6 +16,13 @@ enum HorizontalSwipeDecision {
         return abs(velocity.x) > 250 && abs(velocity.x) > abs(velocity.y) * 1.5
     }
 
+    /// Стоит ли вообще начинать слежение за этим пальцем. Решается по
+    /// скорости в момент, когда палец уже сдвинулся: вертикаль сильнее —
+    /// это лента, распознаватель не включается вовсе и прокрутку не трогает.
+    static func shouldTrack(velocity: CGPoint) -> Bool {
+        abs(velocity.x) > abs(velocity.y) * 1.2
+    }
+
     /// Куда ведёт жест на экране, где «Обзор» сейчас виден или нет.
     static func action(translation: CGSize, velocity: CGPoint, overviewShown: Bool) -> SwipeAction? {
         guard isHorizontal(translation: translation, velocity: velocity) else { return nil }
@@ -120,12 +127,14 @@ final class HorizontalSwipeObserver: NSObject, UIGestureRecognizerDelegate {
         }
     }
 
-    /// Начинаться жест может всегда: вертикальный скролл он не отменяет
-    /// (`cancelsTouchesInView = false`), а лишний вызов в конце отсеивается
-    /// по направлению. Прежняя проверка скорости не давала начаться медленному
-    /// свайпу — из-за неё жест «не работал».
+    /// Начинаем только на горизонтальном движении. Раньше здесь стоял порог
+    /// скорости (не давал начаться медленному свайпу), потом — «всегда да»
+    /// (распознаватель включался и на вертикальной прокрутке, и лента с
+    /// рядами ролей перестала листаться — жалоба владельца 05.12.2026).
+    /// Теперь решает только направление: вертикаль сильнее — это лента.
     func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
-        true
+        guard let pan = gesture as? UIPanGestureRecognizer else { return false }
+        return HorizontalSwipeDecision.shouldTrack(velocity: pan.velocity(in: pan.view))
     }
 
     func gestureRecognizer(
