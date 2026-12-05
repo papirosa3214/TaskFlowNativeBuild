@@ -126,11 +126,25 @@ struct RootShellView: View {
         // ленты остаётся нетронутой.
         .background(
             HorizontalSwipeBridge { translation in
-                if translation > 0, !isOverviewShown {
+                // Правило — в чистой функции (SwipeNavigation): сперва назад по
+                // стеку, «Обзор» — только с корня чата. Обратный свайп так же
+                // сперва возвращает корень «Обзора».
+                switch SwipeNavigation.target(
+                    translation: translation,
+                    isOverviewShown: isOverviewShown,
+                    chatPathIsEmpty: (paths[.chat]?.isEmpty ?? true),
+                    overviewPathIsEmpty: (paths[.overview]?.isEmpty ?? true)
+                ) {
+                case .backToChatRoot:
+                    paths[.chat] = NavigationPath()
+                case .backToOverviewRoot:
+                    paths[.overview] = NavigationPath()
+                case .showOverview:
                     isOverviewShown = true
-                } else if translation < 0, isOverviewShown,
-                          paths[.overview]?.isEmpty ?? true {
+                case .hideOverview:
                     isOverviewShown = false
+                case .none:
+                    break
                 }
             }
         )
