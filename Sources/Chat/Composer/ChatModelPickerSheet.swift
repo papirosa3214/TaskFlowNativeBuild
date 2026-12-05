@@ -53,6 +53,21 @@ struct ChatModelPickerSheet: View {
                     .modelPickerRow(selected: false)
                     .accessibilityIdentifier("chat.model.effort")
                 }
+                if models.isEmpty {
+                    Section {
+                        if let error = choice.errorText, !error.isEmpty {
+                            Text(error)
+                                .tfText(.action)
+                                .foregroundStyle(Color.tfSub)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        } else {
+                            Text("Модели не найдены. Проверьте подключение к серверу.")
+                                .tfText(.action)
+                                .foregroundStyle(Color.tfSub)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                }
                 if !favoritesModels.isEmpty {
                     Section {
                         rows(favoritesModels)

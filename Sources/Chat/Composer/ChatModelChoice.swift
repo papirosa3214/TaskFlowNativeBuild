@@ -48,6 +48,9 @@ final class ChatModelChoice {
    let result = try await api.roleModels(role: role)
    guard revision == version else { return }
    options = result.models
+   if options.isEmpty {
+    options = await loadFallbackModels()
+   }
    current = RoleModelOption.resolveSelection(result.current, in: options) ?? result.current
    // Выбор модели и уровень размышлений хранит сервер — для любого личного
    // чата с ролью (29.10.2026). Если сервер их не дал (чат не личный) —
@@ -73,7 +76,13 @@ final class ChatModelChoice {
    isReady = true
   } catch {
    guard revision == version else { return }
-   errorText = error.localizedDescription
+   let fallback = await loadFallbackModels()
+   if !fallback.isEmpty {
+    options = fallback
+    isReady = true
+   } else {
+    errorText = error.localizedDescription
+   }
   }
  }
 
@@ -101,6 +110,9 @@ final class ChatModelChoice {
    let result = try await api.roleModels(role: role)
    guard revision == version else { return }
    options = result.models
+   if options.isEmpty {
+    options = await loadFallbackModels()
+   }
    current = RoleModelOption.resolveSelection(result.current, in: options) ?? result.current
    // Выбранная модель могла уйти из каталога — тогда выбор возвращается
    // к модели роли, а не остаётся на несуществующей.
@@ -108,10 +120,32 @@ final class ChatModelChoice {
     self.selected = RoleModelOption.resolveSelection(current, in: options)
     thinkingLevel = nil
    }
+   if options.isEmpty == false { isReady = true }
   } catch {
    guard version == revision else { return }
    // Старый список лучше пустого: показываем его и пишем об ошибке.
-   if options.isEmpty { errorText = error.localizedDescription }
+   if options.isEmpty {
+    options = await loadFallbackModels()
+    if options.isEmpty { errorText = error.localizedDescription } else { isReady = true }
+   }
+  }
+ }
+
+ /// Запасной каталог: когда роль-специфичный список пуст (например, роль
+ /// на внешнем runtime), берём доступные модели из общего каталога runtime.
+ private func loadFallbackModels() async -> [RoleModelOption] {
+  do {
+   let models = try await api.runtimeModels().filter(\.isSelectable)
+   var seen = Set<String>()
+   var result: [RoleModelOption] = []
+   for model in models {
+    let id = model.routeRef
+    guard seen.insert(id).inserted else { continue }
+    result.append(RoleModelOption(id: id, title: model.displayName, provider: model.provider, modelID: model.id, contextWindow: model.contextWindow))
+   }
+   return result
+  } catch {
+   return []
   }
  }
 
