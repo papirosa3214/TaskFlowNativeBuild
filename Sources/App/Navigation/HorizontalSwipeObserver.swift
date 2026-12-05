@@ -1,16 +1,52 @@
 import SwiftUI
 import UIKit
 
+/// Решение о свайпе — чистая функция, чтобы её можно было проверить тестом.
+enum HorizontalSwipeDecision {
+    /// Порог смещения в точках: короче — это не свайп, а сдвиг пальцем.
+    static let minDistance: CGFloat = 70
+
+    /// Горизонталь должна быть заметно сильнее вертикали: иначе это скролл.
+    static func isHorizontal(translation: CGSize, velocity: CGPoint) -> Bool {
+        let dx = abs(translation.width)
+        let dy = abs(translation.height)
+        if dy > 0 && dx < dy * 1.5 { return false }
+        if dx >= minDistance { return true }
+        // Медленный, но явно горизонтальный жест: скорость добирает.
+        return abs(velocity.x) > 250 && abs(velocity.x) > abs(velocity.y) * 1.5
+    }
+
+    /// Куда ведёт жест на экране, где «Обзор» сейчас виден или нет.
+    static func action(translation: CGSize, velocity: CGPoint, overviewShown: Bool) -> SwipeAction? {
+        guard isHorizontal(translation: translation, velocity: velocity) else { return nil }
+        if translation.width > 0 || velocity.x > 0 {
+            return overviewShown ? nil : .showOverview
+        }
+        if translation.width < 0 || velocity.x < 0 {
+            return overviewShown ? .hideOverview : nil
+        }
+        return nil
+    }
+
+    enum SwipeAction { case showOverview, hideOverview }
+}
+
 /// Горизонтальный свайп поверх любого экрана (владелец 05.12.2026).
 ///
 /// SwiftUI-жест `simultaneousGesture(DragGesture)` конкурировал с прокруткой
-/// ленты: вертикальный скролл начинал дёргаться. Здесь распознаватель живёт на
-/// окне и включается ТОЛЬКО при явно горизонтальном движении, а трогания
-/// продолжают доходить до ленты (`cancelsTouchesInView = false`,
-/// `shouldRecognizeSimultaneouslyWith = true`) — конфликта нет.
+/// ленты. Здесь распознаватель живёт на окне, трогания продолжают доходить до
+/// ленты (`cancelsTouchesInView = false`, одновременное распознавание), а
+/// решение «это свайп или скролл» принимается по смещению и скорости в конце.
+///
+/// 05.12.2026, после первой правки свайп перестал срабатывать: `attach()`
+/// вызывался один раз при появлении вью, и если окно ещё не было активным —
+/// распознаватель не ставился вовсе и повторной попытки не было. Теперь
+/// `attach()` умеет ждать окно и подписан на активацию приложения.
 final class HorizontalSwipeObserver: NSObject, UIGestureRecognizerDelegate {
     private weak var window: UIWindow?
     private var recognizer: UIPanGestureRecognizer?
+    private var retries = 0
+    private var activeObserver: NSObjectProtocol?
     /// Положительное смещение — слева направо.
     private let onSwipe: (CGFloat) -> Void
 
@@ -19,40 +55,77 @@ final class HorizontalSwipeObserver: NSObject, UIGestureRecognizerDelegate {
     }
 
     func attach() {
-        guard recognizer == nil,
-              let scene = UIApplication.shared.connectedScenes
-                  .compactMap({ $0 as? UIWindowScene })
-                  .first(where: { $0.activationState == .foregroundActive }),
-              let window = scene.windows.first(where: { $0.isKeyWindow }) ?? scene.windows.first
-        else { return }
+        guard recognizer == nil else { return }
+        guard let window = Self.frontWindow() else {
+            // Окна ещё нет или сцена не активна — попробуем позже, но число
+            // попыток ограничено, чтобы не крутить таймер бесконечно.
+            retries += 1
+            if retries <= 10 {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
+                    self?.attach()
+                }
+            }
+            observeActivation()
+            return
+        }
         let pan = UIPanGestureRecognizer(target: self, action: #selector(handle(_:)))
         pan.delegate = self
         pan.cancelsTouchesInView = false
+        pan.delaysTouchesBegan = false
+        pan.delaysTouchesEnded = false
         pan.maximumNumberOfTouches = 1
         window.addGestureRecognizer(pan)
         self.window = window
         recognizer = pan
+        retries = 0
+    }
+
+    private func observeActivation() {
+        guard activeObserver == nil else { return }
+        activeObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            self?.attach()
+        }
+    }
+
+    private static func frontWindow() -> UIWindow? {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let active = scenes.first(where: { $0.activationState == .foregroundActive }) ?? scenes.first
+        guard let scene = active else { return nil }
+        return scene.windows.first(where: { $0.isKeyWindow }) ?? scene.windows.first(where: { !$0.isHidden })
     }
 
     func detach() {
         if let recognizer { window?.removeGestureRecognizer(recognizer) }
         recognizer = nil
         window = nil
+        if let activeObserver {
+            NotificationCenter.default.removeObserver(activeObserver)
+            self.activeObserver = nil
+        }
     }
 
     @objc private func handle(_ pan: UIPanGestureRecognizer) {
-        guard pan.state == .ended else { return }
-        let translation = pan.translation(in: pan.view).x
-        guard abs(translation) > 80 else { return }
-        onSwipe(translation)
+        switch pan.state {
+        case .ended, .cancelled:
+            let move = pan.translation(in: pan.view)
+            let velocity = pan.velocity(in: pan.view)
+            guard HorizontalSwipeDecision.isHorizontal(
+                translation: CGSize(width: move.x, height: move.y), velocity: velocity
+            ) else { return }
+            onSwipe(move.x)
+        default:
+            break
+        }
     }
 
+    /// Начинаться жест может всегда: вертикальный скролл он не отменяет
+    /// (`cancelsTouchesInView = false`), а лишний вызов в конце отсеивается
+    /// по направлению. Прежняя проверка скорости не давала начаться медленному
+    /// свайпу — из-за неё жест «не работал».
     func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
-        guard let pan = gesture as? UIPanGestureRecognizer else { return false }
-        let velocity = pan.velocity(in: pan.view)
-        // Горизонталь должна быть вдвое сильнее вертикали — иначе это скролл
-        // ленты, а не свайп между экранами.
-        return abs(velocity.x) > abs(velocity.y) * 2 && abs(velocity.x) > 120
+        true
     }
 
     func gestureRecognizer(

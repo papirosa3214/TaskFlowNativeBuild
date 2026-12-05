@@ -16,6 +16,8 @@ struct HorizontalSwipeBridge: UIViewRepresentable {
     }
 
     func updateUIView(_ uiView: UIView, context: Context) {
+        // Ставим распознаватель, как только вью оказалась в окне: при первом
+        // рендере окна может ещё не быть, и раньше этот вызов молча терялся.
         DispatchQueue.main.async { context.coordinator.attach() }
     }
 
