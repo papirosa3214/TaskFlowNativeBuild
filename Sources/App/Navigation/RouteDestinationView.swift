@@ -59,10 +59,6 @@ private func routeContent(_ route: AppRoute) -> some View {
         NotesScreen(startsNewNote: true)
     case .noteEditor(let noteID):
         NoteEditorScreen(noteID: noteID)
-    case .projects:
-        ProjectsScreen()
-    case .projectCreate:
-        ProjectsScreen(opensCreateForm: true)
     case .knowledge:
         NotesScreen()
     case .projectTasks(let projectID):

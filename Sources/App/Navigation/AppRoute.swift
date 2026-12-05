@@ -18,10 +18,8 @@ public enum AppRoute: Hashable {
     /// создаётся документ и сразу показывается его редактор.
     case noteCreate
     case noteEditor(noteID: String)
-    case projects
     /// Прямое создание из центрального «+»: открывает «Проекты» сразу с
     /// существующей формой создания, а не просто список проектов.
-    case projectCreate
     /// Смысловой поиск по документации всех проектов (открывает `NotesScreen`).
     case knowledge
     case projectTasks(projectID: String)

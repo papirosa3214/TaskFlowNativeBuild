@@ -468,17 +468,8 @@ struct ProjectTasksScreen: View {
             Text("Проект не найден — возможно, он удалён.")
                 .tfText(.action)
                 .foregroundStyle(Color.tfSub)
-            NavigationLink(value: AppRoute.projects) {
-                TFCard(padding: 0, surface: .card, radius: TFRadius.lg) {
-                    Text("К списку проектов")
-                        .tfText(.caption)
-                        .fontWeight(.semibold)
-                        .foregroundStyle(Color.tfText)
-                        .padding(.horizontal, TFSpacing.lg)
-                        .frame(height: 44)
-                }
-            }
-            .buttonStyle(TFTapScaleStyle())
+            // Ссылки на список проектов больше нет: раздел «Проекты» убран из
+            // клиента (владелец 05.12.2026), группировка — в самих задачах.
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, TFSpacing.xl)

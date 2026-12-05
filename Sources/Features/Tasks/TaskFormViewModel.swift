@@ -240,7 +240,7 @@ final class TaskFormViewModel {
     var routineScheduleLabel: String? {
         guard let kind = originalTask?.routineRuleKind, !kind.isEmpty else { return nil }
         let label = RoutineFormat.fallbackRuleLabel(kind: kind, expr: originalTask?.routineRuleExpr)
-        if let time = originalTask?.routineTimeLocal, !time.isEmpty, kind != interval {
+        if let time = originalTask?.routineTimeLocal, !time.isEmpty, kind != "interval" {
             return "\(label), \(time)"
         }
         return label

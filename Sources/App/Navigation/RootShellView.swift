@@ -19,17 +19,14 @@ private struct QuickAddDraft: Identifiable {
 
 struct RootShellView: View {
     enum Tab: Int, CaseIterable, Hashable {
-        /// «Проекты» вынесены отдельной вкладкой 08.09.2026 (владелец: «помимо
-        /// обзора сделать ещё отдельную кнопочку проекты»). Раньше туда вёл
-        /// только ряд внутри «Обзора». Порядок пунктов — 2 слева, 2 справа от
-        /// круглой кнопки создания, `TFTabBar` делит их пополам сам.
-        case overview, projects, upcoming, chat
+        /// Два корня (владелец 05.12.2026): главный экран — чат, «Обзор»
+        /// открывается свайпом слева направо. Вкладок больше нет: «Проекты»
+        /// убраны как раздел, «Входящие» переехали строкой в «Обзор».
+        case overview, chat
 
         var route: AppRoute {
             switch self {
             case .overview: .overview
-            case .projects: .projects
-            case .upcoming: .upcoming
             case .chat: .chat
             }
         }
@@ -37,8 +34,6 @@ struct RootShellView: View {
         var label: String {
             switch self {
             case .overview: "Обзор"
-            case .projects: "Проекты"
-            case .upcoming: "Входящие"
             case .chat: "Чат"
             }
         }
@@ -49,8 +44,6 @@ struct RootShellView: View {
         var icon: String {
             switch self {
             case .overview: "TabIconHome"
-            case .projects: "TabIconProjects"
-            case .upcoming: "TabIconPlanning"
             case .chat: "TabIconChat"
             }
         }
@@ -67,7 +60,11 @@ struct RootShellView: View {
     // spec/SCREENS-1.md §1.1: стартовый экран — «Обзор» (было «Сегодня» —
     // расходилось со спекой и заодно ломало бейдж «Сегодня» ниже: initial-
     // срабатывание onChange помечало бы его просмотренным при каждом запуске).
-    @State private var selectedTab: Tab = .overview
+    /// Главный экран — чат (владелец 05.12.2026). «Обзор» открывается свайпом
+    /// слева направо в любом месте экрана, а не вкладкой: нижнего таббара больше
+    /// нет, проектов в клиенте тоже — группировка задач живёт в самих задачах.
+    @State private var isOverviewShown = false
+    @State private var selectedTab: Tab = .chat
     @State private var isCreateMenuOpen = false
     /// Панель быстрого создания задачи: своя вью-модель живёт здесь, чтобы
     /// пережить переход «развернуть» в полную форму без потери введённого.
@@ -111,29 +108,31 @@ struct RootShellView: View {
 
     @ViewBuilder
     private var mainTabContent: some View {
-        if isPillTabBarEnabled {
-            TFPillTabBar(items: tabItems, selectedIndex: selectedIndexBinding,
-                         isCreateMenuOpen: isCreateMenuOpen,
-                         // Панель — только на главных экранах: внутри раздела «Чат»
-                         // (роль, групповые чаты) её нет (владелец 08.11.2026).
-                         // Панель прячется, пока открыт любой экран переписки —
-                         // независимо от вкладки: комнату роли можно открыть и
-                         // из карточки задачи (владелец 12.11.2026: панель
-                         // налезала на панель ввода в чате).
-                         isTabBarVisible: !shouldHideTabBar(for: selectedTab),
-                         showsCreateButton: isQuickCreateEnabled,
-                         onSelect: handleTabSelection,
-                         onCreateTap: { openQuickAddTask() }) { index in
-                if let tab = Tab(rawValue: index) { navigationStack(for: tab) }
-            }
-        } else {
-            switch selectedTab {
-            case .overview: navigationStack(for: .overview)
-            case .projects: navigationStack(for: .projects)
-            case .upcoming: navigationStack(for: .upcoming)
-            case .chat: navigationStack(for: .chat)
+        // Два корня без таббара: чат — главный, «Обзор» поверх слева.
+        ZStack {
+            navigationStack(for: .chat)
+            if isOverviewShown {
+                navigationStack(for: .overview)
+                    .transition(.move(edge: .leading))
             }
         }
+        .simultaneousGesture(overviewSwipe)
+        .animation(.easeOut(duration: 0.22), value: isOverviewShown)
+    }
+
+    /// Свайп слева направо в ЛЮБОМ месте открывает «Обзор» (владелец
+    /// 05.12.2026), обратный свайп закрывает его из корня обзора.
+    private var overviewSwipe: some Gesture {
+        DragGesture(minimumDistance: 20, coordinateSpace: .global)
+            .onEnded { value in
+                guard abs(value.translation.width) > abs(value.translation.height) * 1.5 else { return }
+                if value.translation.width > 80, !isOverviewShown {
+                    isOverviewShown = true
+                } else if value.translation.width < -80, isOverviewShown,
+                          paths[.overview]?.isEmpty ?? true {
+                    isOverviewShown = false
+                }
+            }
     }
 
     var body: some View {
@@ -238,11 +237,10 @@ struct RootShellView: View {
             }
         })
         .onChange(of: selectedTab, initial: true) { previous, current in
-            rememberTodayTabSeen(isOnTodayTab: previous == .upcoming || current == .upcoming)
+            rememberTodayTabSeen(isOnTodayTab: previous == .chat && false)
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
-                rememberTodayTabSeen(isOnTodayTab: selectedTab == .upcoming)
                 Task { await inboxStore.load() }
             }
         }
@@ -260,7 +258,7 @@ struct RootShellView: View {
         .environment(\.chatBackAction, {
             isCreateMenuOpen = false
             paths[.chat] = NavigationPath()
-            selectedTab = .overview
+            isOverviewShown = true
         })
         .environment(\.openRoute, { route in
             paths[selectedTab, default: NavigationPath()].append(route)
@@ -341,7 +339,6 @@ struct RootShellView: View {
             case "tasksheet" where parts.count == 2:
                 debugTaskSheetID = parts[1]
             case "notifications": paths[selectedTab, default: NavigationPath()].append(AppRoute.notifications)
-            case "projects": paths[selectedTab, default: NavigationPath()].append(AppRoute.projects)
             case "alltasks": paths[selectedTab, default: NavigationPath()].append(AppRoute.allTasks)
             case "settings": paths[selectedTab, default: NavigationPath()].append(AppRoute.settings)
             // 16.10.2026, LOCK-UI-DRIFT-GATE: строка «Параметры» в настройках
@@ -358,8 +355,9 @@ struct RootShellView: View {
             case "notes": paths[selectedTab, default: NavigationPath()].append(AppRoute.notes)
             case "noteeditor" where parts.count == 2:
                 paths[selectedTab, default: NavigationPath()].append(AppRoute.noteEditor(noteID: parts[1]))
-            case "today": selectedTab = .upcoming
-            case "upcoming": selectedTab = .upcoming
+            case "today", "upcoming":
+                isOverviewShown = true
+                paths[.overview, default: NavigationPath()].append(AppRoute.upcoming)
             case "chat": selectedTab = .chat
             case "rolechat" where parts.count == 2:
                 selectedTab = .chat
@@ -372,31 +370,12 @@ struct RootShellView: View {
         #endif
     }
 
-    private var tabItems: [TFTabItem] {
-        Tab.allCases.map { tab in
-            TFTabItem(icon: tab.icon, accessibilityLabel: tab.label,
-                      badgeCount: tab == .upcoming ? inboxBadgeCount : nil,
-                      showsTodayDate: tab == .upcoming)
-        }
-    }
-
     private func openVoiceChat() {
         guard let chatID = voiceSession.presentation.chatID else { return }
         voiceSession.minimize()
         selectedTab = .chat
         paths[.chat] = NavigationPath()
         paths[.chat, default: NavigationPath()].append(AppRoute.roleChat(id: chatID))
-    }
-
-    private var selectedIndexBinding: Binding<Int?> {
-        Binding(
-            get: { selectedTab.rawValue },
-            set: { newValue in
-                if let newValue, let tab = Tab(rawValue: newValue) {
-                    selectedTab = tab
-                }
-            }
-        )
     }
 
     /// Меню создания прежней панели (`TFTabBar`, тумблер «Таббар-пилюля»
@@ -414,9 +393,6 @@ struct RootShellView: View {
             },
             TFCreateMenuItem(icon: "book", title: "Заметка") {
                 openCreateMenuTarget(.noteCreate)
-            },
-            TFCreateMenuItem(icon: "tray", title: "Проект") {
-                openCreateMenuTarget(.projectCreate)
             },
         ]
         // Только владельцу: остальным сервер всё равно ответил бы 403.
@@ -468,7 +444,7 @@ struct RootShellView: View {
             dueToday: taskStore.tasks.count { $0.status == .active && $0.isDueToday },
             seenDate: todayBadgeSeenDate,
             today: TaskDay.todayString(),
-            isOnTodayTab: selectedTab == .upcoming
+            isOnTodayTab: false
         )
     }
 
@@ -484,74 +460,20 @@ struct RootShellView: View {
     /// Pushed destinations cover them instead of recreating them after the pop.
     @ViewBuilder
     private var rootTabControls: some View {
-        // 16.10.2026, владелец (кадр с телефона): на панели быстрого создания
-        // нижняя навигация оставалась под формой, поднималась вместе с
-        // клавиатурой и просвечивала сквозь прозрачный фон. Причина — не в
-        // самой панели: `fullScreenCover` тут прозрачный (LOCK-140, этого
-        // требует оформление), и всё, что лежит ПОД ним, остаётся видимым и
-        // продолжает жить по safe area окна, которое клавиатура сжимает.
-        // Поэтому на время панели таббар и меню «+» просто не рисуются —
-        // под формой остаётся только содержимое экрана.
+        // Нижней панели нет (владелец 05.12.2026): главный экран — чат,
+        // «Обзор» открывается свайпом. Здесь остаётся только защита: пока
+        // открыта панель быстрого создания, под формой ничего не рисуется.
         if quickAddDraft != nil {
             EmptyView()
-        } else if isPillTabBarEnabled {
-            // В «пилюле» «+» открывает короткое окно создания задачи сразу:
-            // меню создания владелец убрал 18.10.2026 — «исключительно одно
-            // действие сразу же открывается короткое окно создания задачи».
+        } else {
             EmptyView()
-        } else {
-            tabControlsContent
-        }
-    }
-
-    private var tabControlsContent: some View {
-        ZStack(alignment: .bottom) {
-            if isCreateMenuOpen {
-                // Подложка ловит тап мимо и закрывает меню БЕЗ затемнения
-                // фона (spec §2.1) — почти нулевая непрозрачность вместо
-                // clear, иначе `onTapGesture` не ловит касания.
-                Color.black.opacity(0.0001)
-                    .ignoresSafeArea()
-                    .onTapGesture { isCreateMenuOpen = false }
-            }
-
-                VStack(spacing: 0) {
-                    // Меню «что создать» — только вместе с красным «+».
-                    if isQuickCreateEnabled, isCreateMenuOpen {
-                        TFCreateMenu(items: createMenuItems)
-                            .padding(.bottom, TFCreateMenuMetrics.gapAboveTabBar)
-                            .transition(.opacity.combined(with: .scale(scale: 0.95, anchor: .bottom)))
-                    }
-                    TFTabBar(
-                        items: tabItems,
-                        selectedIndex: selectedIndexBinding,
-                        isCreateMenuOpen: isCreateMenuOpen,
-                        showsCreateButton: isQuickCreateEnabled,
-                        onSelect: handleTabSelection,
-                        onCreateTap: { isCreateMenuOpen.toggle() }
-                    )
-                }
-        }
-    }
-
-    /// Выбор вкладки — общий для обоих видов нижней панели (пилюля и таббар).
-    private func handleTabSelection(_ index: Int) {
-        guard let tab = Tab(rawValue: index) else { return }
-        isCreateMenuOpen = false
-        // Повторный тап по УЖЕ активной вкладке возвращает в её корень — как в
-        // родных приложениях. Без этого из «Проектов» нельзя было вернуться в
-        // «Обзор» тапом по самой вкладке: она уже выбрана, ничего не менялось.
-        if tab == selectedTab {
-            paths[tab] = NavigationPath()
-        } else {
-            selectedTab = tab
         }
     }
 
     private func navigationStack(for tab: Tab) -> some View {
         NavigationStack(path: pathBinding(for: tab)) {
             GeometryReader { viewport in
-                routeDestination(tab.route, reservesTabBarSpace: !isPillTabBarEnabled)
+                routeDestination(tab.route, reservesTabBarSpace: false)
                     .frame(width: viewport.size.width, height: viewport.size.height, alignment: .top)
                     .overlay(alignment: .bottom) { rootTabControls }
             }
@@ -561,16 +483,7 @@ struct RootShellView: View {
         // при открытой форме создания и внутри раздела «Чат». Раньше условие
         // начиналось с `isPillTabBarEnabled`, и при выключенной пилюле он
         // оставался поверх панели ввода в чате (владелец 12.11.2026).
-        .toolbar(shouldHideTabBar(for: tab) ? .hidden : .automatic, for: .tabBar)
-    }
-
-    /// Панели нет на пуше, при открытой форме создания и внутри раздела
-    /// «Чат» — на любой вкладке: комнату роли можно открыть и из карточки
-    /// задачи.
-    private func shouldHideTabBar(for tab: Tab) -> Bool {
-        quickAddDraft != nil
-            || !(paths[tab]?.isEmpty ?? true)
-            || ChatSectionState.shared.isNested
+        .toolbar(.hidden, for: .tabBar)
     }
 
     private func pathBinding(for tab: Tab) -> Binding<NavigationPath> {

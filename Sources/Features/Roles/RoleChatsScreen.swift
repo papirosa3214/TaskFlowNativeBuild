@@ -209,7 +209,9 @@ struct RoleChatsScreen: View {
 
     var body: some View {
         chatScroll
-            .tfNativeHeader(headerTitle)
+            // Главный экран имя не пишет (владелец 05.12.2026). Вложенные
+            // разделы (комната роли, групповые) заголовок сохраняют.
+            .tfNativeHeader(isHome ? "" : headerTitle)
             .modifier(ChatsSystemSearch(enabled: openedScope != nil, text: $query))
             .tint(Color.tfText)
             .toolbar {

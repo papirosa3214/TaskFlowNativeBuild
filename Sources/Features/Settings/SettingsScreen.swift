@@ -178,14 +178,9 @@ struct SettingsScreen: View {
                 navRow(icon: "bell.badge", title: "Напоминания о просрочке", route: .escalationSettings)
                     .accessibilityIdentifier("settings-escalation")
             }
-            TFDivider(inset: rowDividerInset)
-            toggleRow(icon: "rectangle.bottomhalf.filled", title: "Системный таббар",
-                      isOn: $viewModel.isPillTabBarEnabled, toggleIdentifier: "settings.pillTabBar")
-            // Красный «+» и QuickAdd — код остаётся, тумблер только прячет
-            // (владелец 03.11.2026). Выкл. → четыре вкладки на всю полосу.
-            TFDivider(inset: rowDividerInset)
-            toggleRow(icon: "plus.circle.fill", title: "Кнопка создания задачи",
-                      isOn: $viewModel.isQuickCreateEnabled, toggleIdentifier: "settings.quickCreate")
+            // Тумблеры таббара и кнопки создания убраны вместе с нижней
+            // панелью (владелец 05.12.2026): главный экран — чат, «Обзор»
+            // открывается свайпом.
             // Панель ввода в чатах — по образцу таббара выше: родная или новая
             // (владелец 29.10.2026: «переключатель сделать наподобие, как вот
             // эта нижняя таб-бар»).

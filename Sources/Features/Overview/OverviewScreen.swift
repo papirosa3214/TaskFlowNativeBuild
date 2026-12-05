@@ -8,6 +8,7 @@ import SwiftUI
 // счётчики читаются из уже прогретого `TaskStore.tasks`, пока кэш пуст —
 // молча показывают 0.
 struct OverviewScreen: View {
+    @Environment(AttentionInboxStore.self) private var inboxStore
     @State private var depth: CGFloat = 0
     @State private var dragOrigin: CGFloat?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -15,6 +16,7 @@ struct OverviewScreen: View {
     @State private var busyRoles: Int?
     /// Сколько рутин активны — значение справа в строке «Мои рутины».
     @State private var routinesActive: Int?
+
     var body: some View {
         // Владелец 12.10.2026: разделы «прилипали» к карте — отступ 24 вместо 12.
         VStack(spacing: TFSpacing.xl) {
@@ -44,6 +46,11 @@ struct OverviewScreen: View {
                 }
         )
         .task { await loadRowValues() }
+        .task {
+            // Входящие читаются из общего стора: тем же числом живёт бейдж
+            // на строке «Обзор».
+            await inboxStore.load()
+        }
         .tfScreenBackground()
         // Штатная SwiftUI-шапка. Кнопка поиска переехала из
         // самодельного TFScreenHeader в `.toolbar { .topBarTrailing }` —
@@ -58,13 +65,27 @@ struct OverviewScreen: View {
         // владельца 03.09.2026 — «когда наверх закидываю, меняется фон» —
         // тот же баг, что чинили в самом начале на «Проектах»). `tfNativeHeader`
         // без ручного `toolbarBackground` — тот же приём, что и везде.
-        .tfNativeHeader("Обзор", displayMode: .inline)
+        // Заголовок главных экранов не пишется (владелец 05.12.2026): «Обзор» —
+        // один из двух корней, его имя в шапке не нужно.
+        .toolbar(.hidden, for: .navigationBar)
     }
 
     // Владелец 12.10.2026: без общей подложки — строки лежат на фоне, между
     // ними линия. Справа живое значение; где значения нет — стрелка.
     private var navigationSection: some View {
         VStack(spacing: 0) {
+            // Входящие переехали из отдельной вкладки в «Обзор» (владелец
+            // 05.12.2026): раньше у них была своя кнопка в нижней панели.
+            NavigationLink(value: AppRoute.upcoming) {
+                navigationRowBody(
+                    title: "Входящие",
+                    value: inboxStore.tickets.isEmpty ? "пусто" : "ждут: \(inboxStore.tickets.count)",
+                    tint: inboxStore.unreadCount > 0 ? .tfRed : nil
+                )
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("overview.inbox")
+            TFDivider()
             // Через маршрут, как соседние строки: непустой путь стека
             // скрывает таб-бар (RootShellView).
             NavigationLink(value: AppRoute.roleLoad) {
@@ -81,7 +102,9 @@ struct OverviewScreen: View {
             TFDivider()
             navigationRow(route: .activity, title: "Статистика")
             TFDivider()
-            navigationRow(route: .routines, title: "Мои рутины", value: routinesActiveText)
+            // «Задачи по расписанию» (владелец 05.12.2026): прежние «Мои
+            // рутины» — тот же экран, но расписание теперь живёт в карточке.
+            navigationRow(route: .routines, title: "Задачи по расписанию", value: routinesActiveText)
             TFDivider()
             navigationRow(route: .settings, title: "Настройки")
         }
