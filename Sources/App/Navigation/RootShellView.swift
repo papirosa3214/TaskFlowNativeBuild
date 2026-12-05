@@ -110,7 +110,11 @@ struct RootShellView: View {
     private var mainTabContent: some View {
         // Два корня без таббара: чат — главный, «Обзор» поверх слева.
         ZStack {
+            // Пока открыт «Обзор», чат под ним не принимает касания: иначе
+            // палец, которым свайпаешь обратно в чат, «донажимал» строку чата
+            // под слоем и открывал конкретную переписку (владелец 05.12.2026).
             navigationStack(for: .chat)
+                .allowsHitTesting(!isOverviewShown)
             if isOverviewShown {
                 navigationStack(for: .overview)
                     .transition(.move(edge: .leading))
