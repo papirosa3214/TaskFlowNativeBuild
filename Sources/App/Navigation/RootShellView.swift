@@ -116,23 +116,21 @@ struct RootShellView: View {
                     .transition(.move(edge: .leading))
             }
         }
-        .simultaneousGesture(overviewSwipe)
-        .animation(.easeOut(duration: 0.22), value: isOverviewShown)
-    }
-
-    /// Свайп слева направо в ЛЮБОМ месте открывает «Обзор» (владелец
-    /// 05.12.2026), обратный свайп закрывает его из корня обзора.
-    private var overviewSwipe: some Gesture {
-        DragGesture(minimumDistance: 20, coordinateSpace: .global)
-            .onEnded { value in
-                guard abs(value.translation.width) > abs(value.translation.height) * 1.5 else { return }
-                if value.translation.width > 80, !isOverviewShown {
+        // Свайп — распознаватель на окне, а не SwiftUI-жест: прежний вариант
+        // конкурировал с вертикальной лентой (владелец 05.12.2026). Он
+        // включается только на явно горизонтальном движении, поэтому прокрутка
+        // ленты остаётся нетронутой.
+        .background(
+            HorizontalSwipeBridge { translation in
+                if translation > 0, !isOverviewShown {
                     isOverviewShown = true
-                } else if value.translation.width < -80, isOverviewShown,
+                } else if translation < 0, isOverviewShown,
                           paths[.overview]?.isEmpty ?? true {
                     isOverviewShown = false
                 }
             }
+        )
+        .animation(.easeOut(duration: 0.22), value: isOverviewShown)
     }
 
     var body: some View {
