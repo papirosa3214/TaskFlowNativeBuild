@@ -128,7 +128,15 @@ struct RootShellView: View {
         // включается только на явно горизонтальном движении, поэтому прокрутка
         // ленты остаётся нетронутой.
         .background(
-            HorizontalSwipeBridge(onSwipe: { translation in
+            HorizontalSwipeBridge(
+                // Системный возврат от левого края работает, когда у стека на
+                // экране непустой путь: «Обзор» поверх — его стек, иначе — чат.
+                systemBackAvailable: {
+                    isOverviewShown
+                        ? !(paths[.overview]?.isEmpty ?? true)
+                        : !(paths[.chat]?.isEmpty ?? true)
+                },
+                onSwipe: { translation in
                 // Правило — в чистой функции (SwipeNavigation): сперва назад по
                 // стеку, «Обзор» — только с корня чата. Обратный свайп так же
                 // сперва возвращает корень «Обзора».

@@ -5,9 +5,12 @@ import SwiftUI
 struct HorizontalSwipeBridge: UIViewRepresentable {
     let onSwipe: (CGFloat) -> Void
     var onTracking: (Bool) -> Void = { _ in }
+    /// Есть ли экран, который закроет системный свайп от левого края.
+    var systemBackAvailable: () -> Bool = { false }
 
     func makeCoordinator() -> HorizontalSwipeObserver {
-        HorizontalSwipeObserver(onSwipe: onSwipe, onTracking: onTracking)
+        HorizontalSwipeObserver(onSwipe: onSwipe, onTracking: onTracking,
+                                 systemBackAvailable: systemBackAvailable)
     }
 
     func makeUIView(context: Context) -> UIView {

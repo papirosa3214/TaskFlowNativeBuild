@@ -16,11 +16,22 @@ enum HorizontalSwipeDecision {
         return abs(velocity.x) > 250 && abs(velocity.x) > abs(velocity.y) * 1.5
     }
 
+    /// Ширина полосы у левого края, где жест — системный возврат назад.
+    static let edgeWidth: CGFloat = 24
+
     /// Стоит ли вообще начинать слежение за этим пальцем. Решается по
     /// скорости в момент, когда палец уже сдвинулся: вертикаль сильнее —
     /// это лента, распознаватель не включается вовсе и прокрутку не трогает.
-    static func shouldTrack(velocity: CGPoint) -> Bool {
-        abs(velocity.x) > abs(velocity.y) * 1.2
+    ///
+    /// Свайп от левого края — системный возврат `NavigationStack` (владелец
+    /// 06.12.2026: «стандартный элемент навигации, без диссонанса»). Если
+    /// возвращаться есть куда, окно такой жест не перехватывает: иначе наш
+    /// свайп гасил касания (`cancelsTouchesInView`) и системный возврат не
+    /// срабатывал. Нет чего закрывать (корень стека) — жест остаётся нашим.
+    static func shouldTrack(velocity: CGPoint, startX: CGFloat, systemBackAvailable: Bool) -> Bool {
+        guard abs(velocity.x) > abs(velocity.y) * 1.2 else { return false }
+        if systemBackAvailable, startX <= edgeWidth { return false }
+        return true
     }
 
     /// Куда ведёт жест на экране, где «Обзор» сейчас виден или нет.
@@ -56,14 +67,22 @@ final class HorizontalSwipeObserver: NSObject, UIGestureRecognizerDelegate {
     private var activeObserver: NSObjectProtocol?
     /// Положительное смещение — слева направо.
     private let onSwipe: (CGFloat) -> Void
+    /// Есть ли сейчас куда возвращаться системным свайпом от края: у стека
+    /// на экране непустой путь.
+    private let systemBackAvailable: () -> Bool
     /// Палец ведёт горизонтальный свайп: список под ним не должен считать
     /// это нажатием строки (владелец 06.12.2026). `true` — слежение началось,
     /// `false` — палец отпущен.
     private let onTracking: (Bool) -> Void
 
-    init(onSwipe: @escaping (CGFloat) -> Void, onTracking: @escaping (Bool) -> Void = { _ in }) {
+    init(
+        onSwipe: @escaping (CGFloat) -> Void,
+        onTracking: @escaping (Bool) -> Void = { _ in },
+        systemBackAvailable: @escaping () -> Bool = { false }
+    ) {
         self.onSwipe = onSwipe
         self.onTracking = onTracking
+        self.systemBackAvailable = systemBackAvailable
     }
 
     func attach() {
@@ -152,7 +171,14 @@ final class HorizontalSwipeObserver: NSObject, UIGestureRecognizerDelegate {
     /// Теперь решает только направление: вертикаль сильнее — это лента.
     func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
         guard let pan = gesture as? UIPanGestureRecognizer else { return false }
-        return HorizontalSwipeDecision.shouldTrack(velocity: pan.velocity(in: pan.view))
+        // Начало жеста: текущая точка минус уже пройденный путь — откуда
+        // палец пошёл. От этого зависит, чей это жест: системы или наш.
+        let startX = pan.location(in: pan.view).x - pan.translation(in: pan.view).x
+        return HorizontalSwipeDecision.shouldTrack(
+            velocity: pan.velocity(in: pan.view),
+            startX: startX,
+            systemBackAvailable: systemBackAvailable()
+        )
     }
 
     func gestureRecognizer(
