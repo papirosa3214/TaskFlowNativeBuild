@@ -99,4 +99,16 @@ public enum AppRoute: Hashable {
     /// (владелец 01.12.2026). `chatID` — подсказка для относительного пути,
     /// `line` — строка из чипа (`a.ts:23`).
     case fileReader(path: String, chatID: String? = nil, line: Int? = nil)
+
+    /// Маршрут принадлежит стеку чата, а не тому экрану, откуда его открыли.
+    /// Нужен строке «Чаты» в «Обзоре» (владелец 06.12.2026): иначе комната
+    /// открывалась бы поверх «Обзора», и выход вёл бы назад в обзор, а не в чат.
+    public var belongsToChatRoot: Bool {
+        switch self {
+        case .chat, .roleChat, .chatRole, .chatArchive, .agentProfile:
+            return true
+        default:
+            return false
+        }
+    }
 }

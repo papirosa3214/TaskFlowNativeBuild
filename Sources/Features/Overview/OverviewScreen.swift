@@ -9,6 +9,9 @@ import SwiftUI
 // молча показывают 0.
 struct OverviewScreen: View {
     @Environment(AttentionInboxStore.self) private var inboxStore
+    /// Переход в чат делает оболочка: она переключает стек на чат и убирает
+    /// «Обзор» (см. RootShellView, `belongsToChatRoot`).
+    @Environment(\.openRoute) private var openRoute
     @State private var depth: CGFloat = 0
     @State private var dragOrigin: CGFloat?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -16,6 +19,8 @@ struct OverviewScreen: View {
     @State private var busyRoles: Int?
     /// Сколько рутин активны — значение справа в строке «Мои рутины».
     @State private var routinesActive: Int?
+    /// Сколько чатов ждут ответа: строка «Чаты» (владелец 06.12.2026).
+    @State private var unreadChats: Int?
 
     var body: some View {
         // Владелец 12.10.2026: разделы «прилипали» к карте — отступ 24 вместо 12.
@@ -94,6 +99,19 @@ struct OverviewScreen: View {
             .buttonStyle(.plain)
             .accessibilityIdentifier("overview.role-load")
             TFDivider()
+            // Чаты живут отдельным корнем, но вход к ним — из «Обзора»
+            // (владелец 06.12.2026). Строка не `NavigationLink`, а кнопка:
+            // маршрут чата должен уйти в стек чата, а не «Обзора».
+            Button { openRoute?(.chat) } label: {
+                navigationRowBody(
+                    title: "Чаты",
+                    value: unreadChats.map { $0 > 0 ? "не прочитано: \($0)" : "нет новых" },
+                    tint: (unreadChats ?? 0) > 0 ? .tfRed : nil
+                )
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("overview.chats")
+            TFDivider()
             navigationRow(route: .knowledge, title: "База знаний")
             TFDivider()
             navigationRow(route: .notifications, title: "Состояние системы",
@@ -137,6 +155,10 @@ struct OverviewScreen: View {
         if let load: RoleLoad = try? await client.request(.get, "/coordination/role-load",
                                                          query: [URLQueryItem(name: "window", value: "24h")]) {
             busyRoles = Set(load.active_now.compactMap(\.role_key)).count
+        }
+        if let chats = try? await client.roleChats() {
+            // «Ждут ответа» — чаты, где есть непрочитанные у меня.
+            unreadChats = chats.filter { $0.unread > 0 }.count
         }
         if let list: ApiSchedulesResponse = try? await client.request(.get, "/schedules") {
             // Считаем все карточки с расписанием: пауза не прячет их из

@@ -277,6 +277,20 @@ struct RootShellView: View {
             isOverviewShown = true
         })
         .environment(\.openRoute, { route in
+            // Маршруты чата уходят в стек чата и закрывают «Обзор» (владелец
+            // 06.12.2026): иначе комната открывалась бы поверх обзора, свайп
+            // и стрелка «назад» вели бы не туда. Корень чата (.chat) — это
+            // очистка стека чата, туда ничего не пушим.
+            if route.belongsToChatRoot {
+                isCreateMenuOpen = false
+                isOverviewShown = false
+                selectedTab = .chat
+                paths[.chat] = NavigationPath()
+                if route != .chat {
+                    paths[.chat, default: NavigationPath()].append(route)
+                }
+                return
+            }
             paths[selectedTab, default: NavigationPath()].append(route)
         })
         // Один живой сеанс системного переводчика на всё приложение (владелец
