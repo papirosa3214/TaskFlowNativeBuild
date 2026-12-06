@@ -191,6 +191,42 @@ final class CalendarDateMathTests: XCTestCase {
         }
     }
 
+    func testIsLeapYearСовпадаетСКалендарём() {
+        // Григорианское правило: високосный — делится на 4, но не на 100,
+        // кроме случая когда делится на 400.
+        XCTAssertTrue(CalendarDateMath.isLeapYear(2024))
+        XCTAssertTrue(CalendarDateMath.isLeapYear(2000))
+        XCTAssertTrue(CalendarDateMath.isLeapYear(1600))
+        XCTAssertFalse(CalendarDateMath.isLeapYear(2023))
+        XCTAssertFalse(CalendarDateMath.isLeapYear(2100))
+        XCTAssertFalse(CalendarDateMath.isLeapYear(1900))
+        XCTAssertFalse(CalendarDateMath.isLeapYear(1900))
+    }
+
+    func testDigitTwoDigitsFourDigitsСовпадаютСКалендарём() {
+        // digit: один байт ASCII-цифры → Int
+        XCTAssertEqual(CalendarDateMath.digit(0x30), 0)
+        XCTAssertEqual(CalendarDateMath.digit(0x39), 9)
+        XCTAssertNil(CalendarDateMath.digit(0x20))
+        XCTAssertNil(CalendarDateMath.digit(0x41))
+
+        // twoDigits: два байта → Int
+        var buf = [UInt8](repeating: 0, count: 2)
+        buf[0] = 0x31; buf[1] = 0x23  // "1#"
+        XCTAssertEqual(CalendarDateMath.twoDigits(UnsafeBufferPointer(start: &buf, count: 2), 0), nil)
+        buf[0] = 0x31; buf[1] = 0x25  // "15"
+        XCTAssertEqual(CalendarDateMath.twoDigits(UnsafeBufferPointer(start: &buf, count: 2), 0), 15)
+        buf[0] = 0x30; buf[1] = 0x30  // "00"
+        XCTAssertEqual(CalendarDateMath.twoDigits(UnsafeBufferPointer(start: &buf, count: 2), 0), 0)
+
+        // fourDigits: четыре байта → Int
+        buf = [UInt8](repeating: 0, count: 4)
+        buf[0] = 0x32; buf[1] = 0x30; buf[2] = 0x32; buf[3] = 0x36  // "2026"
+        XCTAssertEqual(CalendarDateMath.fourDigits(UnsafeBufferPointer(start: &buf, count: 4), 0), 2026)
+        buf[0] = 0x31; buf[1] = 0x39; buf[2] = 0x39; buf[3] = 0x39  // "1999"
+        XCTAssertEqual(CalendarDateMath.fourDigits(UnsafeBufferPointer(start: &buf, count: 4), 0), 1999)
+    }
+
     // MARK: - Производительность
 
     func testЭкранныеХелперыНеСоздаютФорматтерНаКаждыйВызов() {

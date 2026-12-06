@@ -81,10 +81,10 @@ public enum DateFormats {
 
         guard bytes[4] == 0x2D, bytes[7] == 0x2D, bytes[10] == 0x20,
               bytes[13] == 0x3A, bytes[16] == 0x3A else { return nil }
-        guard let year = fourDigits(bytes, 0), let month = twoDigits(bytes, 5),
-              let day = twoDigits(bytes, 8), let hour = twoDigits(bytes, 11),
-              let minute = twoDigits(bytes, 14), let second = twoDigits(bytes, 17) else { return nil }
-        guard (1...12).contains(month), day >= 1, day <= daysInMonth(year: year, month: month),
+        guard let year = CalendarDateMath.fourDigits(bytes, 0), let month = CalendarDateMath.twoDigits(bytes, 5),
+              let day = CalendarDateMath.twoDigits(bytes, 8), let hour = CalendarDateMath.twoDigits(bytes, 11),
+              let minute = CalendarDateMath.twoDigits(bytes, 14), let second = CalendarDateMath.twoDigits(bytes, 17) else { return nil }
+        guard (1...12).contains(month), day >= 1, day <= CalendarDateMath.daysInMonth(year: year, month: month),
               hour <= 23, minute <= 59, second <= 59 else { return nil }
 
         let days = CalendarDateMath.daysFromCivil(year: year, month: month, day: day)
@@ -92,29 +92,11 @@ public enum DateFormats {
         return Date(timeIntervalSince1970: seconds)
     }
 
-    /// Четыре цифры года.
-    private static func fourDigits(_ bytes: UnsafeBufferPointer<UInt8>, _ index: Int) -> Int? {
-        var value = 0
-        for offset in 0..<4 {
-            guard let digit = digit(bytes[index + offset]) else { return nil }
-            value = value * 10 + digit
-        }
-        return value
-    }
 
-    /// Две цифры.
-    private static func twoDigits(_ bytes: UnsafeBufferPointer<UInt8>, _ index: Int) -> Int? {
-        guard let tens = digit(bytes[index]), let ones = digit(bytes[index + 1]) else { return nil }
-        return tens * 10 + ones
-    }
 
     private static func digit(_ byte: UInt8) -> Int? {
         guard byte >= 0x30, byte <= 0x39 else { return nil }
         return Int(byte - 0x30)
-    }
-
-    private static func isLeapYear(_ year: Int) -> Bool {
-        (year % 4 == 0 && year % 100 != 0) || year % 400 == 0
     }
 
     /// Полноценный ISO8601, опционально с миллисекундами — на практике встречен
