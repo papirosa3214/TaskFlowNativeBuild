@@ -99,7 +99,7 @@ public final class DictationEngine {
         public var note: String {
             switch self {
             case .onDevice: "Parakeet, работает офлайн"
-            case .server: "whisper на видеокарте .110, нужна сеть"
+            case .server: "GigaAM на .110, нужна сеть"
             }
         }
 
@@ -109,7 +109,7 @@ public final class DictationEngine {
             case .onDevice:
                 "Распознаёт Parakeet TDT v3 на телефоне. Интернет не нужен, аудио с устройства не уходит."
             case .server:
-                "Аудио уходит на сервер TaskFlow и распознаётся whisper large-v3-turbo на видеокарте `.110`. Нужна связь с сервером; задержка зависит от сети."
+                "Аудио уходит на `.110` и распознаётся GigaAM-v4 на процессоре. Нужна связь с сервером; живой текст идёт по ходу речи, итог фразы считается целиком — с запятыми и точками."
             }
         }
     }
@@ -189,6 +189,9 @@ public final class DictationEngine {
     /// источник распознавания — сервер: на телефоне тогда нет ни весов, ни
     /// скользящего окна, только мост звука по WebSocket.
     private var serverPreview: ServerPreviewStream?
+    /// Серверный поток, у которого ещё надо забрать финальный текст.
+    /// `stopPreview` его не гасит: `flush` должен уйти по живому сокету.
+    private var serverStreamToFinish: ServerPreviewStream?
     /// Номер сессии превью. Растёт на каждом сбросе; обновление, пришедшее
     /// после сброса, по этому номеру понимает, что его текст уже не нужен.
     private var previewGeneration = 0
@@ -392,6 +395,8 @@ public final class DictationEngine {
         // Превью гасим ДО батч-прохода и дожидаемся: два распознавания на
         // одном наборе весов одновременно дают рваный текст.
         let preview = stopPreview()
+        let serverStream = serverStreamToFinish
+        serverStreamToFinish = nil
         previewGeneration &+= 1
         previewText = DictationPreviewText()
         let buffer = recorder.stop()
@@ -405,11 +410,27 @@ public final class DictationEngine {
         if source == .server {
             recordingState = .transcribing
             defer { recordingState = .idle }
-            let text = await transcribeOnServer(buffer)
+            // Сначала спрашиваем финал у потока GigaAM (`flush` → `final`): там
+            // полноконтекстный проход и пунктуация. Потока не было (живой
+            // текст выключен) или он отвалился — тот же протокол на готовой
+            // записи. POST на whisper — самый последний запасной путь: службы
+            // на `:1235` больше нет.
+            var text: String?
+            if let stream = serverStream {
+                text = await stream.finish()
+            }
+            if text == nil {
+                text = await ServerPreviewStream().transcribe(buffer)
+            }
             if let text {
                 DictationLog.addEntry(engine: "server", raw: text, normalized: text)
+                return text
             }
-            return text
+            let fallback = await transcribeOnServer(buffer)
+            if let fallback {
+                DictationLog.addEntry(engine: "server", raw: fallback, normalized: fallback)
+            }
+            return fallback
         }
         guard let asrManager, decoderState != nil else {
             recordingState = .idle
@@ -655,9 +676,11 @@ public final class DictationEngine {
         previewPipe.close()
         for task in previewTasks { task.cancel() }
         previewTasks.removeAll()
-        // Серверный поток гасим здесь же: его финальный текст не нужен —
-        // финал диктовки даёт whisper через `transcribeOnServer`.
-        serverPreview?.cancel()
+        // Серверный поток здесь не гасим: `stopRecordingAndTranscribe` сначала
+        // вытянет из него финал (`flush` → `final`), а не оборвёт на полуслове.
+        if let stream = serverPreview {
+            serverStreamToFinish = stream
+        }
         serverPreview = nil
         let manager = previewManager
         previewManager = nil
@@ -667,6 +690,10 @@ public final class DictationEngine {
     /// Погасить превью, не дожидаясь менеджера. Годится там, где сразу после
     /// него нет батч-прохода: отмена записи, выключение флага, ошибка превью.
     private func discardPreview() {
+        if let stream = serverStreamToFinish {
+            serverStreamToFinish = nil
+            stream.cancel()
+        }
         if let manager = stopPreview() {
             Task { await manager.cancel() }
         }

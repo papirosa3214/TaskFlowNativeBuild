@@ -75,6 +75,7 @@ struct VoiceModelsScreen: View {
             VStack(spacing: 0) {
                 ScrollView {
                     VStack(alignment: .leading, spacing: TFSpacing.lg) {
+                        dictationSection
                         onDeviceSection
                         onServerSection
                         dictationLogSection
@@ -190,11 +191,27 @@ struct VoiceModelsScreen: View {
                         speechDescription
                     }
 
-                    // Где распознаём запись (просьба владельца 09.11.2026):
-                    // телефон или серверный whisper на `.110`. Тап по строке
-                    // открывает системное меню с галочкой — отдельного
-                    // тумблера не заводим, как и у замены модели выше.
-                    TFDivider(inset: 0)
+                    // Строка «Где распознавать» переехала в блок «Диктовка»
+                    // наверху экрана: владелец 06.12.2026 не нашёл её внутри
+                    // карточки «На телефоне» и запутался, что за что отвечает.
+                    if expandedRow == .speech {
+                        speechDescription
+                    }
+                }
+            }
+            .padding(.horizontal, TFSpacing.screenHorizontal)
+        }
+    }
+
+    // MARK: - Диктовка
+
+    /// Один переключатель на весь экран: где распознаётся речь. Всё остальное
+    /// (модель на телефоне, LLM на сервере, журнал) — соседние блоки.
+    private var dictationSection: some View {
+        VStack(alignment: .leading, spacing: TFSpacing.sm) {
+            TFSectionHeader("Диктовка", style: .caps)
+            TFCard(padding: 0, bordered: true) {
+                VStack(spacing: 0) {
                     Menu {
                         ForEach(DictationEngine.Source.allCases) { source in
                             Button {
@@ -215,6 +232,20 @@ struct VoiceModelsScreen: View {
                             value: dictation.source.displayName
                         )
                     }
+                    TFDivider(inset: 0)
+                    Button {
+                        dictation.setLivePreviewEnabled(!dictation.isLivePreviewEnabled)
+                    } label: {
+                        VoiceModelRow(
+                            icon: dictation.isLivePreviewEnabled ? "text.cursor" : "text.alignleft",
+                            title: "Живой текст",
+                            subtitle: dictation.isLivePreviewEnabled
+                                ? "Слова появляются по ходу речи. Нужен «Композер с холмом» в настройках панели ввода."
+                                : "Выключен: текст появится сразу целиком после остановки записи.",
+                            value: dictation.isLivePreviewEnabled ? "вкл" : "выкл"
+                        )
+                    }
+                    .buttonStyle(TFTapRowStyle())
                 }
             }
             .padding(.horizontal, TFSpacing.screenHorizontal)
