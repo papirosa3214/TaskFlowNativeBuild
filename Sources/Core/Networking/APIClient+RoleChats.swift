@@ -484,3 +484,56 @@ extension APIClient {
     }
 }
 private struct DeleteChatSectionResponse: Decodable { let ok: Bool }
+
+// MARK: - Сессии треда (схема владельца 06.12.2026)
+
+/// Сессия внутри треда роли: сам тред — это чат (личная комната роли).
+public struct ThreadSession: Decodable, Identifiable, Sendable, Hashable {
+    public let id: String
+    public let status: String
+    public let type: String
+    public let createdAt: String
+    public let updatedAt: String
+    public let lastMessageAt: String?
+    public let messageCount: Int
+    public let isActive: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case id, status, type
+        case createdAt = "created_at"
+        case updatedAt = "updated_at"
+        case lastMessageAt = "last_message_at"
+        case messageCount = "message_count"
+        case isActive = "is_active"
+    }
+}
+
+public struct ThreadSessionsResponse: Decodable, Sendable {
+    public let threadID: String
+    public let activeSessionID: String?
+    public let sessions: [ThreadSession]
+
+    enum CodingKeys: String, CodingKey {
+        case threadID = "thread_id"
+        case activeSessionID = "active_session_id"
+        case sessions
+    }
+}
+
+public extension APIClient {
+    /// `GET /api/chats/:id/sessions` — сессии треда, свежие сверху.
+    func threadSessions(chatID: String) async throws -> ThreadSessionsResponse {
+        try await request(.get, "/chats/\(chatID)/sessions")
+    }
+
+    /// `POST /api/chats/:id/sessions/:sessionId/activate` — роль продолжит
+    /// выбранную сессию.
+    func activateThreadSession(chatID: String, sessionID: String, roleID: String?) async throws {
+        struct Body: Encodable { let role_id: String? }
+        struct Result: Decodable { let ok: Bool }
+        let encoded = sessionID.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? sessionID
+        let _: Result = try await request(
+            .post, "/chats/\(chatID)/sessions/\(encoded)/activate", body: Body(role_id: roleID)
+        )
+    }
+}
