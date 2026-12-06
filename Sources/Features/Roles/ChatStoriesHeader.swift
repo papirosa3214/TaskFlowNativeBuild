@@ -76,6 +76,9 @@ enum ChatStoriesLayout {
     static let nameGap: CGFloat = 0
     static let nameHeight: CGFloat = 18
     static let bottomPadding: CGFloat = TFSpacing.xs
+    /// Отступ стопки кружков слева, когда над шапкой висит системная кнопка
+    /// назад (владелец 06.12.2026: кнопка налезала на свёрнутые аватарки).
+    static let stackLeadingInset: CGFloat = 76
     /// Отступ ряда слева: кружок первой роли стоит по краю текста списка.
     static let leading: CGFloat = max(0, TFSpacing.screenHorizontal - (cell - box) / 2)
     static let rowHeight: CGFloat = topPadding + box + nameGap + nameHeight + bottomPadding
@@ -257,6 +260,8 @@ struct ChatStoriesFlight: View {
     let motion: ChatStoriesMotion
     /// Заголовок шапки: стопка его не задевает.
     let title: String
+    /// Слева в шапке висит системная кнопка назад: стопка уходит правее неё.
+    var stackInset: CGFloat = 0
     /// Тап по стопке раскрывает ряд.
     let onTapStack: () -> Void
 
@@ -285,7 +290,7 @@ struct ChatStoriesFlight: View {
         // Стопка выровнена по левому краю — по линии аватаров списка: слева в
         // шапке корня кнопок нет, к заголовку прижиматься незачем (владелец
         // 12.11.2026). Длинный заголовок она всё равно не задевает.
-        let stackStart = min(TFSpacing.screenHorizontal,
+        let stackStart = min(TFSpacing.screenHorizontal + stackInset,
                              width / 2 - Self.titleWidth(title) / 2 - TFSpacing.md - stackWidth)
         let barCenter = (Self.windowTopInset + motion.topInset) / 2
         // Кружки живут в полосе между шапкой и поиском и уменьшаются, когда
@@ -307,7 +312,7 @@ struct ChatStoriesFlight: View {
         let slide = Self.smooth((1 - p) / 0.5)          // фаза 1: ряд → кучка
         let lift = Self.smooth((0.5 - p) / 0.5)         // фаза 2: кучка → стопка
         let titleLeft = width / 2 - Self.titleWidth(title) / 2 - TFSpacing.xs
-        let clusterFirst = TFSpacing.screenHorizontal + ChatStoriesLayout.box / 2
+        let clusterFirst = TFSpacing.screenHorizontal + stackInset + ChatStoriesLayout.box / 2
         let clusterLast = max(clusterFirst, titleLeft - ChatStoriesLayout.box / 2)
         let clusterStep = stackCount > 1
             ? min(ChatStoriesLayout.cell, (clusterLast - clusterFirst) / CGFloat(stackCount - 1))

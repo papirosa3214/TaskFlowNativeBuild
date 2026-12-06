@@ -609,7 +609,11 @@ struct RoleChatsScreen: View {
 
         .overlay {
             if storiesActive {
-                ChatStoriesFlight(stories: stories, motion: storiesMotion, title: headerTitle) {
+                ChatStoriesFlight(stories: stories, motion: storiesMotion, title: headerTitle,
+                                  // Кнопка «Обзор»/«Чаты» слева в шапке — свёрнутая
+                                  // стопка кружков встаёт правее неё (владелец 06.12.2026).
+                                  stackInset: (isHome && chatBackAction != nil) || (isOwner && !isHome)
+                                      ? ChatStoriesLayout.stackLeadingInset : 0) {
                     withAnimation(TFMotion.standard) { storiesScroll.scrollTo(y: 0) }
                 }
             }
