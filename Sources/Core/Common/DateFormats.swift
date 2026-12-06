@@ -94,11 +94,6 @@ public enum DateFormats {
 
 
 
-    private static func digit(_ byte: UInt8) -> Int? {
-        guard byte >= 0x30, byte <= 0x39 else { return nil }
-        return Int(byte - 0x30)
-    }
-
     /// Полноценный ISO8601, опционально с миллисекундами — на практике встречен
     /// у `last_seen_at` (проверено живым запросом к :3001, 31.08.2026).
     public static func iso8601(_ raw: String?) -> Date? {

@@ -120,7 +120,7 @@ public enum CalendarDateMath {
 
     // MARK: - Арифметика дней
 
-    private static func fourDigits(_ bytes: UnsafeBufferPointer<UInt8>, _ index: Int) -> Int? {
+    static func fourDigits(_ bytes: UnsafeBufferPointer<UInt8>, _ index: Int) -> Int? {
         var value = 0
         for offset in 0..<4 {
             guard let digit = digit(bytes[index + offset]) else { return nil }
@@ -129,12 +129,12 @@ public enum CalendarDateMath {
         return value
     }
 
-    private static func twoDigits(_ bytes: UnsafeBufferPointer<UInt8>, _ index: Int) -> Int? {
+    static func twoDigits(_ bytes: UnsafeBufferPointer<UInt8>, _ index: Int) -> Int? {
         guard let tens = digit(bytes[index]), let ones = digit(bytes[index + 1]) else { return nil }
         return tens * 10 + ones
     }
 
-    private static func digit(_ byte: UInt8) -> Int? {
+    static func digit(_ byte: UInt8) -> Int? {
         guard byte >= 0x30, byte <= 0x39 else { return nil }
         return Int(byte - 0x30)
     }
@@ -148,7 +148,7 @@ public enum CalendarDateMath {
         }
     }
 
-    private static func isLeapYear(_ year: Int) -> Bool {
+    static func isLeapYear(_ year: Int) -> Bool {
         (year % 4 == 0 && year % 100 != 0) || year % 400 == 0
     }
 
