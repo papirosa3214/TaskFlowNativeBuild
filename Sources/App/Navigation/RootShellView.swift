@@ -129,13 +129,6 @@ struct RootShellView: View {
         // ленты остаётся нетронутой.
         .background(
             HorizontalSwipeBridge(
-                // Системный возврат от левого края работает, когда у стека на
-                // экране непустой путь: «Обзор» поверх — его стек, иначе — чат.
-                systemBackAvailable: {
-                    isOverviewShown
-                        ? !(paths[.overview]?.isEmpty ?? true)
-                        : !(paths[.chat]?.isEmpty ?? true)
-                },
                 onSwipe: { translation in
                 // Правило — в чистой функции (SwipeNavigation): сперва назад по
                 // стеку, «Обзор» — только с корня чата. Обратный свайп так же
@@ -157,12 +150,20 @@ struct RootShellView: View {
                 case .none:
                     break
                 }
-            }, onTracking: { tracking in
+                },
+                // Системный возврат от левого края работает, когда у стека на
+                // экране непустой путь: «Обзор» поверх — его стек, иначе — чат.
+                onTracking: { tracking in
                 // Пока палец ведёт свайп, список чатов не принимает нажатий:
                 // иначе возврат в «Обзор» попутно открывал переписку
                 // (владелец 06.12.2026).
                 isSwipeTracking = tracking
-            })
+            },
+                systemBackAvailable: {
+                    isOverviewShown
+                        ? !(paths[.overview]?.isEmpty ?? true)
+                        : !(paths[.chat]?.isEmpty ?? true)
+                })
         )
         .animation(.easeOut(duration: 0.22), value: isOverviewShown)
     }

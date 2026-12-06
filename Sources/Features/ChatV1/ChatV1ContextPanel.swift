@@ -49,17 +49,19 @@ struct ChatV1ContextSheet: View {
                 if let modelChoice {
                     Section("Модель") {
                         Button { showsModelPicker = true } label: {
-                            HStack {
-                                Text("Модель")
-                                Spacer()
-                                Text(modelChoice.effectiveTitle ?? "не выбрана")
-                                    .foregroundStyle(Color.tfSub)
-                                    .lineLimit(1)
-                                Image(systemName: "chevron.right")
-                                    .tfText(.meta)
-                                    .foregroundStyle(Color.tfSub)
-                            }
+                            TFListRow(
+                                title: "Модель",
+                                trailing: AnyView(
+                                    Text(modelChoice.effectiveTitle ?? "не выбрана")
+                                        .foregroundStyle(Color.tfSub)
+                                        .lineLimit(1)
+                                ),
+                                verticalPadding: 0,
+                                horizontalPadding: 0,
+                                chevron: .shown
+                            )
                         }
+                        .buttonStyle(.plain)
                         .disabled(modelChoice.isSaving)
                         .accessibilityIdentifier("context.model.row")
                     }
