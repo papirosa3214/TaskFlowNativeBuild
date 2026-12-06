@@ -26,10 +26,10 @@ enum HorizontalSwipeDecision {
     /// Куда ведёт жест на экране, где «Обзор» сейчас виден или нет.
     static func action(translation: CGSize, velocity: CGPoint, overviewShown: Bool) -> SwipeAction? {
         guard isHorizontal(translation: translation, velocity: velocity) else { return nil }
-        if translation.width < 0 || velocity.x < 0 {
+        if translation.width > 0 || velocity.x > 0 {
             return overviewShown ? nil : .showOverview
         }
-        if translation.width > 0 || velocity.x > 0 {
+        if translation.width < 0 || velocity.x < 0 {
             return overviewShown ? .hideOverview : nil
         }
         return nil
@@ -56,11 +56,9 @@ final class HorizontalSwipeObserver: NSObject, UIGestureRecognizerDelegate {
     private var activeObserver: NSObjectProtocol?
     /// Положительное смещение — слева направо.
     private let onSwipe: (CGFloat) -> Void
-    private let onEnd: (CGFloat, CGFloat) -> Void
 
-    init(onSwipe: @escaping (CGFloat) -> Void, onEnd: @escaping (CGFloat, CGFloat) -> Void) {
+    init(onSwipe: @escaping (CGFloat) -> Void) {
         self.onSwipe = onSwipe
-        self.onEnd = onEnd
     }
 
     func attach() {
@@ -117,25 +115,13 @@ final class HorizontalSwipeObserver: NSObject, UIGestureRecognizerDelegate {
 
     @objc private func handle(_ pan: UIPanGestureRecognizer) {
         switch pan.state {
-        case .changed:
-            // Живой прогресс: пока палец ведёт, экран двигается за ним —
-            // интерактивный свайп, как в ChatGPT (владелец 06.12.2026).
+        case .ended, .cancelled:
             let move = pan.translation(in: pan.view)
             let velocity = pan.velocity(in: pan.view)
             guard HorizontalSwipeDecision.isHorizontal(
                 translation: CGSize(width: move.x, height: move.y), velocity: velocity
             ) else { return }
             onSwipe(move.x)
-        case .ended, .cancelled:
-            let move = pan.translation(in: pan.view)
-            let velocity = pan.velocity(in: pan.view)
-            guard HorizontalSwipeDecision.isHorizontal(
-                translation: CGSize(width: move.x, height: move.y), velocity: velocity
-            ) else {
-                onEnd(0, 0)
-                return
-            }
-            onEnd(move.x, velocity.x)
         default:
             break
         }
