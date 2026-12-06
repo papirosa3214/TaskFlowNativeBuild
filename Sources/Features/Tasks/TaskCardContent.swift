@@ -440,9 +440,10 @@ struct TaskCardContent: View {
                         runRepeat: $viewModel.runRepeat,
                         repeatUntil: $viewModel.repeatUntil
                     )
+                    if viewModel.taskID != nil { scheduleHint }
                     if viewModel.taskID == nil { routineToggle }
                 }
-                .navigationTitle("Срок")
+                .navigationTitle(viewModel.taskID == nil ? "Срок" : "Срок и расписание")
                 .navigationBarTitleDisplayMode(.inline)
                 .tfScreenBackground()
             }
@@ -878,6 +879,20 @@ struct TaskCardContent: View {
     /// «Создать рутину» — правило берётся из поля «повтор», время — из поля
     /// «время запуска»: то же расписание, другой смысл (рутина создаёт новые
     /// карточки сама, а не переоткрывает эту).
+    /// Пояснение к полям карточки с расписанием: «повтор» и «время запуска»
+    /// И ЕСТЬ автоматизация — отдельной рутины больше нет (владелец 06.12.2026).
+    private var scheduleHint: some View {
+        VStack(alignment: .leading, spacing: TFSpacing.xs) {
+            Text("Повтор и время запуска")
+                .tfText(.row)
+                .foregroundStyle(Color.tfText)
+            Text("Карточка будет ставиться сама: правило берётся из поля «повтор», момент запуска — из поля «время».")
+                .tfText(.action)
+                .foregroundStyle(Color.tfSub)
+        }
+        .accessibilityIdentifier("task.schedule-hint")
+    }
+
     private var routineToggle: some View {
         VStack(alignment: .leading, spacing: TFSpacing.xs) {
             HStack(spacing: TFSpacing.md) {

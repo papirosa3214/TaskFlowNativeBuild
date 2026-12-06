@@ -163,9 +163,8 @@ final class TaskFormViewModel {
     var runRepeat: String = "none"
     var repeatUntil: Date?
 
-    /// Создать из этой задачи рутину: рутина сама создаёт новые карточки по
-    /// расписанию (правило — поле «повтор», время — поле «время запуска»).
-    /// Только для новой карточки: у уже созданной рутины быть не может.
+    /// Расписание карточки (владелец 06.12.2026): та же задача ставится по
+    /// правилу из полей «повтор» и «время запуска». Отдельной рутины нет.
     var routineEnabled = false
     /// Что вышло при создании рутины (задача к этому моменту уже создана).
     var routineNotice: String?
@@ -376,7 +375,8 @@ final class TaskFormViewModel {
             selectedLabelIds = Set(task.labels.map(\.id))
             assigneeId = task.assigneeId
             requiresReviewerReview = task.requiresReviewerReview
-            runRepeat = task.runRepeat ?? "none"
+            runRepeat = Self.repeatChoice(forRuleKind: task.routineRuleKind)
+                ?? task.runRepeat ?? "none"
             repeatUntil = task.repeatUntil.flatMap { Self.dayFormatter.date(from: $0) }
             ownerSelectedRole = task.effectiveRole
             originalRole = task.effectiveRole
@@ -1114,8 +1114,28 @@ final class TaskFormViewModel {
         if requiresReviewerReview != originalTask.requiresReviewerReview {
             fields["requires_reviewer_review"] = .bool(requiresReviewerReview)
         }
-        if runRepeat != (originalTask.runRepeat ?? "none") {
-            fields["run_repeat"] = .string(runRepeat)
+        // Расписание карточки (владелец 06.12.2026): дата, время и правило
+        // живут полями routine_*. «Повтор» и «время запуска» в форме — это и
+        // есть автоматизация: сервер по ним решает, когда ставить карточку.
+        let routineKind = originalTask.routineRuleKind
+        let timeStr = startMinutes.map { String(format: "%02d:%02d", $0 / 60, $0 % 60) }
+        // Правило считаем ровно так же, как сервер считает расписание: вид
+        // правила из «повтора», выражение (день недели/число) из срока,
+        // время из «времени запуска». Сравниваем с тем, что уже на карточке.
+        let newKind = Self.routineRuleKind(fromRepeat: runRepeat)
+        let newExpr = Self.routineRuleExpr(ruleKind: newKind, dueDate: dueDate)
+        let newTime = timeStr ?? RoutineFormat.defaultTime
+        if runRepeat == "none" {
+            if routineKind != nil {
+                fields["routine_rule_kind"] = .null
+            }
+        } else if routineKind == nil
+                    || routineKind != newKind
+                    || (originalTask.routineRuleExpr ?? "") != (newExpr ?? "")
+                    || (originalTask.routineTimeLocal ?? RoutineFormat.defaultTime) != newTime {
+            fields["routine_rule_kind"] = .string(newKind)
+            fields["routine_rule_expr"] = newExpr.map { JSONValue.string($0) } ?? .null
+            fields["routine_time_local"] = .string(newTime)
         }
         let untilStr = repeatUntil.map { Self.dayFormatter.string(from: $0) }
         if untilStr != originalTask.repeatUntil {
@@ -1169,6 +1189,20 @@ final class TaskFormViewModel {
 
     /// Повтор карточки → правило рутины. В форме то же поле «повтор», поэтому
     /// и правило рутины берётся из него (спека, уточнение 22.10.2026).
+    /// Вид правила расписания → значение поля «повтор» в форме.
+    /// Владелец 06.12.2026: время и дата запуска правятся прямо в карточке,
+    /// поэтому карточка с расписанием показывает своё правило в том же поле,
+    /// что и обычный повтор.
+    nonisolated static func repeatChoice(forRuleKind kind: String?) -> String? {
+        switch kind {
+        case "daily": return "daily"
+        case "weekdays": return "weekdays"
+        case "weekly", "weekly_days": return "weekly"
+        case "monthly": return "monthly"
+        default: return nil
+        }
+    }
+
     nonisolated static func routineRuleKind(fromRepeat value: String) -> String {
         switch value {
         case "weekdays": return "weekdays"

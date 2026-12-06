@@ -22,7 +22,7 @@ struct RoutinesScreen: View {
             }
         }
             .listStyle(.plain)
-            .tfNativeHeader("Мои рутины", displayMode: .inline)
+            .tfNativeHeader("Задачи по расписанию", displayMode: .inline)
             .toolbar {
                 // Владелец 28.10.2026: вместо плюса — троеточие, а внутрь
                 // переехали календарь и создание рутины. Календарь здесь как
@@ -102,19 +102,17 @@ struct RoutinesScreen: View {
                 Section {
                     TFEmptyState(
                         icon: "arrow.triangle.2.circlepath",
-                        text: "Рутин пока нет",
-                        description: "Рутина сама создаёт задачу в заданное время",
-                        actionTitle: "Создать рутину"
-                    ) {
-                        isCreating = true
-                    }
+                        text: "Задач по расписанию пока нет",
+                        description: "Откройте карточку задачи и задайте ей повтор и время запуска — она будет ставиться сама"
+                    )
                     .listRowSeparator(.hidden)
                 }
             } else {
                 ForEach(model.schedules) { schedule in
-                    NavigationLink {
-                        RoutineFormScreen(schedule: schedule)
-                    } label: {
+                    // Расписание живёт в карточке задачи (владелец 06.12.2026):
+                    // тап открывает саму карточку — там же дата, время и
+                    // правило, отдельной формы рутины для правки нет.
+                    NavigationLink(value: AppRoute.taskDetail(taskID: schedule.id)) {
                         RoutineRow(schedule: schedule, roleTitle: model.roleTitle(for: schedule.taskPayload.assigneeId))
                     }
                     .accessibilityIdentifier("routines.row.\(schedule.id)")

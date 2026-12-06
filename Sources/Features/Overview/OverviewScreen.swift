@@ -139,14 +139,16 @@ struct OverviewScreen: View {
             busyRoles = Set(load.active_now.compactMap(\.role_key)).count
         }
         if let list: ApiSchedulesResponse = try? await client.request(.get, "/schedules") {
-            routinesActive = list.schedules.filter { $0.status == "active" }.count
+            // Считаем все карточки с расписанием: пауза не прячет их из
+            // списка, и владелец должен видеть общее число (06.12.2026).
+            routinesActive = list.schedules.count
         }
     }
 
     /// Значение справа у строки «Мои рутины»: сколько рутин активны сейчас.
     private var routinesActiveText: String? {
         guard let routinesActive else { return nil }
-        return routinesActive > 0 ? "\(routinesActive) активных" : "нет активных"
+        return routinesActive > 0 ? "\(routinesActive)" : "нет"
     }
 
     private func navigationRow(route: AppRoute, title: String, value: String? = nil, tint: Color? = nil) -> some View {
