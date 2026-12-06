@@ -121,7 +121,9 @@ private struct ChatV1ThreadMenuModifier: ViewModifier {
                     }.accessibilityIdentifier("chat.thread." + section.rawValue)
                 }
             }
-        } label: { TFActionIcon(name: "ellipsis") }
+        // Системное троеточие, как в шапке списка чатов и комнат ролей:
+        // нарисованное Lucide рядом с ними заметно отличалось (владелец 06.12.2026).
+        } label: { Image(systemName: "ellipsis") }
         .disabled(actions.pending != nil)
         .accessibilityLabel("Меню треда").accessibilityIdentifier("chat.threadMenu")
     }
