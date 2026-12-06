@@ -859,13 +859,15 @@ struct ChatVoiceComposer: View {
                     }
                     refreshGlyphLayout()
                 }
-                // Печать — по прилёту: текст не обгоняет частицы.
+                // Печать — по прилёту: текст не обгоняет частицы. Такт 33 мс:
+                // слово встаёт в поле на ближайшем кадре после прилёта, а не
+                // через лишние ~60 мс (владелец 06.12.2026).
                 let landed = GlyphFlight.landedCount(in: glyphAllWords, from: glyphLandedCount, at: Date(), born: { $0.born })
                 if landed != glyphLandedCount {
                     glyphLandedCount = landed
                     rebuildGlyphText()
                 }
-                try? await Task.sleep(for: .milliseconds(60))
+                try? await Task.sleep(for: .milliseconds(33))
             }
         }
     }

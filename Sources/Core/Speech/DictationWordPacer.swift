@@ -29,10 +29,10 @@ struct DictationWordPacer {
     mutating func release(at now: TimeInterval) -> [String] {
         guard now.isFinite, !pending.isEmpty else { return [] }
         let normalStep = interval.isFinite && interval > 0 ? interval : GlyphFlight.wordStep
-        // Хвост накопленных слов догоняет речь; потолок опущен с 0,6 до 0,45:
+        // Хвост накопленных слов догоняет речь; потолок опущен с 0,6 до 0,4:
         // полёт слова (0,62) и так держит плавность, лишний шаг только копил
         // отставание (владелец 06.12.2026).
-        let step = min(normalStep, max(0.06, 0.45 / Double(pending.count)))
+        let step = min(normalStep, max(0.06, 0.4 / Double(pending.count)))
         guard !started || now - lastRelease >= step else { return [] }
         started = true
         lastRelease = now

@@ -13,7 +13,7 @@ enum GlyphFlight {
     static let duration: TimeInterval = 0.62
     /// Шаг между соседними словами. Владелец 06.12.2026: задержка после речи
     /// высоковата — шаг укорочен, полёт и синхронизация искр не менялись.
-    static let wordStep: TimeInterval = 0.24
+    static let wordStep: TimeInterval = 0.22
     static let fadeDuration: TimeInterval = 0.18
 
     static func revealTiming(age: TimeInterval) -> (delay: TimeInterval, fade: TimeInterval) {
