@@ -64,6 +64,11 @@ struct RootShellView: View {
     /// слева направо в любом месте экрана, а не вкладкой: нижнего таббара больше
     /// нет, проектов в клиенте тоже — группировка задач живёт в самих задачах.
     @State private var isOverviewShown = false
+    /// Живая доля свайпа, пока палец на экране: nil — движения нет
+    /// и геометрия берётся из isOverviewShown (владелец 06.12.2026).
+    @State private var dragProgress: CGFloat?
+    /// Сколько экрана остаётся от чата, когда «Обзор» открыт целиком.
+    private static let overviewStripRatio: CGFloat = 0.2
     @State private var selectedTab: Tab = .chat
     @State private var isCreateMenuOpen = false
     /// Панель быстрого создания задачи: своя вью-модель живёт здесь, чтобы
@@ -108,47 +113,77 @@ struct RootShellView: View {
 
     @ViewBuilder
     private var mainTabContent: some View {
-        // Два корня без таббара: чат — главный, «Обзор» поверх слева.
-        ZStack {
-            // Пока открыт «Обзор», чат под ним не принимает касания: иначе
-            // палец, которым свайпаешь обратно в чат, «донажимал» строку чата
-            // под слоем и открывал конкретную переписку (владелец 05.12.2026).
-            navigationStack(for: .chat)
-                .allowsHitTesting(!isOverviewShown)
-            if isOverviewShown {
+        // Геометрия как в ChatGPT/Claude (владелец 06.12.2026): чат — главный
+        // экран, «Обзор» лежит справа за краем. Палец тянет влево — чат уезжает
+        // влево ровно на столько же, «Обзор» въезжает справа; при полном
+        // открытии слева остаётся полоска чата ≈20 % (`overviewStripRatio`).
+        GeometryReader { proxy in
+            let width = proxy.size.width
+            let strip = width * Self.overviewStripRatio
+            let travel = max(1, width - strip)
+            let progress = dragProgress ?? (isOverviewShown ? 1 : 0)
+            ZStack(alignment: .leading) {
+                // Чат уезжает влево; при открытом «Обзоре» он не принимает
+                // касания: иначе палец, которым свайпаешь обратно, «донажимал»
+                // строку чата под слоем (владелец 05.12.2026).
+                navigationStack(for: .chat)
+                    .frame(width: width, height: proxy.size.height)
+                    .offset(x: -progress * travel)
+                    .allowsHitTesting(progress == 0)
+                // «Обзор» — справа от края, шириной без полоски чата.
                 navigationStack(for: .overview)
-                    .transition(.move(edge: .leading))
+                    .frame(width: width - strip, height: proxy.size.height)
+                    .offset(x: width - progress * travel)
+                    .allowsHitTesting(progress > 0.98)
             }
+            .frame(width: width, height: proxy.size.height, alignment: .leading)
+            .clipped()
+            .background(
+                HorizontalSwipeBridge(
+                    onSwipe: { dx in
+                        // Палец ведёт: доля открытия считается от текущего
+                        // состояния, а не от нуля.
+                        let pan = SwipeNavigation.progress(
+                            translation: dx,
+                            isOverviewShown: isOverviewShown,
+                            width: width,
+                            strip: strip
+                        )
+                        if abs(dx) > 2 { dragProgress = pan }
+                    },
+                    onSwipeEnd: { dx, vx in
+                        // Сначала правило «назад по стеку»: вложенный экран
+                        // закрывается жестом без движения корней.
+                        switch SwipeNavigation.target(
+                            translation: dx,
+                            isOverviewShown: isOverviewShown,
+                            chatPathIsEmpty: (paths[.chat]?.isEmpty ?? true),
+                            overviewPathIsEmpty: (paths[.overview]?.isEmpty ?? true)
+                        ) {
+                        case .backToChatRoot:
+                            dragProgress = nil
+                            paths[.chat] = NavigationPath()
+                        case .backToOverviewRoot:
+                            dragProgress = nil
+                            paths[.overview] = NavigationPath()
+                        case .showOverview, .hideOverview:
+                            let pan = SwipeNavigation.progress(
+                                translation: dx,
+                                isOverviewShown: isOverviewShown,
+                                width: width,
+                                strip: strip
+                            )
+                            let open = SwipeNavigation.settlesOpen(progress: pan, velocityX: vx)
+                            dragProgress = nil
+                            isOverviewShown = open
+                        case .none:
+                            dragProgress = nil
+                        }
+                    }
+                )
+            )
         }
-        // Свайп — распознаватель на окне, а не SwiftUI-жест: прежний вариант
-        // конкурировал с вертикальной лентой (владелец 05.12.2026). Он
-        // включается только на явно горизонтальном движении, поэтому прокрутка
-        // ленты остаётся нетронутой.
-        .background(
-            HorizontalSwipeBridge { translation in
-                // Правило — в чистой функции (SwipeNavigation): сперва назад по
-                // стеку, «Обзор» — только с корня чата. Обратный свайп так же
-                // сперва возвращает корень «Обзора».
-                switch SwipeNavigation.target(
-                    translation: translation,
-                    isOverviewShown: isOverviewShown,
-                    chatPathIsEmpty: (paths[.chat]?.isEmpty ?? true),
-                    overviewPathIsEmpty: (paths[.overview]?.isEmpty ?? true)
-                ) {
-                case .backToChatRoot:
-                    paths[.chat] = NavigationPath()
-                case .backToOverviewRoot:
-                    paths[.overview] = NavigationPath()
-                case .showOverview:
-                    isOverviewShown = true
-                case .hideOverview:
-                    isOverviewShown = false
-                case .none:
-                    break
-                }
-            }
-        )
-        .animation(.easeOut(duration: 0.22), value: isOverviewShown)
+        .animation(.easeOut(duration: 0.24), value: isOverviewShown)
     }
 
     var body: some View {
