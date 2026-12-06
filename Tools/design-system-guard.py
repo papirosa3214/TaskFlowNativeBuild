@@ -67,9 +67,6 @@ scan_control_colors = _color_module.scan_control_colors
 # включаются обратно удалением строки из этого набора.
 DISABLED_RULE_IDS = {"red-button", "implicit-system-blue", "system-blue-color"}
 
-
-def _enabled(rows):
-    return [row for row in rows if row[2] not in DISABLED_RULE_IDS]
 COLOR_RULES = {"red-button", "system-blue-color", "implicit-system-blue"}
 
 
