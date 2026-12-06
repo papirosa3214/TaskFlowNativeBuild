@@ -234,6 +234,14 @@ struct ChatV1ChatScreen: View {
             // начала, а не с открытия экрана.
             await syncWorkStart()
         }
+        // Лимиты Go обновляем сами (владелец 06.12.2026): пока чат открыт,
+        // свежие проценты окон каждые 60 секунд.
+        .task {
+            while !Task.isCancelled {
+                await loadRateWindows(force: true)
+                try? await Task.sleep(for: .seconds(60))
+            }
+        }
         // Окно сессии грузится тем же путём, что у прежнего экрана: выбор
         // только читается с сервера, программно ничего не выбирается.
         .task(id: chat.members.map(\.id)) {
@@ -1116,9 +1124,11 @@ struct ChatV1ChatScreen: View {
     }
 
     /// Лимиты подписки: их читает сервер у OpenCode Go и отдаёт окнами.
-    private func loadRateWindows() async {
+    private func loadRateWindows(force: Bool = false) async {
         let status: FailoverStatus?
-        if let cached = api.cachedFailoverStatus() {
+        if force {
+            status = try? await api.failoverStatus()
+        } else if let cached = api.cachedFailoverStatus() {
             status = cached
         } else {
             status = try? await api.failoverStatus()
