@@ -2084,16 +2084,10 @@ struct RoleChatRoomScreen: View {
         !messages.isEmpty && selectedMessageIDs.count == messages.count
     }
 
-    /// «1 участник / 2 участника / 5 участников» — тот же разбор исключений
-    /// 11–14, что у `DirectoryPluralize`, но для слова «участник».
+    /// «1 участник / 2 участника / 5 участников» — общее склонение из
+    /// `DirectoryPluralize` (MAK-200).
     private func participantsWord(_ count: Int) -> String {
-        let mod100 = count % 100
-        if mod100 >= 11 && mod100 <= 14 { return "участников" }
-        switch count % 10 {
-        case 1: return "участник"
-        case 2, 3, 4: return "участника"
-        default: return "участников"
-        }
+        DirectoryPluralize.participantWord(count)
     }
 
     private func enterSelection(selecting id: String?) {

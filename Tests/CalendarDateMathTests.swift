@@ -5,7 +5,7 @@ import XCTest
 ///
 /// Продолжение `LOCK-OPT-PERF-20261022`: быстрый разбор дат тогда добавили в
 /// `DateFormats.sqliteUTC`, но четыре экранных копии разбора
-/// (`TodayDate`, `UpcomingDate`, `DirectoryDate`, `TaskDateText`) создавали
+/// (`DirectoryDate`, `UpcomingDate`, `DirectoryDate`, `TaskDateText`) создавали
 /// `DateFormatter` НА КАЖДЫЙ вызов — замер 24.10.2026: 162.5 мкс на создание
 /// форматтера + разбор против 0.05 мкс ручного разбора.
 ///
@@ -251,7 +251,7 @@ final class CalendarDateMathTests: XCTestCase {
         // Тот же объём через экранный хелпер: он зовёт разбор даты и считает
         // подпись. Раньше на каждый вывод создавался `DateFormatter`.
         let helperStart = DispatchTime.now().uptimeNanoseconds
-        for sample in samples { _ = TodayDate.formatDueLabel(sample) }
+        for sample in samples { _ = DirectoryDate.formatDueLabel(sample) }
         let helperElapsed = Double(DispatchTime.now().uptimeNanoseconds - helperStart) / Double(samples.count)
 
         print("ЗАМЕР календарных дат: эталонный разбор \(String(format: "%.2f", referenceElapsed / 1000)) мкс, экранный хелпер \(String(format: "%.2f", helperElapsed / 1000)) мкс")
@@ -285,16 +285,16 @@ final class CalendarDateMathTests: XCTestCase {
     // MARK: - Поведение экранов не изменилось
 
     func testПодписиЭкрановНеИзменились() {
-        XCTAssertEqual(TodayDate.formatDuePlain("2026-10-24"), "24 окт")
-        XCTAssertEqual(TodayDate.formatWeekdayLabel("2026-10-24"), "Суббота")
-        XCTAssertEqual(TodayDate.formatColumnDateLabel("2026-10-24"), "24 окт. · Суббота")
+        XCTAssertEqual(DirectoryDate.formatDuePlain("2026-10-24"), "24 окт")
+        XCTAssertEqual(DirectoryDate.formatWeekdayLabel("2026-10-24"), "Суббота")
+        XCTAssertEqual(DirectoryDate.formatColumnDateLabel("2026-10-24"), "24 окт. · Суббота")
         XCTAssertEqual(UpcomingDate.jsWeekday("2026-10-24"), 6)
         XCTAssertEqual(UpcomingDate.day("2026-10-24"), 24)
         XCTAssertEqual(UpcomingDate.yearMonth("2026-10-24").year, 2026)
         XCTAssertEqual(UpcomingDate.yearMonth("2026-10-24").month, 9)
         XCTAssertEqual(UpcomingDate.addDays("2026-10-24", 8), "2026-11-01")
         XCTAssertEqual(UpcomingDate.mondayOf("2026-10-24"), "2026-10-19")
-        XCTAssertEqual(TodayDate.addDays("2026-10-24", 8), "2026-11-01")
-        XCTAssertEqual(TodayDate.calendarDateString(reference.date(from: "2026-10-24")!), "2026-10-24")
+        XCTAssertEqual(DirectoryDate.addDays("2026-10-24", 8), "2026-11-01")
+        XCTAssertEqual(DirectoryDate.calendarDateString(reference.date(from: "2026-10-24")!), "2026-10-24")
     }
 }

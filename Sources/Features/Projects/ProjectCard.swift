@@ -182,16 +182,10 @@ struct ProjectCard: View {
         return RelativeTime.relative(from: date)
     }
 
-    /// «1 документ / 2 документа / 5 документов» — тот же приём, что
-    /// `DirectoryPluralize.taskWord`, только слово другое.
+    /// «1 документ / 2 документа / 5 документов» — общее склонение из
+    /// `DirectoryPluralize` (MAK-200); имя сохранено для вызовов карточки.
     static func docWord(_ n: Int) -> String {
-        let mod100 = n % 100
-        if mod100 >= 11 && mod100 <= 14 { return "документов" }
-        switch n % 10 {
-        case 1: return "документ"
-        case 2...4: return "документа"
-        default: return "документов"
-        }
+        DirectoryPluralize.documentWord(n)
     }
 }
 

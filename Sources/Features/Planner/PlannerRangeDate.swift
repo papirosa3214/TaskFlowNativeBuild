@@ -14,24 +14,24 @@ import Foundation
 // — экраны сдаются по одному (`spec/ARCHITECTURE.md` п.1), общий тип оттуда
 // сцепил бы сборку моего экрана с чужим файлом.
 enum UpcomingDate {
-    static let moscow = TimeZone(identifier: "Europe/Moscow")!
+    static var moscow: TimeZone { DirectoryDate.moscow }
 
     /// «Сегодня» строго по МСК (spec §4.1), а не по устройству.
     static func todayString() -> String {
-        CalendarDateMath.dateString(Date(), timeZone: moscow)
+        DirectoryDate.todayStringMoscow()
     }
 
     /// `YYYY-MM-DD` → полночь UTC (чистая календарная метка, без сдвига по зоне устройства).
     static func calendarDate(_ raw: String) -> Date? {
-        CalendarDateMath.calendarDate(raw)
+        DirectoryDate.calendarDate(raw)
     }
 
     static func calendarDateString(_ date: Date) -> String {
-        CalendarDateMath.calendarDateString(date)
+        DirectoryDate.calendarDateString(date)
     }
 
     static func addDays(_ dateStr: String, _ n: Int) -> String {
-        CalendarDateMath.addingDays(dateStr, n) ?? dateStr
+        DirectoryDate.addDays(dateStr, n)
     }
 
     /// 0=воскресенье … 6=суббота — как `Date.getDay()` в JS (Foundation отдаёт 1=вс…7=сб).
@@ -80,18 +80,17 @@ enum UpcomingDate {
 
     // MARK: - Тексты
 
-    /// `lib/date.ts` MONTHS_SHORT — родительный падеж БЕЗ точки.
-    static let monthsShort = ["янв", "фев", "мар", "апр", "мая", "июн", "июл", "авг", "сен", "окт", "ноя", "дек"]
+    /// `lib/date.ts` MONTHS_SHORT — родительный падеж БЕЗ точки (общий массив
+    /// из `DirectoryDate`, MAK-200).
+    static var monthsShort: [String] { DirectoryDate.monthsShort }
     /// `UpcomingCalendar.tsx` MONTHS_NOM — именительный падеж, полные слова (заголовок «Список»/«Неделя»).
     static let monthsNom = [
         "Январь", "Февраль", "Март", "Апрель", "Май", "Июнь",
         "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь",
     ]
     /// `UpcomingCalendar.tsx` MONTHS_GEN — родительный падеж (DayStrip/DaySheet: «31 августа»).
-    static let monthsGen = [
-        "января", "февраля", "марта", "апреля", "мая", "июня",
-        "июля", "августа", "сентября", "октября", "ноября", "декабря",
-    ]
+    /// Общий массив из `DirectoryDate` (MAK-200).
+    static var monthsGen: [String] { DirectoryDate.monthsGenitiveFull }
     /// `UpcomingScreen.tsx` MONTHS_ABBR_DOT — с точкой, для заголовка ленты/большой сетки списка.
     static let monthsAbbrDot = [
         "Янв.", "Февр.", "Март", "Апр.", "Май", "Июнь",

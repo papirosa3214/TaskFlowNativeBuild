@@ -179,12 +179,7 @@ struct TaskActivityFeed: View {
     }
 
     static func pluralService(_ n: Int) -> String {
-        let mod100 = n % 100
-        if mod100 >= 11 && mod100 <= 14 { return "служебных" }
-        switch n % 10 {
-        case 1: return "служебное"
-        default: return "служебных"
-        }
+        DirectoryPluralize.word(n, one: "служебное", two: "служебных", five: "служебных")
     }
 
     // MARK: - Строки (из карточки, без изменений вида)

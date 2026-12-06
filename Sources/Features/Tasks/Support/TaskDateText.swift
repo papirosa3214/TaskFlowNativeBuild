@@ -1,18 +1,14 @@
 import Foundation
 
 // Тексты дат для экранов задачи — spec/SCREENS-1.md §4.1 (`lib/date.ts`).
-// `Core/Common/DateFormats.swift` умеет только ПАРСИТЬ строки сервера в
-// `Date` — человекочитаемые подписи («Сегодня, 31 авг.») там сознательно не
-// заведены (не его слой), поэтому здесь свой набор функций поверх готового
-// `Date`. Дни считаются по МОСКОВСКОМУ времени (spec §4.1) — задача со
-// сроком «сегодня» не должна «уезжать» на соседний день из-за таймзоны
-// устройства.
+//
+// MAK-200: массивы месяцев и правила склонений больше не дублируются —
+// тело берётся из `DirectoryDate` и `DirectoryPluralize`. Публичные имена
+// этого типа (`dueLabel`, `daysLeft`, `absoluteTime`, `relativeTime`,
+// `timeRange`, `moscow`) сохранены: их зовут экраны задач.
 enum TaskDateText {
 
-    static var moscow: TimeZone { TaskDay.moscow }
-
-    /// Родительный падеж без точки — ровно как в спеке.
-    static let monthsShort = ["янв", "фев", "мар", "апр", "мая", "июн", "июл", "авг", "сен", "окт", "ноя", "дек"]
+    static var moscow: TimeZone { DirectoryDate.moscow }
 
     /// Календарь МСК создаётся один раз: `Calendar(identifier:)` — не дешёвая
     /// операция, а `moscowCalendar()` звался на каждый вызов подписи времени.
@@ -35,15 +31,14 @@ enum TaskDateText {
     /// `formatDueLabel` — «Срок»-подпись.
     static func dueLabel(_ date: Date, now: Date = Date()) -> String {
         let cal = moscowCalendar()
-        let diff = dayDiff(date, from: now)
         let comps = cal.dateComponents([.day, .month, .year], from: date)
-        let day = comps.day ?? 1
-        let month = monthsShort[max(0, min(11, (comps.month ?? 1) - 1))]
-        if diff == 0 { return "Сегодня, \(day) \(month)." }
-        if diff == 1 { return "Завтра, \(day) \(month)." }
-        let nowYear = cal.component(.year, from: now)
-        if comps.year != nowYear { return "\(day) \(month) \(comps.year ?? nowYear)" }
-        return "\(day) \(month)."
+        return DirectoryDate.dueLabelText(
+            day: comps.day ?? 1,
+            month: comps.month ?? 1,
+            year: comps.year ?? cal.component(.year, from: now),
+            daysFromToday: dayDiff(date, from: now),
+            currentYear: cal.component(.year, from: now)
+        )
     }
 
     /// `formatDaysLeft` — короткая подпись «сколько осталось».
@@ -53,17 +48,9 @@ enum TaskDateText {
         case 0: return "сегодня"
         case 1: return "завтра"
         case -1: return "вчера"
-        case let d where d > 0: return "осталось \(d) \(ruDayWord(d))"
-        default: return "просрочено на \(-diff) \(ruDayWord(-diff))"
+        case let d where d > 0: return "осталось \(d) \(DirectoryPluralize.dayWord(d))"
+        default: return "просрочено на \(-diff) \(DirectoryPluralize.dayWord(-diff))"
         }
-    }
-
-    /// Русское склонение «день/дня/дней» — 11–14 всегда «дней».
-    static func ruDayWord(_ n: Int) -> String {
-        let n10 = n % 10, n100 = n % 100
-        if n10 == 1 && n100 != 11 { return "день" }
-        if (2...4).contains(n10) && !(12...14).contains(n100) { return "дня" }
-        return "дней"
     }
 
     /// `formatTimeRange` — «13:45» без длительности, «13:45—14:30» с ней.
@@ -79,24 +66,17 @@ enum TaskDateText {
 
     /// `formatRelativeTime` — для комментариев/журнала.
     static func relativeTime(_ date: Date, now: Date = Date()) -> String {
-        let seconds = now.timeIntervalSince(date)
-        if seconds < 60 { return "только что" }
-        let minutes = Int(seconds / 60)
-        if minutes < 60 { return "\(minutes) мин. назад" }
-        let hours = minutes / 60
-        if hours < 24 { return "\(hours) ч. назад" }
-        let days = hours / 24
-        if days == 1 { return "вчера" }
-        return "\(days) дн. назад"
+        DirectoryDate.relative(date, now: now)
     }
 
-    /// `formatAbsoluteTime` — абсолютное время рядом с относительным (год не пишется).
+    /// `formatAbsoluteTime` — абсолютное время рядом с относительным.
+    /// Сегодня — только «18:28»; в другой день — «31 авг, 18:28» (год не пишется).
     static func absoluteTime(_ date: Date, now: Date = Date()) -> String {
         let cal = moscowCalendar()
         let hm = String(format: "%02d:%02d", cal.component(.hour, from: date), cal.component(.minute, from: date))
         if dayDiff(date, from: now) == 0 { return hm }
         let comps = cal.dateComponents([.day, .month], from: date)
-        let month = monthsShort[max(0, min(11, (comps.month ?? 1) - 1))]
+        let month = DirectoryDate.monthsShort[max(0, min(11, (comps.month ?? 1) - 1))]
         return "\(comps.day ?? 1) \(month), \(hm)"
     }
 

@@ -1929,13 +1929,7 @@ struct TaskCardContent: View {
     }
 
     private func pluralActions(_ n: Int) -> String {
-        let mod100 = n % 100
-        if mod100 >= 11 && mod100 <= 14 { return "действий" }
-        switch n % 10 {
-        case 1: return "действие"
-        case 2, 3, 4: return "действия"
-        default: return "действий"
-        }
+        DirectoryPluralize.word(n, one: "действие", two: "действия", five: "действий")
     }
 
     private func taskAttachmentButton(_ attachment: ApiAttachment, identifierPrefix: String) -> some View {

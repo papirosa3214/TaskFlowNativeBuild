@@ -1,11 +1,15 @@
 import Foundation
 
-// Форматы дат для раздела «Справочники» — свой локальный набор, а не импорт
-// `Features/Planner/PlannerDate.swift` или `Features/Tasks/Support/TaskDateText.swift`
-// (те чужие файлы; писать в них нельзя, ARCHITECTURE.md правило 1). Тот же
-// принцип дублирования уже применён в `PlannerDate.swift` (её собственный
-// комментарий объясняет, почему: у Core нет human-readable форматов, только
-// парсинг). Раздел в отчёте — оркестратору свести все три копии.
+// Единый слой дат и русских подписей для «Справочников», «Планирования»,
+// карточек задач, проектов, ролей и уведомлений.
+//
+// MAK-200: до этой правки одно и то же жило четырьмя копиями — здесь, в
+// `TodayDate` (Features/Planner/PlannerDate.swift), в `UpcomingDate`
+// (PlannerRangeDate.swift) и в `TaskDateText` (Tasks/Support): массивы
+// месяцев, разбор «сегодня/завтра», формула «осталось N дней» и склонения.
+// Копии успели разъехаться. Теперь реализация одна — этот файл и
+// `DirectoryPluralize`; экранные типы остались фасадами со своими
+// публичными именами и берут тело отсюда.
 //
 // ⚠️ Группировка «Сегодня/Вчера» на экране Активности — ЕДИНСТВЕННОЕ место
 // в этом файле, где день считается по таймзоне УСТРОЙСТВА, а не Москвы:
@@ -15,11 +19,40 @@ import Foundation
 // парсятся в UTC/календарной дате — см. функции ниже, у каждой свой комментарий.
 enum DirectoryDate {
 
+    // MARK: - Таймзона и календарная арифметика
+
+    static var moscow: TimeZone { TimeZone(identifier: "Europe/Moscow") ?? .current }
+
+    /// «Сегодня» строго по МСК (spec §4.1) — независимо от таймзоны устройства.
+    static func todayStringMoscow() -> String {
+        CalendarDateMath.dateString(Date(), timeZone: moscow)
+    }
+
+    /// `YYYY-MM-DD` → полночь UTC: чистая календарная метка, без сдвига по
+    /// зоне устройства.
+    static func calendarDate(_ raw: String?) -> Date? {
+        CalendarDateMath.calendarDate(raw)
+    }
+
+    static func calendarDateString(_ date: Date) -> String {
+        CalendarDateMath.calendarDateString(date)
+    }
+
+    /// `YYYY-MM-DD` + N дней; невалидная строка возвращается как есть.
+    static func addDays(_ dateStr: String, _ days: Int) -> String {
+        CalendarDateMath.addingDays(dateStr, days) ?? dateStr
+    }
+
+    // MARK: - Месяцы и дни недели
+
     static let monthsShort = ["янв", "фев", "мар", "апр", "мая", "июн", "июл", "авг", "сен", "окт", "ноя", "дек"]
     static let monthsGenitiveFull = [
         "января", "февраля", "марта", "апреля", "мая", "июня",
         "июля", "августа", "сентября", "октября", "ноября", "декабря",
     ]
+    /// Воскресенье первым — индексы `CalendarDateMath.weekdayIndex` (0 = вс).
+    static let weekdaysFull = ["Воскресенье", "Понедельник", "Вторник", "Среда", "Четверг", "Пятница", "Суббота"]
+    static let weekdaysShort = ["Вс", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб"]
 
     // MARK: - «31 авг» — короткая дата срока задачи (LabelTasksScreen/ProjectTasksScreen)
 
@@ -31,11 +64,102 @@ enum DirectoryDate {
         return "\(comps.day) \(monthsShort[comps.month - 1])"
     }
 
-    // MARK: - Уведомления: «вчера · 30 авг, 11:41» — относительное + абсолютное,
-    // московское время (спека `lib/date.ts` §4.1, как и остальные human-readable
-    // подписи в приложении — `created_at` парсится через `DateFormats.sqliteUTC`).
+    /// «31 авг» — обычный бейдж срока строки задачи (`formatDue` в `TaskRow.tsx`).
+    static func formatDuePlain(_ dueDate: String) -> String {
+        dueShort(dueDate)
+    }
 
-    static var moscow: TimeZone { TimeZone(identifier: "Europe/Moscow") ?? .current }
+    /// 0 — сегодня, 1 — завтра, отрицательное — просрочено (МСК).
+    static func daysUntil(_ dueDate: String) -> Int {
+        guard let target = calendarDate(dueDate), let base = calendarDate(todayStringMoscow()) else { return 0 }
+        let seconds = target.timeIntervalSince(base)
+        return Int((seconds / 86_400).rounded())
+    }
+
+    /// «осталось 3 дня» / «сегодня» / «завтра» / «вчера» / «просрочено на N дней».
+    static func formatDaysLeft(_ dueDate: String) -> String {
+        let d = daysUntil(dueDate)
+        if d == 0 { return "сегодня" }
+        if d == 1 { return "завтра" }
+        if d == -1 { return "вчера" }
+        let n = abs(d)
+        let word = DirectoryPluralize.dayWord(n)
+        return d > 0 ? "осталось \(n) \(word)" : "просрочено на \(n) \(word)"
+    }
+
+    // MARK: - «Срок»-подпись: «Сегодня, 31 авг.» / «Завтра, 1 сен.» / «31 авг.»
+
+    /// Общая сборка подписи срока. `daysFromToday` — разница календарных
+    /// дней по МСК; год пишется только когда он не текущий.
+    static func dueLabelText(day: Int, month: Int, year: Int, daysFromToday: Int, currentYear: Int) -> String {
+        let monthName = monthsShort[max(0, min(11, month - 1))]
+        if daysFromToday == 0 { return "Сегодня, \(day) \(monthName)." }
+        if daysFromToday == 1 { return "Завтра, \(day) \(monthName)." }
+        if year != currentYear { return "\(day) \(monthName) \(year)" }
+        return "\(day) \(monthName)."
+    }
+
+    /// «Сегодня, 31 авг.» / «Завтра, 1 сен.» / «31 авг.» / «31 авг 2027» (другой год).
+    static func formatDueLabel(_ dateStr: String) -> String {
+        guard let comps = CalendarDateMath.components(dateStr) else { return dateStr }
+        let currentYear = CalendarDateMath.components(todayStringMoscow())?.year ?? 1970
+        return dueLabelText(
+            day: comps.day,
+            month: comps.month,
+            year: comps.year,
+            daysFromToday: daysUntil(dateStr),
+            currentYear: currentYear
+        )
+    }
+
+    // MARK: - День недели и дата
+
+    private static func dayMonth(_ dateStr: String) -> (day: Int, month: String, year: Int, weekday: Int)? {
+        guard let comps = CalendarDateMath.components(dateStr),
+              let weekday = CalendarDateMath.weekdayIndex(dateStr) else { return nil }
+        // CalendarDateMath.weekdayIndex: 0 = воскресенье … 6 = суббота,
+        // совпадает с индексом `weekdaysFull`.
+        return (comps.day, monthsShort[comps.month - 1], comps.year, weekday)
+    }
+
+    /// «Вторник 1» — старый формат крупного заголовка.
+    static func formatWeekdayDateLabel(_ dateStr: String) -> String {
+        guard let (day, _, _, weekday) = dayMonth(dateStr) else { return dateStr }
+        return "\(weekdaysFull[weekday]) \(day)"
+    }
+
+    /// «Вторник» — крупный заголовок «Сегодня».
+    static func formatWeekdayLabel(_ dateStr: String) -> String {
+        guard let (_, _, _, weekday) = dayMonth(dateStr) else { return dateStr }
+        return weekdaysFull[weekday]
+    }
+
+    /// «1 сентября» — компактная дата в схлопнутой шапке: месяц целиком.
+    static func formatDayMonthFull(_ dateStr: String) -> String {
+        guard let (day, _, _, _) = dayMonth(dateStr), let d = calendarDate(dateStr) else { return dateStr }
+        // Месяц считаем по МСК: метка — полночь UTC, в МСК это 03:00 того же
+        // дня, но месяц берём из самой московской даты.
+        let moscowDay = CalendarDateMath.dateString(d, timeZone: moscow)
+        let parts = moscowDay.split(separator: "-")
+        guard parts.count == 3, let month = Int(parts[1]) else { return dateStr }
+        return "\(day) \(monthsGenitiveFull[month - 1])"
+    }
+
+    /// «31 авг. · Понедельник» — заголовок колонки «Сегодня» на доске.
+    static func formatColumnDateLabel(_ dateStr: String) -> String {
+        guard let (day, month, _, weekday) = dayMonth(dateStr) else { return dateStr }
+        return "\(day) \(month). · \(weekdaysFull[weekday])"
+    }
+
+    /// «Чт 31» — подпись колонки дня в виде «часы».
+    static func formatDayColumnLabel(_ dateStr: String) -> String {
+        guard let (day, _, _, weekday) = dayMonth(dateStr) else { return dateStr }
+        return "\(weekdaysShort[weekday]) \(day)"
+    }
+
+    // MARK: - Уведомления: «вчера · 30 авг, 11:41» — относительное + абсолютное,
+    // московское время (спека `lib/date.ts` §4.1; `created_at` парсится через
+    // `DateFormats.sqliteUTC`).
 
     static func relative(_ date: Date, now: Date = Date()) -> String {
         let seconds = now.timeIntervalSince(date)
@@ -56,52 +180,6 @@ enum DirectoryDate {
         let hm = String(format: "%02d:%02d", comps.hour ?? 0, comps.minute ?? 0)
         let month = monthsShort[max(0, min(11, (comps.month ?? 1) - 1))]
         return "\(comps.day ?? 1) \(month), \(hm)"
-    }
-
-    // MARK: - Строка задачи (ProjectTasksScreen/LabelTasksScreen) — `lib/date.ts`,
-    // те же формулы, что `PlannerDate.swift` (тот файл чужой —
-    // дубль по тому же принципу, что и весь этот файл, см. шапку). Московское
-    // время, НЕ таймзона устройства — «сегодня» в `daysUntil` должно совпадать
-    // с тем, что покажет `/today` на другом телефоне в другом поясе.
-
-    /// «31 авг» — обычный бейдж срока строки задачи (`formatDue` в `TaskRow.tsx`).
-    static func formatDuePlain(_ dueDate: String) -> String {
-        dueShort(dueDate)
-    }
-
-    /// МСК-«сегодня» как `YYYY-MM-DD` — та же формула, что `TodayDate.todayString()`.
-    private static func todayStringMoscow() -> String {
-        CalendarDateMath.dateString(Date(), timeZone: moscow)
-    }
-
-    /// 0 — сегодня, 1 — завтра, отрицательное — просрочено (МСК).
-    static func daysUntil(_ dueDate: String) -> Int {
-        guard let target = calendarDate(dueDate), let base = calendarDate(todayStringMoscow()) else { return 0 }
-        let seconds = target.timeIntervalSince(base)
-        return Int((seconds / 86_400).rounded())
-    }
-
-    /// «осталось 3 дня» / «сегодня» / «завтра» / «вчера» / «просрочено на N дней».
-    static func formatDaysLeft(_ dueDate: String) -> String {
-        let d = daysUntil(dueDate)
-        if d == 0 { return "сегодня" }
-        if d == 1 { return "завтра" }
-        if d == -1 { return "вчера" }
-        let n = abs(d)
-        let hundred = n % 100
-        let unit = n % 10
-        let word: String
-        if hundred >= 11 && hundred <= 14 { word = "дней" }
-        else if unit == 1 { word = "день" }
-        else if unit >= 2 && unit <= 4 { word = "дня" }
-        else { word = "дней" }
-        return d > 0 ? "осталось \(n) \(word)" : "просрочено на \(n) \(word)"
-    }
-
-    /// Календарная дата в UTC-полночь из `YYYY-MM-DD` — тот же парсер, что
-    /// `dueShort` использует неявно через `DateFormats.calendarDate`.
-    private static func calendarDate(_ raw: String) -> Date? {
-        DateFormats.calendarDate(raw)
     }
 
     // MARK: - Активность: группировка выполненных задач по дню — ЛОКАЛЬНАЯ
