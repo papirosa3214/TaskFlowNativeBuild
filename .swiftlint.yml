@@ -1,0 +1,36 @@
+# TaskFlow iOS — базовый конфиг SwiftLint
+# Только полезные правила, без шума по длине и сложности (they are tracked via Gortex health_score).
+
+opt_in_rules:
+  - empty_count
+  - explicit_init
+  - redundant_type_annotation
+  - unused_optional_binding
+
+disabled_rules:
+  - line_length
+  - type_body_length
+  - file_length
+  - function_body_length
+  - cyclomatic_complexity
+  - type_name
+  - identifier_name
+
+included:
+  - Sources
+  - Tests
+
+excluded:
+  - .build
+  - build
+  - DerivedData
+  - Pods
+  - Carthage
+  - mockups
+  - VoiceMessageLab
+  - Widgets
+  - Broadcast
+
+analyzer_rules:
+  - unused_declaration
+  - unused_import
