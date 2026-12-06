@@ -111,8 +111,6 @@ struct ChatVoiceComposer: View {
     @State private var glyphError: String?
     /// Поколение причины: старая отложенная уборка не гасит новую причину.
     @State private var glyphErrorToken = 0
-    /// Источник до диктовки — возвращаем, когда текст приземлился.
-    @State private var glyphPreviousSource: DictationEngine.Source?
     @State private var isAttachmentDialogPresented = false
     @State private var preview: VoiceMessage?
     @FocusState private var isTextFieldFocused: Bool
@@ -784,10 +782,6 @@ struct ChatVoiceComposer: View {
         glyphInserted = []
         glyphWords = []
         glyphBaseText = ""
-        if let previous = glyphPreviousSource, previous != DictationEngine.shared.source {
-            DictationEngine.shared.selectSource(previous)
-        }
-        glyphPreviousSource = nil
     }
 
     /// Причина видна 4 секунды, потом карточка уходит и возвращается
@@ -914,10 +908,12 @@ struct ChatVoiceComposer: View {
     /// Старт и стоп диктовки. На стопе финальный проход заменяет напечатанное:
     /// он точнее частичных, поэтому текст перезаписывается целиком.
     ///
-    /// Поток «слова по ходу речи» даёт только телефонный распознаватель,
-    /// и только когда в движке включён живой предпросмотр (тумблер «Композер
-    /// с холмом» в настройках). Выключен — карточка честно показывает
-    /// «Разбираю», а текст приходит после стопа, как у обычной диктовки.
+    /// Поток «слова по ходу речи» даёт телефонное превью (скользящее окно
+    /// Parakeet) и серверное (GigaAM-v4 по WebSocket) — оба через
+    /// `DictationEngine.partialText`. Включённый живой предпросмотр (тумблер
+    /// «Композер с холмом» в настройках) показывает их в холме. Выключен —
+    /// карточка честно показывает «Разбираю», а текст приходит после стопа,
+    /// как у обычной диктовки.
     /// Если модель не готова, в карточке видно, сколько скачано; если запись
     /// не началась — причину словами, а не тишину.
     private func startGlyphDictation() {
@@ -939,14 +935,6 @@ struct ChatVoiceComposer: View {
         refreshGlyphLayout()
         // Карточка встаёт на место поля — клавиатуре там делать нечего.
         textFieldFocus.wrappedValue = false
-
-        let previous = DictationEngine.shared.source
-        glyphPreviousSource = previous
-        // Сервер отдаёт текст одним куском после стопа, поэтому на время
-        // диктовки источник — телефон; после стопа вернём прежний.
-        if previous != .onDevice {
-            DictationEngine.shared.selectSource(.onDevice)
-        }
 
         glyphStartTask = Task { @MainActor in
             await DictationEngine.shared.startRecording()

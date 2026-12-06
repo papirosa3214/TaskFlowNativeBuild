@@ -185,6 +185,10 @@ public final class DictationEngine {
     /// Менеджер скользящего окна текущей диктовки — нужен, чтобы погасить
     /// его при сбросе, а не оставлять висеть до конца жизни приложения.
     private var previewManager: SlidingWindowAsrManager?
+    /// Поток превью на серверный GigaAM. Живёт вместо `previewManager`, когда
+    /// источник распознавания — сервер: на телефоне тогда нет ни весов, ни
+    /// скользящего окна, только мост звука по WebSocket.
+    private var serverPreview: ServerPreviewStream?
     /// Номер сессии превью. Растёт на каждом сбросе; обновление, пришедшее
     /// после сброса, по этому номеру понимает, что его текст уже не нужен.
     private var previewGeneration = 0
@@ -521,7 +525,7 @@ public final class DictationEngine {
     /// Кормить ли превью кусками звука. Выключенный флаг означает «ни окна,
     /// ни копии буфера»: копировать звук на аудио-потоке даром не нужно.
     private func installPreviewFeed() {
-        guard source == .onDevice, isLivePreviewEnabled, recordingState == .recording else {
+        guard isLivePreviewEnabled, recordingState == .recording else {
             recorder.onChunk = nil
             discardPreview()
             return
@@ -529,7 +533,37 @@ public final class DictationEngine {
         recorder.onChunk = { [weak self] chunk in
             self?.feedPreview(chunk)
         }
-        startPreview()
+        switch source {
+        case .server: startServerPreview()
+        case .onDevice: startPreview()
+        }
+    }
+
+    /// Превью через потоковый GigaAM на сервере.
+    ///
+    /// Ничего не грузит и не греет на телефоне: звук уходит на `.110`, текст
+    /// приходит целой фразой с начала (`partialText`), а не токенами —
+    /// поэтому склейки кусков здесь нет, в отличие от скользящего окна.
+    private func startServerPreview() {
+        guard source == .server, isLivePreviewEnabled, recordingState == .recording else { return }
+        previewGeneration &+= 1
+        let generation = previewGeneration
+        let stream = ServerPreviewStream()
+        serverPreview = stream
+        let chunks = previewPipe.open()
+        stream.start(chunks: chunks) { [weak self] text in
+            Task { @MainActor in
+                self?.applyServerPreview(generation: generation, text: text)
+            }
+        }
+    }
+
+    /// Текст серверного превью приходит целиком — заменяем, а не дописываем.
+    private func applyServerPreview(generation: Int, text: String) {
+        guard previewGeneration == generation, recordingState == .recording else { return }
+        let shown = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !shown.isEmpty, shown != partialText else { return }
+        partialText = shown
     }
 
     /// Поднять сессию превью: менеджер скользящего окна на уже загруженных
@@ -621,6 +655,10 @@ public final class DictationEngine {
         previewPipe.close()
         for task in previewTasks { task.cancel() }
         previewTasks.removeAll()
+        // Серверный поток гасим здесь же: его финальный текст не нужен —
+        // финал диктовки даёт whisper через `transcribeOnServer`.
+        serverPreview?.cancel()
+        serverPreview = nil
         let manager = previewManager
         previewManager = nil
         return manager
