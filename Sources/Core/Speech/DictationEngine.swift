@@ -546,15 +546,18 @@ public final class DictationEngine {
         previewGeneration &+= 1
         let generation = previewGeneration
         previewText = DictationPreviewText()
-        // Окно подобрано под диктовку фразы: чанк 2 с, слева 1.5 с контекста,
-        // справа 0.5 с — последнее слово больше не приходит обрезанным.
-        // Вся сумма (4 с) обязана влезать в 15 с модели, иначе `validate()`
-        // бросит `invalidConfiguration` (SlidingWindowAsrManager.swift:814-826).
+        // Окно подобрано под диктовку фразы: первый текст — уже после chunk +
+        // right (1,2 + 0,6 ≈ 1,8 с речи), дальше окно каждые 1,2 с. Слева
+        // держим 5 с контекста: окно в 2 с с почти пустым левым краем давало
+        // неверные слова, которые жили на экране до финального прохода
+        // (владелец 06.12.2026). Сумма 6,8 с обязана влезать в 15 с модели,
+        // иначе `validate()` бросит `invalidConfiguration`
+        // (SlidingWindowAsrManager.swift:814-826).
         let config = SlidingWindowAsrConfig(
-            chunkSeconds: 2.0,
+            chunkSeconds: 1.2,
             hypothesisChunkSeconds: 0.5,
-            leftContextSeconds: 1.5,
-            rightContextSeconds: 0.5,
+            leftContextSeconds: 5.0,
+            rightContextSeconds: 0.6,
             minContextForConfirmation: 2.0,
             confirmationThreshold: 0.8,
             language: .russian
