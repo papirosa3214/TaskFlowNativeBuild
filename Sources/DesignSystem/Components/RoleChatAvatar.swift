@@ -5,6 +5,7 @@ import PhotosUI
 import UIKit
 import QuickLook
 
+/// Иконка автора сообщения с сервера.
 struct RoleChatAvatar: View {
     let initials: String
     let tint: Color
@@ -14,7 +15,6 @@ struct RoleChatAvatar: View {
     /// размер (`.sm`), а не полноразмерный аватар отдельным столбцом.
     var size: TFAvatar.Size = .md
 
-    /// Иконка автора сообщения с сервера.
     init(message: RoleChatMessage, size: TFAvatar.Size = .md) {
         self.initials = message.fromUserInitials ?? String((message.fromUserName ?? "?").prefix(1))
         self.tint = Color(hex: message.fromUserColor ?? TFHexDefault.unassigned)
