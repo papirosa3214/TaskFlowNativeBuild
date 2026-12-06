@@ -51,6 +51,9 @@ struct RoleChatsScreen: View {
     @State private var isLoading = true
     @State private var errorMessage: String?
     @Environment(\.openRoute) private var openRoute
+    /// Выход из раздела чатов обратно в «Обзор» — кнопкой в шапке
+    /// (владелец 06.12.2026: «из раздела чаты я могу нажать кнопку назад»).
+    @Environment(\.chatBackAction) private var chatBackAction
     @Environment(\.dismiss) private var dismiss
     /// Чат, выбранный для окончательного удаления: ждёт подтверждения,
     /// потому что вернуть его уже будет нельзя.
@@ -215,6 +218,18 @@ struct RoleChatsScreen: View {
             .modifier(ChatsSystemSearch(enabled: openedScope != nil, text: $query))
             .tint(Color.tfText)
             .toolbar {
+                // Корень раздела: назад в «Обзор». Раньше стрелка была только
+                // на вложенных разделах, и с главного экрана чатов выхода не было.
+                if isHome, let back = chatBackAction {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button(action: back) {
+                            Label("Обзор", systemImage: "chevron.left")
+                                .labelStyle(.titleAndIcon)
+                        }
+                        .accessibilityLabel("Обзор")
+                        .accessibilityIdentifier("chats.backOverview")
+                    }
+                }
                 if isOwner, !isHome, openedScope == nil {
                     ToolbarItem(placement: .topBarLeading) {
                         Button { selectHome() } label: {

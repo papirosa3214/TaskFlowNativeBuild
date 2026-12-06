@@ -11,7 +11,10 @@ extension View {
             if isActive {
                 Color.clear
                     .contentShape(Rectangle())
-                    .gesture(DragGesture(minimumDistance: 0).onEnded { _ in dismiss() })
+                    // Тап прячет клавиатуру, а не любой свайп: DragGesture
+                    // с нулевым порогом забирал и вертикальную прокрутку, и
+                    // лента под щитом не листалась (владелец 06.12.2026).
+                    .onTapGesture { dismiss() }
                     .accessibilityHidden(true)
             }
         }

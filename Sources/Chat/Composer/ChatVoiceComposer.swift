@@ -650,13 +650,17 @@ struct ChatVoiceComposer: View {
                     .accessibilityIdentifier("chat.context-window")
                     .hintAnchor(HintAnchorID.chatContextWindow)
                 }
+                // Тип работы — сразу за спидометром, как было изначально:
+                // строка лимитов уходила вперёд и значок «уезжал» вправо
+                // (владелец 06.12.2026).
+                if let workMode {
+                    glyphModeMenu(workMode)
+                }
                 if let v1Controls, v1Controls.modelTitle != nil || !v1Controls.rateWindows.isEmpty {
                     ChatComposerUsageLine(modelTitle: v1Controls.modelTitle, windows: v1Controls.rateWindows)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                if let workMode {
-                    glyphModeMenu(workMode)
-                } else {
+                if workMode == nil {
                     Spacer(minLength: 12)
                 }
                 if let v1Controls {

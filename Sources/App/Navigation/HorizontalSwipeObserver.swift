@@ -77,7 +77,11 @@ final class HorizontalSwipeObserver: NSObject, UIGestureRecognizerDelegate {
         }
         let pan = UIPanGestureRecognizer(target: self, action: #selector(handle(_:)))
         pan.delegate = self
-        pan.cancelsTouchesInView = false
+        // Начавшийся горизонтальный свайп гасит касания: иначе палец
+        // одновременно открывал строку списка чатов и уводил в «Обзор»
+        // (владелец 06.12.2026). Вертикальная прокрутка сюда не доходит —
+        // распознаватель на ней не начинается (gestureRecognizerShouldBegin).
+        pan.cancelsTouchesInView = true
         pan.delaysTouchesBegan = false
         pan.delaysTouchesEnded = false
         pan.maximumNumberOfTouches = 1
