@@ -1,8 +1,6 @@
 import SwiftUI
 
-/// Верхнее меню комнаты v1: «Новая сессия» и «Сжать сессию» — прежние два
-/// действия комнаты (`RoleChatRoomScreen` :925-965, :2087-2138), потерянные при
-/// переходе на v1 (`ARCHITECTURE-v1.md` §4.8).
+/// Верхнее меню комнаты v1: «Новая сессия» и «Сжать сессию».
 ///
 /// Что здесь есть и чего нет:
 /// - запросы те же, что у прежнего экрана: `APIClient.newRoleChatSession` и
@@ -70,9 +68,7 @@ struct ChatV1RoomSessionMenu: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            // Прежнее прямое решение владельца: в комнате нижней панели нет
-            // (`RoleChatRoomScreen` :779). Подключение живёт здесь, чтобы у
-            // экрана осталась одна строка.
+            // В комнате нижней панели нет — экрану осталась одна строка.
             .toolbar(.hidden, for: .tabBar)
             .toolbar {
                 if !isReadOnly, !roleMembers.isEmpty {

@@ -91,7 +91,6 @@ final class ChatV1Attachments {
 #if canImport(UIKit)
 extension ChatV1Attachments {
     /// Файл из «Файлов»: грузится прежним путём, своим типом — как у прежнего
-    /// экрана (`RoleChatRoomScreen.swift:612-742`).
     func uploadFile(at url: URL, api: APIClient) async {
         let access = url.startAccessingSecurityScopedResource()
         defer { if access { url.stopAccessingSecurityScopedResource() } }

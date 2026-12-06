@@ -2,9 +2,8 @@ import Foundation
 
 /// Вид сохранённой строки по её же полям: чем строка является в ленте.
 ///
-/// Порядок проверок — порядок прежней комнаты
-/// (`RoleChatRoomScreen.swift:2158`): карточка обращения, чип памяти, метка
-/// новой сессии, служебная строка, обычная реплика.
+/// Порядок проверок: карточка обращения, чип памяти, метка новой сессии,
+/// служебная строка, обычная реплика.
 enum ChatV1SavedRowKind: Equatable, Sendable {
     /// Обращение роли к роли: строка целиком заменяется карточкой.
     case coordination
@@ -87,8 +86,7 @@ struct ChatV1MessageSavedDetails: Sendable {
         return details.isEmpty ? nil : details
     }
 
-    /// Длительность хода — прежняя формулировка комнаты
-    /// (`RoleChatRoomScreen.turnDuration`): меньше минуты — секунды.
+    /// Длительность хода: меньше минуты — секунды.
     static func turnDuration(_ ms: Int) -> String {
         let seconds = max(1, ms / 1000)
         return seconds < 60 ? "\(seconds) с" : "\(seconds / 60) мин \(seconds % 60) с"

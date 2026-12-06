@@ -62,8 +62,7 @@ struct ChatV1ProjectedMessageRow: View {
 
     /// Вид строки решает сохранённая строка, а не разметка: обращение роли к
     /// роли, обновление памяти, метка сессии, служебный ход — каждый вид
-    /// заменяет строку целиком, как в прежней комнате
-    /// (`RoleChatRoomScreen.swift:2158`). Всё остальное — прежний пузырь v1.
+    /// заменяет строку целиком. Всё остальное — прежний пузырь v1.
     @ViewBuilder
     private var rowContent: some View {
         let saved = row.saved
@@ -250,7 +249,6 @@ struct ChatV1ProjectedMessageRow: View {
     }
 
     /// Подпись ответа роли: иконка, имя, сколько думала, время — прежний вид
-    /// (`RoleChatRoomScreen.swift:2582`).
     private func roleReplyFooter(_ saved: ChatV1MessageSavedDetails) -> some View {
         HStack(spacing: TFSpacing.xs) {
             RoleChatAvatar(message: saved.row, size: .sm)
@@ -270,7 +268,6 @@ struct ChatV1ProjectedMessageRow: View {
     }
 
     /// Цитата «В ответ на»: текст родителя из окна ленты, а пока его нет —
-    /// прежняя подпись с именем автора (`RoleChatRoomScreen.swift:2186`).
     private func quote(_ saved: ChatV1MessageSavedDetails?) -> String? {
         guard let saved, let id = saved.replyToMessageID else { return nil }
         if let excerpt = feed.replyExcerpt(for: id) {

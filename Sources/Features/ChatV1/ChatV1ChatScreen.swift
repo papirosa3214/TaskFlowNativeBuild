@@ -19,8 +19,7 @@ struct ChatV1ChatScreen: View {
     let chat: RoleChat
 
     @Environment(RealtimeClient.self) private var realtime
-    /// Пилюля открывает чат работающей роли тем же маршрутом, что прежняя
-    /// комната (`RoleChatRoomScreen` → `openRoute(.roleChat)`).
+    /// Пилюля открывает чат работающей роли тем же маршрутом.
     @Environment(\.openRoute) private var openRoute
     /// Нужен для двух правил ввода: чья это личная переписка (чужую нельзя
     /// писать) и кого показывать в подсказке «@» — владельца в списке нет.
@@ -497,7 +496,6 @@ struct ChatV1ChatScreen: View {
 
     /// Живой звонок — только владельцу и только в личной переписке с
     /// Помощником владельца: то же условие, что было у кнопки в шапке
-    /// (`RoleChatRoomScreen.swift:858-866`), у кнопки звонка в шапке.
     private var canStartVoiceCall: Bool {
         session.currentUser?.role == .owner
             && chat.kind == "direct"
@@ -550,8 +548,7 @@ struct ChatV1ChatScreen: View {
                     }
                 }
             }
-            // Вложения ждут отправки — те же плашки, что у прежнего экрана
-            // (`RoleChatRoomScreen.swift:663-677`).
+            // Вложения ждут отправки — те же плашки, что у прежнего экрана.
             if !attachments.pending.isEmpty {
                 HStack {
                     ForEach(attachments.pending) { attachment in

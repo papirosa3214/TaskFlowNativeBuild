@@ -18,16 +18,13 @@ final class ChatV1ComposerSession {
     let workspaceChoice = ChatWorkspaceChoice()
     /// Кольца контекста и навыки — прежнее хранилище.
     let controls = ChatComposerControlStore()
-    /// Окно сессии открыто. Прежний экран держал это рядом с `ChatVoiceComposer`
-    /// (`RoleChatRoomScreen.swift:185`).
+    /// Окно сессии открыто.
     var showsPanel = false
 
     /// Вложение, выбранное в окне: открывается после его закрытия.
     private var pendingAttachment: ChatAttachmentSource?
 
-    /// Загрузка окна: модель, папка, контекст — те же три вызова, что у прежнего
-    /// экрана (`RoleChatRoomScreen.swift:439-442`). Выбор пользователя не
-    /// меняется: экран только читает то, что выбрал сервер.
+    /// Загрузка окна: модель, папка, контекст.
     func load(chat: RoleChat) async {
         await modelChoice.load(chat: chat)
         await workspaceChoice.load(chat: chat)
@@ -57,8 +54,7 @@ final class ChatV1ComposerSession {
     }
 
     /// Годен ли ввод к отправке по готовности модели: у Помощника — только
-    /// после готового выбора и не во время сохранения. Прежнее правило
-    /// (`RoleChatRoomScreen.swift:690`), не новое.
+    /// после готового выбора и не во время сохранения.
     func modelIsReadyToSend(in chat: RoleChat) -> Bool {
         !chat.isAssistantOnly || (modelChoice.isReady && !modelChoice.isSaving)
     }
