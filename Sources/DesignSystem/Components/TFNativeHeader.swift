@@ -151,7 +151,7 @@ private struct TFNativeHeaderModifier: ViewModifier {
     @AppStorage(TFTypeScale.revisionKey) private var typeRevision = 0
 
     func body(content: Content) -> some View {
-        _ = typeRevision
+        let _ = typeRevision
         content
             .navigationTitle("")
             .toolbarTitleDisplayMode(.inline)

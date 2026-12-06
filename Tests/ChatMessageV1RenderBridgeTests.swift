@@ -109,7 +109,7 @@ final class ChatMessageV1RenderBridgeTests: XCTestCase {
     /// в ленте v1 без правки моста.
     func testDrawnWidgetKindsAreTheOnlyWidgetRows() throws {
         let drawn = AgentComponentRegistry.drawnWidgetKinds
-        XCTAssertEqual(drawn.count, 15, "набор видов не должен молча сжиматься")
+        XCTAssertEqual(drawn.count, 17, "набор видов не должен молча сжиматься")
         for kind in AgentComponentKind.allCases {
             let block = """
             {"block_id": "b-1", "type": "widget", "revision": 1, "status": "complete",

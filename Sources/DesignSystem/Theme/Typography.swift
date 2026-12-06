@@ -181,7 +181,7 @@ public struct TFSectionDisplayModifier: ViewModifier {
     }
 
     public func body(content: Content) -> some View {
-        _ = typeRevision
+        let _ = typeRevision
         content
             .font(face == .system
                 ? .custom(name, size: size).weight(weight)
@@ -368,7 +368,7 @@ private struct TFTextStyleModifier: ViewModifier {
     }
 
     func body(content: Content) -> some View {
-        _ = typeRevision
+        let _ = typeRevision
         content
             .font(typeSettingsEnabled
                 ? TFTypeFace.saved(for: .app, group: style.group.rawValue)
@@ -494,7 +494,7 @@ private struct TFChatTypographyModifier: ViewModifier {
     @AppStorage(TFTypeScale.revisionKey) private var typeRevision = 0
 
     func body(content: Content) -> some View {
-        _ = typeRevision
+        let _ = typeRevision
         content
             .environment(\.tfTypeSettingsEnabled, false)
             .font(.tfChat(.body))
@@ -529,7 +529,7 @@ private struct TFChatTextModifier: ViewModifier {
     @AppStorage(TFTypeScale.revisionKey) private var typeRevision = 0
 
     func body(content: Content) -> some View {
-        _ = typeRevision
+        let _ = typeRevision
         content.font(.tfChat(group, weight: weight, design: design, scale: scale))
     }
 }
