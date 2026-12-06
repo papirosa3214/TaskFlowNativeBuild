@@ -7,9 +7,19 @@ struct ChatV1ContextSheet: View {
     @State private var selectedRoleID: String
     @State private var actions: ChatV1RoomSessionActions
     @State private var detent: PresentationDetent = .medium
+    /// Окна подписки Go (5ч/7д/мес). Владелец 06.12.2026: перенос из строки
+    /// над композером — здесь, рядом с замером контекста.
+    var rateWindows: [ChatComposerRateWindow] = []
+    /// Выбор модели живёт в этой же шторке (владелец 06.12.2026).
+    var modelChoice: ChatModelChoice? = nil
+    @State private var showsModelPicker = false
 
-    init(chat: RoleChat, controls: ChatComposerControlStore, refreshHistory: @escaping () async -> Void) {
+    init(chat: RoleChat, controls: ChatComposerControlStore,
+         rateWindows: [ChatComposerRateWindow] = [], modelChoice: ChatModelChoice? = nil,
+         refreshHistory: @escaping () async -> Void) {
         self.chat = chat; self.controls = controls
+        self.rateWindows = rateWindows
+        self.modelChoice = modelChoice
         let roles = chat.members.filter { $0.composerRoleKey != nil }
         _selectedRoleID = State(initialValue: roles.count == 1 ? roles[0].id : "")
         let api = APIClient()
@@ -35,6 +45,50 @@ struct ChatV1ContextSheet: View {
                         Text("Выберите роль").tag("")
                         ForEach(roles, id: \.id) { Text($0.name).tag($0.id) }
                     }.disabled(actions.isRunning)
+                }
+                if let modelChoice {
+                    Section("Модель") {
+                        Button { showsModelPicker = true } label: {
+                            HStack {
+                                Text("Модель")
+                                Spacer()
+                                Text(modelChoice.effectiveTitle ?? "не выбрана")
+                                    .foregroundStyle(Color.tfSub)
+                                    .lineLimit(1)
+                                Image(systemName: "chevron.right")
+                                    .tfText(.meta)
+                                    .foregroundStyle(Color.tfSub)
+                            }
+                        }
+                        .disabled(modelChoice.isSaving)
+                        .accessibilityIdentifier("context.model.row")
+                    }
+                    .tfSheet(isPresented: $showsModelPicker) {
+                        ChatModelPickerSheet(choice: modelChoice)
+                    }
+                }
+                if !rateWindows.isEmpty {
+                    Section("Лимиты подписки") {
+                        ForEach(rateWindows) { window in
+                            VStack(alignment: .leading, spacing: 6) {
+                                HStack {
+                                    Text(Self.windowTitle(window))
+                                    Spacer()
+                                    Text("\(window.percent)%")
+                                        .monospacedDigit()
+                                        .foregroundStyle(window.percent >= 100 ? Color.tfOrange : Color.tfSub)
+                                }
+                                ProgressView(value: window.usedFraction)
+                                    .tint(window.percent >= 100 ? Color.tfOrange : Color.tfGreen)
+                                if let reset = window.resetsAt, let date = RoleChatTime.date(reset) {
+                                    Text("сброс " + date.formatted(date: .omitted, time: .shortened))
+                                        .tfText(.meta).foregroundStyle(Color.tfSub)
+                                }
+                            }
+                            .accessibilityElement(children: .combine)
+                            .accessibilityIdentifier("context.limit.\(window.id)")
+                        }
+                    }
                 }
                 Section("Окно контекста") {
                     Text(snapshot?.summary ?? (selectedRoleID.isEmpty ? "Выберите роль" : "Нет замера"))
@@ -121,6 +175,16 @@ struct ChatV1ContextSheet: View {
             }
         }
     }
+    /// Подпись окна лимита по-человечески: 5 часов, 7 дней, месяц.
+    private static func windowTitle(_ window: ChatComposerRateWindow) -> String {
+        switch window.id {
+        case "rolling": return "5 часов"
+        case "weekly": return "7 дней"
+        case "monthly": return "Месяц"
+        default: return window.caption
+        }
+    }
+
     private func marker(at tokens: Int, window: Int, width: CGFloat) -> some View {
         Rectangle().frame(width: 2, height: 18)
             .offset(x: max(0, min(width - 2, width * Double(tokens) / Double(window))), y: -3)

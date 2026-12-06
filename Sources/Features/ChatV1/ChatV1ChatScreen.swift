@@ -214,6 +214,8 @@ struct ChatV1ChatScreen: View {
         }
         .tfSheet(isPresented: $isContextSheetOpen) {
             ChatV1ContextSheet(chat: chat, controls: composerSession.controls,
+                rateWindows: rateWindows,
+                modelChoice: chat.hasOwnSettings ? composerSession.modelChoice : nil,
                 refreshHistory: { _ = await reloadHistory() })
         }
         // Ветка от сообщения: существующий серверный POST /chats/:id/branch в
@@ -611,10 +613,13 @@ struct ChatV1ChatScreen: View {
                     v1Controls: ChatComposerV1Controls(
                         fraction: composerContextFraction,
                         context: composerSession.controls.contexts[composerSession.contextRoleID(for: chat)],
-                        onOpenContext: { isContextSheetOpen = true },
-                        keyboardVisible: keyboardUp || composerFocused,
-                        modelTitle: chat.hasOwnSettings ? composerSession.modelChoice.effectiveTitle : nil,
-                        rateWindows: rateWindows
+                        // Лимиты и модель теперь в шторке замера: открывая её,
+                        // обновляем окна подписки (владелец 06.12.2026).
+                        onOpenContext: {
+                            isContextSheetOpen = true
+                            Task { await loadRateWindows(force: true) }
+                        },
+                        keyboardVisible: keyboardUp || composerFocused
                     ),
                     onOpenPromptLibrary: { isPromptLibraryOpen = true },
                     availableHeight: composerAvailableHeight,
