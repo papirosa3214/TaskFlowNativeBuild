@@ -113,16 +113,6 @@ public enum DateFormats {
         return Int(byte - 0x30)
     }
 
-    /// Сколько дней в месяце — с правилом високосного года.
-    private static func daysInMonth(year: Int, month: Int) -> Int {
-        switch month {
-        case 1, 3, 5, 7, 8, 10, 12: return 31
-        case 4, 6, 9, 11: return 30
-        case 2: return isLeapYear(year) ? 29 : 28
-        default: return 0
-        }
-    }
-
     private static func isLeapYear(_ year: Int) -> Bool {
         (year % 4 == 0 && year % 100 != 0) || year % 400 == 0
     }

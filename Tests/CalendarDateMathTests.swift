@@ -174,6 +174,23 @@ final class CalendarDateMathTests: XCTestCase {
         }
     }
 
+    func testDaysInMonthСовпадаетСКалендарём() {
+        let samples: [(year: Int, month: Int, expected: Int)] = [
+            (2026, 1, 31), (2026, 2, 28), (2026, 3, 31),
+            (2024, 2, 29), (2000, 2, 29), (1900, 2, 28),
+            (2026, 4, 30), (2026, 5, 31), (2026, 6, 30),
+            (2026, 7, 31), (2026, 8, 31), (2026, 9, 30),
+            (2026, 10, 31), (2026, 11, 30), (2026, 12, 31),
+        ]
+        for sample in samples {
+            XCTAssertEqual(
+                CalendarDateMath.daysInMonth(year: sample.year, month: sample.month),
+                sample.expected,
+                "daysInMonth разошёлся на \(sample.year)-\(sample.month)"
+            )
+        }
+    }
+
     // MARK: - Производительность
 
     func testЭкранныеХелперыНеСоздаютФорматтерНаКаждыйВызов() {
