@@ -49,11 +49,6 @@ struct RoleChatsScreen: View {
     /// Экран уже показывался: следующий `onAppear` — возврат из комнаты.
     @State private var hasAppeared = false
     @State private var isLoading = true
-    /// Сессии открытого треда (владелец 06.12.2026): тред = личная комната
-    /// роли, внутри — сессии. Загружаются, когда открыта страница роли.
-    @State private var threadSessions: [ThreadSession] = []
-    @State private var activeThreadSessionID: String?
-    @State private var isCreatingThreadSession = false
     @State private var errorMessage: String?
     @Environment(\.openRoute) private var openRoute
     /// Выход из раздела чатов обратно в «Обзор» — кнопкой в шапке
@@ -130,7 +125,7 @@ struct RoleChatsScreen: View {
     @ViewBuilder
     private var rolePage: some View {
         if let personalID = rolePersonalChatID {
-            // Тред роли: открыть сам тред плюс переключатель его сессий.
+            // Тред роли: одна сессия на тред, переключать нечего (владелец 06.12.2026).
             homeHeader("Тред")
             if let personal = chats.first(where: { $0.id == personalID }) {
                 sessionLink(personal, isBranch: false)
@@ -138,7 +133,6 @@ struct RoleChatsScreen: View {
                 NavigationLink("Открыть тред", value: AppRoute.roleChat(id: personalID))
                     .padding(TFSpacing.screenHorizontal)
             }
-            threadSessionsSection(chatID: personalID)
             // По уточнению владельца: задачи не являются каталогом чата.
             // Работа в слоте и обсуждение результата остаются в карточке.
             let otherRows = visibleRows.filter {
@@ -150,100 +144,6 @@ struct RoleChatsScreen: View {
             }
             colleaguesSection
         }
-    }
-
-    /// Сессии треда: одна строка на сессию, активная отмечена; тап открывает
-    /// тред с этой сессией. «Новая сессия» — та же серверная ручка, что в
-    /// меню комнаты.
-    @ViewBuilder
-    private func threadSessionsSection(chatID: String) -> some View {
-        homeHeader("Сессии треда")
-        ForEach(threadSessions) { item in
-            Button {
-                Task { await openThreadSession(item, chatID: chatID) }
-            } label: {
-                HStack(spacing: TFSpacing.sm) {
-                    Image(systemName: item.isActive ? "largecircle.fill.circle" : "circle")
-                        .tfTypeFont(size: 14)
-                        .foregroundStyle(item.isActive ? Color.tfText : Color.tfDim)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(threadSessionTitle(item))
-                            .tfText(.row)
-                            .foregroundStyle(Color.tfText)
-                            .lineLimit(1)
-                        Text(threadSessionSubtitle(item))
-                            .tfText(.caption)
-                            .foregroundStyle(Color.tfSub)
-                            .lineLimit(1)
-                    }
-                    Spacer(minLength: TFSpacing.sm)
-                    if item.isActive {
-                        Text("активна")
-                            .tfText(.caption)
-                            .foregroundStyle(Color.tfSub)
-                    }
-                }
-                .padding(.vertical, TFSpacing.sm)
-                .padding(.horizontal, TFSpacing.screenHorizontal)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("chats.thread.session.\(item.id)")
-        }
-        Button {
-            Task { await startThreadSession(chatID: chatID) }
-        } label: {
-            Label(isCreatingThreadSession ? "Создаю…" : "Новая сессия", systemImage: "plus")
-                .tfText(.action)
-                .foregroundStyle(Color.tfText)
-                .padding(.vertical, TFSpacing.sm)
-                .padding(.horizontal, TFSpacing.screenHorizontal)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .disabled(isCreatingThreadSession)
-        .accessibilityIdentifier("chats.thread.newSession")
-    }
-
-    private func threadSessionTitle(_ item: ThreadSession) -> String {
-        item.isActive ? "Текущая сессия" : "Сессия \(String(item.id.suffix(6)))"
-    }
-
-    private func threadSessionSubtitle(_ item: ThreadSession) -> String {
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        let raw = item.lastMessageAt ?? item.createdAt
-        let date = formatter.date(from: raw) ?? {
-            formatter.formatOptions = [.withInternetDateTime]
-            return formatter.date(from: raw)
-        }()
-        let when = date.map { ChatListTime.label($0.ISO8601Format()) ?? "" } ?? ""
-        let status = item.status == "active" ? "" : " · в архиве"
-        return "\(item.messageCount) сообщ.\(when.isEmpty ? "" : " · \(when)")\(status)"
-    }
-
-    private func loadThreadSessions(chatID: String) async {
-        guard let response = try? await api.threadSessions(chatID: chatID) else { return }
-        threadSessions = response.sessions
-        activeThreadSessionID = response.activeSessionID
-    }
-
-    private func openThreadSession(_ item: ThreadSession, chatID: String) async {
-        let roleID = chats.first(where: { $0.id == chatID })?.others(excluding: session.currentUser?.id).first?.id
-        if !item.isActive {
-            try? await api.activateThreadSession(chatID: chatID, sessionID: item.id, roleID: roleID)
-            activeThreadSessionID = item.id
-            await loadThreadSessions(chatID: chatID)
-        }
-        openRoute?(AppRoute.roleChat(id: chatID))
-    }
-
-    private func startThreadSession(chatID: String) async {
-        guard let roleID = chats.first(where: { $0.id == chatID })?.others(excluding: session.currentUser?.id).first?.id else { return }
-        isCreatingThreadSession = true
-        defer { isCreatingThreadSession = false }
-        _ = try? await api.newRoleChatSession(chatID: chatID, roleID: roleID)
-        await loadThreadSessions(chatID: chatID)
     }
 
     /// Переписка выбранной роли с коллегами. Показывается и на странице роли,
@@ -434,13 +334,8 @@ struct RoleChatsScreen: View {
             .onChange(of: selectedScopeRaw, initial: true) { _, raw in
                 if raw == Self.ChatHomeScopeKey {
                     ChatSectionState.shared.release(Self.tabBarHoldKey)
-                    threadSessions = []
-                    activeThreadSessionID = nil
                 } else {
                     ChatSectionState.shared.hold(Self.tabBarHoldKey)
-                    if let chatID = rolePersonalChatID {
-                        Task { await loadThreadSessions(chatID: chatID) }
-                    }
                 }
             }
             .onDisappear { ChatSectionState.shared.release(Self.tabBarHoldKey) }
