@@ -9,7 +9,9 @@ struct RoutinesScreen: View {
     @State private var model = RoutinesViewModel()
     @Environment(RealtimeClient.self) private var realtime
     @State private var pendingDelete: ApiSchedule?
-    @State private var isCreating = false
+    /// Новая задача с расписанием — обычная карточка создания задачи
+    /// (владелец 06.12.2026): отдельной формы рутины для этого больше нет.
+    @State private var isComposing = false
     @State private var isShowingPlan = false
 
     var body: some View {
@@ -36,9 +38,9 @@ struct RoutinesScreen: View {
                         }
                         .accessibilityIdentifier("routines.calendar")
                         Button {
-                            isCreating = true
+                            isComposing = true
                         } label: {
-                            Label("Новая рутина", systemImage: "plus")
+                            Label("Новая задача", systemImage: "plus")
                         }
                         .accessibilityIdentifier("routines.create")
                     } label: {
@@ -48,8 +50,9 @@ struct RoutinesScreen: View {
                     .accessibilityIdentifier("routines.more")
                 }
             }
-            .navigationDestination(isPresented: $isCreating) {
-                RoutineFormScreen()
+            .tfSheet(isPresented: $isComposing) {
+                NavigationStack { TaskFormScreen() }
+                    .taskCardSheetPresentation()
             }
             .navigationDestination(isPresented: $isShowingPlan) {
                 UpcomingScreen()
