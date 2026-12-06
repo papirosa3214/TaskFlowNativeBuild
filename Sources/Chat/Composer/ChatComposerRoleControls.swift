@@ -16,6 +16,64 @@ struct ChatComposerV1Controls {
     /// Живой звонок. Есть только там, где он был: личный чат Помощника.
     var onCall: (() -> Void)? = nil
     var keyboardVisible = false
+    /// Название выбранной модели — рядом со спидометром (владелец 06.12.2026).
+    var modelTitle: String? = nil
+    /// Окна лимитов подписки Go: 5 часов, неделя, месяц.
+    var rateWindows: [ChatComposerRateWindow] = []
+}
+
+/// Одно окно лимита подписки для строки над полем ввода.
+struct ChatComposerRateWindow: Identifiable, Equatable {
+    let id: String
+    let percent: Int
+    let resetsAt: String?
+    var caption: String {
+        switch id {
+        case "rolling": "5ч"
+        case "weekly": "7д"
+        case "monthly": "мес"
+        default: id
+        }
+    }
+    var usedFraction: Double { min(max(Double(percent) / 100, 0), 1) }
+}
+
+/// Строка над полем ввода: модель и проценты окон подписки — там, где спидометр.
+struct ChatComposerUsageLine: View {
+    let modelTitle: String?
+    let windows: [ChatComposerRateWindow]
+
+    private var hasContent: Bool { modelTitle != nil || !windows.isEmpty }
+
+    var body: some View {
+        if hasContent {
+            HStack(spacing: 8) {
+                if let modelTitle {
+                    Text(modelTitle)
+                        .tfText(.caption)
+                        .foregroundStyle(Color.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .accessibilityIdentifier("chat.model.title")
+                }
+                ForEach(windows) { w in
+                    HStack(spacing: 3) {
+                        Text(w.caption)
+                            .tfText(.caption)
+                            .foregroundStyle(Color.secondary)
+                        Text("\(w.percent)%")
+                            .tfText(.caption)
+                            .monospacedDigit()
+                            .foregroundStyle(Color.secondary)
+                    }
+                    .accessibilityLabel("Лимит \(w.caption): \(w.percent)%")
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 10)
+            .accessibilityIdentifier("chat.usage.line")
+        }
+    }
 }
 
 /// Кольцо замера: серая дорожка и белая дуга по доле. Долю считает сервер,

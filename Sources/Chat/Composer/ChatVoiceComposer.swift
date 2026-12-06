@@ -223,6 +223,9 @@ struct ChatVoiceComposer: View {
     private var standardPanel: some View {
         let compact = composerLayout == .compact
         return VStack(alignment: .leading, spacing: 4) {
+            if compact, let v1Controls {
+                ChatComposerUsageLine(modelTitle: v1Controls.modelTitle, windows: v1Controls.rateWindows)
+            }
             HStack(spacing: 8) {
                 // В виде «холм» левая кнопка не нужна: действия уже в меню
                 // сверху (владелец 03.12.2026: «убери крестик с кольцом в круге
@@ -652,6 +655,10 @@ struct ChatVoiceComposer: View {
                     .accessibilityValue(v1Controls.context?.summary ?? "Нет замера")
                     .accessibilityIdentifier("chat.context-window")
                     .hintAnchor(HintAnchorID.chatContextWindow)
+                }
+                if let v1Controls, v1Controls.modelTitle != nil || !v1Controls.rateWindows.isEmpty {
+                    ChatComposerUsageLine(modelTitle: v1Controls.modelTitle, windows: v1Controls.rateWindows)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 if let workMode {
                     glyphModeMenu(workMode)

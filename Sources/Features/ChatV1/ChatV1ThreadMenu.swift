@@ -38,7 +38,6 @@ private struct ChatV1ThreadMenuModifier: ViewModifier {
         content
             .toolbar(.hidden, for: .tabBar)
             .toolbar {
-                if canEdit { ToolbarItem(placement: .topBarTrailing) { newThreadButton } }
                 if let onCall {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button(action: onCall) { TFActionIcon(name: "phone") }
@@ -92,9 +91,6 @@ private struct ChatV1ThreadMenuModifier: ViewModifier {
         Menu {
             if canEdit, chat.hasOwnSettings {
                 Section {
-                    Button { showsModel = true } label: {
-                        Label { Text("Модель: " + (composerSession.modelChoice.effectiveTitle ?? "Нет данных")) } icon: { TFActionIcon(name: "cpu") }
-                    }.accessibilityIdentifier("chat.session.model")
                     Button { showsWorkspace = true } label: {
                         Label { Text("Рабочая папка: " + composerSession.workspaceChoice.title) } icon: { TFActionIcon(name: "folder") }
                     }.accessibilityIdentifier("chat.workspace")

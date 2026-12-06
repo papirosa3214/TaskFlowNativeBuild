@@ -184,8 +184,17 @@ public struct ProviderQuotaState: Codable, Sendable, Hashable, Identifiable {
     public var id: String { provider }
 
     enum CodingKeys: String, CodingKey {
-        case provider, known, limited, detail
+        case provider, known, limited, detail, windows
         case resetAt = "reset_at"
+    }
+
+    /// Окна подписки (5ч/неделя/месяц) — их отдаёт только opencode-go.
+    public let windows: [QuotaWindowState]?
+
+    /// Доля израсходованного окна 0…1 (nil — окна нет).
+    public func usedFraction(_ id: String) -> Double? {
+        guard let w = windows?.first(where: { $0.id == id }) else { return nil }
+        return min(max(Double(w.percent) / 100, 0), 1)
     }
 
     /// Через сколько минут провайдер обещает ожить (nil — не обещал).
@@ -195,6 +204,18 @@ public struct ProviderQuotaState: Codable, Sendable, Hashable, Identifiable {
             ?? DateFormatter().date(from: resetAt.replacingOccurrences(of: "T", with: " ").replacingOccurrences(of: "Z", with: "")) as Date?
         guard let iso else { return nil }
         return max(0, Int(iso.timeIntervalSinceNow / 60))
+    }
+}
+
+/// Одно окно подписки: сколько процентов израсходовано и когда сброс.
+public struct QuotaWindowState: Codable, Sendable, Hashable, Identifiable {
+    public let id: String
+    public let percent: Int
+    public let status: String
+    public let resetsAt: String?
+
+    enum CodingKeys: String, CodingKey {
+        case id, percent, status, resetsAt
     }
 }
 

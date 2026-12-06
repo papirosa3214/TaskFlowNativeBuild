@@ -37,6 +37,8 @@ struct ChatV1ChatScreen: View {
     @State private var voice = RoleChatVoiceController()
     /// Шторка контекста из удержания «+» в композере (Task 3 плана).
     @State private var isContextSheetOpen = false
+    /// Окна лимитов подписки Go (5ч/неделя/месяц), проценты израсходованного.
+    @State private var rateWindows: [ChatComposerRateWindow] = []
     @State private var isPromptLibraryOpen = false
     /// Один проигрыватель на комнату — прежний `VoicePlayer`: его читает
     /// голосовой пузырь сохранённой строки через окружение. Второго плеера
@@ -227,6 +229,7 @@ struct ChatV1ChatScreen: View {
             watchFeed()
             await reloadHistory()
             await reloadComposerStatus()
+            await loadRateWindows()
             // Вход в чат посреди хода: время пилюли продолжается с серверного
             // начала, а не с открытия экрана.
             await syncWorkStart()
@@ -601,7 +604,9 @@ struct ChatV1ChatScreen: View {
                         fraction: composerContextFraction,
                         context: composerSession.controls.contexts[composerSession.contextRoleID(for: chat)],
                         onOpenContext: { isContextSheetOpen = true },
-                        keyboardVisible: keyboardUp || composerFocused
+                        keyboardVisible: keyboardUp || composerFocused,
+                        modelTitle: chat.hasOwnSettings ? composerSession.modelChoice.effectiveTitle : nil,
+                        rateWindows: rateWindows
                     ),
                     onOpenPromptLibrary: { isPromptLibraryOpen = true },
                     availableHeight: composerAvailableHeight,
@@ -1108,6 +1113,22 @@ struct ChatV1ChatScreen: View {
         guard chat.hasOwnSettings else { return plans }
         let owner = composerSession.contextRoleID(for: chat)
         return plans.filter { $0.roleID == owner }
+    }
+
+    /// Лимиты подписки: их читает сервер у OpenCode Go и отдаёт окнами.
+    private func loadRateWindows() async {
+        let status: FailoverStatus?
+        if let cached = api.cachedFailoverStatus() {
+            status = cached
+        } else {
+            status = try? await api.failoverStatus()
+        }
+        guard let status else { return }
+        let windows = status.quotas
+            .first { $0.provider == "opencode-go" || $0.provider == "opencode" }?
+            .windows ?? []
+        let next = windows.map { ChatComposerRateWindow(id: $0.id, percent: $0.percent, resetsAt: $0.resetsAt) }
+        if next != rateWindows { rateWindows = next }
     }
 
     private func reloadComposerStatus() async {
