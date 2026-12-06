@@ -5,6 +5,16 @@ import PhotosUI
 import UIKit
 import QuickLook
 
+/// Ссылочная коробка вокруг коалесцера событий: её изменения не поднимают
+/// перерисовку экрана, в отличие от прямой записи в `@State`.
+/// MAK-202: живёт здесь, потому что зовёт её только эта комната.
+@MainActor
+final class ChatEventBatchBox {
+    private var coalescer = ChatEventCoalescer<RealtimeEvent>()
+    func enqueue(_ event: RealtimeEvent) -> Bool { coalescer.enqueue(event) }
+    func drain() -> [RealtimeEvent] { coalescer.drain() }
+}
+
 /// Своё сообщение, которое уже видно в ленте, но сервер его ещё не принял
 /// (или не принял совсем — `failed`). Как в мессенджерах: пузырь появляется
 /// сразу по нажатию «Отправить», без ожидания сети.

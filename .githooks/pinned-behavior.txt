@@ -25,7 +25,7 @@ Sources/Chat/Feed/ChatRichContent.swift | static func stableID\( | стабил�
 Sources/Chat/Output/ChatHTMLView.swift | ChatHTMLHeightCache\.height\(for: | кэш высоты HTML — строка не скачет
 Sources/Chat/Feed/ChatFeedParts.swift | ChatThumbnailCache\.cachedImage\( | кэш миниатюр вложений
 Sources/Chat/Feed/ChatThumbnailCache.swift | kCGImageSourceShouldCache: false | миниатюры через ImageIO, без полной картинки
-Sources/Features/Roles/RoleChatsScreen.swift | Task\.detached | разбор списка чатов не на главном потоке
+Sources/Features/ChatV1/RoleChatsScreen.swift | Task\.detached | разбор списка чатов не на главном потоке
 
 # --- Тонкий клиент без нагрева (владелец 13.11.2026: «никогда в жизни по-другому») ---
 CLAUDE.md | Тонкий клиент без нагрева — правило владельца 13\.11\.2026 | правило записано в инструкции агентов
