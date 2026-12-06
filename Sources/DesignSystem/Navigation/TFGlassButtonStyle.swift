@@ -23,15 +23,34 @@ public struct TFGlassSurface<Glyph: View>: View {
         self.glyph = glyph
     }
 
-    private var scale: CGFloat { size / 168 }
-    private var mountRadius: CGFloat { circular ? size / 2 : 37.5 * scale }
-    private var mountHeight: CGFloat { circular ? size : 164 * scale }
-    private var bodyRadius: CGFloat { (circular ? 77 : 30) * scale }
-    private var capRadius: CGFloat { (circular ? 57 : 25.5) * scale }
-    private var baseColor: Color { surfaceTint?.mix(with: .black, by: 0.4) ?? .black }
+    private var scale: CGFloat {
+        size / 168
+    }
+
+    private var mountRadius: CGFloat {
+        circular ? size / 2 : 37.5 * scale
+    }
+
+    private var mountHeight: CGFloat {
+        circular ? size : 164 * scale
+    }
+
+    private var bodyRadius: CGFloat {
+        (circular ? 77 : 30) * scale
+    }
+
+    private var capRadius: CGFloat {
+        (circular ? 57 : 25.5) * scale
+    }
+
+    private var baseColor: Color {
+        surfaceTint?.mix(with: .black, by: 0.4) ?? .black
+    }
+
     private func bodyColor(_ gray: Double, darken: Double) -> Color {
         surfaceTint?.mix(with: .black, by: darken) ?? Color(white: gray)
     }
+
     private var capGradient: LinearGradient {
         let colors: [Color] = surfaceTint.map { [$0.mix(with: .black, by: 0.18), $0] }
             ?? [Color(white: 0.137), Color(white: 0.285)]
@@ -47,58 +66,58 @@ public struct TFGlassSurface<Glyph: View>: View {
                         stops: [.init(color: surfaceTint.mix(with: .white, by: 0.08), location: 0),
                                 .init(color: surfaceTint, location: 0.65),
                                 .init(color: surfaceTint.mix(with: .black, by: 0.23), location: 1)],
-                        center: UnitPoint(x: 0.42, y: 0.3), startRadius: 0, endRadius: size * 0.7)
-                        .shadow(.inner(color: .black.opacity(0.32), radius: 3, y: -2))
-                        .shadow(.inner(color: .white.opacity(0.12), radius: 2, y: 1)))
+                        center: UnitPoint(x: 0.42, y: 0.3), startRadius: 0, endRadius: size * 0.7
+                    )
+                    .shadow(.inner(color: .black.opacity(0.32), radius: 3, y: -2))
+                    .shadow(.inner(color: .white.opacity(0.12), radius: 2, y: 1)))
                     .shadow(color: .black.opacity(0.35), radius: 2, y: 2)
             } else {
-            // Separate mounting base: black for tabs, dark red for creation.
-            RoundedRectangle(cornerRadius: mountRadius)
-                .fill(baseColor)
-                .overlay {
-                    RoundedRectangle(cornerRadius: mountRadius)
-                        .strokeBorder(Color.white.opacity(0.035), lineWidth: 0.5)
-                }
-                .frame(width: size, height: mountHeight)
-                .shadow(color: .black.opacity(0.5), radius: 4 * scale, y: 8 * scale)
+                // Separate mounting base: black for tabs, dark red for creation.
+                RoundedRectangle(cornerRadius: mountRadius)
+                    .fill(baseColor)
+                    .overlay {
+                        RoundedRectangle(cornerRadius: mountRadius)
+                            .strokeBorder(Color.white.opacity(0.035), lineWidth: 0.5)
+                    }
+                    .frame(width: size, height: mountHeight)
+                    .shadow(color: .black.opacity(0.5), radius: 4 * scale, y: 8 * scale)
 
-            // Light is behind the opaque body. Only the mounting gap exposes it.
-            TFLampGlow(progress: holdsGlow ? charge : glowProgress,
-                       steady: holdsGlow, tint: tint)
-                .frame(width: size, height: mountHeight)
-                .mask {
-                    RoundedRectangle(cornerRadius: mountRadius)
-                        .strokeBorder(.white, lineWidth: 7 * scale)
-                        .blur(radius: 1.5 * scale)
-                }
-                .clipShape(RoundedRectangle(cornerRadius: mountRadius).inset(by: scale))
+                // Light is behind the opaque body. Only the mounting gap exposes it.
+                TFLampGlow(progress: holdsGlow ? charge : glowProgress,
+                           steady: holdsGlow, tint: tint)
+                    .frame(width: size, height: mountHeight)
+                    .mask {
+                        RoundedRectangle(cornerRadius: mountRadius)
+                            .strokeBorder(.white, lineWidth: 7 * scale)
+                            .blur(radius: 1.5 * scale)
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: mountRadius).inset(by: scale))
 
-            RoundedRectangle(cornerRadius: bodyRadius)
-                .fill(LinearGradient(
-                    stops: [
-                        .init(color: bodyColor(0.16, darken: 0.22), location: 0),
-                        .init(color: bodyColor(0.16, darken: 0.22), location: 0.35),
-                        .init(color: bodyColor(0.16, darken: 0.22), location: 0.7),
-                        .init(color: bodyColor(0.085, darken: 0.4), location: 1)
-                    ], startPoint: .top, endPoint: .bottom
-                ).shadow(.inner(color: .white.opacity(0.35), radius: scale, y: scale))
-                 .shadow(.inner(color: .black.opacity(0.8), radius: 3 * scale, y: -3 * scale)))
-                .clipShape(RoundedRectangle(cornerRadius: bodyRadius))
-                .frame(width: 154 * scale, height: (circular ? 154 : 150) * scale)
+                RoundedRectangle(cornerRadius: bodyRadius)
+                    .fill(LinearGradient(
+                        stops: [
+                            .init(color: bodyColor(0.16, darken: 0.22), location: 0),
+                            .init(color: bodyColor(0.16, darken: 0.22), location: 0.35),
+                            .init(color: bodyColor(0.16, darken: 0.22), location: 0.7),
+                            .init(color: bodyColor(0.085, darken: 0.4), location: 1),
+                        ], startPoint: .top, endPoint: .bottom
+                    ).shadow(.inner(color: .white.opacity(0.35), radius: scale, y: scale))
+                        .shadow(.inner(color: .black.opacity(0.8), radius: 3 * scale, y: -3 * scale)))
+                    .clipShape(RoundedRectangle(cornerRadius: bodyRadius))
+                    .frame(width: 154 * scale, height: (circular ? 154 : 150) * scale)
 
-            // The smaller recessed pad has its own gradient and inset edges.
-            RoundedRectangle(cornerRadius: capRadius)
-                .fill(capGradient
-                    .shadow(.inner(color: .black.opacity(0.65), radius: 4 * scale, y: -3 * scale))
-                    .shadow(.inner(color: .white.opacity(0.20), radius: scale, y: scale)))
-                .overlay {
-                    RoundedRectangle(cornerRadius: capRadius)
-                        .strokeBorder(LinearGradient(colors: [.white.opacity(0.17), .black.opacity(0.75)],
-                                                     startPoint: .top, endPoint: .bottom), lineWidth: scale)
-                }
-                .frame(width: 114 * scale, height: (circular ? 114 : 106) * scale)
-                .offset(y: -scale)
-
+                // The smaller recessed pad has its own gradient and inset edges.
+                RoundedRectangle(cornerRadius: capRadius)
+                    .fill(capGradient
+                        .shadow(.inner(color: .black.opacity(0.65), radius: 4 * scale, y: -3 * scale))
+                        .shadow(.inner(color: .white.opacity(0.20), radius: scale, y: scale)))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: capRadius)
+                            .strokeBorder(LinearGradient(colors: [.white.opacity(0.17), .black.opacity(0.75)],
+                                                         startPoint: .top, endPoint: .bottom), lineWidth: scale)
+                    }
+                    .frame(width: 114 * scale, height: (circular ? 114 : 106) * scale)
+                    .offset(y: -scale)
             }
 
             glyph()
@@ -140,17 +159,16 @@ public struct TFGlassTabIcon<Content: View>: View {
                 reset.disablesAnimations = true
                 withTransaction(reset) { glowProgress = 0 }
                 guard isActive, !holdsGlow, !reduceMotion else { return }
-                do { try await Task.sleep(for: .milliseconds(16)) }
-                catch { return }
+                do { try await Task.sleep(for: .milliseconds(16)) } catch { return }
                 withAnimation(.linear(duration: 3)) { glowProgress = 1 }
             }
     }
 
     private var holdsGlow: Bool {
         #if DEBUG
-        ProcessInfo.processInfo.environment["TASKFLOW_TAB_GLOW_MODE"] == "steady"
+            ProcessInfo.processInfo.environment["TASKFLOW_TAB_GLOW_MODE"] == "steady"
         #else
-        false
+            false
         #endif
     }
 }

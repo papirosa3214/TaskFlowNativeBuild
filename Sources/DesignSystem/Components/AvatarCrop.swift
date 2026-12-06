@@ -15,9 +15,17 @@ enum AvatarCrop {
     /// владельца (10.10.2026: «не обязательно круг, может быть квадрат»).
     enum Shape: String, Codable, CaseIterable, Identifiable {
         case circle, rounded
-        var id: String { rawValue }
-        var title: String { self == .circle ? "Круг" : "Квадрат" }
-        var corner: CGFloat { self == .circle ? .infinity : TFRadius.md }
+        var id: String {
+            rawValue
+        }
+
+        var title: String {
+            self == .circle ? "Круг" : "Квадрат"
+        }
+
+        var corner: CGFloat {
+            self == .circle ? .infinity : TFRadius.md
+        }
     }
 
     struct Value: Codable, Equatable {
@@ -31,7 +39,10 @@ enum AvatarCrop {
 
     static let defaultValue = Value()
 
-    private static func key(_ role: String) -> String { "avatarCrop.\(role)" }
+    private static func key(_ role: String) -> String {
+        "avatarCrop.\(role)"
+    }
+
     private static var photosDir: URL {
         let dir = FileManager.default
             .urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -64,7 +75,9 @@ enum AvatarCrop {
         return url.lastPathComponent
     }
 
-    static func photoURL(_ name: String) -> URL { photosDir.appendingPathComponent(name) }
+    static func photoURL(_ name: String) -> URL {
+        photosDir.appendingPathComponent(name)
+    }
 
     /// Роли, которые приложение знает по имени — даже если сервер не ответил
     /// (нет сети, старый сервер). Нужен как запасной список: «Внешний вид»

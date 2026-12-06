@@ -93,7 +93,7 @@ struct TFTodayDateIcon: View {
             }
 
             Text("\(day)")
-                .font(.system(size: size * (day > 9 ? 0.34 : 0.38), weight: .heavy))  // design-system-guard: ignore — число дня внутри значка вкладки, доля от размера значка
+                .font(.system(size: size * (day > 9 ? 0.34 : 0.38), weight: .heavy)) // design-system-guard: ignore — число дня внутри значка вкладки, доля от размера значка
                 .monospacedDigit()
                 .foregroundStyle(isSelected ? Color.black : outlineColor)
                 .offset(y: size * 0.13)
@@ -126,7 +126,7 @@ public struct TFTabBar: View {
     ) {
         precondition(items.count >= 2 && items.count <= 4, "Панель вкладок работает с 2–4 пунктами по бокам центральной кнопки")
         self.items = items
-        self._selectedIndex = selectedIndex
+        _selectedIndex = selectedIndex
         self.isCreateMenuOpen = isCreateMenuOpen
         self.showsCreateButton = showsCreateButton
         self.onSelect = onSelect
@@ -137,11 +137,11 @@ public struct TFTabBar: View {
         let leftCount = items.count / 2
         return HStack(spacing: 0) {
             if showsCreateButton {
-                ForEach(0..<leftCount, id: \.self) { tabButton($0) }
+                ForEach(0 ..< leftCount, id: \.self) { tabButton($0) }
                 createButton
-                ForEach(leftCount..<items.count, id: \.self) { tabButton($0) }
+                ForEach(leftCount ..< items.count, id: \.self) { tabButton($0) }
             } else {
-                ForEach(0..<items.count, id: \.self) { tabButton($0) }
+                ForEach(0 ..< items.count, id: \.self) { tabButton($0) }
             }
         }
         .frame(height: TFTabBarMetrics.heightCompact)
@@ -201,7 +201,6 @@ public struct TFTabBar: View {
                 // Фиксируем квадрат: без этого рамки плашку растягивает
                 // родитель по ширине и кнопка превращается в вертикальный овал.
                 .frame(width: TFTabBarMetrics.tabPlateSize, height: TFTabBarMetrics.tabPlateSize)
-
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, TFTabBarMetrics.itemVerticalPadding)

@@ -24,15 +24,18 @@ extension View {
     func taskCardSheet<Item: Identifiable>(item: Binding<Item?>, onDismiss: (() -> Void)? = nil) -> some View where Item.ID == String {
         taskCardSheet(taskID: Binding(
             get: { item.wrappedValue?.id },
-            set: { if $0 == nil { item.wrappedValue = nil } }
+            set: {
+                if $0 == nil {
+                    item.wrappedValue = nil
+                }
+            }
         ), onDismiss: onDismiss)
     }
 
     /// Оформление шторки карточки — для мест, где шторку строит не
     /// `taskCardSheet` (например, отладочный маршрут).
     func taskCardSheetPresentation() -> some View {
-        self
-            .presentationDetents([.medium, .large])
+        presentationDetents([.medium, .large])
             // Свайп сначала двигает саму шторку (до полного экрана и до
             // закрытия), прокрутка содержимого — потом.
             .presentationContentInteraction(.resizes)
@@ -59,23 +62,32 @@ extension View {
     func taskCardNavigation(route: Binding<AppRoute?>) -> some View {
         navigationDestination(item: Binding<AppRoute?>(
             get: {
-                if case .taskDetail = route.wrappedValue { return nil }
+                if case .taskDetail = route.wrappedValue {
+                    return nil
+                }
                 return route.wrappedValue
             },
             set: { value in
-                if case .taskDetail = route.wrappedValue { return }
+                if case .taskDetail = route.wrappedValue {
+                    return
+                }
                 route.wrappedValue = value
             }
         )) { routeDestination($0) }
-        .taskCardSheet(taskID: Binding(
-            get: {
-                if case .taskDetail(let id) = route.wrappedValue { return id }
-                return nil
-            },
-            set: { value in
-                if let value { route.wrappedValue = .taskDetail(taskID: value) }
-                else if case .taskDetail = route.wrappedValue { route.wrappedValue = nil }
-            }
-        ))
+            .taskCardSheet(taskID: Binding(
+                get: {
+                    if case let .taskDetail(id) = route.wrappedValue {
+                        return id
+                    }
+                    return nil
+                },
+                set: { value in
+                    if let value {
+                        route.wrappedValue = .taskDetail(taskID: value)
+                    } else if case .taskDetail = route.wrappedValue {
+                        route.wrappedValue = nil
+                    }
+                }
+            ))
     }
 }

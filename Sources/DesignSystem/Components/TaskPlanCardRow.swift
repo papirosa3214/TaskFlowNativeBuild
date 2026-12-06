@@ -21,10 +21,18 @@ struct TaskPlanCardData: Equatable {
     let totalCount: Int
     let totalMinutes: Int?
 
-    var isDraft: Bool { planStatus == "draft" }
-    var isApproved: Bool { planStatus == "approved" }
+    var isDraft: Bool {
+        planStatus == "draft"
+    }
+
+    var isApproved: Bool {
+        planStatus == "approved"
+    }
+
     /// План есть (черновой или утверждённый) — только тогда рисуем «Команду».
-    var hasPlan: Bool { planStatus != nil }
+    var hasPlan: Bool {
+        planStatus != nil
+    }
 }
 
 /// Сама карточка: шапка и блок «Команда».
@@ -36,7 +44,7 @@ struct TaskPlanCardBody: View {
     /// У задачи есть дочерние: слева от названия шеврон раскрытия.
     var showsDisclosure: Bool = false
     var isExpanded: Bool = false
-    var onDisclosureTap: (() -> Void)? = nil
+    var onDisclosureTap: (() -> Void)?
     @Environment(\.colorScheme) private var colorScheme
     /// «Команда» свёрнута (владелец 20.11.2026: аккордеон, свернуть в любой момент).
     /// Выбор помнится по задаче и переживает перезапуск.
@@ -46,7 +54,9 @@ struct TaskPlanCardBody: View {
         VStack(alignment: .leading, spacing: 0) {
             title
             meta.padding(.top, 5)
-            if hasStatus { statusLine.padding(.top, 5) }
+            if hasStatus {
+                statusLine.padding(.top, 5)
+            }
             if let card, card.hasPlan, !card.steps.isEmpty {
                 planBlock(card)
                     .padding(.top, 10)
@@ -253,13 +263,12 @@ struct TaskPlanCardBody: View {
         guard let minutes = card.totalMinutes, minutes > 0 else { return base }
         let hours = minutes / 60
         let rest = minutes % 60
-        let duration: String
-        if hours > 0 && rest > 0 {
-            duration = "\(hours) ч \(rest) мин"
+        let duration = if hours > 0, rest > 0 {
+            "\(hours) ч \(rest) мин"
         } else if hours > 0 {
-            duration = "\(hours) ч"
+            "\(hours) ч"
         } else {
-            duration = "\(rest) мин"
+            "\(rest) мин"
         }
         return "\(base) · \(duration)"
     }
@@ -291,8 +300,12 @@ enum TeamCollapseStore {
     static func set(_ collapsed: Bool, for taskID: String, defaults: UserDefaults = .standard) {
         var ids = defaults.array(forKey: key) as? [String] ?? []
         ids.removeAll { $0 == taskID }
-        if collapsed { ids.append(taskID) }
-        if ids.count > limit { ids = Array(ids.suffix(limit)) }
+        if collapsed {
+            ids.append(taskID)
+        }
+        if ids.count > limit {
+            ids = Array(ids.suffix(limit))
+        }
         defaults.set(ids, forKey: key)
     }
 }

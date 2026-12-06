@@ -1,13 +1,13 @@
-import SwiftUI
 import SDWebImageSwiftUI
+import SwiftUI
 
-// Аватар (`Avatar`, UI.tsx) — spec/DESIGN-TOKENS.md §4.
-// Два принципиально разных вида в зависимости от наличия фото:
-// - фото — радиус 8px (`rounded-lg`), НЕ круг, `object-fit: contain`
-//   (вписывается целиком, не обрезает) — осознанное решение 18.08.2026,
-//   круглая обрезка давала «кругляш» на фото с прозрачным фоном;
-// - инициалы-заглушка — круг, фон = цвет пользователя или `#A6A6A6`,
-//   шрифт `size × 0.43`, вес 600, белый текст.
+/// Аватар (`Avatar`, UI.tsx) — spec/DESIGN-TOKENS.md §4.
+/// Два принципиально разных вида в зависимости от наличия фото:
+/// - фото — радиус 8px (`rounded-lg`), НЕ круг, `object-fit: contain`
+///   (вписывается целиком, не обрезает) — осознанное решение 18.08.2026,
+///   круглая обрезка давала «кругляш» на фото с прозрачным фоном;
+/// - инициалы-заглушка — круг, фон = цвет пользователя или `#A6A6A6`,
+///   шрифт `size × 0.43`, вес 600, белый текст.
 public struct TFAvatar: View {
     @AppStorage(TeamAvatarAppearance.storageKey) private var avatarAppearance = "current"
     /// Галочка «Анимировать» в «Внешнем виде»: когда включена, портреты ролей
@@ -16,10 +16,10 @@ public struct TFAvatar: View {
     @Environment(\.tfAvatarLiveTurn) private var liveTurn
     @Environment(\.tfAvatarAnimationAllowed) private var avatarAnimationAllowed
     public enum Size: CGFloat {
-        case xs = 18   // строка карточки доски
-        case sm = 20   // строка задачи в списке
+        case xs = 18 // строка карточки доски
+        case sm = 20 // строка задачи в списке
         case md = 30
-        case lg = 32   // размер по умолчанию
+        case lg = 32 // размер по умолчанию
         /// Строка списка чатов (`RoleChatsScreen`) — 21.09.2026, LOCK-195:
         /// там аватар ведущий элемент строки, а не спутник текста.
         case xl = 44
@@ -90,14 +90,25 @@ public struct TFAvatar: View {
     /// от округления не страдают.
     @ScaledMetric(relativeTo: .subheadline) private var scalePercent: CGFloat = 100
 
-    private var growth: CGFloat { scalePercent / 100 }
+    private var growth: CGFloat {
+        scalePercent / 100
+    }
+
     /// Сторона квадрата/диаметр круга — база ступени, умноженная на рост.
-    private var side: CGFloat { (size.rawValue * growth).rounded() }
+    private var side: CGFloat {
+        (size.rawValue * growth).rounded()
+    }
+
     /// Радиус фото-варианта держим пропорцией к стороне (в спеке 8pt на 32pt),
     /// иначе на выросшем аватаре скругление выглядит слишком мелким.
-    private var cornerRadius: CGFloat { (TFRadius.md * growth).rounded() }
+    private var cornerRadius: CGFloat {
+        (TFRadius.md * growth).rounded()
+    }
+
     private var resolvedAccessibilityLabel: String {
-        if let accessibilityLabel { return accessibilityLabel }
+        if let accessibilityLabel {
+            return accessibilityLabel
+        }
         return initials.isEmpty ? "Аватар" : "Аватар: \(initials)"
     }
 
@@ -129,7 +140,9 @@ public struct TFAvatar: View {
 
     /// Своя картинка, а если не передали — из справочника по id учётки.
     private var resolvedURLPath: String? {
-        if let urlPath { return urlPath }
+        if let urlPath {
+            return urlPath
+        }
         guard let userID else { return nil }
         return AvatarDirectory.shared.urls[userID]
     }
@@ -150,14 +163,14 @@ public struct TFAvatar: View {
     }
 
     /// Роль по `userID` — по ней `TFRolePortrait` берёт кадрирование из редактора.
-    private var roleKey: String? { RoleAvatarAsset.role(forUserID: userID) }
+    private var roleKey: String? {
+        RoleAvatarAsset.role(forUserID: userID)
+    }
 
     /// Своё фото владельца для роли без вшитого портрета. Файл лежит локально,
     /// его ставит «Настроить портреты».
     private var ownedPhotoRole: String? {
-        guard let roleKey else { return nil }
-        guard let name = AvatarCrop.value(for: roleKey).photo, !name.isEmpty else { return nil }
-        guard FileManager.default.fileExists(atPath: AvatarCrop.photoURL(name).path) else { return nil }
+        guard let roleKey, let name = AvatarCrop.value(for: roleKey).photo, !name.isEmpty, FileManager.default.fileExists(atPath: AvatarCrop.photoURL(name).path) else { return nil }
         return roleKey
     }
 
@@ -196,13 +209,13 @@ public struct TFAvatar: View {
                 if portrait || self.urlPath == nil {
                     AnimatedImage(url: url, placeholder: { placeholderCircle })
                         .resizable()
-                        .aspectRatio(contentMode: .fill)
+                        .scaledToFill()
                         .frame(width: side, height: side)
                         .clipShape(Circle())
                 } else {
                     AnimatedImage(url: url, placeholder: { placeholderCircle })
                         .resizable()
-                        .aspectRatio(contentMode: .fit)
+                        .scaledToFit()
                         .frame(width: side, height: side)
                         .background(Color.tfCard2)
                         .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
@@ -210,7 +223,7 @@ public struct TFAvatar: View {
             } else if !blocksForeignPortrait, let image {
                 image
                     .resizable()
-                    .aspectRatio(contentMode: .fit) // object-fit: contain
+                    .scaledToFit() // object-fit: contain
                     .frame(width: side, height: side)
                     .background(Color.tfCard2)
                     .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
@@ -222,7 +235,7 @@ public struct TFAvatar: View {
                         // Пропорция 0.43 от спек — считается от РАСТУЩЕЙ стороны,
                         // поэтому инициалы увеличиваются вместе с кружком.
                         Text(initials)
-                            .font(.system(size: side * 0.43, weight: .semibold))  // design-system-guard: ignore — инициалы растут вместе с кружком
+                            .font(.system(size: side * 0.43, weight: .semibold)) // design-system-guard: ignore — инициалы растут вместе с кружком
                             .foregroundStyle(Color.tfPaper)
                     }
             }
@@ -235,7 +248,7 @@ public struct TFAvatar: View {
         // 21.10.2026, DESIGN.md «Удержание: контекстное меню»): отклик, подъём
         // и размытие даёт система. Раньше был свой `LongPressGesture` со своей
         // вибрацией и сразу полноэкранное окно — теперь оно за пунктом меню.
-        .modifier(AvatarZoomMenu(isEnabled: zoomable, onOpen: { showZoom = true }) { zoomContent })
+        .modifier(AvatarZoomMenu(isEnabled: zoomable, onOpen: { showZoom = true }, preview: { zoomContent }))
         .fullScreenCover(isPresented: $showZoom) {
             ZStack {
                 Color.black.opacity(0.88).ignoresSafeArea()
@@ -246,7 +259,9 @@ public struct TFAvatar: View {
             .presentationBackground(.clear)
         }
         .onChange(of: showZoom) { _, open in
-            if !open, teamIDs.count > 1 { teamFront += 1 }
+            if !open, teamIDs.count > 1 {
+                teamFront += 1
+            }
         }
     }
 

@@ -47,7 +47,9 @@ public enum ComposioIconStore {
     private static let cache = Cache()
 
     public static func image(for slug: String) -> UIImage? {
-        if let cached = cache.image(for: slug) { return cached }
+        if let cached = cache.image(for: slug) {
+            return cached
+        }
         guard let image = load(slug: slug) else { return nil }
         cache.set(image, for: slug)
         return image

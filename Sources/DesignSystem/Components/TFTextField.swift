@@ -1,7 +1,7 @@
 import SwiftUI
 
-// Поля ввода — spec/DESIGN-TOKENS.md §4 «Поля ввода» + §2 (16px обязателен
-// для текста внутри поля — единственное место, где эта ступень шкалы легальна).
+/// Поля ввода — spec/DESIGN-TOKENS.md §4 «Поля ввода» + §2 (16px обязателен
+/// для текста внутри поля — единственное место, где эта ступень шкалы легальна).
 public enum TFFieldSurface {
     /// Обычное поле на карточке (`tfCard`).
     case card
@@ -28,7 +28,7 @@ public struct TFTextField: View {
     public init(_ placeholder: String, text: Binding<String>, icon: String? = nil,
                 surface: TFFieldSurface = .card) {
         self.placeholder = placeholder
-        self._text = text
+        _text = text
         self.icon = icon
         self.surface = surface
     }

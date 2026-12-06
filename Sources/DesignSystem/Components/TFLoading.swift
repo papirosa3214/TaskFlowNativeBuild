@@ -1,12 +1,14 @@
 import SwiftUI
 
-// `Loading`/`ErrorBanner` — spec/SCREENS-1.md §3.2, SCREENS-2.md §0.2-0.3.
-// Текст фиксирован дословно, варианты различаются только версткой, не текстом.
+/// `Loading`/`ErrorBanner` — spec/SCREENS-1.md §3.2, SCREENS-2.md §0.2-0.3.
+/// Текст фиксирован дословно, варианты различаются только версткой, не текстом.
 public struct TFLoading: View {
     public enum Variant { case inline, block }
     let variant: Variant
 
-    public init(_ variant: Variant = .inline) { self.variant = variant }
+    public init(_ variant: Variant = .inline) {
+        self.variant = variant
+    }
 
     public var body: some View {
         let text = Text("Загрузка…")

@@ -4,14 +4,22 @@ enum TypographyContext: String, CaseIterable, Identifiable {
     case app
     case chat
 
-    var id: String { rawValue }
+    var id: String {
+        rawValue
+    }
 }
 
 enum TypographyPreferences {
     static func chatRunGroup(base: String, bold: Bool, code: Bool) -> String {
-        if base == "thinking" { return base }
-        if code { return "mono" }
-        if bold && base == "body" { return "emphasis" }
+        if base == "thinking" {
+            return base
+        }
+        if code {
+            return "mono"
+        }
+        if bold, base == "body" {
+            return "emphasis"
+        }
         return base
     }
 
@@ -43,16 +51,23 @@ enum TypographyPreferences {
 
     static func faceRaw(for context: TypographyContext, group: String? = nil, defaults: UserDefaults = .standard) -> String? {
         let key = faceKey(for: context)
-        if let group, let value = defaults.string(forKey: key + "_" + group) { return value }
+        if let group, let value = defaults.string(forKey: key + "_" + group) {
+            return value
+        }
         // До индивидуальной настройки код оставался системным моноширинным.
-        if context == .chat && group == "mono" { return "system" }
+        if context == .chat, group == "mono" {
+            return "system"
+        }
         return defaults.string(forKey: key)
     }
 
     static func saveFaceRaw(_ value: String?, for context: TypographyContext, group: String, defaults: UserDefaults = .standard) {
         let key = faceKey(for: context) + "_" + group
-        if let value { defaults.set(value, forKey: key) }
-        else { defaults.removeObject(forKey: key) }
+        if let value {
+            defaults.set(value, forKey: key)
+        } else {
+            defaults.removeObject(forKey: key)
+        }
     }
 
     static func appScaleKey(_ group: String) -> String {

@@ -5,7 +5,9 @@ import SwiftUI
 /// `stale` — агент взял работу и замолчал (`agent_stale`).
 public enum TFAgentStateTag {
     public static func text(_ state: AgentState, stale: Bool) -> String {
-        if state == .inProgress, stale { return "Агент пропал" }
+        if state == .inProgress, stale {
+            return "Агент пропал"
+        }
         switch state {
         case .inProgress: return "в работе"
         case .blocked: return "заблокировано"
@@ -15,7 +17,9 @@ public enum TFAgentStateTag {
     }
 
     public static func color(_ state: AgentState, stale: Bool) -> Color {
-        if state == .inProgress, stale { return .tfCoral }
+        if state == .inProgress, stale {
+            return .tfCoral
+        }
         switch state {
         // Единая палитра статусов (владелец 12.10.2026): в работе — зелёный.
         case .inProgress: return .tfGreen

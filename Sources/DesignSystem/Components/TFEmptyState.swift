@@ -26,7 +26,7 @@ public struct TFEmptyState: View {
         actionTitle: String? = nil,
         action: (() -> Void)? = nil
     ) {
-        self.variant = .standard
+        variant = .standard
         self.icon = icon
         self.text = text
         self.description = description
@@ -38,12 +38,12 @@ public struct TFEmptyState: View {
     /// `ContentUnavailableView.search(text:)`, но через канон — отдельного
     /// компонента для этого заводить нельзя.
     public init(search query: String) {
-        self.variant = .search
-        self.icon = nil
-        self.text = query
-        self.description = nil
-        self.actionTitle = nil
-        self.action = nil
+        variant = .search
+        icon = nil
+        text = query
+        description = nil
+        actionTitle = nil
+        action = nil
     }
 
     public var body: some View {

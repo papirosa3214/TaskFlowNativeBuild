@@ -127,8 +127,8 @@ public struct TFSectionDisplayModifier: ViewModifier {
     @AppStorage(TFTypeScale.revisionKey) private var typeRevision = 0
     @AppStorage(TFTextTone.storageKey) private var textToneRaw = TFTextTone.pure.rawValue
 
-    @ScaledMetric(relativeTo: .title3)    private var largeSize: CGFloat = 22
-    @ScaledMetric(relativeTo: .headline)  private var smallSize: CGFloat = 17
+    @ScaledMetric(relativeTo: .title3) private var largeSize: CGFloat = 22
+    @ScaledMetric(relativeTo: .headline) private var smallSize: CGFloat = 17
 
     init(style: TFTextStyle, color: Color) {
         self.style = style
@@ -150,17 +150,21 @@ public struct TFSectionDisplayModifier: ViewModifier {
         return typeSettingsEnabled ? base * group.multiplier : base
     }
 
-    // Одно семейство на оба кегля: в файлах PT Sans Narrow family = «PT Sans
-    // Narrow», а Regular/Bold — это начертания (name ID 2). Поэтому в коде
-    // указывается одно имя, а начертание задаётся весом ниже. Два разных
-    // имени здесь означали бы «Oswald Bold» вместо family — и SwiftUI молча
-    // нарисовал бы системный шрифт (та же ошибка, что стоила первой попытки
-    // ещё с Oswald).
+    /// Одно семейство на оба кегля: в файлах PT Sans Narrow family = «PT Sans
+    /// Narrow», а Regular/Bold — это начертания (name ID 2). Поэтому в коде
+    /// указывается одно имя, а начертание задаётся весом ниже. Два разных
+    /// имени здесь означали бы «Oswald Bold» вместо family — и SwiftUI молча
+    /// нарисовал бы системный шрифт (та же ошибка, что стоила первой попытки
+    /// ещё с Oswald).
     /// Гарнитура заголовков: выбранная в настройках, а пока выбрана
     /// системная — прежняя PT Sans Narrow (владелец 12.10.2026).
-    private var face: TFTypeFace { typeSettingsEnabled ? TFTypeFace.saved(for: .app, group: group.rawValue) : .system }
+    private var face: TFTypeFace {
+        typeSettingsEnabled ? TFTypeFace.saved(for: .app, group: group.rawValue) : .system
+    }
 
-    private var name: String { "PT Sans Narrow" }
+    private var name: String {
+        "PT Sans Narrow"
+    }
 
     private var weight: Font.Weight {
         switch style {
@@ -177,11 +181,11 @@ public struct TFSectionDisplayModifier: ViewModifier {
     }
 
     public func body(content: Content) -> some View {
-        let _ = typeRevision
+        _ = typeRevision
         content
             .font(face == .system
-                  ? .custom(name, size: size).weight(weight)
-                  : face.font(size: size, weight: weight))
+                ? .custom(name, size: size).weight(weight)
+                : face.font(size: size, weight: weight))
             .tracking(tracking)
             .textCase(.uppercase)
             .foregroundStyle(color)
@@ -253,17 +257,17 @@ public enum TFTextStyle: String {
     /// наш (`baseSize`) — от системного стиля нужен только характер роста.
     var relativeTo: Font.TextStyle {
         switch self {
-        case .titleLarge: .title       // 28
-        case .taskTitle: .title3       // 20
-        case .title: .headline         // 17
-        case .input: .callout          // 16
-        case .body: .subheadline       // 15
-        case .listTitle: .subheadline  // 16 → та же кривая, что у названия в списке
-        case .row: .footnote           // 13 → 14 близко
-        case .action: .footnote        // 13
-        case .meta: .caption           // 12
-        case .caption: .caption2       // 11
-        case .micro: .caption2         // 11 → 10 близко
+        case .titleLarge: .title // 28
+        case .taskTitle: .title3 // 20
+        case .title: .headline // 17
+        case .input: .callout // 16
+        case .body: .subheadline // 15
+        case .listTitle: .subheadline // 16 → та же кривая, что у названия в списке
+        case .row: .footnote // 13 → 14 близко
+        case .action: .footnote // 13
+        case .meta: .caption // 12
+        case .caption: .caption2 // 11
+        case .micro: .caption2 // 11 → 10 близко
         case .heatmapCount: .title
         }
     }
@@ -327,17 +331,17 @@ private struct TFTextStyleModifier: ViewModifier {
     @AppStorage(TFTypeScale.revisionKey) private var typeRevision = 0
     @AppStorage(TFTextTone.storageKey) private var textToneRaw = TFTextTone.pure.rawValue
 
-    @ScaledMetric(relativeTo: .title)      private var titleLargeSize: CGFloat = 22
-    @ScaledMetric(relativeTo: .title3)     private var taskTitleSize: CGFloat = 17
-    @ScaledMetric(relativeTo: .headline)   private var titleSize: CGFloat = 17
-    @ScaledMetric(relativeTo: .callout)    private var inputSize: CGFloat = 15
+    @ScaledMetric(relativeTo: .title) private var titleLargeSize: CGFloat = 22
+    @ScaledMetric(relativeTo: .title3) private var taskTitleSize: CGFloat = 17
+    @ScaledMetric(relativeTo: .headline) private var titleSize: CGFloat = 17
+    @ScaledMetric(relativeTo: .callout) private var inputSize: CGFloat = 15
     @ScaledMetric(relativeTo: .subheadline) private var bodySize: CGFloat = 15
-    @ScaledMetric(relativeTo: .footnote)   private var rowSize: CGFloat = 15
-    @ScaledMetric(relativeTo: .footnote)   private var actionSize: CGFloat = 13
-    @ScaledMetric(relativeTo: .caption)    private var metaSize: CGFloat = 13
-    @ScaledMetric(relativeTo: .caption2)   private var captionSize: CGFloat = 11
-    @ScaledMetric(relativeTo: .caption2)   private var microSize: CGFloat = 11
-    @ScaledMetric(relativeTo: .title)      private var heatmapCountSize: CGFloat = 34
+    @ScaledMetric(relativeTo: .footnote) private var rowSize: CGFloat = 15
+    @ScaledMetric(relativeTo: .footnote) private var actionSize: CGFloat = 13
+    @ScaledMetric(relativeTo: .caption) private var metaSize: CGFloat = 13
+    @ScaledMetric(relativeTo: .caption2) private var captionSize: CGFloat = 11
+    @ScaledMetric(relativeTo: .caption2) private var microSize: CGFloat = 11
+    @ScaledMetric(relativeTo: .title) private var heatmapCountSize: CGFloat = 34
 
     @ScaledMetric(relativeTo: .subheadline) private var listTitleSize: CGFloat = 15
 
@@ -364,11 +368,11 @@ private struct TFTextStyleModifier: ViewModifier {
     }
 
     func body(content: Content) -> some View {
-        let _ = typeRevision
+        _ = typeRevision
         content
             .font(typeSettingsEnabled
                 ? TFTypeFace.saved(for: .app, group: style.group.rawValue)
-                    .font(size: effectiveSize, weight: style.weight, design: style.design)
+                .font(size: effectiveSize, weight: style.weight, design: style.design)
                 : .tfChat(style.chatGroup, weight: style.weight, design: style.design,
                           scale: style == .heatmapCount ? style.baseSize / style.chatGroup.baseSize : 1))
             .tracking(style.tracking)
@@ -490,7 +494,7 @@ private struct TFChatTypographyModifier: ViewModifier {
     @AppStorage(TFTypeScale.revisionKey) private var typeRevision = 0
 
     func body(content: Content) -> some View {
-        let _ = typeRevision
+        _ = typeRevision
         content
             .environment(\.tfTypeSettingsEnabled, false)
             .font(.tfChat(.body))
@@ -525,7 +529,7 @@ private struct TFChatTextModifier: ViewModifier {
     @AppStorage(TFTypeScale.revisionKey) private var typeRevision = 0
 
     func body(content: Content) -> some View {
-        let _ = typeRevision
+        _ = typeRevision
         content.font(.tfChat(group, weight: weight, design: design, scale: scale))
     }
 }

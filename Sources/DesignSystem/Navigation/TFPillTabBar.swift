@@ -18,14 +18,14 @@ public struct TFPillTabBar<Content: View>: View {
 
     public init(
         items: [TFTabItem], selectedIndex: Binding<Int?>,
-        isCreateMenuOpen: Bool, isTabBarVisible: Bool = true,
+        isCreateMenuOpen _: Bool, isTabBarVisible: Bool = true,
         showsCreateButton: Bool = true,
         onSelect: @escaping (Int) -> Void,
         onCreateTap: @escaping () -> Void,
         @ViewBuilder content: @escaping (Int) -> Content
     ) {
         self.items = items
-        self._selectedIndex = selectedIndex
+        _selectedIndex = selectedIndex
         self.onSelect = onSelect
         self.onCreateTap = onCreateTap
         self.showsCreateButton = showsCreateButton
@@ -58,7 +58,9 @@ public struct TFPillTabBar<Content: View>: View {
     /// prominent-круг.
     private var createRole: TabRole {
         #if compiler(>=6.4)
-        if #available(iOS 27.0, *) { return .prominent }
+            if #available(iOS 27.0, *) {
+                return .prominent
+            }
         #endif
         return .search
     }
@@ -110,7 +112,9 @@ public struct TFPillTabBar<Content: View>: View {
         // вкладки он снимается — см. `content(index).tint(nil)` ниже.
         .tint(Color.tfRed)
         .overlay(alignment: .bottomTrailing) {
-            if showsCreateButton { createButtonOverlay }
+            if showsCreateButton {
+                createButtonOverlay
+            }
         }
     }
 
@@ -131,7 +135,6 @@ public struct TFPillTabBar<Content: View>: View {
     /// `.tint`, своя подпись и глобальный акцент его игнорируют (проверено
     /// сборками 18.10.2026; см. `docs/2026-10-18-tabbar-accent.md`). Поэтому
     /// круг наш, и материал ему задаёт тинт стекла `glassEffect(_:in:)`.
-    @ViewBuilder
     private var createButton: some View {
         Button(action: onCreateTap) {
             Image(systemName: "plus")
@@ -151,8 +154,13 @@ public struct TFPillTabBar<Content: View>: View {
     /// кнопка «Создать» на iPhone Air (420×912 pt) имеет frame
     /// `{{337, 829}, 62×62}`, то есть 21 pt от правого и нижнего края экрана.
     /// Наш круг того же диаметра и с тем же отступом — совпадает с системным.
-    private var createCircleSize: CGFloat { 62 }
-    private var createCircleEdgeInset: CGFloat { 21 }
+    private var createCircleSize: CGFloat {
+        62
+    }
+
+    private var createCircleEdgeInset: CGFloat {
+        21
+    }
 
     @ViewBuilder
     private func tabIcon(_ item: TFTabItem) -> some View {
@@ -203,11 +211,11 @@ public struct TFPillTabBar<Content: View>: View {
 private struct TabBarItemImagePairInstaller: UIViewControllerRepresentable {
     let images: [(normal: UIImage, selected: UIImage)?]
 
-    func makeUIViewController(context: Context) -> InstallerController {
+    func makeUIViewController(context _: Context) -> InstallerController {
         InstallerController()
     }
 
-    func updateUIViewController(_ controller: InstallerController, context: Context) {
+    func updateUIViewController(_ controller: InstallerController, context _: Context) {
         controller.images = images
         controller.install()
         // SwiftUI may update tab labels later in the same render transaction.
@@ -243,7 +251,9 @@ private struct TabBarItemImagePairInstaller: UIViewControllerRepresentable {
         private var tabController: UITabBarController? {
             var ancestor = parent
             while let current = ancestor {
-                if let tabController = current as? UITabBarController { return tabController }
+                if let tabController = current as? UITabBarController {
+                    return tabController
+                }
                 ancestor = current.parent
             }
             return nil
@@ -253,7 +263,6 @@ private struct TabBarItemImagePairInstaller: UIViewControllerRepresentable {
 
 /// Материал круга «+»: тонированное Liquid Glass на iOS 26+, заливка ниже.
 private struct CreateCircleMaterial: ViewModifier {
-    @ViewBuilder
     func body(content: Content) -> some View {
         if #available(iOS 26.0, *) {
             content.glassEffect(.regular.tint(Color.tfRedSolid).interactive(), in: .circle)
@@ -265,8 +274,8 @@ private struct CreateCircleMaterial: ViewModifier {
     }
 }
 
-extension TFPillTabBar where Content == EmptyView {
-    public init(
+public extension TFPillTabBar where Content == EmptyView {
+    init(
         items: [TFTabItem], selectedIndex: Binding<Int?>,
         isCreateMenuOpen: Bool, isTabBarVisible: Bool = true,
         showsCreateButton: Bool = true,

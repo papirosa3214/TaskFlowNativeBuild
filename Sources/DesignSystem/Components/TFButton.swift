@@ -1,11 +1,11 @@
 import SwiftUI
 
-// Кнопки (владелец 06.11.2026, второй раз в тот же день): как выбранный
-// вариант в карточке вопроса на образце, но в наших цветах — широкая плашка,
-// тонкая тёмно-красная кромка `tfButtonEdge` и полупрозрачная красная
-// заливка. Надпись — через `.tfText`, подчиняется «Настройки → Шрифт».
-// До этого (в тот же день) — маленькие красные системные капсулы.
-//
+/// Кнопки (владелец 06.11.2026, второй раз в тот же день): как выбранный
+/// вариант в карточке вопроса на образце, но в наших цветах — широкая плашка,
+/// тонкая тёмно-красная кромка `tfButtonEdge` и полупрозрачная красная
+/// заливка. Надпись — через `.tfText`, подчиняется «Настройки → Шрифт».
+/// До этого (в тот же день) — маленькие красные системные капсулы.
+///
 public enum TFButtonVariant {
     case primary
     case secondary
@@ -38,7 +38,11 @@ public struct TFButton: View {
 
     public var body: some View {
         // Неактивная — та же кнопка, но бледнее; нажатие отключено.
-        Button(action: { if isEnabled { action() } }) {
+        Button(action: {
+            if isEnabled {
+                action()
+            }
+        }, label: {
             Group {
                 if let icon {
                     Label(title, systemImage: icon)
@@ -60,7 +64,7 @@ public struct TFButton: View {
                 }
             }
             .contentShape(RoundedRectangle(cornerRadius: TFRadius.lg, style: .continuous))
-        }
+        })
         .buttonStyle(TFTapScaleStyle())
         .opacity(isEnabled ? 1 : 0.45)
         .allowsHitTesting(isEnabled)

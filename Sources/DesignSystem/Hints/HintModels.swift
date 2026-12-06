@@ -22,15 +22,18 @@ struct HintStep: Equatable {
     var branches: [HintBranch] = []
     /// Куда идти по «Дальше» или по нажатию на подсвеченный элемент.
     /// nil — сценарий закончен.
-    var next: String? = nil
+    var next: String?
     /// Нажатие на подсвеченный элемент само ведёт к `next`.
     var advancesOnTap: Bool = false
     /// Имя Markdown-файла в ресурсах приложения, доступного из этой подсказки.
-    var documentationResource: String? = nil
+    var documentationResource: String?
 }
 
 struct HintBranch: Equatable, Identifiable {
-    var id: String { title }
+    var id: String {
+        title
+    }
+
     let title: String
     /// Шаг, к которому ведёт выбор; nil — закончить сценарий.
     let next: String?

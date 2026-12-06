@@ -1,29 +1,29 @@
 import SwiftUI
 import UIKit
 
-// Заголовок экрана — тем же капсом, что и заголовки разделов «Обзора», и по
-// центру (12.10.2026, поручение владельца: «все заголовки наверху… тем же
-// самым шрифтом, все заглавные… чтобы всё было однородно»).
-//
-// ПОЧЕМУ ТЕКСТ В TOOLBAR, А НЕ `UINavigationBar.appearance()`.
-//
-// Сначала было сделано правильно по документации: `UINavigationBarAppearance
-// .titleTextAttributes` через прокси `UINavigationBar.appearance()`. На iOS 27
-// этот путь НЕ РАБОТАЕТ, и молча, без ошибки сборки:
-//
-//   * чтение атрибутов сразу после записи возвращает ПУСТОЙ словарь — то
-//     есть прокси их вообще не хранит;
-//   * «Обход живых навбаров» тоже не помогает: рекурсивный обход
-//     `UIWindow.subviews` находит НОЛЬ `UINavigationBar` — на iOS 27 SwiftUI
-//     рисует шапку сам, UIKit-навбара в иерархии нет;
-//   * проверка «красным» доказала то же самое: заголовок остался серым и с
-//     системным шрифтом, и с PT Sans Narrow.
-//
-// Значит атрибуты просто некуда положить: `navigationTitle` на iOS 27 рисует
-// SwiftUI своим шрифтом. Единственный штатный слот, который рисует SwiftUI и
-// которым можно задать шрифт — `ToolbarItem(placement: .principal)`. Слот
-// системный, фон и блюр остаются прежними (свою шапку не рисуем), меняется
-// ТОЛЬКО текст заголовка.
+/// Заголовок экрана — тем же капсом, что и заголовки разделов «Обзора», и по
+/// центру (12.10.2026, поручение владельца: «все заголовки наверху… тем же
+/// самым шрифтом, все заглавные… чтобы всё было однородно»).
+///
+/// ПОЧЕМУ ТЕКСТ В TOOLBAR, А НЕ `UINavigationBar.appearance()`.
+///
+/// Сначала было сделано правильно по документации: `UINavigationBarAppearance
+/// .titleTextAttributes` через прокси `UINavigationBar.appearance()`. На iOS 27
+/// этот путь НЕ РАБОТАЕТ, и молча, без ошибки сборки:
+///
+///   * чтение атрибутов сразу после записи возвращает ПУСТОЙ словарь — то
+///     есть прокси их вообще не хранит;
+///   * «Обход живых навбаров» тоже не помогает: рекурсивный обход
+///     `UIWindow.subviews` находит НОЛЬ `UINavigationBar` — на iOS 27 SwiftUI
+///     рисует шапку сам, UIKit-навбара в иерархии нет;
+///   * проверка «красным» доказала то же самое: заголовок остался серым и с
+///     системным шрифтом, и с PT Sans Narrow.
+///
+/// Значит атрибуты просто некуда положить: `navigationTitle` на iOS 27 рисует
+/// SwiftUI своим шрифтом. Единственный штатный слот, который рисует SwiftUI и
+/// которым можно задать шрифт — `ToolbarItem(placement: .principal)`. Слот
+/// системный, фон и блюр остаются прежними (свою шапку не рисуем), меняется
+/// ТОЛЬКО текст заголовка.
 enum TFNavBarTitleFont {
     /// Family — та же гарнитура, что у `.tfSectionDisplay` (PT Sans Narrow,
     /// выбрана владельцем 12.10.2026). В файле family = «PT Sans Narrow», а
@@ -46,8 +46,8 @@ enum TFNavBarTitleFont {
     static func title(_ title: String, caps: Bool = true, multiplier: CGFloat = 1, face: TFTypeFace = .system) -> some View {
         Text(caps ? title.uppercased() : title)
             .font(face == .system
-                  ? .custom(family, size: 22 * multiplier).weight(.bold)
-                  : face.font(size: 22 * multiplier, weight: .bold))
+                ? .custom(family, size: 22 * multiplier).weight(.bold)
+                : face.font(size: 22 * multiplier, weight: .bold))
             .tracking(tracking)
             .foregroundStyle(Color.tfText)
     }
@@ -86,7 +86,7 @@ extension View {
     /// и не влияет на отрисовку. Режим при этом задаём всегда `.inline`: без
     /// него система оставляла под шапкой пустое место под большой заголовок —
     /// зазор на всех экранах (жалоба владельца 12.10.2026).
-    func tfNativeHeader(_ title: String, displayMode: ToolbarTitleDisplayMode = .inline, caps: Bool = false) -> some View {
+    func tfNativeHeader(_ title: String, displayMode _: ToolbarTitleDisplayMode = .inline, caps: Bool = false) -> some View {
         // Капс — только у заголовка главного раздела (`caps: true`: «Входящие»);
         // на всех вложенных экранах заголовок обычным регистром (владелец 20.11.2026:
         // «только один раздел главный чаты капс, остальные нет, входящие капс»).
@@ -113,17 +113,17 @@ struct TFPlannerToolbarIcon: View {
     }
 }
 
-// Мягкое размытие у верхней кромки прокрутки — то же, что уже стояло в
-// почасовой сетке и на доске дня. 15.09.2026: после обновления iOS система
-// перестала выбирать мягкий край сама, и под шапкой везде появилась резкая
-// граница. Точечные вызовы в двух местах остались единственными, где было
-// плавно, — здесь тот же приём выносится в один кирпич на все экраны.
-// Своего ничего не рисуем; на iOS до 26 эффекта просто нет.
+/// Мягкое размытие у верхней кромки прокрутки — то же, что уже стояло в
+/// почасовой сетке и на доске дня. 15.09.2026: после обновления iOS система
+/// перестала выбирать мягкий край сама, и под шапкой везде появилась резкая
+/// граница. Точечные вызовы в двух местах остались единственными, где было
+/// плавно, — здесь тот же приём выносится в один кирпич на все экраны.
+/// Своего ничего не рисуем; на iOS до 26 эффекта просто нет.
 extension View {
     @ViewBuilder
     func tfSoftTopScrollEdge() -> some View {
         if #available(iOS 26.0, *) {
-            self.scrollEdgeEffectStyle(.soft, for: .top)
+            scrollEdgeEffectStyle(.soft, for: .top)
         } else {
             self
         }
@@ -134,7 +134,7 @@ extension View {
     @ViewBuilder
     func tfSoftBottomScrollEdge() -> some View {
         if #available(iOS 26.0, *) {
-            self.scrollEdgeEffectStyle(.soft, for: .bottom)
+            scrollEdgeEffectStyle(.soft, for: .bottom)
         } else {
             self
         }
@@ -151,7 +151,7 @@ private struct TFNativeHeaderModifier: ViewModifier {
     @AppStorage(TFTypeScale.revisionKey) private var typeRevision = 0
 
     func body(content: Content) -> some View {
-        let _ = typeRevision
+        _ = typeRevision
         content
             .navigationTitle("")
             .toolbarTitleDisplayMode(.inline)

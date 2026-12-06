@@ -1,12 +1,21 @@
+import Observation
 import SwiftUI
 import UIKit
-import Observation
+
+/// Обёртка одного строчного выделения: какая метка и какими строками её ставят.
+private struct MarkedSyntax {
+    let mark: InlineMark
+    let open: String
+    let close: String
+}
 
 /// Редактор исходника: панель меняет только текст, Markdown разбирает сервер.
 struct TFMarkdownSourceEditor: UIViewRepresentable {
     @Binding var text: String
 
-    func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
+    func makeCoordinator() -> Coordinator {
+        Coordinator(parent: self)
+    }
 
     func makeUIView(context: Context) -> UITextView {
         let view = UITextView()
@@ -44,7 +53,9 @@ struct TFMarkdownSourceEditor: UIViewRepresentable {
         let preferred = UIFont.preferredFont(forTextStyle: .body)
         let descriptor = preferred.fontDescriptor.withDesign(.monospaced) ?? preferred.fontDescriptor
         let font = UIFont(descriptor: descriptor, size: 0)
-        if view.font != font { view.font = font }
+        if view.font != font {
+            view.font = font
+        }
     }
 
     /// Аксессуар удерживает hosting controller; coordinator держит UITextView слабо.
@@ -60,7 +71,10 @@ struct TFMarkdownSourceEditor: UIViewRepresentable {
             accessory.view.frame = bounds
         }
 
-        required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+        @available(*, unavailable)
+        required init?(coder _: NSCoder) {
+            fatalError("init(coder:) has not been implemented")
+        }
     }
 
     @Observable @MainActor
@@ -73,39 +87,62 @@ struct TFMarkdownSourceEditor: UIViewRepresentable {
         var isUpdating = false
         private let selectionState = SelectionState()
         var activeMarks: Set<InlineMark> {
-            let _ = selectionState.revision
+            _ = selectionState.revision
             guard let view = textView else { return [] }
-            let pairs: [(InlineMark, String, String)] = [
-                (.bold, "**", "**"), (.italic, "*", "*"), (.underline, "<u>", "</u>"),
-                (.strike, "~~", "~~"), (.highlight, "==", "=="), (.code, "`", "`")
+            let pairs: [MarkedSyntax] = [
+                .init(mark: .bold, open: "**", close: "**"), .init(mark: .italic, open: "*", close: "*"),
+                .init(mark: .underline, open: "<u>", close: "</u>"), .init(mark: .strike, open: "~~", close: "~~"),
+                .init(mark: .highlight, open: "==", close: "=="), .init(mark: .code, open: "`", close: "`"),
             ]
-            return Set(pairs.compactMap { mark, open, close in
-                MarkdownSourceCommands.isWrapped(view.text, range: view.selectedRange, open: open, close: close) ? mark : nil
+            return Set(pairs.compactMap {
+                MarkdownSourceCommands.isWrapped(view.text, range: view.selectedRange, open: $0.open, close: $0.close) ? $0.mark : nil
             })
         }
+
         var currentBlockKind: BlockKind? {
-            let _ = selectionState.revision
+            _ = selectionState.revision
             guard let view = textView else { return nil }
             let source = view.text as NSString
             let line = source.substring(with: source.lineRange(for: view.selectedRange))
-            for level in (1...3).reversed() where line.hasPrefix(String(repeating: "#", count: level) + " ") {
+            for level in (1 ... 3).reversed() where line.hasPrefix(String(repeating: "#", count: level) + " ") {
                 return .heading(level: level)
             }
-            if line.hasPrefix("- [ ] ") { return .taskItem(checked: false) }
-            if line.hasPrefix("- [x] ") { return .taskItem(checked: true) }
-            if line.hasPrefix("- ") { return .bulletItem }
-            if line.hasPrefix("1. ") { return .orderedItem }
-            if line.hasPrefix("> ") { return .blockquote }
+            if line.hasPrefix("- [ ] ") {
+                return .taskItem(checked: false)
+            }
+            if line.hasPrefix("- [x] ") {
+                return .taskItem(checked: true)
+            }
+            if line.hasPrefix("- ") {
+                return .bulletItem
+            }
+            if line.hasPrefix("1. ") {
+                return .orderedItem
+            }
+            if line.hasPrefix("> ") {
+                return .blockquote
+            }
             return .paragraph
         }
-        var supportsDictation: Bool { true }
+
+        var supportsDictation: Bool {
+            true
+        }
+
         var isRecordingDictation: Bool {
-            if case .recording = DictationEngine.shared.recordingState { return true }
+            if case .recording = DictationEngine.shared.recordingState {
+                return true
+            }
             return false
         }
-        var dictationLevel: Double { DictationEngine.shared.currentLevel }
 
-        init(parent: TFMarkdownSourceEditor) { self.parent = parent }
+        var dictationLevel: Double {
+            DictationEngine.shared.currentLevel
+        }
+
+        init(parent: TFMarkdownSourceEditor) {
+            self.parent = parent
+        }
 
         func textViewDidChange(_ textView: UITextView) {
             guard !isUpdating else { return }
@@ -113,8 +150,10 @@ struct TFMarkdownSourceEditor: UIViewRepresentable {
             selectionState.revision += 1
         }
 
-        func textViewDidChangeSelection(_ textView: UITextView) {
-            if !isUpdating { selectionState.revision += 1 }
+        func textViewDidChangeSelection(_: UITextView) {
+            if !isUpdating {
+                selectionState.revision += 1
+            }
         }
 
         func toggleMark(_ mark: InlineMark) {
@@ -138,7 +177,7 @@ struct TFMarkdownSourceEditor: UIViewRepresentable {
             guard let view = textView else { return }
             let marker: String
             switch kind {
-            case .heading(let level): marker = String(repeating: "#", count: min(3, max(1, level))) + " "
+            case let .heading(level): marker = String(repeating: "#", count: min(3, max(1, level))) + " "
             case .bulletItem: marker = "- "
             case .orderedItem: marker = "1. "
             case .taskItem: marker = "- [ ] "
@@ -160,7 +199,9 @@ struct TFMarkdownSourceEditor: UIViewRepresentable {
             apply(.init(text: updated, selection: NSRange(location: end + (separator as NSString).length, length: 0)))
         }
 
-        func dismissKeyboard() { textView?.resignFirstResponder() }
+        func dismissKeyboard() {
+            textView?.resignFirstResponder()
+        }
 
         func toggleDictation() async {
             switch DictationEngine.shared.recordingState {
@@ -192,7 +233,9 @@ struct TFMarkdownSourceEditor: UIViewRepresentable {
 
 /// Команды над UTF-16-выделением; не строят документ и не интерпретируют его.
 enum MarkdownSourceCommands {
-    struct Edit { var text: String; var selection: NSRange }
+    struct Edit { var text: String
+        var selection: NSRange
+    }
 
     static func isWrapped(_ text: String, range: NSRange, open: String, close: String) -> Bool {
         let source = text as NSString
@@ -233,7 +276,10 @@ enum MarkdownSourceCommands {
         if range.length == 0 {
             source = (text as NSString).replacingCharacters(in: range, with: "Ссылка")
             label = NSRange(location: range.location, length: ("Ссылка" as NSString).length)
-        } else { source = text; label = range }
+        } else {
+            source = text
+            label = range
+        }
         var edit = wrap(source, range: label, open: "[", close: "](https://)")
         if (edit.text as NSString).length > (source as NSString).length {
             edit.selection = NSRange(location: edit.selection.location + edit.selection.length + 2, length: 8)
@@ -250,7 +296,9 @@ enum MarkdownSourceCommands {
         let lines = body.components(separatedBy: "\n")
         let remove = lines.allSatisfy { $0.hasPrefix(marker) }
         let changed = lines.map { line -> String in
-            if remove { return String(line.dropFirst(marker.count)) }
+            if remove {
+                return String(line.dropFirst(marker.count))
+            }
             if marker.hasPrefix("#") {
                 let hashes = line.prefix { $0 == "#" }
                 if !hashes.isEmpty, line.dropFirst(hashes.count).hasPrefix(" ") {

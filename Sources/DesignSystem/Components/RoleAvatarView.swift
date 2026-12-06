@@ -1,5 +1,5 @@
-import SwiftUI
 import SDWebImageSwiftUI
+import SwiftUI
 
 struct RoleAvatarView: View {
     @AppStorage(TeamAvatarAppearance.storageKey) private var avatarAppearance = "current"
@@ -11,7 +11,7 @@ struct RoleAvatarView: View {
     /// аватар в `Resources/Assets.xcassets`, рисуем его. Неизвестные роли
     /// (owner, orchestrator) идут на прежний цветной круг с инициалами —
     /// ассета под них нет, рисовать заглушку из чужих рук неуместно.
-    var role: String? = nil
+    var role: String?
 
     /// Внешний агент без своего фото: серверная картинка — чужая авто-иконка
     /// (краб Claude). Пока владелец не выбрал фото, остаются инициалы.
@@ -63,7 +63,7 @@ struct RoleAvatarView: View {
                 // Своё фото владельца — главнее всего остального.
                 AnimatedImage(url: ownerPhotoURL, placeholder: { Circle().fill(tint) })
                     .resizable()
-                    .aspectRatio(contentMode: .fill)
+                    .scaledToFill()
             } else if let asset = RoleAvatarAsset.imageName(for: role, appearance: TeamAvatarAppearance(rawValue: avatarAppearance) ?? .current) {
                 let appearance = TeamAvatarAppearance(rawValue: avatarAppearance) ?? .current
                 let loop = avatarsAnimated ? RoleAvatarAsset.loopName(for: role, appearance: appearance) : nil
@@ -71,13 +71,13 @@ struct RoleAvatarView: View {
             } else if let serverURL, !hidesServerIcon {
                 AnimatedImage(url: serverURL, placeholder: { Circle().fill(tint) })
                     .resizable()
-                    .aspectRatio(contentMode: .fill)
+                    .scaledToFill()
             } else {
                 Circle()
                     .fill(tint)
                     .overlay {
                         Text(initials)
-                            .font(.system(size: size * 0.4, weight: .semibold))  // design-system-guard: ignore — инициалы растут вместе с кружком
+                            .font(.system(size: size * 0.4, weight: .semibold)) // design-system-guard: ignore — инициалы растут вместе с кружком
                             .foregroundStyle(Color.tfPaper)
                     }
             }

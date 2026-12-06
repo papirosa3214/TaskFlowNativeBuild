@@ -18,7 +18,7 @@ extension CoordinationTint {
         case .accentPulse: return Color(red: 0.27, green: 0.49, blue: 0.85)
         case .softBlue: return Color(red: 0.40, green: 0.65, blue: 0.92)
         case .softCyan: return Color(red: 0.45, green: 0.70, blue: 0.78)
-        case .darkRedCritical: return Color(red: 0.62, green: 0.10, blue: 0.10)  // AAA 7:1
+        case .darkRedCritical: return Color(red: 0.62, green: 0.10, blue: 0.10) // AAA 7:1
         case .violet: return Color(red: 0.45, green: 0.28, blue: 0.72)
         case .darkOrange: return Color(red: 0.82, green: 0.42, blue: 0.10)
         case .violetOutline: return Color(red: 0.55, green: 0.36, blue: 0.82)
@@ -37,7 +37,7 @@ extension CoordinationTint {
         case .accentPulse: return Color(red: 0.45, green: 0.72, blue: 1.00)
         case .softBlue: return Color(red: 0.62, green: 0.82, blue: 1.00)
         case .softCyan: return Color(red: 0.65, green: 0.85, blue: 0.90)
-        case .darkRedCritical: return Color(red: 0.95, green: 0.30, blue: 0.30)  // AAA на тёмном
+        case .darkRedCritical: return Color(red: 0.95, green: 0.30, blue: 0.30) // AAA на тёмном
         case .violet: return Color(red: 0.78, green: 0.60, blue: 0.95)
         case .darkOrange: return Color(red: 1.00, green: 0.62, blue: 0.30)
         case .violetOutline: return Color(red: 0.85, green: 0.66, blue: 1.00)

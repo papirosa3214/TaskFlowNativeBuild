@@ -1,11 +1,11 @@
 import SwiftUI
 
-// Confirm-диалог для раздела «Справочники» — своя копия паттерна
-// `archive/task-support-2026-11-01/TaskConfirm.swift` (тот диалог убран из
-// сборки как мёртвый), собрана из тех же кирпичей DesignSystem
-// (`TFBottomSheetContent`).
-// spec/SCREENS-2.md §0.5: свой bottom sheet вместо системного confirm,
-// БЕЗ drag-to-dismiss.
+/// Confirm-диалог для раздела «Справочники» — своя копия паттерна
+/// `archive/task-support-2026-11-01/TaskConfirm.swift` (тот диалог убран из
+/// сборки как мёртвый), собрана из тех же кирпичей DesignSystem
+/// (`TFBottomSheetContent`).
+/// spec/SCREENS-2.md §0.5: свой bottom sheet вместо системного confirm,
+/// БЕЗ drag-to-dismiss.
 struct DirectoryConfirmRequest: Identifiable {
     let id = UUID()
     let title: String
@@ -34,7 +34,7 @@ private struct DirectoryConfirmModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         content.tfSheet(item: $request) { req in
-            TFBottomSheetContent(title: req.title, onClose: { request = nil }) {
+            TFBottomSheetContent(title: req.title, onClose: { request = nil }, content: {
                 VStack(alignment: .leading, spacing: TFSpacing.md) {
                     if let description = req.description {
                         Text(description)
@@ -48,7 +48,7 @@ private struct DirectoryConfirmModifier: ViewModifier {
                     TFButton(req.cancelLabel, variant: .outline) { request = nil }
                 }
                 .padding(.bottom, TFSpacing.xl)
-            }
+            })
             .presentationDetents([.height(240)])
             .presentationDragIndicator(.hidden)
             .interactiveDismissDisabled() // spec §0.5 — без drag-to-dismiss

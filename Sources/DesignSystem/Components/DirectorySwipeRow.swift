@@ -2,7 +2,7 @@ import SwiftUI
 
 /// System list row actions. Apple owns the gesture, surface and button shapes.
 struct DirectorySwipeRow<Content: View>: View {
-    var onEdit: (() -> Void)? = nil
+    var onEdit: (() -> Void)?
     let onDelete: () -> Void
     var deleteIcon = "archivebox"
     var deleteLabel = "В архив"

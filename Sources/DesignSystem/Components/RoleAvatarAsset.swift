@@ -4,12 +4,19 @@ import Foundation
 enum TeamAvatarAppearance: String, CaseIterable, Identifiable {
     case current, previous, noir
     static let storageKey = "teamAvatarAppearance"
-    var id: String { rawValue }
+    var id: String {
+        rawValue
+    }
+
     /// Названия переименованы по стилю 10.10.2026: прежние «Текущий»,
     /// «Предыдущий», «Ретро-нуар» ничего не говорили о том, что видно.
     /// `rawValue` остались прежними — сохранённый у владельца выбор не слетает.
     var title: String {
-        switch self { case .current: "Иллюстрация"; case .previous: "Плакат"; case .noir: "Гравюра" }
+        switch self {
+        case .current: "Иллюстрация"
+        case .previous: "Плакат"
+        case .noir: "Гравюра"
+        }
     }
 }
 
@@ -27,7 +34,9 @@ enum TeamAvatarAnimation {
 enum TeamAvatarSecretaryVariant: String, CaseIterable, Identifiable {
     case classic, male
     static let storageKey = "teamAvatarSecretaryVariant"
-    var id: String { rawValue }
+    var id: String {
+        rawValue
+    }
 }
 
 enum RoleAvatarAsset {
@@ -128,7 +137,9 @@ enum RoleAvatarAsset {
                          secretaryVariant: TeamAvatarSecretaryVariant? = nil) -> String? {
         guard let role, loopRoles.contains(role), let suffix = suffix(for: role) else { return nil }
         let resolved = resolve(appearance)
-        if resolved != .current, illustrationOnlyRoles.contains(role) { return nil }
+        if resolved != .current, illustrationOnlyRoles.contains(role) {
+            return nil
+        }
         switch resolved {
         case .current: return "RoleLoop" + suffix
         case .noir:
@@ -153,7 +164,9 @@ enum RoleAvatarAsset {
     /// Роль по id учётки; `nil` — не наша роль (владелец, обычный человек).
     static func role(forUserID userID: String?) -> String? {
         guard let userID else { return nil }
-        if userID == "u-secretary" { return "secretary" }
+        if userID == "u-secretary" {
+            return "secretary"
+        }
         guard userID.hasPrefix("role_") else { return nil }
         return String(userID.dropFirst("role_".count))
     }
@@ -165,12 +178,13 @@ enum RoleAvatarAsset {
     /// Человек без ключа роли внешним не считается. Claude Code, Codex,
     /// Gemini, Гермес, OpenCode портрета не имеют — они и есть этот раздел.
     static func isExternalChatRole(roleKey: String?, userID: String?) -> Bool {
-        if userID == "u-secretary" { return false }
-        let key: String?
-        if let roleKey, !roleKey.isEmpty {
-            key = roleKey
+        if userID == "u-secretary" {
+            return false
+        }
+        let key: String? = if let roleKey, !roleKey.isEmpty {
+            roleKey
         } else {
-            key = role(forUserID: userID)
+            role(forUserID: userID)
         }
         guard let key, key != "secretary" else { return false }
         return !hasBundledPortrait(key)

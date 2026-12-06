@@ -30,7 +30,9 @@ final class HintOverlayWindow: UIWindow {
     }
 
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
-        if allowsTouchesOutsideHintCard { return super.hitTest(point, with: event) }
+        if allowsTouchesOutsideHintCard {
+            return super.hitTest(point, with: event)
+        }
         let card = MainActor.assumeIsolated { HintCenter.shared.currentStep == nil ? .zero : HintCenter.shared.cardFrame }
         guard card.contains(point) else { return nil }
         return super.hitTest(point, with: event)
@@ -71,7 +73,9 @@ struct HintOverlayView: View {
     private func dim(size: CGSize, hole: CGRect?) -> some View {
         Path { path in
             path.addRect(CGRect(origin: .zero, size: size))
-            if let hole { path.addRoundedRect(in: hole, cornerSize: CGSize(width: 12, height: 12)) }
+            if let hole {
+                path.addRoundedRect(in: hole, cornerSize: CGSize(width: 12, height: 12))
+            }
         }
         .fill(Color.black.opacity(0.45), style: FillStyle(eoFill: true))
         .allowsHitTesting(false)
@@ -91,7 +95,7 @@ struct HintOverlayView: View {
                 .buttonStyle(.bordered)
                 .accessibilityIdentifier("hint.documentation.\(resource)")
             }
-            if step.anchor != nil && hole == nil {
+            if step.anchor != nil, hole == nil {
                 Text("Элемент появится, когда откроешь нужный экран.")
                     .tfText(.action).foregroundStyle(Color.tfSub)
             }

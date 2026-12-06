@@ -1,6 +1,6 @@
 import SwiftUI
 
-// Отступы, радиусы, толщины, тени, длительности — spec/DESIGN-TOKENS.md §3, §5.
+/// Отступы, радиусы, толщины, тени, длительности — spec/DESIGN-TOKENS.md §3, §5.
 public enum TFSpacing {
     public static let xs: CGFloat = 4
     public static let sm: CGFloat = 8
@@ -98,7 +98,7 @@ public enum TFShadow {
 
 public extension View {
     func tfShadow(_ spec: TFShadow.Spec) -> some View {
-        self.shadow(color: spec.color, radius: spec.radius, x: spec.x, y: spec.y)
+        shadow(color: spec.color, radius: spec.radius, x: spec.x, y: spec.y)
     }
 }
 

@@ -6,7 +6,9 @@ enum AppAppearance: String, CaseIterable, Identifiable {
 
     static let storageKey = "taskflow_appearance"
     static let legacyStorageKey = "taskflow_settings_dark_theme"
-    var id: String { rawValue }
+    var id: String {
+        rawValue
+    }
 
     var title: String {
         switch self {
@@ -37,7 +39,6 @@ enum AppAppearance: String, CaseIterable, Identifiable {
     }
 }
 
-
 /// Тон основного текста (просьба владельца 28.10.2026: «Настройки → Внешний вид»).
 /// Выбор действует в тёмной теме: на светлом фоне тёплый оттенок читается как грязь.
 /// Отдельные места вёрстки (кнопка с белым текстом, аватар, бейдж) берут тон же —
@@ -47,7 +48,9 @@ enum TFTextTone: String, CaseIterable, Identifiable {
 
     static let storageKey = TypographyPreferences.toneKey(for: .app)
     static let chatStorageKey = TypographyPreferences.toneKey(for: .chat)
-    var id: String { rawValue }
+    var id: String {
+        rawValue
+    }
 
     var title: String {
         switch self {
@@ -68,7 +71,9 @@ enum TFTextTone: String, CaseIterable, Identifiable {
         }
     }
 
-    var color: Color { Color(hex: hex) }
+    var color: Color {
+        Color(hex: hex)
+    }
 
     /// Сохранённый выбор; по умолчанию — чистый белый, то есть как было до настройки.
     static var saved: TFTextTone {
@@ -82,7 +87,6 @@ enum TFTextTone: String, CaseIterable, Identifiable {
     }
 }
 
-
 /// Гарнитура приложения (владелец, 01.11.2026): 11 шрифтов с кириллицей,
 /// все под открытой лицензией OFL. Файлы — в `Resources/Fonts`,
 /// регистрация — `UIAppFonts` в `project.yml`.
@@ -92,7 +96,9 @@ enum TFTypeFace: String, CaseIterable, Identifiable {
 
     static let storageKey = TypographyPreferences.faceKey(for: .app)
     static let chatStorageKey = TypographyPreferences.faceKey(for: .chat)
-    var id: String { rawValue }
+    var id: String {
+        rawValue
+    }
 
     var title: String {
         switch self {
@@ -221,8 +227,13 @@ enum TFTypeGroup: String, CaseIterable, Identifiable {
     /// проектов — новая градация в настройках, как минимум подзаголовочный»).
     case projects
 
-    var id: String { rawValue }
-    var storageKey: String { "taskflow_type_\(rawValue)" }
+    var id: String {
+        rawValue
+    }
+
+    var storageKey: String {
+        "taskflow_type_\(rawValue)"
+    }
 
     /// Единственные пять размеров текста в приложении.
     var baseSize: CGFloat {
@@ -259,7 +270,9 @@ enum TFTypeGroup: String, CaseIterable, Identifiable {
     }
 
     /// Множитель группы: выбранный размер в пунктах к базовому кеглю.
-    var multiplier: CGFloat { size / baseSize }
+    var multiplier: CGFloat {
+        size / baseSize
+    }
 
     /// Выбранный размер в пунктах (владелец 12.11.2026: «нужен числовой выбор
     /// шрифта и нормальный диапазон»). Прежний выбор ступенью переводится в
@@ -268,14 +281,16 @@ enum TFTypeGroup: String, CaseIterable, Identifiable {
         TFTypeSize.saved(key: storageKey, fallback: baseSize * TFTypeScale.saved(for: self).multiplier)
     }
 
-    static func saved(_ group: TFTypeGroup) -> TFTypeScale { TFTypeScale.saved(for: group) }
+    static func saved(_ group: TFTypeGroup) -> TFTypeScale {
+        TFTypeScale.saved(for: group)
+    }
 }
 
 /// Размер группы шрифта числом, в пунктах (владелец 12.11.2026). Пять ступеней
 /// «Мельче — Крупнее» давали диапазон всего ±15%; теперь любое целое число из
 /// `range`. Хранится рядом с прежней ступенью под своим ключом.
 enum TFTypeSize {
-    static let range: ClosedRange<Int> = 9...40
+    static let range: ClosedRange<Int> = 9 ... 40
 
     static func saved(key: String, fallback: CGFloat) -> CGFloat {
         let value = UserDefaults.standard.integer(forKey: key + "_pt")
@@ -293,7 +308,9 @@ enum TFTypeSize {
 enum TFTypeScale: String, CaseIterable, Identifiable {
     case small, compact, standard, large, xlarge
 
-    var id: String { rawValue }
+    var id: String {
+        rawValue
+    }
 
     var multiplier: CGFloat {
         switch self {
@@ -353,18 +370,23 @@ enum TFTypeScale: String, CaseIterable, Identifiable {
 enum TFChatTypeGroup: String, CaseIterable, Identifiable {
     case body, emphasis, heading, mono, thinking, meta
 
-    var id: String { rawValue }
-    var storageKey: String { "taskflow_chat_type_\(rawValue)" }
+    var id: String {
+        rawValue
+    }
+
+    var storageKey: String {
+        "taskflow_chat_type_\(rawValue)"
+    }
 
     /// Базовые кегли — как сейчас в ленте до регулятора.
     var baseSize: CGFloat {
         switch self {
-        case .body: 15          // обычный текст ответа (`TFFont.body`)
-        case .emphasis: 15      // **жирное** — тот же кегль, вес bold
-        case .heading: 17       // `#` / `##` → headline / title3 ступень
-        case .mono: 16          // блоки кода и `inline` (callout monospaced)
-        case .thinking: 11      // размышления курсивом (caption + italic)
-        case .meta: 12          // подписи шагов, токены, длительности
+        case .body: 15 // обычный текст ответа (`TFFont.body`)
+        case .emphasis: 15 // **жирное** — тот же кегль, вес bold
+        case .heading: 17 // `#` / `##` → headline / title3 ступень
+        case .mono: 16 // блоки кода и `inline` (callout monospaced)
+        case .thinking: 11 // размышления курсивом (caption + italic)
+        case .meta: 12 // подписи шагов, токены, длительности
         }
     }
 
@@ -401,7 +423,9 @@ enum TFTextScale: String, CaseIterable, Identifiable {
     case compact, standard, large, xlarge
 
     static let storageKey = "taskflow_text_scale"
-    var id: String { rawValue }
+    var id: String {
+        rawValue
+    }
 
     var title: String {
         switch self {

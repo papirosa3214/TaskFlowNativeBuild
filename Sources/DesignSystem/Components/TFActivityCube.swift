@@ -75,7 +75,7 @@ struct TFActivityCube: View {
         case .thinking:
             // Комета: голова и хвост из уменьшающихся точек бегут по кругу.
             let radius = area.width * 0.36
-            for i in 0..<6 {
+            for i in 0 ..< 6 {
                 let angle = t * 4 - Double(i) * 0.35
                 let r = area.width * (0.11 - Double(i) * 0.015)
                 let p = CGPoint(x: center.x + radius * cos(angle), y: center.y + radius * sin(angle))
@@ -85,7 +85,7 @@ struct TFActivityCube: View {
         case .tool:
             // Кольцо из восьми точек, яркость бежит по кругу.
             let radius = area.width * 0.38
-            for i in 0..<8 {
+            for i in 0 ..< 8 {
                 let angle = Double(i) / 8 * 2 * .pi
                 let phaseShift = (t * 1.6 - Double(i) / 8).truncatingRemainder(dividingBy: 1)
                 let r = area.width * 0.07
@@ -97,7 +97,7 @@ struct TFActivityCube: View {
             // Четыре квадрата в ряд, загораются по очереди.
             let side = area.width / 5.5
             let gap = (area.width - side * 4) / 3
-            for i in 0..<4 {
+            for i in 0 ..< 4 {
                 let pulse = 0.5 + 0.5 * sin(t * 6 - Double(i) * 0.9)
                 let rect = CGRect(x: Double(i) * (side + gap), y: center.y - side / 2, width: side, height: side)
                 canvas.fill(Path(rect), with: .color(dot.opacity(0.3 + 0.7 * pulse)))
@@ -106,7 +106,7 @@ struct TFActivityCube: View {
             // Три точки «печатает»: подпрыгивают по очереди.
             let r = area.width * 0.09
             let gap = area.width * 0.32
-            for i in 0..<3 {
+            for i in 0 ..< 3 {
                 let lift = max(0, sin(t * 6 - Double(i) * 0.8)) * area.height * 0.18
                 let x = center.x + Double(i - 1) * gap
                 canvas.fill(Path(ellipseIn: CGRect(x: x - r, y: center.y - r - lift, width: r * 2, height: r * 2)),

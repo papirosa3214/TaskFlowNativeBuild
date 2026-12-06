@@ -32,15 +32,15 @@ struct TaskPlanStepLine: Identifiable, Equatable {
     /// Номер шага в плане, с 1 — он стоит в пустом кольце ожидания.
     var position: Int = 0
     /// Доля готовых пунктов работы роли 0..1; `nil` — пунктов сервер не знает.
-    var progress: Double? = nil
+    var progress: Double?
     /// Кого шаг ждёт: имя роли-предшественника по связям плана.
-    var waitingFor: String? = nil
+    var waitingFor: String?
     /// Причина блокировки для доступного описания; время остаётся на полосе.
-    var blockReason: String? = nil
+    var blockReason: String?
     /// Сколько раз роль возвращалась к доработке — стрелка «↩2» у кольца.
     var reworkCount: Int = 0
     /// Текущий возврат подтверждает сервер отдельно от исторического счётчика.
-    var isRework: Bool? = nil
+    var isRework: Bool?
 
     var showsRework: Bool {
         TFPlanStepState(self) != .blocked && isRework == true
@@ -49,6 +49,7 @@ struct TaskPlanStepLine: Identifiable, Equatable {
     var workSpans: [TFPlanStepSpan] {
         spans.isEmpty ? [TFPlanStepSpan(startedAt: startedAt, endedAt: endedAt)] : spans
     }
+
     /// Все заходы роли: на дорожке их столько же отрезков заливки.
     var spans: [TFPlanStepSpan] = []
 }
@@ -142,10 +143,12 @@ struct TFPlanStepWindow {
                 last = fraction
             }
         }
-        self.tickFractions = fractions
+        tickFractions = fractions
     }
 
-    var span: TimeInterval { upper.timeIntervalSince(lower) }
+    var span: TimeInterval {
+        upper.timeIntervalSince(lower)
+    }
 
     /// Начало и ширина отрезков заливки в долях шкалы: один отрезок — один
     /// заход роли. Пустой массив — захода не было.
@@ -262,8 +265,12 @@ struct TFPlanStepRow: View {
     }
 
     static func title(for line: TaskPlanStepLine, roleTitle: (String) -> String?) -> String {
-        if let own = line.roleTitle, !own.isEmpty { return own }
-        if let key = line.roleKey, let found = roleTitle(key) { return found }
+        if let own = line.roleTitle, !own.isEmpty {
+            return own
+        }
+        if let key = line.roleKey, let found = roleTitle(key) {
+            return found
+        }
         return "Без роли"
     }
 
@@ -277,7 +284,9 @@ struct TFPlanStepRow: View {
 
     /// Серая заливка интервала на тёмной дорожке; идущий шаг — зелёная.
     private func fill(_ state: TFPlanStepState) -> Color {
-        if state == .working { return Color.tfPlanFillWorking }
+        if state == .working {
+            return Color.tfPlanFillWorking
+        }
         return Color.tfPlanFill
     }
 }
@@ -417,24 +426,33 @@ struct TFPlanStepAxis: View {
 /// Пары начала и остановки каждого рабочего отрезка, без включения пауз.
 enum TFPlanStepTime {
     static func text(_ line: TaskPlanStepLine, state: TFPlanStepState) -> String {
-        if state == .skipped { return "пропущен" }
+        if state == .skipped {
+            return "пропущен"
+        }
         let pairs = line.workSpans.compactMap { segment -> String? in
             guard let start = DateFormats.sqliteUTC(segment.startedAt) else { return nil }
-            let endText: String
-            if let end = DateFormats.sqliteUTC(segment.endedAt) {
-                endText = clockText(end)
+            let endText: String = if let end = DateFormats.sqliteUTC(segment.endedAt) {
+                clockText(end)
             } else {
-                endText = state == .working && segment.endedAt == nil ? "идёт" : "—"
+                state == .working && segment.endedAt == nil ? "идёт" : "—"
             }
             return "\(clockText(start)) → \(endText)"
         }
-        if !pairs.isEmpty { return pairs.joined(separator: "\n") }
-        if state == .blocked { return "заблокирован" }
-        if state == .waiting, let waitingFor = line.waitingFor, !waitingFor.isEmpty { return "ждёт \(waitingFor)" }
+        if !pairs.isEmpty {
+            return pairs.joined(separator: "\n")
+        }
+        if state == .blocked {
+            return "заблокирован"
+        }
+        if state == .waiting, let waitingFor = line.waitingFor, !waitingFor.isEmpty {
+            return "ждёт \(waitingFor)"
+        }
         return "—"
     }
 
-    static func clockText(_ date: Date) -> String { clock.string(from: date) }
+    static func clockText(_ date: Date) -> String {
+        clock.string(from: date)
+    }
 
     private static let clock: DateFormatter = {
         let formatter = DateFormatter()

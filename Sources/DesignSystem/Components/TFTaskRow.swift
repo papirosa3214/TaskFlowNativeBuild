@@ -1,8 +1,8 @@
 import SwiftUI
 
-// Строка списка: название → одна строка описания → показатели.
-// Приоритет — флаг в нижнем ряду; план — person.2; дочерние — ветвление.
-// Решение владельца 01.10.2026. Чекбокса завершения здесь нет.
+/// Строка списка: название → одна строка описания → показатели.
+/// Приоритет — флаг в нижнем ряду; план — person.2; дочерние — ветвление.
+/// Решение владельца 01.10.2026. Чекбокса завершения здесь нет.
 public struct TFTaskRowModel {
     public var projectName: String?
     public var projectColor: Color?
@@ -244,7 +244,7 @@ struct TFTaskStructureIndicators: View {
         .layoutPriority(1)
     }
 
-    private func badge<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+    private func badge(@ViewBuilder content: () -> some View) -> some View {
         content()
             .padding(.horizontal, TFSpacing.sm)
             .padding(.vertical, 2)

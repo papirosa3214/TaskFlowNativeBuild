@@ -12,20 +12,20 @@ public extension EnvironmentValues {
 }
 
 public extension View {
-    func tfSheet<Content: View>(
+    func tfSheet(
         isPresented: Binding<Bool>,
         onDismiss: (() -> Void)? = nil,
-        @ViewBuilder content: @escaping () -> Content
+        @ViewBuilder content: @escaping () -> some View
     ) -> some View {
         sheet(isPresented: isPresented, onDismiss: onDismiss) {
             content().environment(\.tfInSheet, true)
         }
     }
 
-    func tfSheet<Item: Identifiable, Content: View>(
+    func tfSheet<Item: Identifiable>(
         item: Binding<Item?>,
         onDismiss: (() -> Void)? = nil,
-        @ViewBuilder content: @escaping (Item) -> Content
+        @ViewBuilder content: @escaping (Item) -> some View
     ) -> some View {
         sheet(item: item, onDismiss: onDismiss) { value in
             content(value).environment(\.tfInSheet, true)

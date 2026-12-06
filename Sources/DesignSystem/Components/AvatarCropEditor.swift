@@ -1,5 +1,5 @@
-import SwiftUI
 import PhotosUI
+import SwiftUI
 
 /// Подгонка портрета роли под кружок аватарки.
 ///
@@ -37,7 +37,9 @@ struct AvatarCropEditor: View {
 
     private let circle: CGFloat = 300
 
-    private var photoURL: URL? { photo.map(AvatarCrop.photoURL) }
+    private var photoURL: URL? {
+        photo.map(AvatarCrop.photoURL)
+    }
 
     var body: some View {
         NavigationStack {
@@ -48,8 +50,8 @@ struct AvatarCropEditor: View {
                     content
                         .frame(width: circle, height: circle)
                         .clipShape(shape == .circle
-                                   ? AnyShape(Circle())
-                                   : AnyShape(RoundedRectangle(cornerRadius: TFRadius.md)))
+                            ? AnyShape(Circle())
+                            : AnyShape(RoundedRectangle(cornerRadius: TFRadius.md)))
 
                     // Кольцо-подсказка: видно, где пройдёт край кружка.
                     RoundedRectangle(cornerRadius: shape.corner)
@@ -73,14 +75,14 @@ struct AvatarCropEditor: View {
 
                     HStack {
                         Text("Размер").tfText(.meta).foregroundStyle(Color.tfSub)
-                        Slider(value: $scale, in: 1...4)
+                        Slider(value: $scale, in: 1 ... 4)
                         Text("\(Int(scale * 100))%")
                             .tfText(.meta).monospacedDigit()
                             .frame(width: 46, alignment: .trailing)
                     }
                     Text(imageAsset == nil
-                         ? "У этой роли нет вшитого портрета — выберите своё фото."
-                         : "Тяните картинку пальцем, щипок меняет размер.")
+                        ? "У этой роли нет вшитого портрета — выберите своё фото."
+                        : "Тяните картинку пальцем, щипок меняет размер.")
                         .tfText(.meta).foregroundStyle(Color.tfSub)
                     if let errorText {
                         Text(errorText)
@@ -161,13 +163,13 @@ struct AvatarCropEditor: View {
         if let photoURL, let img = UIImage(contentsOfFile: photoURL.path) {
             Image(uiImage: img)
                 .resizable()
-                .aspectRatio(contentMode: .fill)
+                .scaledToFill()
                 .scaleEffect(scale)
                 .offset(offset)
         } else if let imageAsset {
             Image(imageAsset)
                 .resizable()
-                .aspectRatio(contentMode: .fill)
+                .scaledToFill()
                 .scaleEffect(scale)
                 .offset(offset)
         } else {
@@ -187,7 +189,9 @@ struct AvatarCropEditor: View {
     /// новый адрес. Без учётки — молча остаёмся с локальным фото.
     private func uploadToServer(_ data: Data) async {
         guard let accountID, !accountID.isEmpty else { return }
-        await MainActor.run { isUploading = true; errorText = nil }
+        await MainActor.run { isUploading = true
+            errorText = nil
+        }
         defer { Task { @MainActor in isUploading = false } }
         let jpeg = AvatarCrop.jpeg(from: data) ?? data
         do {
@@ -206,7 +210,9 @@ struct AvatarCropEditor: View {
     /// инициалам на всех экранах, а не только на этом телефоне.
     private func removeFromServer() async {
         guard let accountID, !accountID.isEmpty else { return }
-        await MainActor.run { isUploading = true; errorText = nil }
+        await MainActor.run { isUploading = true
+            errorText = nil
+        }
         do {
             try await APIClient().deleteAgentAvatar(id: accountID)
             await MainActor.run { AvatarDirectory.shared.remove(forUserID: accountID) }

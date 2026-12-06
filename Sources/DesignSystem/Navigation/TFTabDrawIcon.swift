@@ -24,7 +24,7 @@ struct TFTabDrawIcon: View {
             }
             if showsTodayDate {
                 Text("\(day)")
-                    .font(.system(size: size * (day > 9 ? 0.34 : 0.38), weight: .heavy))  // design-system-guard: ignore — число дня внутри значка вкладки, доля от размера значка
+                    .font(.system(size: size * (day > 9 ? 0.34 : 0.38), weight: .heavy)) // design-system-guard: ignore — число дня внутри значка вкладки, доля от размера значка
                     .monospacedDigit()
                     .offset(y: size * 0.13)
             }
@@ -172,7 +172,10 @@ private enum TabIconContours {
     }
 
     /// SVG endpoint arc → круговая дуга SwiftUI. У исходных иконок rx == ry, rotation == 0.
-    private static func arc(_ path: inout Path, from start: CGPoint, to end: CGPoint,
+    ///
+    /// Шесть аргументов — это флаги SVG-дуги (large-arc и sweep) плюс геометрия:
+    /// перенос флагов в структуру раздул бы все 20+ вызовов без пользы.
+    private static func arc(_ path: inout Path, from start: CGPoint, to end: CGPoint, // swiftlint:disable:this function_parameter_count
                             radius: CGFloat, large: Bool, sweep: Bool) {
         let dx = (start.x - end.x) / 2, dy = (start.y - end.y) / 2
         let distanceSquared = dx * dx + dy * dy

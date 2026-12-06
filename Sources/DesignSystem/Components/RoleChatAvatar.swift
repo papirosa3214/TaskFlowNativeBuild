@@ -1,9 +1,9 @@
-import SwiftUI
 import AVFoundation
-import UniformTypeIdentifiers
 import PhotosUI
-import UIKit
 import QuickLook
+import SwiftUI
+import UIKit
+import UniformTypeIdentifiers
 
 /// Иконка автора сообщения с сервера.
 struct RoleChatAvatar: View {
@@ -16,10 +16,10 @@ struct RoleChatAvatar: View {
     var size: TFAvatar.Size = .md
 
     init(message: RoleChatMessage, size: TFAvatar.Size = .md) {
-        self.initials = message.fromUserInitials ?? String((message.fromUserName ?? "?").prefix(1))
-        self.tint = Color(hex: message.fromUserColor ?? TFHexDefault.unassigned)
-        self.avatarURL = message.fromUserAvatarURL
-        self.userID = message.fromUserID
+        initials = message.fromUserInitials ?? String((message.fromUserName ?? "?").prefix(1))
+        tint = Color(hex: message.fromUserColor ?? TFHexDefault.unassigned)
+        avatarURL = message.fromUserAvatarURL
+        userID = message.fromUserID
         self.size = size
     }
 
@@ -27,10 +27,10 @@ struct RoleChatAvatar: View {
     /// сервер и потому не имеет строки сообщения.
     init(user: ApiUser?, size: TFAvatar.Size = .md) {
         let name = user?.name ?? "?"
-        self.initials = user?.initials ?? String(name.prefix(1))
-        self.tint = Color(hex: user?.avatarColor ?? TFHexDefault.unassigned)
-        self.avatarURL = user?.avatarUrl
-        self.userID = user?.id
+        initials = user?.initials ?? String(name.prefix(1))
+        tint = Color(hex: user?.avatarColor ?? TFHexDefault.unassigned)
+        avatarURL = user?.avatarUrl
+        userID = user?.id
         self.size = size
     }
 

@@ -1,5 +1,5 @@
-import Foundation
 import CoreGraphics
+import Foundation
 import Observation
 
 /// Состояние режима подсказок. Включён ли режим и какие сценарии пройдены —
@@ -18,9 +18,14 @@ final class HintCenter {
     var isEnabled: Bool {
         didSet {
             defaults.set(isEnabled, forKey: Self.enabledKey)
-            if !isEnabled { active = nil } else { tryAutoStart() }
+            if !isEnabled {
+                active = nil
+            } else {
+                tryAutoStart()
+            }
         }
     }
+
     private(set) var completed: Set<String>
     /// Идущий сценарий и его шаг.
     private(set) var active: (scenario: String, step: String)?
@@ -46,19 +51,27 @@ final class HintCenter {
         return scenario.steps[active.step]
     }
 
-    var currentScenario: HintScenario? { active.flatMap { scenario($0.scenario) } }
+    var currentScenario: HintScenario? {
+        active.flatMap { scenario($0.scenario) }
+    }
 
-    func scenario(_ id: String) -> HintScenario? { scenarios.first { $0.id == id } }
+    func scenario(_ id: String) -> HintScenario? {
+        scenarios.first { $0.id == id }
+    }
 
     // MARK: Якоря
 
     func report(anchor id: String, frame: CGRect) {
-        if anchors[id] == frame { return }
+        if anchors[id] == frame {
+            return
+        }
         anchors[id] = frame
         tryAutoStart()
     }
 
-    func remove(anchor id: String) { anchors[id] = nil }
+    func remove(anchor id: String) {
+        anchors[id] = nil
+    }
 
     /// Нажали на подсвеченный элемент — шаг засчитан.
     func tapped(anchor id: String) {
@@ -85,13 +98,19 @@ final class HintCenter {
         active = (scenario.id, scenario.start)
     }
 
-    func next() { go(currentStep?.next) }
+    func next() {
+        go(currentStep?.next)
+    }
 
-    func choose(_ branch: HintBranch) { go(branch.next) }
+    func choose(_ branch: HintBranch) {
+        go(branch.next)
+    }
 
     /// «Пропустить» — сценарий считается пройденным.
     func finish() {
-        if let id = active?.scenario { markCompleted(id) }
+        if let id = active?.scenario {
+            markCompleted(id)
+        }
         active = nil
     }
 
@@ -122,5 +141,7 @@ final class HintCenter {
         save()
     }
 
-    private func save() { defaults.set(completed.sorted(), forKey: Self.completedKey) }
+    private func save() {
+        defaults.set(completed.sorted(), forKey: Self.completedKey)
+    }
 }

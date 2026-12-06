@@ -14,7 +14,11 @@ public final class AvatarDirectory {
     public func load(apiClient: APIClient) async {
         guard let agents = try? await apiClient.agents() else { return }
         var map: [String: String] = [:]
-        for a in agents { if let u = a.avatarUrl, !u.isEmpty { map[a.id] = u } }
+        for a in agents {
+            if let u = a.avatarUrl, !u.isEmpty {
+                map[a.id] = u
+            }
+        }
         urls = map
     }
 

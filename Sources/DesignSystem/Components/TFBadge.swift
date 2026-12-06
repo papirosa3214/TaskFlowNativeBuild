@@ -34,23 +34,23 @@ public struct TFPill<Content: View>: View {
 
     /// Пилюля с текстом — основная форма.
     public init(_ text: String, color: Color, backgroundOpacity: Double = 0.15, solidBackground: Color? = nil) where Content == Text {
-        self.content = Text(text)
+        content = Text(text)
         self.text = text
         self.color = color
         self.backgroundOpacity = backgroundOpacity
         self.solidBackground = solidBackground
-        self.shape = AnyShape(RoundedRectangle(cornerRadius: TFRadius.pill))
+        shape = AnyShape(RoundedRectangle(cornerRadius: TFRadius.pill))
     }
 
     /// Пилюля с произвольным содержимым: подложка и скругление — канон,
     /// содержимое и его отступы задаёт вызывающий.
     public init(surface: Color, radius: CGFloat = TFRadius.pill, capsule: Bool = false, @ViewBuilder content: () -> Content) {
         self.content = content()
-        self.text = nil
-        self.color = .clear
-        self.backgroundOpacity = 0
-        self.solidBackground = surface
-        self.shape = capsule ? AnyShape(Capsule()) : AnyShape(RoundedRectangle(cornerRadius: radius))
+        text = nil
+        color = .clear
+        backgroundOpacity = 0
+        solidBackground = surface
+        shape = capsule ? AnyShape(Capsule()) : AnyShape(RoundedRectangle(cornerRadius: radius))
     }
 
     public var body: some View {
@@ -99,7 +99,7 @@ public struct TFPriorityArrows: View {
 
     public var body: some View {
         VStack(spacing: -3) {
-            ForEach(0..<count, id: \.self) { _ in
+            ForEach(0 ..< count, id: \.self) { _ in
                 Image(systemName: "chevron.up")
                     .tfTypeFont(size: 10, weight: .bold)
             }
@@ -135,7 +135,10 @@ public struct TFOverduePill: View {
 /// Срок (дата/время) — фон `card` (не альфа акцента), текст `sub`.
 public struct TFDuePill: View {
     let text: String
-    public init(_ text: String) { self.text = text }
+    public init(_ text: String) {
+        self.text = text
+    }
+
     public var body: some View {
         Text(text)
             .tfText(.caption)
@@ -169,8 +172,12 @@ public struct TFDueChip: View {
 
     private var tone: Color? {
         guard highlight else { return nil }
-        if forceOverdue || days < 0 { return .tfRed }
-        if days == 0 { return .tfGreen }
+        if forceOverdue || days < 0 {
+            return .tfRed
+        }
+        if days == 0 {
+            return .tfGreen
+        }
         return nil
     }
 

@@ -3,3 +3,13 @@
 --semicolons never
 --commas always
 --header strip
+# Штрих у объявления многострочного условия ставится на той же строке, что и
+# заголовок: иначе SwiftLint `opening_brace` ругается на тот же код (правила
+# инструментов не должны противоречить друг другу).
+--disable wrapMultilineStatementBraces
+
+# `return` в однострочном теле switch не убирается: строка
+# `case "secretary": return "Помощник владельца"` закреплена стражем
+# решений владельца (.githooks/pinned-behavior.txt), и её переписывание
+# блокирует коммит.
+--disable redundantReturn

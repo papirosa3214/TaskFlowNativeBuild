@@ -1,13 +1,12 @@
 import SwiftUI
 
-// Палитра TaskFlow: тёмная ветка из spec/DESIGN-TOKENS.md §1, светлая — с проверкой контраста.
-//
-// Поверхности и смысловые акценты адаптируются к выбранной теме.
-// Светлые акценты темнее для читаемых подписей на белых/серых поверхностях.
-// Выбор задаётся AppAppearance на уровне сцены; системные компоненты
-// получают ту же тему без собственных подложек и имитаций.
+/// Палитра TaskFlow: тёмная ветка из spec/DESIGN-TOKENS.md §1, светлая — с проверкой контраста.
+///
+/// Поверхности и смысловые акценты адаптируются к выбранной теме.
+/// Светлые акценты темнее для читаемых подписей на белых/серых поверхностях.
+/// Выбор задаётся AppAppearance на уровне сцены; системные компоненты
+/// получают ту же тему без собственных подложек и имитаций.
 public extension Color {
-
     /// Строит динамический цвет: разные hex для тёмной/светлой темы, как в web `:root[data-theme]`.
     private static func dynamic(dark: String, light: String) -> Color {
         Color(uiColor: UIColor { trait in
@@ -30,6 +29,7 @@ public extension Color {
     /// (владелец 06.11.2026, образец карточки вопроса): на тон светлее
     /// `tfFieldDark`, без рамки.
     static let tfTile = dynamic(dark: "#1a1a1a", light: "#ececee")
+
     // MARK: Карточка плана в списках (макет `task-plan-card.html`, 19.11.2026)
 
     /// Дорожка полосы шага на карточке плана. Владелец 19.11.2026: дорожка
@@ -72,7 +72,10 @@ public extension Color {
     /// Текст и символы ПОВЕРХ цветных плашек (акцентная кнопка, аватар, бейдж):
     /// подложка там всегда цветная, светлая тема тёмный текст сделала бы нечитаемым —
     /// поэтому берём выбранный тон напрямую, без переключения по теме.
-    static var tfPaper: Color { TFTextTone.saved.color }
+    static var tfPaper: Color {
+        TFTextTone.saved.color
+    }
+
     /// Вторичный текст (подписи, второй уровень важности).
     static let tfSub = dynamic(dark: "#a6a6a6", light: "#424242")
     /// Приглушённые подписи и неактивные иконки; текст остаётся читаемым.
@@ -133,12 +136,17 @@ public extension Color {
             let maximum = (luminance(br, bg, bb) + 0.05) / 7 - 0.05
             var low: CGFloat = 0, high: CGFloat = 1
             if luminance(r, g, b) > maximum {
-                for _ in 0..<16 {
+                for _ in 0 ..< 16 {
                     let middle = (low + high) / 2
-                    if luminance(r * middle, g * middle, b * middle) <= maximum { low = middle }
-                    else { high = middle }
+                    if luminance(r * middle, g * middle, b * middle) <= maximum {
+                        low = middle
+                    } else {
+                        high = middle
+                    }
                 }
-            } else { low = 1 }
+            } else {
+                low = 1
+            }
             return UIColor(red: r * low, green: g * low, blue: b * low, alpha: 1)
         })
     }
@@ -147,7 +155,7 @@ public extension Color {
 
     /// Единственный акцент приложения — активная вкладка/пункт, «сегодня», просрочка, удаление.
     /// Как заливку под белый текст НЕ использовать — контраст 4.08:1, ниже нормы 4.5. См. `tfRedSolid`.
-        static let tfRed = dynamic(dark: "#e44332", light: "#c53426")
+    static let tfRed = dynamic(dark: "#e44332", light: "#c53426")
     /// Заливка ИМЕННО под белый текст 15px/600 (`Button variant="primary"`) — контраст 4.67:1.
     static let tfRedSolid = Color(hex: "#d63a28")
     /// Приоритет P2, предупреждения.
@@ -197,10 +205,10 @@ public extension Color {
 
 /// Приоритеты: прежние оттенки в тёмной теме, читаемые акценты в светлой.
 public enum TaskPriority: Int, CaseIterable, Sendable {
-    case urgent = 1   // P1 «Срочный»
-    case high = 2     // P2 «Высокий»
-    case medium = 3   // P3 «Средний»
-    case low = 4      // P4 «Низкий»
+    case urgent = 1 // P1 «Срочный»
+    case high = 2 // P2 «Высокий»
+    case medium = 3 // P3 «Средний»
+    case low = 4 // P4 «Низкий»
 
     public var color: Color {
         switch self {
@@ -238,7 +246,9 @@ extension UIColor {
         var s = hex.trimmingCharacters(in: CharacterSet(charactersIn: "#"))
         var rgb: UInt64 = 0
         Scanner(string: s).scanHexInt64(&rgb)
-        if s.count < 6 { s = String(repeating: "0", count: 6 - s.count) + s }
+        if s.count < 6 {
+            s = String(repeating: "0", count: 6 - s.count) + s
+        }
         let r = Double((rgb >> 16) & 0xFF) / 255
         let g = Double((rgb >> 8) & 0xFF) / 255
         let b = Double(rgb & 0xFF) / 255

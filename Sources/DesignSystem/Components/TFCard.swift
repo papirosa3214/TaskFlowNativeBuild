@@ -124,7 +124,7 @@ private struct TFSelectTileModifier: ViewModifier {
                     .fill(Color.tfFieldDark)
             )
             .overlay {
-                if selected && !suppressRedOutline {
+                if selected, !suppressRedOutline {
                     RoundedRectangle(cornerRadius: radius, style: .continuous)
                         .strokeBorder(Color.tfFieldBorder, lineWidth: TFBorder.width)
                 }
@@ -141,7 +141,7 @@ private struct TFSettingsListRowBackground: View {
     var body: some View {
         ZStack {
             fill
-            if selected && !suppressRedOutline {
+            if selected, !suppressRedOutline {
                 RoundedRectangle(cornerRadius: TFRadius.md, style: .continuous)
                     .strokeBorder(Color.tfFieldBorder, lineWidth: TFBorder.width)
                     .padding(1)
@@ -216,9 +216,9 @@ public struct TFSectionHeader: View {
     }
 }
 
-// Статусы-точки (`VoiceDotState`/`VoiceStatusDot`) УДАЛЕНЫ 20.09.2026 по
-// требованию владельца: статус пишется СЛОВОМ («работает», «не работает»),
-// цветных точек в приложении быть не должно.
+/// Статусы-точки (`VoiceDotState`/`VoiceStatusDot`) УДАЛЕНЫ 20.09.2026 по
+/// требованию владельца: статус пишется СЛОВОМ («работает», «не работает»),
+/// цветных точек в приложении быть не должно.
 /// Строка настроек/справочника с иконкой слева, заголовком, подписью и
 /// шевроном справа — универсальный «пункт меню», из которого собираются
 /// списки настроек/справочников.
@@ -394,7 +394,7 @@ public struct TFListRow: View {
                         .tfTypeFont(size: TFIconSize.sm)
                         .foregroundStyle(iconTint)
                 }
-        case .asset(let name):
+        case let .asset(name):
             Image(name)
                 .renderingMode(.template)
                 .resizable()
@@ -407,7 +407,7 @@ public struct TFListRow: View {
                 .tfTypeFont(size: TFIconSize.sm)
                 .foregroundStyle(Color.tfDim)
                 .frame(width: 40, height: 40)
-        case .remote(let url):
+        case let .remote(url):
             AsyncImage(url: url) { image in
                 image.resizable().scaledToFit()
                     .frame(width: 28, height: 28)
@@ -418,7 +418,7 @@ public struct TFListRow: View {
                     .foregroundStyle(Color.tfDim)
             }
             .frame(width: 40, height: 40)
-        case .bundledLogo(let slug):
+        case let .bundledLogo(slug):
             ComposioServiceIcon(slug: slug, fallback: icon ?? "")
         }
     }
@@ -439,24 +439,22 @@ public extension View {
     /// окантовка у выбранной (владелец 03.11.2026). В настройках флаг
     /// `tfSuppressRedOutline` эту окантовку не рисует.
     func tfSettingsListRow(selected: Bool = false, background: Color = .tfFieldDark) -> some View {
-        self
-            .listRowInsets(EdgeInsets(
-                top: 0, leading: TFSpacing.md,
-                bottom: 0, trailing: TFSpacing.md
-            ))
-            .listRowSeparator(.visible, edges: .bottom)
-            .listRowSeparatorTint(Color.tfStroke)
-            .alignmentGuide(.listRowSeparatorLeading) { _ in TFSpacing.md }
-            .alignmentGuide(.listRowSeparatorTrailing) { dimensions in
-                dimensions.width - TFSpacing.md
-            }
-            .listRowBackground(TFSettingsListRowBackground(selected: selected, fill: background))
+        listRowInsets(EdgeInsets(
+            top: 0, leading: TFSpacing.md,
+            bottom: 0, trailing: TFSpacing.md
+        ))
+        .listRowSeparator(.visible, edges: .bottom)
+        .listRowSeparatorTint(Color.tfStroke)
+        .alignmentGuide(.listRowSeparatorLeading) { _ in TFSpacing.md }
+        .alignmentGuide(.listRowSeparatorTrailing) { dimensions in
+            dimensions.width - TFSpacing.md
+        }
+        .listRowBackground(TFSettingsListRowBackground(selected: selected, fill: background))
     }
 
     /// Список настроек поверх чёрного фона экрана, без серой системной подложки.
     func tfSettingsListChrome() -> some View {
-        self
-            .listStyle(.insetGrouped)
+        listStyle(.insetGrouped)
             .scrollContentBackground(.hidden)
             .listSectionSpacing(TFSpacing.sm)
     }
@@ -475,6 +473,7 @@ public struct TFDivider: View {
         self.inset = inset
         self.dimmed = dimmed
     }
+
     public var body: some View {
         Rectangle()
             .fill(Color.tfStroke.opacity(dimmed ? 0.5 : 1))

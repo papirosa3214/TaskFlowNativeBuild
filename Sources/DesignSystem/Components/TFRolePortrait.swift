@@ -1,5 +1,5 @@
-import SwiftUI
 import AVFoundation
+import SwiftUI
 
 /// Сколько разных роликов могут одновременно играть на экране.
 ///
@@ -32,13 +32,17 @@ final class TFPortraitVideoBudget: ObservableObject {
     private init() {}
 
     /// `true` — этому кружку можно играть.
-    func allows(_ id: UUID) -> Bool { active[id] != nil }
+    func allows(_ id: UUID) -> Bool {
+        active[id] != nil
+    }
 
     /// Регистрирует кружок. Ролик, который уже играет, места не занимает.
     /// `false` — разных роликов уже `limit`, рисуем статику.
     @discardableResult
     func acquire(_ id: UUID, loop: String) -> Bool {
-        if active[id] != nil { return true }
+        if active[id] != nil {
+            return true
+        }
         let playing = Set(active.values)
         guard playing.contains(loop) || playing.count < Self.limit else { return false }
         active[id] = loop
@@ -86,7 +90,10 @@ final class TFSharedLoopPlayers {
     func release(_ name: String) {
         guard var entry = entries[name] else { return }
         entry.holders -= 1
-        if entry.holders > 0 { entries[name] = entry; return }
+        if entry.holders > 0 {
+            entries[name] = entry
+            return
+        }
         // Последний кружок ушёл — плеер останавливаем и отпускаем.
         entry.player.pause()
         entry.looper.disableLooping()
@@ -157,7 +164,9 @@ struct TFRolePortrait: View {
     }
 
     /// Ролик нужен: анимация команды включена или роль сейчас делает ход здесь.
-    private var wantsLoop: Bool { AvatarPlaybackPolicy.shouldPlay(settingEnabled: avatarsAnimated, liveTurn: liveTurn, allowed: allowsAnimation && avatarAnimationAllowed, hasLoop: loopName != nil) }
+    private var wantsLoop: Bool {
+        AvatarPlaybackPolicy.shouldPlay(settingEnabled: avatarsAnimated, liveTurn: liveTurn, allowed: allowsAnimation && avatarAnimationAllowed, hasLoop: loopName != nil)
+    }
 
     private var showsLoop: Bool {
         guard wantsLoop, let loopName,
@@ -171,16 +180,18 @@ struct TFRolePortrait: View {
         return budget.allows(budgetID)
     }
 
-    private var shape: AvatarCrop.Shape { crop.shape }
+    private var shape: AvatarCrop.Shape {
+        crop.shape
+    }
 
     @ViewBuilder private var inner: some View {
         if crop.photo != nil, let url = crop.photo.map(AvatarCrop.photoURL),
            let img = UIImage(contentsOfFile: url.path) {
-            Image(uiImage: img).resizable().aspectRatio(contentMode: .fill)
+            Image(uiImage: img).resizable().scaledToFill()
         } else if showsLoop, let loopName {
             TFLoopingAvatarVideo(resourceName: loopName)
         } else {
-            Image(imageAsset).resizable().aspectRatio(contentMode: .fill)
+            Image(imageAsset).resizable().scaledToFill()
         }
     }
 
@@ -195,11 +206,17 @@ struct TFRolePortrait: View {
             .onAppear {
                 // Занимаем слот только если реально собираемся играть, иначе
                 // кружок без ролика зря съедал бы чужое место в бюджете.
-                if wantsLoop, let loopName { budget.acquire(budgetID, loop: loopName) }
+                if wantsLoop, let loopName {
+                    budget.acquire(budgetID, loop: loopName)
+                }
             }
             // Ход начался или кончился, пока кружок на экране.
             .onChange(of: wantsLoop) { _, wants in
-                if wants, let loopName { budget.acquire(budgetID, loop: loopName) } else { budget.release(budgetID) }
+                if wants, let loopName {
+                    budget.acquire(budgetID, loop: loopName)
+                } else {
+                    budget.release(budgetID)
+                }
             }
             .onDisappear { budget.release(budgetID) }
     }
@@ -210,27 +227,31 @@ struct TFRolePortrait: View {
 private struct TFLoopingAvatarVideo: UIViewRepresentable {
     let resourceName: String
 
-    func makeCoordinator() -> Coordinator { Coordinator() }
+    func makeCoordinator() -> Coordinator {
+        Coordinator()
+    }
 
     func makeUIView(context: Context) -> PlayerLayerView {
         let view = PlayerLayerView()
-        view.playerLayer.videoGravity = .resizeAspectFill
-        view.playerLayer.backgroundColor = UIColor.black.cgColor
+        view.playerLayer?.videoGravity = .resizeAspectFill
+        view.playerLayer?.backgroundColor = UIColor.black.cgColor
         if let player = TFSharedLoopPlayers.shared.retain(resourceName) {
             context.coordinator.name = resourceName
-            view.playerLayer.player = player
+            view.playerLayer?.player = player
             player.play()
         }
         return view
     }
 
-    func updateUIView(_ uiView: PlayerLayerView, context: Context) {}
+    func updateUIView(_: PlayerLayerView, context _: Context) {}
 
     static func dismantleUIView(_ uiView: PlayerLayerView, coordinator: Coordinator) {
         // Слой отпускает плеер; сам плеер останавливается, когда уходит
         // последний кружок этой роли.
-        uiView.playerLayer.player = nil
-        if let name = coordinator.name { TFSharedLoopPlayers.shared.release(name) }
+        uiView.playerLayer?.player = nil
+        if let name = coordinator.name {
+            TFSharedLoopPlayers.shared.release(name)
+        }
         coordinator.name = nil
     }
 
@@ -239,8 +260,13 @@ private struct TFLoopingAvatarVideo: UIViewRepresentable {
     }
 
     final class PlayerLayerView: UIView {
-        override static var layerClass: AnyClass { AVPlayerLayer.self }
-        var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
+        override static var layerClass: AnyClass {
+            AVPlayerLayer.self
+        }
+
+        var playerLayer: AVPlayerLayer? {
+            layer as? AVPlayerLayer
+        }
     }
 }
 

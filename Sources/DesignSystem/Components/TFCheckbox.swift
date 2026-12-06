@@ -159,9 +159,9 @@ private struct DashedRing: View {
 
     private let segmentCount = 8
     private let litFraction = 5.0 / 8.0 // 5 из 8 сегментов зажжены разом
-    private let rotationPeriod: Double = 1.6   // dash-spin, linear
-    private let pulsePeriod: Double = 1.6      // dash-pulse, ease-in-out туда-обратно
-    private let glowPeriod: Double = 0.8       // dash-glow, «змейка» по кругу
+    private let rotationPeriod: Double = 1.6 // dash-spin, linear
+    private let pulsePeriod: Double = 1.6 // dash-pulse, ease-in-out туда-обратно
+    private let glowPeriod: Double = 0.8 // dash-glow, «змейка» по кругу
 
     var body: some View {
         if active {
@@ -176,7 +176,7 @@ private struct DashedRing: View {
 
     private func ring(rotationDeg: Double, scale: CGFloat, glowPhase: Double?) -> some View {
         ZStack {
-            ForEach(0..<segmentCount, id: \.self) { i in
+            ForEach(0 ..< segmentCount, id: \.self) { i in
                 segment(index: i, glowPhase: glowPhase)
             }
         }
@@ -216,8 +216,8 @@ private struct DashedRing: View {
         let phase = (t.truncatingRemainder(dividingBy: pulsePeriod)) / half // 0..2
         let triangle = phase <= 1 ? phase : 2 - phase // 0→1→0, треугольная волна
         let eased = triangle * triangle * (3 - 2 * triangle) // smoothstep ≈ ease-in-out
-        let minScale: CGFloat = 18.0 / 21.0  // 0.8571
-        let maxScale: CGFloat = 23.0 / 21.0  // 1.0952
+        let minScale: CGFloat = 18.0 / 21.0 // 0.8571
+        let maxScale: CGFloat = 23.0 / 21.0 // 1.0952
         return minScale + (maxScale - minScale) * CGFloat(eased)
     }
 
@@ -243,7 +243,7 @@ private struct DotsScaleRotate: View {
             let progress = (t.truncatingRemainder(dividingBy: period)) / period
 
             ZStack {
-                ForEach(0..<dotCount, id: \.self) { i in
+                ForEach(0 ..< dotCount, id: \.self) { i in
                     dot(index: i, progress: progress)
                 }
             }
@@ -257,7 +257,9 @@ private struct DotsScaleRotate: View {
         // 1 у хвоста (тускло/мелко), волна бежит по кругу против часовой.
         var phase = progress - Double(index) / Double(dotCount)
         phase = phase.truncatingRemainder(dividingBy: 1)
-        if phase < 0 { phase += 1 }
+        if phase < 0 {
+            phase += 1
+        }
         let intensity = 1 - phase
 
         return Circle()

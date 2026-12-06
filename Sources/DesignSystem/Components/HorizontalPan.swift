@@ -67,7 +67,9 @@ final class TFSwipeRowRegistry {
     private(set) var openRowID: UUID?
     private var closingRowIDs: Set<UUID> = []
 
-    var isPagingLocked: Bool { openRowID != nil || !closingRowIDs.isEmpty }
+    var isPagingLocked: Bool {
+        openRowID != nil || !closingRowIDs.isEmpty
+    }
 
     private init() {}
 
@@ -77,13 +79,17 @@ final class TFSwipeRowRegistry {
     }
 
     func didClose(_ id: UUID) {
-        if openRowID == id { openRowID = nil }
+        if openRowID == id {
+            openRowID = nil
+        }
         closingRowIDs.remove(id)
     }
 
     /// Начали листать список — раскрытая строка закрывается.
     func closeAll() {
-        if let openRowID { closingRowIDs.insert(openRowID) }
+        if let openRowID {
+            closingRowIDs.insert(openRowID)
+        }
         openRowID = nil
     }
 }
@@ -133,7 +139,7 @@ public enum TFRowSwipe {
     /// его для решения ОТКРЫТЬ или ЗАКРЫТЬ (пороги `openVelocity`/
     /// `closeVelocity`), и это решение по-прежнему зависит от жеста — меняется
     /// только то, как плашка едет после принятия решения.
-    public static func settleAnimation(velocity: CGFloat = 0) -> Animation {
+    public static func settleAnimation(velocity _: CGFloat = 0) -> Animation {
         .interpolatingSpring(stiffness: 240, damping: 21)
     }
 }
@@ -198,6 +204,7 @@ final class HorizontalPanRecognizer: UIPanGestureRecognizer {
             startX: localX, boundsWidth: boundsWidth, edgeWidth: onlyEdgeInset
         )
     }
+
     func acceptsEnd(dx: CGFloat, dy: CGFloat) -> Bool {
         guard pagingFrame != nil else { return true }
         return abs(dx) >= 80 && abs(dx) > abs(dy) * 2.0
@@ -258,10 +265,10 @@ final class HorizontalPanRecognizer: UIPanGestureRecognizer {
             startLocation = touch.location(in: view)
             if let host = view,
                !acceptsStart(
-                    localX: startLocation.x,
-                    globalX: touch.location(in: nil).x,
-                    boundsWidth: host.bounds.width,
-                    rowIsOpen: TFSwipeRowRegistry.shared.isPagingLocked
+                   localX: startLocation.x,
+                   globalX: touch.location(in: nil).x,
+                   boundsWidth: host.bounds.width,
+                   rowIsOpen: TFSwipeRowRegistry.shared.isPagingLocked
                ) {
                 state = .failed
             }
@@ -292,7 +299,9 @@ final class HorizontalPanRecognizer: UIPanGestureRecognizer {
             // дозреет до своего порога: на быстром флике (и на коротких
             // синтетических свайпах XCUITest) событий мало, и жест иначе
             // срабатывает через раз.
-            if state == .possible { state = .began }
+            if state == .possible {
+                state = .began
+            }
             return
         }
         super.touchesMoved(touches, with: event)
@@ -335,9 +344,9 @@ struct HorizontalPan: UIGestureRecognizerRepresentable {
     /// пределах этой ширины от одного из краёв строки.
     var onlyEdgeInset: CGFloat = 0
     /// Перелистывание принимает жест только внутри ленты и отменяет тап задачи.
-    var pagingFrame: CGRect? = nil
+    var pagingFrame: CGRect?
 
-    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator {
+    func makeCoordinator(converter _: CoordinateSpaceConverter) -> Coordinator {
         Coordinator()
     }
 
@@ -351,16 +360,18 @@ struct HorizontalPan: UIGestureRecognizerRepresentable {
         let recognizer = HorizontalPanRecognizer()
         recognizer.onlyEdgeInset = onlyEdgeInset
         recognizer.pagingFrame = pagingFrame
-        if pagingFrame != nil { recognizer.cancelsTouchesInView = true }
+        if pagingFrame != nil {
+            recognizer.cancelsTouchesInView = true
+        }
         return recognizer
     }
 
-    func updateUIGestureRecognizer(_ recognizer: HorizontalPanRecognizer, context: Context) {
+    func updateUIGestureRecognizer(_ recognizer: HorizontalPanRecognizer, context _: Context) {
         // Геометрия появляется после первого layout; не фиксируем начальный .zero.
         recognizer.pagingFrame = pagingFrame
     }
 
-    func handleUIGestureRecognizerAction(_ recognizer: HorizontalPanRecognizer, context: Context) {
+    func handleUIGestureRecognizerAction(_ recognizer: HorizontalPanRecognizer, context _: Context) {
         switch recognizer.state {
         case .began:
             onBegin()
@@ -385,7 +396,7 @@ struct HorizontalPan: UIGestureRecognizerRepresentable {
         /// по строке. После решения в пользу горизонтали одновременность
         /// запрещена, иначе диагональный палец тянет строку и список разом.
         func gestureRecognizer(_ g: UIGestureRecognizer,
-                               shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+                               shouldRecognizeSimultaneouslyWith _: UIGestureRecognizer) -> Bool {
             guard let pan = g as? HorizontalPanRecognizer else { return true }
             return !pan.decided
         }

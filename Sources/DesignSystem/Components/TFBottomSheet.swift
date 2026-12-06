@@ -1,12 +1,12 @@
 import SwiftUI
 
-// Нижняя шторка — spec/DESIGN-TOKENS.md §4 «Нижняя шторка». Реализована как
-// `View`-модификатор поверх `.sheet`, чтобы экраны волны 2 подключали её одной
-// строкой (`.tfBottomSheet(isPresented:) { ... }`), не пересобирая вёрстку сами.
-//
-// На native `.presentationDetents`/`.presentationCornerRadius` уже дают часть
-// эффекта нативно (скрим, драг вниз для закрытия) — здесь докручиваем то, что
-// спека требует явно: верхние углы 20px, хендл 36×4, шапка с крестиком слева.
+/// Нижняя шторка — spec/DESIGN-TOKENS.md §4 «Нижняя шторка». Реализована как
+/// `View`-модификатор поверх `.sheet`, чтобы экраны волны 2 подключали её одной
+/// строкой (`.tfBottomSheet(isPresented:) { ... }`), не пересобирая вёрстку сами.
+///
+/// На native `.presentationDetents`/`.presentationCornerRadius` уже дают часть
+/// эффекта нативно (скрим, драг вниз для закрытия) — здесь докручиваем то, что
+/// спека требует явно: верхние углы 20px, хендл 36×4, шапка с крестиком слева.
 public struct TFBottomSheetContent<Content: View>: View {
     let title: String?
     let actionTitle: String?
@@ -59,32 +59,32 @@ public struct TFBottomSheetContent<Content: View>: View {
 
 public extension View {
     /// Подключает нижнюю шторку — системную, без своей обвязки.
-    func tfBottomSheet<SheetContent: View>(
+    func tfBottomSheet(
         isPresented: Binding<Bool>,
         title: String? = nil,
         actionTitle: String? = nil,
         action: (() -> Void)? = nil,
-        @ViewBuilder content: @escaping () -> SheetContent
+        @ViewBuilder content: @escaping () -> some View
     ) -> some View {
-        self.tfSheet(isPresented: isPresented) {
+        tfSheet(isPresented: isPresented) {
             TFBottomSheetContent(title: title, actionTitle: actionTitle, action: action, onClose: {
                 isPresented.wrappedValue = false
             }, content: content)
-            // Половинное и полное состояние, родной хендл. Фон, скругление
-            // углов и скрим — системные: свои `presentationBackground` и
-            // `presentationCornerRadius` убраны вместе с остальной обвязкой.
-            // Правка общая — её видят все семь шторок на этом модификаторе
-            // (настройки профиля, иконка приложения, статистика чата, фильтры
-            // активности, задачи из текста заметки, перенос с «Сегодня» и из
-            // разделов).
-            .presentationDetents([.medium, .large])
-            .presentationDragIndicator(.visible)
+                // Половинное и полное состояние, родной хендл. Фон, скругление
+                // углов и скрим — системные: свои `presentationBackground` и
+                // `presentationCornerRadius` убраны вместе с остальной обвязкой.
+                // Правка общая — её видят все семь шторок на этом модификаторе
+                // (настройки профиля, иконка приложения, статистика чата, фильтры
+                // активности, задачи из текста заметки, перенос с «Сегодня» и из
+                // разделов).
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
         }
     }
 }
 
 #Preview("Нижняя шторка") {
-    TFBottomSheetContent(title: "Удалить задачу?", onClose: {}) {
+    TFBottomSheetContent(title: "Удалить задачу?", onClose: {}, content: {
         VStack(alignment: .leading, spacing: TFSpacing.md) {
             Text("«Старт нового проекта» будет удалена безвозвратно")
                 .tfText(.body)
@@ -93,6 +93,6 @@ public extension View {
             TFButton("Отмена", variant: .secondary) {}
         }
         .padding(.bottom, TFSpacing.xl)
-    }
+    })
     .background(Color.tfBackground)
 }

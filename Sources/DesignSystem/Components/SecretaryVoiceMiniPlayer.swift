@@ -44,14 +44,22 @@ struct SecretaryMicRing: View {
     @State private var lengths = Array(repeating: 5.0, count: 96)
     @State private var inputLevel = 0.0
 
-    private static let personalities: [(phase: Double, speed: Double, bias: Double)] =
-        (0..<96).map { i in
-            func fraction(_ value: Double) -> Double { value - floor(value) }
+    private struct Personality {
+        let phase: Double
+        let speed: Double
+        let bias: Double
+    }
+
+    private static let personalities: [Personality] =
+        (0 ..< 96).map { i in
+            func fraction(_ value: Double) -> Double {
+                value - floor(value)
+            }
             let n = Double(i)
-            return (
-                fraction(sin(n * 12.9898 + 78.233) * 43758.5453) * .pi * 2,
-                0.35 + fraction(sin(n * 39.346 + 11.135) * 43758.5453) * 0.95,
-                0.45 + fraction(sin(n * 91.713 + 47.281) * 43758.5453) * 0.55
+            return Personality(
+                phase: fraction(sin(n * 12.9898 + 78.233) * 43758.5453) * .pi * 2,
+                speed: 0.35 + fraction(sin(n * 39.346 + 11.135) * 43758.5453) * 0.95,
+                bias: 0.45 + fraction(sin(n * 91.713 + 47.281) * 43758.5453) * 0.55
             )
         }
 
@@ -63,7 +71,7 @@ struct SecretaryMicRing: View {
                 let scale = side / 360
                 let radius = side * 0.36
                 let center = CGPoint(x: size.width / 2, y: size.height / 2)
-                for i in 0..<96 {
+                for i in 0 ..< 96 {
                     let length = reduceMotion ? 5 : lengths[i]
                     let intensity = min(1, max(0, (length - 5) / 17))
                     let angle = Double(i) / 96 * .pi * 2 - .pi / 2
@@ -79,10 +87,11 @@ struct SecretaryMicRing: View {
                     if intensity > 0.2 {
                         let glowRadius = (3 + intensity * 5) * scale
                         let glow = Path(ellipseIn: CGRect(x: end.x - glowRadius, y: end.y - glowRadius,
-                                                         width: glowRadius * 2, height: glowRadius * 2))
+                                                          width: glowRadius * 2, height: glowRadius * 2))
                         context.fill(glow, with: .radialGradient(
                             Gradient(colors: [Color.tfRed.opacity(intensity * 0.45), Color.tfRed.opacity(0)]),
-                            center: end, startRadius: 0, endRadius: glowRadius))
+                            center: end, startRadius: 0, endRadius: glowRadius
+                        ))
                     }
                 }
             }
@@ -103,20 +112,23 @@ struct SecretaryMicRing: View {
                 previousTime = now
                 let volume = inputLevel.isFinite ? min(1, max(0, inputLevel)) : 0
                 var next = lengths
-                for i in 0..<96 {
+                for i in 0 ..< 96 {
                     let personality = Self.personalities[i]
                     let t = now * 1.6 * personality.speed + personality.phase
                     let wave = sin(t) * 0.45 + sin(t * 2.13 + 1.7) * 0.3
                         + sin(t * 4.71 - 0.9) * 0.15 + 0.4
                     let target = 5 + volume * min(1, max(0, wave)) * personality.bias * 17
                     next[i] += (target - next[i]) * smoothing
-                    if abs(next[i] - 5) < 0.01 { next[i] = 5 }
+                    if abs(next[i] - 5) < 0.01 {
+                        next[i] = 5
+                    }
                 }
-                if next != lengths { lengths = next }
+                if next != lengths {
+                    lengths = next
+                }
                 // В тишине кольцо неподвижно; не перерисовываем весь экран.
                 let idle = volume == 0 && next.allSatisfy { $0 == 5 }
-                do { try await Task.sleep(for: .seconds(idle ? 0.1 : 1.0 / 30)) }
-                catch { return }
+                do { try await Task.sleep(for: .seconds(idle ? 0.1 : 1.0 / 30)) } catch { return }
             }
         }
     }
