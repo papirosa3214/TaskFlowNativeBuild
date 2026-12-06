@@ -145,6 +145,35 @@ final class CalendarDateMathTests: XCTestCase {
         }
     }
 
+    // MARK: - daysFromCivil
+
+    /// `daysFromCivil` — дни с 1970-01-01 до указанной даты. Должны совпадать
+    /// с эталонным `Calendar` в UTC, включая даты до 1970 и високосные годы.
+    func testDaysFromCivilСовпадаетСКалендарём() {
+        let samples = [
+            (1970, 1, 1), (1970, 1, 2), (1970, 12, 31),
+            (1971, 1, 1), (1972, 1, 1), (1972, 2, 29),
+            (2000, 1, 1), (2000, 2, 29), (2000, 12, 31),
+            (2026, 10, 24), (2026, 12, 31),
+            (2100, 1, 1), (2100, 2, 28), (2100, 3, 1),
+            (1969, 12, 31), (1900, 1, 1), (1900, 2, 28), (1900, 3, 1),
+        ]
+        for (year, month, day) in samples {
+            var comps = DateComponents()
+            comps.year = year
+            comps.month = month
+            comps.day = day
+            guard let date = utcCalendar.date(from: comps) else { continue }
+            let epoch = Date(timeIntervalSince1970: 0)
+            let expected = utcCalendar.dateComponents([.day], from: epoch, to: date).day!
+            XCTAssertEqual(
+                CalendarDateMath.daysFromCivil(year: year, month: month, day: day),
+                expected,
+                "daysFromCivil разошёлся на \(year)-\(month)-\(day)"
+            )
+        }
+    }
+
     // MARK: - Производительность
 
     func testЭкранныеХелперыНеСоздаютФорматтерНаКаждыйВызов() {

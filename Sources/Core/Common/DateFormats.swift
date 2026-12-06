@@ -87,7 +87,7 @@ public enum DateFormats {
         guard (1...12).contains(month), day >= 1, day <= daysInMonth(year: year, month: month),
               hour <= 23, minute <= 59, second <= 59 else { return nil }
 
-        let days = daysFromCivil(year: year, month: month, day: day)
+        let days = CalendarDateMath.daysFromCivil(year: year, month: month, day: day)
         let seconds = Double(days) * 86_400 + Double(hour) * 3_600 + Double(minute) * 60 + Double(second)
         return Date(timeIntervalSince1970: seconds)
     }
@@ -125,18 +125,6 @@ public enum DateFormats {
 
     private static func isLeapYear(_ year: Int) -> Bool {
         (year % 4 == 0 && year % 100 != 0) || year % 400 == 0
-    }
-
-    /// Дней с 1970-01-01 до указанной даты (UTC).
-    private static func daysFromCivil(year: Int, month: Int, day: Int) -> Int {
-        var y = year
-        if month <= 2 { y -= 1 }
-        let era = (y >= 0 ? y : y - 399) / 400
-        let yearOfEra = y - era * 400
-        let monthPrime = (month + 9) % 12
-        let dayOfYear = (153 * monthPrime + 2) / 5 + day - 1
-        let dayOfEra = yearOfEra * 365 + yearOfEra / 4 - yearOfEra / 100 + dayOfYear
-        return era * 146_097 + dayOfEra - 719_468
     }
 
     /// Полноценный ISO8601, опционально с миллисекундами — на практике встречен
