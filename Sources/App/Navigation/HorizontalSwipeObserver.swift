@@ -56,9 +56,14 @@ final class HorizontalSwipeObserver: NSObject, UIGestureRecognizerDelegate {
     private var activeObserver: NSObjectProtocol?
     /// Положительное смещение — слева направо.
     private let onSwipe: (CGFloat) -> Void
+    /// Палец ведёт горизонтальный свайп: список под ним не должен считать
+    /// это нажатием строки (владелец 06.12.2026). `true` — слежение началось,
+    /// `false` — палец отпущен.
+    private let onTracking: (Bool) -> Void
 
-    init(onSwipe: @escaping (CGFloat) -> Void) {
+    init(onSwipe: @escaping (CGFloat) -> Void, onTracking: @escaping (Bool) -> Void = { _ in }) {
         self.onSwipe = onSwipe
+        self.onTracking = onTracking
     }
 
     func attach() {
@@ -119,7 +124,16 @@ final class HorizontalSwipeObserver: NSObject, UIGestureRecognizerDelegate {
 
     @objc private func handle(_ pan: UIPanGestureRecognizer) {
         switch pan.state {
+        case .began:
+            onTracking(true)
+        case .failed:
+            onTracking(false)
         case .ended, .cancelled:
+            // Отпускаем не сразу: касание строки приходит следом за `ended`,
+            // и мгновенное снятие флага снова открывало чат.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
+                self?.onTracking(false)
+            }
             let move = pan.translation(in: pan.view)
             let velocity = pan.velocity(in: pan.view)
             guard HorizontalSwipeDecision.isHorizontal(

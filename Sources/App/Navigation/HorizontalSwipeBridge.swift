@@ -4,9 +4,10 @@ import SwiftUI
 /// цепляется к окну, пока вью на экране, и отпускает его при уходе.
 struct HorizontalSwipeBridge: UIViewRepresentable {
     let onSwipe: (CGFloat) -> Void
+    var onTracking: (Bool) -> Void = { _ in }
 
     func makeCoordinator() -> HorizontalSwipeObserver {
-        HorizontalSwipeObserver(onSwipe: onSwipe)
+        HorizontalSwipeObserver(onSwipe: onSwipe, onTracking: onTracking)
     }
 
     func makeUIView(context: Context) -> UIView {

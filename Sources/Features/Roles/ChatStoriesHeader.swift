@@ -208,6 +208,9 @@ struct ChatStoryName: View {
 struct ChatStoriesRow: View {
     let stories: [ChatStory]
     let motion: ChatStoriesMotion
+    /// Дополнительный отступ слева: во вложенном списке чатов над рядом стоит
+    /// системная кнопка назад, и первый кружок уходил под неё.
+    var leadingInset: CGFloat = 0
     @State private var position = ScrollPosition(edge: .leading)
 
     var body: some View {
@@ -228,7 +231,7 @@ struct ChatStoriesRow: View {
                     .accessibilityIdentifier("chats.story.\(story.id)")
                 }
             }
-            .padding(.leading, ChatStoriesLayout.leading)
+            .padding(.leading, ChatStoriesLayout.leading + leadingInset)
             .padding(.trailing, TFSpacing.xs)
             .padding(.top, ChatStoriesLayout.topPadding)
             .padding(.bottom, ChatStoriesLayout.bottomPadding)

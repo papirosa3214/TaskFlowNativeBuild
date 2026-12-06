@@ -520,6 +520,10 @@ struct ChatVoiceComposer: View {
     private var glyphCard: some View {
         VStack(alignment: .leading, spacing: 0) {
             if glyphPhase == .idle {
+                if let v1Controls {
+                    ChatComposerUsageLine(modelTitle: v1Controls.modelTitle, windows: v1Controls.rateWindows)
+                        .padding(.horizontal, 16)
+                }
                 TextField(placeholder, text: $text, axis: .vertical)
                     .lineLimit(1...max(1, Int((glyphMaximumTextHeight - 24) / GlyphWordLayout.lineHeight)))
                     .tfTypeFont(size: GlyphWordLayout.fontSize, weight: .regular)
@@ -655,10 +659,6 @@ struct ChatVoiceComposer: View {
                 // (владелец 06.12.2026).
                 if let workMode {
                     glyphModeMenu(workMode)
-                }
-                if let v1Controls, v1Controls.modelTitle != nil || !v1Controls.rateWindows.isEmpty {
-                    ChatComposerUsageLine(modelTitle: v1Controls.modelTitle, windows: v1Controls.rateWindows)
-                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 if workMode == nil {
                     Spacer(minLength: 12)

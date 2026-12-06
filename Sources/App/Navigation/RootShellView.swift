@@ -63,6 +63,8 @@ struct RootShellView: View {
     /// Главный экран — чат (владелец 05.12.2026). «Обзор» открывается свайпом
     /// слева направо в любом месте экрана, а не вкладкой: нижнего таббара больше
     /// нет, проектов в клиенте тоже — группировка задач живёт в самих задачах.
+    /// Палец сейчас ведёт горизонтальный свайп — списки не принимают нажатий.
+    @State private var isSwipeTracking = false
     @State private var isOverviewShown = false
     @State private var selectedTab: Tab = .chat
     @State private var isCreateMenuOpen = false
@@ -114,9 +116,10 @@ struct RootShellView: View {
             // палец, которым свайпаешь обратно в чат, «донажимал» строку чата
             // под слоем и открывал конкретную переписку (владелец 05.12.2026).
             navigationStack(for: .chat)
-                .allowsHitTesting(!isOverviewShown)
+                .allowsHitTesting(!isOverviewShown && !isSwipeTracking)
             if isOverviewShown {
                 navigationStack(for: .overview)
+                    .allowsHitTesting(!isSwipeTracking)
                     .transition(.move(edge: .leading))
             }
         }
@@ -125,7 +128,7 @@ struct RootShellView: View {
         // включается только на явно горизонтальном движении, поэтому прокрутка
         // ленты остаётся нетронутой.
         .background(
-            HorizontalSwipeBridge { translation in
+            HorizontalSwipeBridge(onSwipe: { translation in
                 // Правило — в чистой функции (SwipeNavigation): сперва назад по
                 // стеку, «Обзор» — только с корня чата. Обратный свайп так же
                 // сперва возвращает корень «Обзора».
@@ -146,7 +149,12 @@ struct RootShellView: View {
                 case .none:
                     break
                 }
-            }
+            }, onTracking: { tracking in
+                // Пока палец ведёт свайп, список чатов не принимает нажатий:
+                // иначе возврат в «Обзор» попутно открывал переписку
+                // (владелец 06.12.2026).
+                isSwipeTracking = tracking
+            })
         )
         .animation(.easeOut(duration: 0.22), value: isOverviewShown)
     }
