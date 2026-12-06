@@ -1,4 +1,5 @@
 --indent 4
+--swiftversion 5.10
 --semicolons never
 --commas always
 --header strip
