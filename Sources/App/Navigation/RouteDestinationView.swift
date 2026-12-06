@@ -130,7 +130,7 @@ private func routeContent(_ route: AppRoute) -> some View {
     case .roleChat(let id):
         // Комната грузится по идентификатору: маршрут несёт только id, а
         // состав и последнее сообщение берутся запросом (LOCK-195).
-        RoleChatRoomLoader(chatID: id).tfChatTypography()
+        ChatV1RoomLoader(chatID: id).tfChatTypography()
     case .fileReader(let path, let chatID, let line):
         // Файл из ответа роли: экран рисует серверный ответ, сам ничего не
         // решает (владелец 01.12.2026, «тонкий клиент»).
