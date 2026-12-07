@@ -12,7 +12,7 @@ struct ComposioWorkspaceRole: Identifiable, Sendable {
 /// сервисам.
 ///
 /// Отдельный `@Observable`-объект без SwiftUI в самой модели — так же, как
-/// остальные вью-модели приложения (`RoutinesViewModel`, `TaskFormViewModel`).
+/// остальные вью-модели приложения (`TaskFormViewModel`).
 @MainActor @Observable
 final class ComposioIntegrationsViewModel {
     var roles: [ComposioWorkspaceRole] = []
