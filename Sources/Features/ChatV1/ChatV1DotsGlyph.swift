@@ -139,12 +139,14 @@ struct ChatV1DotsGlyph: View {
             let c = vertexCoverage[i]
             let alpha: Double
             let r: Double
+            // Точки стоят на местах с самого начала такта и не гаснут, пока перо
+            // тянет к ним связи: сначала расстановка вершин, потом соединение.
             if phase == .erase {
-                alpha = (0.55 + 0.45 * c) * (0.40 + 0.60 * depth)
-                r = radius * (0.58 + 0.68 * depth) * (0.88 + 0.12 * c)
+                alpha = (0.80 + 0.20 * c) * (0.40 + 0.60 * depth)
+                r = radius * (0.58 + 0.68 * depth) * (0.94 + 0.06 * c)
             } else {
-                alpha = (0.18 + 0.82 * c) * (0.30 + 0.70 * depth)
-                r = radius * (0.58 + 0.68 * depth) * (0.55 + 0.45 * c)
+                alpha = (0.88 + 0.12 * c) * (0.30 + 0.70 * depth)
+                r = radius * (0.58 + 0.68 * depth) * (0.94 + 0.06 * c)
             }
             context.fill(Path(ellipseIn: CGRect(x: point.x - r, y: point.y - r,
                                                 width: r * 2, height: r * 2)),
