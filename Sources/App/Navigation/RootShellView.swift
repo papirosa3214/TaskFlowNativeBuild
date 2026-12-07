@@ -233,9 +233,10 @@ struct RootShellView: View {
         .onChange(of: session.currentUser?.id) { _, _ in
             Task { await voiceSession.stop() }
         }
-        // Корень «Обзора» — начало стека: «назад» у экрана больше не своя
-        // кнопка, а обычная стрелка/системный свайп `NavigationStack`.
-        .environment(\.chatBackAction, nil)
+        // Назад из чатов — обычный возврат к корню «Обзора» (владелец
+        // 07.12.2026). Действие не nil: от него зависит отступ ряда кружков
+        // ролей от кнопки в шапке (RoleChatsScreen, stackInset).
+        .environment(\.chatBackAction, { paths[.overview] = NavigationPath() })
         .environment(\.openRoute, { route in
             // Маршруты чата уходят в стек чата и закрывают «Обзор» (владелец
             // 06.12.2026): иначе комната открывалась бы поверх обзора, свайп
