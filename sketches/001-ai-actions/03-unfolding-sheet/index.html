@@ -1,0 +1,339 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>03 · Раскрывающийся лист</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  :root{
+    --bg:#000; --card:#242424; --card2:#2b2b2b; --tile:#1a1a1a;
+    --sub:#a6a6a6; --dim:#949494; --stroke:rgba(255,255,255,.08);
+    --red:#e44332; --teal:#35b8a3; --blue:#4a9fd8;
+    --font:-apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+  }
+  body{
+    font-family:var(--font); -webkit-font-smoothing:antialiased;
+    background:
+      radial-gradient(800px 520px at 70% 0%, #171417 0%, #0a090a 55%, #000 100%);
+    color:#fff; min-height:100vh;
+    display:flex; align-items:center; justify-content:center; gap:56px;
+    padding:48px 32px;
+  }
+  .phone{
+    width:392px; height:800px; border-radius:46px;
+    background:#0b0b0b; border:1px solid #1f1f1f;
+    box-shadow:0 40px 80px -30px rgba(0,0,0,.9), 0 0 0 8px #050505;
+    display:flex; flex-direction:column; overflow:hidden;
+  }
+  .statusbar{height:44px; display:flex; align-items:center; justify-content:space-between;
+    padding:0 26px; font-size:12px; font-weight:600; flex:0 0 auto}
+  .statusbar .dots{display:flex; gap:4px}
+  .statusbar .dots i{width:15px;height:10px;border-radius:2px;background:#3a3a3a;display:block}
+  .nav{height:48px; display:flex; align-items:center; gap:10px; padding:0 16px;
+    border-bottom:1px solid var(--stroke); flex:0 0 auto}
+  .nav .back{color:var(--red); font-size:22px; line-height:1; margin-top:-2px}
+  .nav .name{font-size:16px; font-weight:600; letter-spacing:-.01em}
+  .nav .pill{margin-left:auto; font-size:11px; color:var(--dim);
+    border:1px solid var(--stroke); padding:3px 8px; border-radius:999px}
+  .feed{flex:1; padding:22px 16px 0; display:flex; flex-direction:column; gap:16px; overflow:hidden}
+  .bubble-user{align-self:flex-end; max-width:78%; background:var(--card2); color:#f2f2f2;
+    padding:10px 14px; border-radius:18px 18px 4px 18px;
+    font-size:14.5px; line-height:1.4; letter-spacing:-.01em}
+
+  /* ---------- лист ---------- */
+  .sheet{
+    background:#171717; border:1px solid rgba(255,255,255,.07);
+    border-radius:18px; overflow:hidden;
+    width:100%;
+    box-shadow:0 14px 40px -22px rgba(0,0,0,.9), inset 0 1px 0 rgba(255,255,255,.03);
+    transition:box-shadow .5s ease, border-color .5s ease, transform .5s cubic-bezier(.2,.8,.2,1);
+    transform-origin:top center;
+  }
+  .sheet.live{border-color:rgba(53,184,163,.22); box-shadow:0 14px 44px -20px rgba(53,184,163,.16), inset 0 1px 0 rgba(255,255,255,.04)}
+  .sheet-head{
+    display:flex; align-items:center; gap:9px; padding:13px 15px;
+    border-bottom:1px solid transparent;
+    transition:border-color .4s ease;
+  }
+  .sheet.live .sheet-head{border-bottom-color:rgba(255,255,255,.05)}
+  .avatar{
+    width:22px; height:22px; border-radius:7px; flex:0 0 22px; position:relative; overflow:hidden;
+    background:linear-gradient(145deg,#2a2a2a,#1a1a1a);
+    border:1px solid rgba(255,255,255,.09);
+    display:grid; place-items:center;
+  }
+  .avatar::after{
+    content:""; width:6px; height:6px; border-radius:2px; background:#4a4a4a;
+    transition:background .3s, transform .4s, box-shadow .4s;
+  }
+  .sheet.live .avatar::after{background:var(--teal); box-shadow:0 0 10px rgba(53,184,163,.7); animation:blink2 1.4s ease-in-out infinite}
+  @keyframes blink2{0%,100%{opacity:.4; transform:scale(.8)} 50%{opacity:1; transform:scale(1)}}
+  .sheet-head .t{font-size:13.5px; font-weight:600; color:#d0d0d0; letter-spacing:-.005em}
+  .sheet-head .s{margin-left:auto; font-size:11px; color:#5f5f5f; font-variant-numeric:tabular-nums}
+  .sheet-head .s.done{color:var(--teal)}
+
+  .sheet-body{padding:0 15px 15px}
+
+  /* скелетон */
+  .skeleton{display:flex; flex-direction:column; gap:9px; padding-top:4px; overflow:hidden;
+    max-height:120px; transition:max-height .45s cubic-bezier(.2,.7,.3,1), opacity .35s ease, margin .4s ease}
+  .skeleton.gone{max-height:0; opacity:0; margin-top:-4px}
+  .sk{
+    height:11px; border-radius:6px; position:relative; overflow:hidden;
+    background:#202020;
+  }
+  .sk::after{
+    content:""; position:absolute; inset:0; width:60%;
+    background:linear-gradient(90deg, rgba(255,255,255,0), rgba(255,255,255,.07), rgba(255,255,255,0));
+    animation:skRun 1.5s ease-in-out infinite;
+  }
+  .sk:nth-child(1){width:96%} .sk:nth-child(2){width:88%} .sk:nth-child(3){width:64%}
+  @keyframes skRun{0%{transform:translateX(-120%)} 100%{transform:translateX(220%)}}
+
+  /* таймлайн */
+  .timeline{position:relative; margin-top:4px; overflow:hidden; max-height:0;
+    transition:max-height .5s cubic-bezier(.2,.7,.3,1), opacity .35s ease, margin .4s ease}
+  .timeline.show{max-height:220px; opacity:1}
+  .timeline::before{
+    content:""; position:absolute; left:6px; top:8px; bottom:8px; width:1px;
+    background:linear-gradient(180deg, rgba(53,184,163,.55), rgba(53,184,163,.06));
+    transform:scaleY(0); transform-origin:top; transition:transform .7s ease;
+  }
+  .timeline.show::before{transform:scaleY(1)}
+  .tl-row{display:flex; align-items:center; gap:11px; padding:5px 0; opacity:0; transform:translateX(-4px);
+    transition:opacity .3s ease, transform .35s ease}
+  .tl-row.in{opacity:1; transform:none}
+  .tl-row .mark{width:13px; flex:0 0 13px; display:grid; place-items:center; position:relative; z-index:1}
+  .tl-row .mark i{
+    width:5px; height:5px; border-radius:50%; background:#3a3a3a; display:block;
+    transition:background .3s, box-shadow .3s, transform .3s;
+  }
+  .tl-row.active .mark i{background:var(--teal); box-shadow:0 0 0 3px rgba(53,184,163,.12), 0 0 10px rgba(53,184,163,.6);
+    transform:scale(1.15)}
+  .tl-row.done .mark i{background:#2f5f57}
+  .tl-row .txt{font-size:12.5px; color:#6f6f6f; letter-spacing:-.005em; line-height:1.4;
+    white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+  .tl-row.active .txt{color:#cfcfcf}
+  .tl-row.done .txt{color:#7a7a7a}
+  .tl-row .ms{margin-left:auto; font-size:10.5px; color:#4a4a4a; font-variant-numeric:tabular-nums; padding-left:8px}
+  .tl-row.done .ms{color:#5e5e5e}
+
+  /* итог-чип */
+  .chip{
+    display:flex; align-items:center; gap:7px; margin-top:8px;
+    height:0; overflow:hidden; opacity:0; cursor:pointer; user-select:none;
+    transition:height .4s cubic-bezier(.2,.7,.3,1), opacity .3s ease .05s;
+  }
+  .chip.in{height:26px; opacity:1}
+  .chip .ico{font-size:10px; color:#666; transition:transform .3s ease}
+  .chip.open .ico{transform:rotate(90deg)}
+  .chip .txt{font-size:12px; color:#8a8a8a}
+  .chip .txt b{color:#b6b6b6; font-weight:500}
+  .chip:hover .txt{color:#c2c2c2}
+
+  /* текст ответа */
+  .reply{margin-top:14px; display:flex; flex-direction:column; gap:11px}
+  .reply p{font-size:14.5px; line-height:1.58; color:#e9e9e9; letter-spacing:-.01em}
+  .reply .w{display:inline-block; margin-right:.26em; opacity:0; transform:translateY(4px);
+    transition:opacity .3s ease, transform .32s ease}
+  .reply .w.on{opacity:1; transform:none}
+  .reply .kw{font-weight:600; color:#fff}
+  .reply .line-note{margin-top:2px; font-size:12px; color:#6e6e6e; letter-spacing:-.005em;
+    display:flex; align-items:center; gap:6px; opacity:0; transition:opacity .4s ease}
+  .reply .line-note.on{opacity:1}
+  .reply .line-note svg{width:12px; height:12px; stroke:var(--teal); fill:none; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round}
+
+  @media (max-width: 900px){
+    body{flex-direction:column; gap:28px; padding:28px 16px}
+    .panel{width:100%; max-width:392px}
+  }
+
+  .panel{width:270px; display:flex; flex-direction:column; gap:18px}
+  .panel h1{font-size:17px; font-weight:600; letter-spacing:-.012em}
+  .panel .kicker{font-size:11px; text-transform:uppercase; letter-spacing:.09em; color:#7a7a7a}
+  .panel p{font-size:13px; line-height:1.6; color:#9a9a9a}
+  .panel ul{list-style:none; display:flex; flex-direction:column; gap:9px}
+  .panel li{font-size:12.5px; color:#8e8e8e; line-height:1.5; padding-left:14px; position:relative}
+  .panel li::before{content:""; position:absolute; left:0; top:7px; width:5px; height:5px;
+    border-radius:50%; background:#3a3a3a}
+  .btn{appearance:none; border:1px solid #2c2c2c; background:#141414; color:#e6e6e6;
+    font-family:var(--font); font-size:13px; font-weight:500;
+    padding:11px 16px; border-radius:11px; cursor:pointer;
+    display:flex; align-items:center; justify-content:center; gap:8px;
+    transition:background .18s ease, border-color .18s ease}
+  .btn:hover{background:#1c1c1c; border-color:#3a3a3a}
+  .btn .ic{font-size:10px; color:var(--blue)}
+</style>
+</head>
+<body>
+
+<div class="phone">
+  <div class="statusbar"><span>9:41</span><span class="dots"><i></i><i></i></span></div>
+  <div class="nav">
+    <span class="back">‹</span><span class="name">Разработчик</span>
+    <span class="pill" id="pill">работает</span>
+  </div>
+  <div class="feed">
+    <div class="bubble-user">Экран настроек уведомлений — без лишних переключателей</div>
+
+    <div class="sheet live" id="sheet">
+      <div class="sheet-head">
+        <span class="avatar"></span>
+        <span class="t">Разработчик</span>
+        <span class="s" id="clock">работает · 0:00</span>
+      </div>
+      <div class="sheet-body">
+        <div class="skeleton" id="skeleton">
+          <span class="sk"></span><span class="sk"></span><span class="sk"></span>
+        </div>
+
+        <div class="timeline" id="timeline">
+          <div class="tl-row" data-i="0"><span class="mark"><i></i></span><span class="txt">читаю NotificationSettingsView.swift</span><span class="ms">0,2</span></div>
+          <div class="tl-row" data-i="1"><span class="mark"><i></i></span><span class="txt">сворачиваю лишние переключатели в «Расширенные»</span><span class="ms">0,9</span></div>
+          <div class="tl-row" data-i="2"><span class="mark"><i></i></span><span class="txt">собираю проект</span><span class="ms">1,6</span></div>
+          <div class="tl-row" data-i="3"><span class="mark"><i></i></span><span class="txt">сверяю с макетом</span><span class="ms">2,1</span></div>
+        </div>
+
+        <div class="chip" id="chip">
+          <span class="ico">›</span>
+          <span class="txt" id="chipText"><b>4 шага</b> · 2,1 с</span>
+        </div>
+
+        <div class="reply" id="reply"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="panel">
+  <div>
+    <div class="kicker">Вариант 03</div>
+    <h1>Раскрывающийся лист</h1>
+  </div>
+  <p>ИИ отвечает не строкой, а листом: он раскрывается из шапки, показывает скелетон — «сейчас будет текст». Внутри прорастает таймлайн шагов с ползущей линией. Готово — скелетон и таймлайн сворачиваются в чип, на их месте проявляется ответ. Чип возвращает шаги по тапу.</p>
+  <ul>
+    <li>Скелетон снимает вопрос «почему пусто» — сразу видно, что ждём</li>
+    <li>Таймлайн читается как журнал, но живёт внутри ответа, а не отдельно</li>
+    <li>Больше движения «по вертикали» — экран дышит высотой</li>
+  </ul>
+  <button class="btn" id="replay"><span class="ic">▶</span> Повторить</button>
+</div>
+
+<script>
+(() => {
+  const sheet = document.getElementById('sheet');
+  const skeleton = document.getElementById('skeleton');
+  const timeline = document.getElementById('timeline');
+  const rows = [...timeline.querySelectorAll('.tl-row')];
+  const chip = document.getElementById('chip');
+  const chipText = document.getElementById('chipText');
+  const reply = document.getElementById('reply');
+  const clock = document.getElementById('clock');
+  const pill = document.getElementById('pill');
+
+  const replies = [
+    [
+      {t:"Собрал"},{t:"экран"},{t:"из"},{t:"трёх"},{t:"секций:"},
+      {t:"Основные,",kw:true},{t:"Тишина",kw:true},{t:"и"},
+      {t:"Расширенные.",kw:true},
+      {t:"Переключателей"},{t:"ровно"},{t:"пять"},{t:"—"},{t:"остальные"},
+      {t:"спрятаны"},{t:"под"},{t:"«Расширенные»."}
+    ],
+    [
+      {t:"Сборка"},{t:"проходит,"},{t:"настройки"},{t:"читаются"},{t:"из"},
+      {t:"одного"},{t:"источника."}
+    ]
+  ];
+
+  let timers = [];
+  const wait = (ms) => new Promise(r => timers.push(setTimeout(r, ms)));
+
+  function renderWords(el, tokens){
+    el.innerHTML = '';
+    tokens.forEach(tok => {
+      const span = document.createElement('span');
+      span.className = tok.kw ? 'w kw' : 'w';
+      span.textContent = tok.t;
+      el.appendChild(span);
+    });
+  }
+
+  async function run(){
+    timers.forEach(clearTimeout); timers = [];
+    sheet.classList.add('live');
+    skeleton.classList.remove('gone');
+    timeline.classList.remove('show');
+    rows.forEach(r => r.classList.remove('in','active','done'));
+    chip.classList.remove('in','open');
+    reply.innerHTML = '';
+    pill.textContent = 'работает';
+    clock.textContent = 'работает · 0:00';
+    clock.classList.remove('done');
+
+    // скелетон «дышит», пока лист раскрывается
+    await wait(650);
+    skeleton.classList.add('gone');
+    await wait(120);
+    timeline.classList.add('show');
+    await wait(180);
+
+    for (let i = 0; i < rows.length; i++){
+      const r = rows[i];
+      r.classList.add('in');
+      await wait(70);
+      r.classList.add('active');
+      clock.textContent = `работает · 0:0${Math.min(i+1,9)}`;
+      await wait(660);
+      r.classList.remove('active');
+      r.classList.add('done');
+    }
+
+    // переход к результату
+    await wait(260);
+    skeleton.classList.add('gone');
+    timeline.classList.remove('show');
+    chip.classList.add('in');
+    await wait(420);
+    reply.classList.add('shown');
+    sheet.classList.remove('live');
+    clock.classList.add('done');
+    clock.textContent = 'готово · 2,1 с';
+    pill.textContent = 'готово';
+
+    for (let i = 0; i < replies.length; i++){
+      const p = document.createElement('p');
+      renderWords(p, replies[i]);
+      reply.appendChild(p);
+      const words = [...p.querySelectorAll('.w')];
+      for (const w of words){
+        w.classList.add('on');
+        await wait(36);
+      }
+      await wait(140);
+    }
+    const note = document.createElement('div');
+    note.className = 'line-note';
+    note.innerHTML = '<svg viewBox="0 0 24 24"><path d="M4 12.5l5 5L20 6.5"/></svg> проверено: сборка + чтение настроек';
+    reply.appendChild(note);
+    await wait(120);
+    note.classList.add('on');
+  }
+
+  chip.addEventListener('click', () => {
+    const open = chip.classList.toggle('open');
+    if (open){
+      chip.classList.remove('in');
+      timeline.classList.add('show');
+      rows.forEach(r => { r.classList.add('in'); r.classList.remove('active'); });
+    } else {
+      timeline.classList.remove('show');
+      chip.classList.add('in');
+    }
+  });
+
+  document.getElementById('replay').addEventListener('click', run);
+  run();
+})();
+</script>
+</body>
+</html>

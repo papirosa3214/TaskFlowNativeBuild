@@ -1,0 +1,317 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>02 · Живая искра</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  :root{
+    --bg:#000; --card:#242424; --card2:#2b2b2b; --tile:#1a1a1a;
+    --sub:#a6a6a6; --dim:#949494; --stroke:rgba(255,255,255,.08);
+    --red:#e44332; --teal:#35b8a3; --blue:#4a9fd8; --purple:#a78bfa;
+    --font:-apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+  }
+  body{
+    font-family:var(--font); -webkit-font-smoothing:antialiased;
+    background:
+      radial-gradient(1000px 620px at 30% -10%, #14161a 0%, #08090a 55%, #000 100%);
+    color:#fff; min-height:100vh;
+    display:flex; align-items:center; justify-content:center; gap:56px;
+    padding:48px 32px;
+  }
+  .phone{
+    width:392px; height:800px; border-radius:46px;
+    background:#0b0b0b; border:1px solid #1f1f1f;
+    box-shadow:0 40px 80px -30px rgba(0,0,0,.9), 0 0 0 8px #050505;
+    display:flex; flex-direction:column; overflow:hidden; position:relative;
+  }
+  .statusbar{
+    height:44px; display:flex; align-items:center; justify-content:space-between;
+    padding:0 26px; font-size:12px; font-weight:600; flex:0 0 auto;
+  }
+  .statusbar .dots{display:flex; gap:4px}
+  .statusbar .dots i{width:15px;height:10px;border-radius:2px;background:#3a3a3a;display:block}
+  .nav{
+    height:48px; display:flex; align-items:center; gap:10px; padding:0 16px;
+    border-bottom:1px solid var(--stroke); flex:0 0 auto;
+  }
+  .nav .back{color:var(--red); font-size:22px; line-height:1; margin-top:-2px}
+  .nav .name{font-size:16px; font-weight:600; letter-spacing:-.01em}
+  .nav .pill{margin-left:auto; font-size:11px; color:var(--dim);
+    border:1px solid var(--stroke); padding:3px 8px; border-radius:999px; transition:color .3s, border-color .3s}
+  .nav .pill.done{color:var(--teal); border-color:rgba(53,184,163,.35)}
+  .feed{flex:1; padding:22px 16px 0; display:flex; flex-direction:column; gap:18px; overflow:hidden}
+  .bubble-user{
+    align-self:flex-end; max-width:78%; background:var(--card2); color:#f2f2f2;
+    padding:10px 14px; border-radius:18px 18px 4px 18px;
+    font-size:14.5px; line-height:1.4; letter-spacing:-.01em;
+  }
+
+  /* ---------- ядро ---------- */
+  .ai{position:relative}
+  .head{display:flex; align-items:center; gap:10px; min-height:34px}
+  .core{
+    width:34px; height:34px; flex:0 0 34px; position:relative;
+    display:grid; place-items:center;
+    transition:width .5s cubic-bezier(.4,1.4,.5,1), flex-basis .5s cubic-bezier(.4,1.4,.5,1),
+               opacity .4s ease;
+  }
+  .core .halo{
+    position:absolute; inset:0; border-radius:50%;
+    background:conic-gradient(from 0deg, rgba(53,184,163,0) 0%, var(--teal) 22%, rgba(167,139,250,.9) 48%, rgba(53,184,163,0) 72%);
+    -webkit-mask:radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 1.5px));
+            mask:radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 1.5px));
+    animation:orbitSpin 2.6s linear infinite;
+  }
+  .core .ring2{
+    position:absolute; inset:4px; border-radius:50%;
+    border:1px solid rgba(255,255,255,.1);
+    animation:softPulse 2.4s ease-in-out infinite;
+  }
+  @keyframes orbitSpin{to{transform:rotate(360deg)}}
+  @keyframes softPulse{0%,100%{transform:scale(.92); opacity:.5} 50%{transform:scale(1.06); opacity:1}}
+  .core .spark{
+    width:9px; height:9px; border-radius:50%;
+    background:radial-gradient(circle at 35% 30%, #fff, var(--teal) 55%, #147466);
+    box-shadow:0 0 12px rgba(53,184,163,.65);
+    animation:sparkPulse 1.6s ease-in-out infinite;
+  }
+  @keyframes sparkPulse{0%,100%{transform:scale(.86)} 50%{transform:scale(1.12)}}
+  .core .p1,.core .p2,.core .p3{
+    position:absolute; width:4px; height:4px; border-radius:50%;
+    background:var(--purple); opacity:.9;
+    animation:orbitPath 2.6s linear infinite;
+  }
+  .core .p2{background:var(--teal); animation-delay:-.86s}
+  .core .p3{background:var(--blue); animation-delay:-1.73s}
+  @keyframes orbitPath{
+    from{transform:rotate(0deg) translateX(15px) scale(.7)}
+    50%{transform:rotate(180deg) translateX(15px) scale(1)}
+    to{transform:rotate(360deg) translateX(15px) scale(.7)}
+  }
+
+  /* ядро в состоянии «готово» схлопывается в точку у имени */
+  .ai.settled .core{width:8px; flex-basis:8px; opacity:1}
+  .ai.settled .core .halo,
+  .ai.settled .core .ring2,
+  .ai.settled .core .p1,
+  .ai.settled .core .p2,
+  .ai.settled .core .p3{
+    opacity:0; animation:none; transition:opacity .35s ease;
+  }
+  .ai.settled .core .spark{
+    width:7px; height:7px; box-shadow:0 0 0 transparent;
+    animation:none; background:var(--teal); transition:width .35s, height .35s, box-shadow .35s;
+  }
+
+  .head .who{font-size:13px; font-weight:600; color:#c9c9c9; letter-spacing:-.005em}
+  .head .phase{
+    font-size:12.5px; color:var(--dim); letter-spacing:-.005em;
+    margin-left:2px; transition:opacity .22s ease, transform .22s ease;
+    white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+  }
+  .head .phase.out{opacity:0; transform:translateY(-6px)}
+  .head .phase.in{opacity:1; transform:none}
+  .head .elapsed{
+    margin-left:auto; font-size:11px; color:#5f5f5f;
+    font-variant-numeric:tabular-nums; transition:opacity .3s ease;
+  }
+  .head .elapsed.hide{opacity:0}
+
+  /* ---------- подпись действий ---------- */
+  .trail{display:flex; align-items:center; gap:6px; margin:12px 0 0 44px}
+  .trail .bar{
+    height:2px; flex:1; max-width:52px; border-radius:2px; background:#232323; overflow:hidden; position:relative;
+  }
+  .trail .bar::after{
+    content:""; position:absolute; inset:0; width:38%;
+    background:linear-gradient(90deg, rgba(53,184,163,0), var(--teal));
+    animation:barRun 1.5s ease-in-out infinite;
+  }
+  @keyframes barRun{0%{transform:translateX(-100%)} 100%{transform:translateX(300%)}}
+  .trail .log{font-size:11.5px; color:#5f5f5f; letter-spacing:-.005em;
+    white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:230px}
+  .trail.fade{opacity:0; transition:opacity .4s ease}
+
+  /* ---------- ответ ---------- */
+  .answer{margin:14px 0 0 44px; max-width:300px}
+  .answer p{font-size:15px; line-height:1.56; color:#e8e8e8; letter-spacing:-.011em}
+  .answer p + p{margin-top:10px}
+  .answer .w{
+    display:inline-block; opacity:0; transform:translateY(7px) scale(.98);
+    filter:blur(2px);
+    transition:opacity .34s ease, transform .42s cubic-bezier(.2,.8,.2,1), filter .34s ease;
+  }
+  .answer .w.on{opacity:1; transform:none; filter:none}
+  .answer .kw{color:#fff; font-weight:600}
+  @media (max-width: 900px){
+    body{flex-direction:column; gap:28px; padding:28px 16px}
+    .panel{width:100%; max-width:392px}
+  }
+
+  /* ---------- панель ---------- */
+  .panel{width:270px; display:flex; flex-direction:column; gap:18px}
+  .panel h1{font-size:17px; font-weight:600; letter-spacing:-.012em}
+  .panel .kicker{font-size:11px; text-transform:uppercase; letter-spacing:.09em; color:#7a7a7a}
+  .panel p{font-size:13px; line-height:1.6; color:#9a9a9a}
+  .panel ul{list-style:none; display:flex; flex-direction:column; gap:9px}
+  .panel li{font-size:12.5px; color:#8e8e8e; line-height:1.5; padding-left:14px; position:relative}
+  .panel li::before{content:""; position:absolute; left:0; top:7px; width:5px; height:5px;
+    border-radius:50%; background:#3a3a3a}
+  .btn{
+    appearance:none; border:1px solid #2c2c2c; background:#141414; color:#e6e6e6;
+    font-family:var(--font); font-size:13px; font-weight:500;
+    padding:11px 16px; border-radius:11px; cursor:pointer;
+    display:flex; align-items:center; justify-content:center; gap:8px;
+    transition:background .18s ease, border-color .18s ease;
+  }
+  .btn:hover{background:#1c1c1c; border-color:#3a3a3a}
+  .btn .ic{font-size:10px; color:var(--teal)}
+</style>
+</head>
+<body>
+
+<div class="phone">
+  <div class="statusbar"><span>9:41</span><span class="dots"><i></i><i></i></span></div>
+  <div class="nav">
+    <span class="back">‹</span><span class="name">Разработчик</span>
+    <span class="pill" id="pill">работает</span>
+  </div>
+  <div class="feed">
+    <div class="bubble-user">Экран настроек уведомлений — без лишних переключателей</div>
+
+    <div class="ai" id="ai">
+      <div class="head">
+        <div class="core">
+          <span class="halo"></span><span class="ring2"></span>
+          <span class="p1"></span><span class="p2"></span><span class="p3"></span>
+          <span class="spark"></span>
+        </div>
+        <span class="who">Разработчик</span>
+        <span class="phase" id="phase">задумался</span>
+        <span class="elapsed" id="elapsed">0:00</span>
+      </div>
+      <div class="trail" id="trail">
+        <span class="bar"></span>
+        <span class="log" id="log">читаю NotificationSettingsView.swift</span>
+      </div>
+      <div class="answer" id="answer"></div>
+    </div>
+  </div>
+</div>
+
+<div class="panel">
+  <div>
+    <div class="kicker">Вариант 02</div>
+    <h1>Живая искра</h1>
+  </div>
+  <p>У работы есть «сердце»: ядро ИИ вращается и пульсирует, пока идёт размышление, и точка-искра облетает его орбитой. Строка под ним перечисляет шаги. Когда ответ готов — ядро схлопывается в точку у имени, а текст ответа собирается по словам, будто выныривает из тишины.</p>
+  <ul>
+    <li>Самое «живое» из трёх — видно, что работа идёт</li>
+    <li>Тяжелее по визуальному шуму: полтора экрана подсознательно ждут движения</li>
+    <li>Сильно зависит от reduced-motion — обязательно гасить</li>
+  </ul>
+  <button class="btn" id="replay"><span class="ic">▶</span> Повторить</button>
+</div>
+
+<script>
+(() => {
+  const phases = [
+    { at: 0,    phase: "задумался",  log: "читаю NotificationSettingsView.swift" },
+    { at: 950,  phase: "читает",     log: "ищу, где включаются переключатели" },
+    { at: 1900, phase: "правит",     log: "оставляю пять основных переключателей" },
+    { at: 3000, phase: "собирает",   log: "xcodebuild · 4 задачи" },
+    { at: 4100, phase: "проверяет",  log: "сверяю с макетом и настройками" }
+  ];
+
+  const ai = document.getElementById('ai');
+  const phase = document.getElementById('phase');
+  const log = document.getElementById('log');
+  const trail = document.getElementById('trail');
+  const elapsed = document.getElementById('elapsed');
+  const pill = document.getElementById('pill');
+  const answer = document.getElementById('answer');
+
+  const text1 = "Готово. Экран собран из трёх секций — Основные, Тишина, Расширенные.";
+  const text2 = "Переключателей пять, остальное спрятал. Сборка проходит, проверено чтение настроек из одного источника.";
+
+  let timers = [];
+  const wait = (ms) => new Promise(r => timers.push(setTimeout(r, ms)));
+
+  function renderWords(el, text){
+    el.innerHTML = '';
+    const words = text.split(' ');
+    words.forEach((w, i) => {
+      const span = document.createElement('span');
+      span.className = 'w';
+      span.textContent = w;
+      el.appendChild(span);
+      el.appendChild(document.createTextNode(' '));
+    });
+  }
+
+  async function run(){
+    timers.forEach(clearTimeout); timers = [];
+    // сброс
+    ai.classList.remove('settled');
+    phase.className = 'phase'; phase.textContent = phases[0].phase;
+    log.textContent = phases[0].log;
+    trail.classList.remove('fade');
+    pill.classList.remove('done'); pill.textContent = 'работает';
+    elapsed.classList.remove('hide'); elapsed.textContent = '0:00';
+    answer.innerHTML = '';
+
+    const t0 = performance.now();
+    const tick = setInterval(() => {
+      const s = Math.floor((performance.now() - t0)/1000);
+      elapsed.textContent = `0:${String(s).padStart(2,'0')}`;
+    }, 250);
+    timers.push(tick);
+
+    for (let i = 1; i < phases.length; i++){
+      await wait(phases[i].at - phases[i-1].at);
+      phase.classList.add('out');
+      await wait(200);
+      phase.textContent = phases[i].phase;
+      phase.classList.remove('out');
+      phase.classList.add('in');
+      log.textContent = phases[i].log;
+      await wait(160);
+      phase.classList.remove('in');
+    }
+    await wait(900);
+    clearInterval(tick);
+
+    // переход к результату
+    trail.classList.add('fade');
+    phase.classList.add('out');
+    await wait(260);
+    ai.classList.add('settled');
+    pill.classList.add('done'); pill.textContent = 'готово';
+    elapsed.classList.add('hide');
+    await wait(380);
+
+    // ответ по словам
+    const p1 = document.createElement('p'); renderWords(p1, text1);
+    answer.appendChild(p1);
+    const p2 = document.createElement('p'); renderWords(p2, text2);
+    answer.appendChild(p2);
+
+    const all = [...answer.querySelectorAll('.w')];
+    for (let i = 0; i < all.length; i++){
+      all[i].classList.add('on');
+      await wait(34);
+    }
+  }
+
+  // подсветка ключевых слов после проявления
+  const observer = new MutationObserver(() => {
+    // no-op — оставлено для совместимости
+  });
+
+  document.getElementById('replay').addEventListener('click', run);
+  run();
+})();
+</script>
+</body>
+</html>
