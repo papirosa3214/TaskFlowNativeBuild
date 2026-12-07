@@ -1,0 +1,522 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Искра: пять кандидатов</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  :root{
+    --bg:#000; --card:#141414; --card2:#1b1b1b; --tile:#101010;
+    --sub:#a6a6a6; --dim:#949494; --stroke:rgba(255,255,255,.08);
+    --red:#e44332; --teal:#35b8a3; --blue:#4a9fd8; --purple:#a78bfa;
+    --font:-apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+  }
+  body{
+    font-family:var(--font); -webkit-font-smoothing:antialiased;
+    background:radial-gradient(1100px 600px at 50% -10%, #141517 0%, #070707 60%, #000 100%);
+    color:#fff; min-height:100vh; padding:36px 32px 64px;
+  }
+  .wrap{max-width:1060px; margin:0 auto}
+  header.top{display:flex; align-items:flex-end; gap:24px; flex-wrap:wrap; margin-bottom:22px}
+  .kicker{font-size:11px; text-transform:uppercase; letter-spacing:.09em; color:#777}
+  h1{font-size:22px; font-weight:600; letter-spacing:-.02em; margin-top:6px}
+  .top p{font-size:13px; line-height:1.55; color:#8f8f8f; max-width:560px; margin-top:8px}
+  .controls{margin-left:auto; display:flex; align-items:center; gap:8px}
+  .btn{
+    appearance:none; border:1px solid #2a2a2a; background:#131313; color:#e2e2e2;
+    font-family:var(--font); font-size:12.5px; font-weight:500;
+    padding:9px 13px; border-radius:10px; cursor:pointer;
+    display:inline-flex; align-items:center; gap:7px;
+    transition:background .16s ease, border-color .16s ease, color .16s ease;
+  }
+  .btn:hover{background:#1c1c1c; border-color:#3a3a3a}
+  .btn.primary{background:#241a19; border-color:#4a2723; color:#f0c7c2}
+  .btn.primary:hover{background:#2f201e; border-color:#63342d}
+  .counter{font-size:11.5px; color:#6f6f6f; font-variant-numeric:tabular-nums;
+    border:1px solid #242424; padding:8px 11px; border-radius:9px; min-width:96px; text-align:center}
+
+  .grid{display:grid; grid-template-columns:repeat(auto-fit, minmax(330px, 1fr)); gap:16px}
+  .card{
+    background:linear-gradient(180deg, #171717, #101010);
+    border:1px solid rgba(255,255,255,.06);
+    border-radius:18px; padding:18px; position:relative; overflow:hidden;
+  }
+  .card::after{
+    content:""; position:absolute; inset:0; pointer-events:none;
+    background:radial-gradient(220px 120px at 20% 0%, rgba(255,255,255,.035), transparent 70%);
+  }
+  .card h2{font-size:14px; font-weight:600; letter-spacing:-.01em; display:flex; align-items:center; gap:8px}
+  .card h2 .tag{font-size:10px; font-weight:500; color:#7c7c7c; border:1px solid #2a2a2a;
+    padding:2px 6px; border-radius:5px; letter-spacing:.02em}
+  .card .desc{font-size:12px; line-height:1.5; color:#898989; margin-top:5px; min-height:36px}
+  .stage{
+    height:180px; display:grid; place-items:center; position:relative; overflow:hidden;
+    margin:6px -18px 14px; background:
+      radial-gradient(300px 120px at 50% 55%, rgba(53,184,163,.07), transparent 70%);
+  }
+  .stage .perspective{perspective:320px; display:grid; place-items:center}
+  .sizes{display:flex; align-items:center; gap:18px; border-top:1px solid rgba(255,255,255,.05); padding-top:13px}
+  .sz{display:flex; flex-direction:column; align-items:center; gap:7px}
+  .sz small{font-size:9.5px; color:#5d5d5d; letter-spacing:.04em}
+  .inline{display:flex; align-items:center; gap:8px; margin-left:auto; font-size:12px; color:#8b8b8b}
+  .inline b{color:#c9c9c9; font-weight:600; font-size:12.5px}
+
+  /* ---------- общее поведение «готово» ---------- */
+  .spark{position:relative; display:grid; place-items:center; line-height:0}
+  .spark .dot{
+    position:absolute; width:7px; height:7px; border-radius:50%; background:var(--teal);
+    opacity:0; transform:scale(.4); transition:opacity .35s ease .12s, transform .45s cubic-bezier(.2,1.4,.4,1) .12s;
+    box-shadow:0 0 0 rgba(53,184,163,0);
+  }
+  .spark.done .dot{opacity:1; transform:scale(1)}
+  .spark .body{transition:opacity .32s ease, transform .42s cubic-bezier(.3,1.2,.4,1)}
+  .spark.done .body{opacity:0; transform:scale(.25) rotate(12deg)}
+
+  /* ---------- 1. стеклянный куб ---------- */
+  .cube{position:relative; transform-style:preserve-3d; transition:transform .5s cubic-bezier(.3,1.35,.4,1)}
+  .cube .f{
+    position:absolute; inset:0;
+    transform:var(--base);
+    background:linear-gradient(135deg, rgba(53,184,163,.62), rgba(167,139,250,.40) 52%, rgba(74,159,216,.55));
+    border:1px solid rgba(214,255,246,.55);
+    box-shadow:inset 0 0 18px rgba(255,255,255,.22);
+    overflow:hidden;
+    transition:filter .28s ease, background .28s ease, transform .55s cubic-bezier(.25,1.35,.35,1);
+  }
+  .cube.explode.open .f{
+    transform:var(--base) translateZ(var(--push, 30px)) rotateX(14deg) rotateY(14deg);
+    box-shadow:inset 0 0 18px rgba(255,255,255,.22), 0 0 12px rgba(53,184,163,.35);
+  }
+  .cube .f::after{
+    content:""; position:absolute; inset:-40% -10%;
+    background:linear-gradient(105deg, transparent 38%, rgba(255,255,255,.55) 50%, transparent 62%);
+    transform:translateX(-120%);
+    animation:sheen 5.2s cubic-bezier(.6,0,.3,1) infinite;
+  }
+  .cube .f:nth-child(2)::after{animation-delay:.9s}
+  .cube .f:nth-child(3)::after{animation-delay:1.7s}
+  .cube .f:nth-child(4)::after{animation-delay:2.4s}
+  .cube .f:nth-child(5)::after{animation-delay:3.1s}
+  .cube .f:nth-child(6)::after{animation-delay:3.8s}
+  @keyframes sheen{0%{transform:translateX(-120%)} 45%,100%{transform:translateX(120%)}}
+  .cube .f.flash{filter:brightness(1.9) saturate(1.2)}
+
+  /* ---------- 2. неоновый каркас ---------- */
+  .wire .f{
+    background:rgba(53,184,163,.035);
+    border:1px solid rgba(53,184,163,.75);
+    box-shadow:inset 0 0 10px rgba(53,184,163,.35), 0 0 6px rgba(53,184,163,.18);
+    transition:box-shadow .3s ease, border-color .3s ease;
+  }
+  .wire .f::after{display:none}
+  .wire .f.flash{
+    border-color:#b7fff1;
+    box-shadow:inset 0 0 14px rgba(53,184,163,.85), 0 0 12px rgba(53,184,163,.5);
+  }
+  .wire .core{
+    position:absolute; left:50%; top:50%; width:30%; height:30%;
+    margin:-15% 0 0 -15%; border-radius:50%;
+    background:radial-gradient(circle, #eafffb, var(--teal) 52%, transparent 72%);
+    opacity:.9; pointer-events:none;
+    animation:corePulse 2.2s ease-in-out infinite;
+  }
+  @keyframes corePulse{0%,100%{transform:scale(.7); opacity:.4} 50%{transform:scale(1.15); opacity:.95}}
+
+  /* ---------- 3. кристалл ---------- */
+  .gem{position:relative; display:grid; place-items:center}
+  .gem svg{display:block; overflow:visible}
+  .gem .facet{transition:fill .45s ease, opacity .45s ease}
+  .gem .lit{filter:brightness(1.45) drop-shadow(0 0 7px rgba(53,184,163,.75))}
+  .gem .halo{
+    position:absolute; width:120%; height:120%; border-radius:50%;
+    background:radial-gradient(circle, rgba(53,184,163,.16), transparent 65%);
+    animation:haloPulse 3.4s ease-in-out infinite;
+  }
+  @keyframes haloPulse{0%,100%{transform:scale(.85); opacity:.55} 50%{transform:scale(1.08); opacity:1}}
+  .gem .body{animation:tumble 7s ease-in-out infinite}
+  @keyframes tumble{
+    0%,100%{transform:rotate(-6deg) translateY(0)}
+    50%{transform:rotate(6deg) translateY(-1px)}
+  }
+
+  /* ---------- 4. сборка ---------- */
+  .iso{position:relative; animation:bob 5.5s ease-in-out infinite}
+  @keyframes bob{0%,100%{transform:translateY(0) rotate(0)} 50%{transform:translateY(-2px) rotate(-1.5deg)}}
+  .iso .shard{
+    position:absolute; left:0; top:0;
+    opacity:0; transform:translate(var(--ox), var(--oy)) rotate(var(--or)) scale(.55);
+    transition:transform .5s cubic-bezier(.25,1.1,.3,1), opacity .3s ease;
+    will-change:transform;
+  }
+  .iso .shard.in{opacity:1; transform:translate(0,0) rotate(0) scale(1)}
+  .iso .shard .glint{
+    position:absolute; inset:0;
+    background:linear-gradient(115deg, transparent 40%, rgba(255,255,255,.5) 50%, transparent 60%);
+    mix-blend-mode:screen; opacity:0;
+  }
+  .iso .shard.in .glint{animation:glint 2.6s ease-in-out infinite}
+  @keyframes glint{0%,60%{opacity:0; transform:translateX(-60%)} 75%{opacity:.9; transform:translateX(0)} 100%{opacity:0; transform:translateX(60%)}}
+
+  footer.note{margin-top:18px; font-size:12px; color:#6d6d6d; line-height:1.6}
+  footer.note b{color:#9b9b9b; font-weight:500}
+
+  @media (max-width: 820px){
+    body{padding:24px 16px 48px}
+    .grid{grid-template-columns:1fr}
+    .controls{margin-left:0}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div>
+      <div class="kicker">Искра · лаборатория</div>
+      <h1>Пять кандидатов на «идёт работа»</h1>
+      <p>Шаги не трогаем — они уже есть. Здесь только сам индикатор: он живёт, пока идёт цикл любой длины, и схлопывается в точку, когда пришёл ответ.</p>
+    </div>
+    <div class="controls">
+      <span class="counter" id="counter">шаг 1 / 70</span>
+      <button class="btn" id="play">⏸ пауза</button>
+      <button class="btn primary" id="finish">готово</button>
+      <button class="btn" id="restart">↺ заново</button>
+    </div>
+  </header>
+
+  <div class="grid">
+    <section class="card">
+      <h2>Стеклянный куб <span class="tag">3D</span></h2>
+      <div class="desc">Шесть полупрозрачных граней, медленный поворот на каждом шаге, блик бежит по граням. В конце — тонкая точка.</div>
+      <div class="stage"><div class="perspective" id="s-cube"></div></div>
+      <div class="sizes">
+        <div class="sz"><div id="m-cube-16"></div><small>16</small></div>
+        <div class="sz"><div id="m-cube-22"></div><small>22</small></div>
+        <div class="sz"><div id="m-cube-28"></div><small>28</small></div>
+        <div class="inline" id="i-cube"><b>Разработчик</b> правит</div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Неоновый каркас <span class="tag">3D</span></h2>
+      <div class="desc">Только рёбра и тусклые грани, внутри — пульсирующее ядро. Каждый шаг вспыхивает одной гранью. Самый «технический» из четырёх.</div>
+      <div class="stage"><div class="perspective" id="s-wire"></div></div>
+      <div class="sizes">
+        <div class="sz"><div id="m-wire-16"></div><small>16</small></div>
+        <div class="sz"><div id="m-wire-22"></div><small>22</small></div>
+        <div class="sz"><div id="m-wire-28"></div><small>28</small></div>
+        <div class="inline" id="i-wire"><b>Разработчик</b> собирает</div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Кристалл <span class="tag">2.5D</span></h2>
+      <div class="desc">Гранёный камень с ореолом: медленно покачивается, а при шаге по очереди подсвечиваются грани. Читается даже в 16 px.</div>
+      <div class="stage" id="s-gem"></div>
+      <div class="sizes">
+        <div class="sz"><div id="m-gem-16"></div><small>16</small></div>
+        <div class="sz"><div id="m-gem-22"></div><small>22</small></div>
+        <div class="sz"><div id="m-gem-28"></div><small>28</small></div>
+        <div class="inline" id="i-gem"><b>Разработчик</b> проверяет</div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Сборка <span class="tag">isometric</span></h2>
+      <div class="desc">Три грани слетаются и собираются в изометрический куб, держатся, разлетаются. Сборка повторяется каждые 12 шагов — цикл не выглядит коротким.</div>
+      <div class="stage"><div class="perspective" id="s-iso"></div></div>
+      <div class="sizes">
+        <div class="sz"><div id="m-iso-16"></div><small>16</small></div>
+        <div class="sz"><div id="m-iso-22"></div><small>22</small></div>
+        <div class="sz"><div id="m-iso-28"></div><small>28</small></div>
+        <div class="inline" id="i-iso"><b>Разработчик</b> читает</div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>3D-разборка <span class="tag">3D</span></h2>
+      <div class="desc">Грани разлетаются и щёлкают обратно каждые 14 шагов — куб буквально собирается заново. В промежутке вращается и переливается.</div>
+      <div class="stage"><div class="perspective" id="s-explode"></div></div>
+      <div class="sizes">
+        <div class="sz"><div id="m-explode-16"></div><small>16</small></div>
+        <div class="sz"><div id="m-explode-22"></div><small>22</small></div>
+        <div class="sz"><div id="m-explode-28"></div><small>28</small></div>
+        <div class="inline" id="i-explode"><b>Разработчик</b> пишет</div>
+      </div>
+    </section>
+  </div>
+
+  <footer class="note">
+    <b>Как смотреть:</b> «пауза» останавливает шаги и оставляет анимации жить; «готово» проигрывает схлопывание в точку; через 70 шагов всё схлопывается само. Ряд 16 · 22 · 28 — реальные размеры в шапке чата.
+  </footer>
+</div>
+
+<script>
+(() => {
+  const TEAL = '53,184,163', PURPLE = '167,139,250', BLUE = '74,159,216';
+
+  /* ---------------- фабрика виджетов ---------------- */
+
+  function buildCube(root, { wire = false, size = 56, explode = false } = {}){
+    const spark = document.createElement('div');
+    spark.className = 'spark' + (wire ? ' wire' : '');
+    const body = document.createElement('div');
+    body.className = 'body';
+    const cube = document.createElement('div');
+    cube.className = 'cube' + (explode ? ' explode' : '');
+    cube.style.width = cube.style.height = size + 'px';
+    cube.style.setProperty('--push', Math.round(size * 0.30) + 'px');
+    const half = size / 2;
+    const faces = [
+      `rotateY(0deg) translateZ(${half}px)`,
+      `rotateY(180deg) translateZ(${half}px)`,
+      `rotateY(90deg) translateZ(${half}px)`,
+      `rotateY(-90deg) translateZ(${half}px)`,
+      `rotateX(90deg) translateZ(${half}px)`,
+      `rotateX(-90deg) translateZ(${half}px)`
+    ];
+    faces.forEach(t => {
+      const f = document.createElement('div');
+      f.className = 'f';
+      f.style.setProperty('--base', t);
+      cube.appendChild(f);
+    });
+    if (wire){
+      const core = document.createElement('div');
+      core.className = 'core';
+      body.appendChild(core);
+    }
+    body.appendChild(cube);
+    spark.appendChild(body);
+    const dot = document.createElement('span');
+    dot.className = 'dot';
+    spark.appendChild(dot);
+    root.appendChild(spark);
+
+    let raf = null;
+    return {
+      el: spark,
+      onStep(n){
+        const rx = -22 + Math.sin(n / 7) * 16;
+        const ry = wire ? n * 31 : n * 24;
+        cube.style.transform = `rotateX(${rx}deg) rotateY(${ry}deg)`;
+        if (explode){
+          const p = n % 14;
+          cube.classList.toggle('open', p >= 1 && p <= 3);
+          if (p === 1){
+            const fs0 = [...cube.children];
+            fs0.forEach(f => { f.style.filter = 'brightness(1.35)'; });
+            setTimeout(() => fs0.forEach(f => { f.style.filter = ''; }), 620);
+          }
+        }
+        const fs = cube.children;
+        const idx = n % 6;
+        fs[idx].classList.add('flash');
+        clearTimeout(fs[idx]._t);
+        fs[idx]._t = setTimeout(() => fs[idx].classList.remove('flash'), 260);
+      },
+      settle(){ spark.classList.add('done'); },
+      reset(){ spark.classList.remove('done'); }
+    };
+  }
+
+  function buildGem(root, arg){
+    const size = typeof arg === 'number' ? arg : (arg && arg.size) || 56;
+    const spark = document.createElement('div');
+    spark.className = 'spark';
+    spark.style.width = size + 'px'; spark.style.height = size + 'px';
+    const body = document.createElement('div');
+    body.className = 'body gem';
+    body.style.width = body.style.height = '100%';
+    const halo = document.createElement('span'); halo.className = 'halo';
+    const svg = document.createElementNS('http://www.w3.org/2000/svg','svg');
+    svg.setAttribute('viewBox','0 0 40 40');
+    svg.style.width = '92%'; svg.style.height = '92%';
+    const facets = [
+      { d:'M20 3 L30 14 L20 20 L10 14 Z', c:'rgba(53,184,163,.80)' },
+      { d:'M20 3 L30 14 L20 20 Z',          c:'rgba(255,255,255,.34)' },
+      { d:'M10 14 L20 20 L11 33 L6 20 Z',   c:'rgba(74,159,216,.66)' },
+      { d:'M30 14 L34 22 L29 33 L20 20 Z',  c:'rgba(167,139,250,.62)' },
+      { d:'M11 33 L20 20 L29 33 L20 37 Z',  c:'rgba(53,184,163,.44)' },
+      { d:'M20 3 L10 14 L11 33 L20 20 Z',   c:'rgba(167,139,250,.30)' }
+    ];
+    facets.forEach(f => {
+      const p = document.createElementNS('http://www.w3.org/2000/svg','path');
+      p.setAttribute('d', f.d);
+      p.setAttribute('fill', f.c);
+      p.setAttribute('stroke','rgba(255,255,255,.22)');
+      p.setAttribute('stroke-width','.4');
+      p.setAttribute('class','facet');
+      svg.appendChild(p);
+    });
+    body.appendChild(halo); body.appendChild(svg);
+    spark.appendChild(body);
+    const dot = document.createElement('span'); dot.className = 'dot'; spark.appendChild(dot);
+    root.appendChild(spark);
+
+    const paths = [...svg.querySelectorAll('.facet')];
+    return {
+      el: spark,
+      onStep(n){
+        paths.forEach((p, i) => p.classList.toggle('lit', i === n % paths.length));
+      },
+      settle(){ spark.classList.add('done'); },
+      reset(){ spark.classList.remove('done'); }
+    };
+  }
+
+  function buildIso(root, arg){
+    const size = typeof arg === 'number' ? arg : (arg && arg.size) || 56;
+    const spark = document.createElement('div');
+    spark.className = 'spark';
+    spark.style.width = size + 'px'; spark.style.height = size + 'px';
+    const body = document.createElement('div');
+    body.className = 'body';
+    body.style.width = body.style.height = '100%';
+    const iso = document.createElement('div');
+    iso.className = 'iso';
+    iso.style.width = iso.style.height = '100%';
+
+    // три ромба изометрического куба
+    const fly = Math.max(10, size * 0.34);
+    const defs = [
+      { clip:'polygon(50% 0%,100% 25%,50% 50%,0% 25%)', c:`linear-gradient(160deg, rgba(${TEAL},.85), rgba(${TEAL},.32))`, ox:`${-fly}px`, oy:`${-fly}px`, or:'-28deg' },
+      { clip:'polygon(0% 25%,50% 50%,50% 100%,0% 75%)', c:`linear-gradient(200deg, rgba(${BLUE},.72), rgba(${BLUE},.26))`, ox:`${-fly * 1.15}px`, oy:`${fly * 0.7}px`, or:'22deg' },
+      { clip:'polygon(50% 50%,100% 25%,100% 75%,50% 100%)', c:`linear-gradient(20deg, rgba(${PURPLE},.70), rgba(${PURPLE},.24))`, ox:`${fly}px`, oy:`${fly * 0.55}px`, or:'-18deg' }
+    ];
+    defs.forEach(d => {
+      const s = document.createElement('div');
+      s.className = 'shard';
+      s.style.width = s.style.height = '100%';
+      s.style.clipPath = d.clip;
+      s.style.background = d.c;
+      s.style.setProperty('--ox', d.ox);
+      s.style.setProperty('--oy', d.oy);
+      s.style.setProperty('--or', d.or);
+      const g = document.createElement('span'); g.className = 'glint'; s.appendChild(g);
+      iso.appendChild(s);
+    });
+    body.appendChild(iso);
+    spark.appendChild(body);
+    const dot = document.createElement('span'); dot.className = 'dot'; spark.appendChild(dot);
+    root.appendChild(spark);
+
+    const shards = [...iso.children];
+    return {
+      el: spark,
+      onStep(n){
+        const p = n % 12;
+        const land = [1, 2, 3];
+        shards.forEach((s, i) => s.classList.toggle('in', p >= land[i] && p < 11));
+      },
+      settle(){ spark.classList.add('done'); },
+      reset(){ spark.classList.remove('done'); }
+    };
+  }
+
+  /* ---------------- сборка страницы ---------------- */
+
+  const widgets = [];
+  const bigCube = buildCube(document.getElementById('s-cube'), { size: 84 });
+  const bigWire = buildCube(document.getElementById('s-wire'), { size: 84, wire: true });
+  const bigGem  = buildGem(document.getElementById('s-gem'), 96);
+  const bigIso  = buildIso(document.getElementById('s-iso'), 84);
+  const bigExplode = buildCube(document.getElementById('s-explode'), { size: 84, explode: true });
+
+  widgets.push(bigCube, bigWire, bigGem, bigIso, bigExplode);
+
+  // мелкие размеры на местах 16/22/28
+  [['cube', buildCube, {}], ['wire', buildCube, { wire:true }], ['gem', buildGem, {}], ['iso', buildIso, {}], ['explode', buildCube, {}]].forEach(([name, build, opts]) => {
+    [16, 22, 28].forEach(sz => {
+      const host = document.getElementById(`m-${name}-${sz}`);
+      if (!host) return;
+      const w = build(host, Object.assign({ size: sz }, opts));
+      widgets.push(w);
+    });
+  });
+
+  // «инлайн» примеры в шапке
+  [['cube', buildCube, { wire:false }], ['wire', buildCube, { wire:true }], ['gem', buildGem, {}], ['iso', buildIso, {}], ['explode', buildCube, {}]].forEach(([name, build, opts]) => {
+    const host = document.getElementById(`i-${name}`);
+    if (!host) return;
+    const w = build(host, Object.assign({ size: 20 }, opts));
+    host.insertBefore(w.el, host.firstChild);
+    widgets.push(w);
+  });
+
+  /* ---------------- цикл шагов ---------------- */
+
+  const TOTAL = 70;
+  let step = 1, playing = true, timer = null, finishing = false;
+  const counter = document.getElementById('counter');
+  const playBtn = document.getElementById('play');
+
+  function paint(){
+    counter.textContent = `шаг ${Math.min(step, TOTAL)} / ${TOTAL}`;
+    widgets.forEach(w => w.onStep(step));
+  }
+
+  function settle(){
+    finishing = true;
+    widgets.forEach(w => w.settle());
+    counter.textContent = 'готово';
+  }
+
+  function reset(){
+    finishing = false;
+    step = 1;
+    widgets.forEach(w => w.reset());
+    paint();
+  }
+
+  function tick(){
+    if (finishing) return;
+    step += 1;
+    paint();
+    if (step >= TOTAL){
+      settle();
+      return;
+    }
+    timer = setTimeout(tick, 145);
+  }
+
+  function start(){
+    clearTimeout(timer);
+    if (!playing || finishing) return;
+    timer = setTimeout(tick, 145);
+  }
+
+  playBtn.addEventListener('click', () => {
+    playing = !playing;
+    playBtn.textContent = playing ? '⏸ пауза' : '▶ дальше';
+    if (playing) start(); else clearTimeout(timer);
+  });
+
+  document.getElementById('finish').addEventListener('click', () => {
+    clearTimeout(timer);
+    settle();
+  });
+
+  document.getElementById('restart').addEventListener('click', () => {
+    clearTimeout(timer);
+    reset();
+    playing = true;
+    playBtn.textContent = '⏸ пауза';
+    start();
+  });
+
+  reset();
+  start();
+
+  // отладочный режим для снимков: ?step=6 замораживает кадр
+  window.sparkLab = { setStep(n){ clearTimeout(timer); step = n; finishing = false; widgets.forEach(w => w.reset()); paint(); }, settle, reset };
+  const fixed = new URLSearchParams(location.search).get('step');
+  if (fixed){
+    clearTimeout(timer);
+    playing = false;
+    step = Number(fixed) || 1;
+    paint();
+  }
+})();
+</script>
+</body>
+</html>
