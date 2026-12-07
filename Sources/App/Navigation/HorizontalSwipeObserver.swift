@@ -147,8 +147,11 @@ final class HorizontalSwipeObserver: NSObject, UIGestureRecognizerDelegate {
         case .changed:
             // Переход должен идти за пальцем: сообщаем смещение на каждом
             // кадре, а не только в конце жеста (владелец 07.12.2026).
-            guard let move = horizontalMove(pan) else { return }
-            onSwipe(move, .changed)
+            // Здесь хватает направления: порог `isHorizontal` (70 pt) оставлял
+            // бы экран неподвижным, а потом резко прыгал вперёд.
+            let live = pan.translation(in: pan.view)
+            guard abs(live.x) > abs(live.y) else { return }
+            onSwipe(live.x, .changed)
         case .ended, .cancelled:
             // Отпускаем не сразу: касание строки приходит следом за `ended`,
             // и мгновенное снятие флага снова открывало чат.
