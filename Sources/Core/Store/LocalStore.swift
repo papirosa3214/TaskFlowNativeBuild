@@ -559,7 +559,20 @@ final class LocalStore: @unchecked Sendable {
         )
     }
 
+    /// Срок жизни черновика без обновления. Живой ход пишет его каждые ~150 мс,
+    /// поэтому черновик без обновлений 3 минуты — мёртвый (ход оборвался, упал
+    /// или сервер перезапустился). Такой черновик держал пилюлю «Работает»
+    /// вечно (владелец 07.12.2026).
+    private static let draftMaxAge: TimeInterval = 180
+
     private static func fetchDrafts(_ db: Database, chatID: String) throws -> [DraftRow] {
+        // Время в базе — ISO-8601 с долями: строки одного формата сравниваются
+        // как время, без julianday.
+        let cutoff = draftTimestampFormatter.string(from: Date().addingTimeInterval(-draftMaxAge))
+        try? db.execute(
+            sql: "DELETE FROM chat_v1_draft WHERE chat_id = ? AND updated_at < ?",
+            arguments: [chatID, cutoff]
+        )
         let rows = try Row.fetchAll(
             db,
             sql: """
