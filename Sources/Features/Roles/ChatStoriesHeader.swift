@@ -103,6 +103,22 @@ final class ChatStoriesMotion {
     var offset: CGFloat = ChatStoriesLayout.rowHeight
     /// Верхний отступ ленты: строка состояния плюс шапка.
     var topInset: CGFloat = 0
+    /// Палец сейчас ведёт ленту (фаза `.interacting`). Пока ведёт — поле
+    /// поиска идёт за пальцем без пружины.
+    var isTracking = false
+
+    /// Порог изменения прокрутки, ниже которого вид не перерисовывается.
+    /// Событие геометрии приходит каждый кадр с дробными долями: без порога
+    /// слой кружков перерисовывался на доли точки — лишняя работа на каждом
+    /// кадре скролла (разбор 07.12.2026).
+    static let offsetEpsilon: CGFloat = 0.1
+
+    /// Кадр прокрутки → состояние движения. Пишет только экран; пишем через
+    /// метод, чтобы мелочь меньше порога не будила наблюдение.
+    func update(offset newOffset: CGFloat, topInset newTopInset: CGFloat) {
+        if abs(newOffset - offset) >= Self.offsetEpsilon { offset = newOffset }
+        if abs(newTopInset - topInset) >= Self.offsetEpsilon { topInset = newTopInset }
+    }
     /// Ленту уже поставили в покой «ряд спрятан». Делается один раз.
     @ObservationIgnored var placed = false
     /// Наибольшая виденная высота ленты: из неё считается нижний отступ.
@@ -380,13 +396,20 @@ struct ChatStoriesFlight: View {
         return width
     }
 
-    /// Высота строки состояния: шапка начинается под ней.
+    /// Высота строки состояния: шапка начинается под ней. Считается один
+    /// раз на процесс: обход сцен и окон на каждом кадре скролла — лишняя
+    /// работа в главном потоке, а высота за жизнь окна не меняется.
+    private static var cachedWindowTopInset: CGFloat?
     private static var windowTopInset: CGFloat {
-        UIApplication.shared.connectedScenes
+        if let cached = cachedWindowTopInset { return cached }
+        let value = UIApplication.shared.connectedScenes
             .compactMap { $0 as? UIWindowScene }
             .flatMap(\.windows)
             .first(where: \.isKeyWindow)?
             .safeAreaInsets.top ?? 0
+        // Ноль не запоминаем: окна могло ещё не быть в момент первого кадра.
+        if value > 0 { cachedWindowTopInset = value }
+        return value
     }
 }
 
@@ -431,7 +454,11 @@ struct ChatsSearchField: View {
                 // пружиной и отбивается, а не щёлкает (владелец 05.12.2026).
                 // Пока палец ведёт, значение меняется мелко — пружина почти
                 // не видна, а на отпускании догоняет положение упруго.
-                .animation(reduceMotion ? nil : TFMotion.settle, value: shape.fraction)
+                // Анимация только на доводчике после отпускания: пока палец
+                // ведёт ленту, поле идёт за ним без пружины (иначе оно
+                // «догоняет» палец и выглядит вязко — разбор 07.12.2026).
+                .animation(reduceMotion || motion?.isTracking == true ? nil : TFMotion.settle,
+                           value: shape.fraction)
                 .animation(reduceMotion ? nil : TFMotion.settle, value: focused)
                 .zIndex(1)
         } else {
@@ -442,7 +469,8 @@ struct ChatsSearchField: View {
                 .background { searchSurface }
                 .frame(height: ChatStoriesLayout.fieldHeight, alignment: .top)
                 .offset(y: shrink)
-                .animation(reduceMotion ? nil : TFMotion.settle, value: shrink)
+                .animation(reduceMotion || motion?.isTracking == true ? nil : TFMotion.settle,
+                           value: shrink)
                 .padding(.horizontal, TFSpacing.screenHorizontal)
                 .padding(.top, topGap)
                 .padding(.bottom, TFSpacing.xs)

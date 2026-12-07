@@ -472,6 +472,8 @@ struct RoleChatsScreen: View {
         // ставили только в .decelerating — `updateTarget` часто успевал
         // раньше и схлопывал ряд (владелец 19.11.2026).
         .onScrollPhaseChange { _, phase in
+            // Палец на экране: поле поиска идёт за ним без пружины.
+            storiesMotion.isTracking = phase == .interacting
             switch phase {
             case .interacting:
                 storiesMotion.releasedExpanded = storiesMotion.progress >= 0.5
@@ -538,8 +540,7 @@ struct RoleChatsScreen: View {
     /// высоты, при которой ряд можно спрятать, лента встаёт на высоту ряда:
     /// в покое кружки лежат стопкой у заголовка.
     private func trackStories(_ geo: ChatStoriesGeometry) {
-        storiesMotion.offset = geo.offset
-        storiesMotion.topInset = geo.topInset
+        storiesMotion.update(offset: geo.offset, topInset: geo.topInset)
         if storiesActive {
             // Считается от высоты экрана, а не от нижней вставки: отступ сам
             // входит во вставку, и расчёт от неё замыкался (324 → 0 → 324).
