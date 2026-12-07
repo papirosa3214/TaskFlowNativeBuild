@@ -37,9 +37,13 @@ final class ChatStoriesScrollTests: XCTestCase {
                                         searchStart: row, searchRelease: row * 0.8), row)
     }
 
+    /// Осознанная протяжка (владелец 07.12.2026): ряд задвигается только
+    /// за порогом 0.85; 0.8 — ещё «почти», оно отбивается назад.
     @objc func testExpandedStoriesStillCollapseAfterDeliberatePush() {
         XCTAssertEqual(policy().target(offset: 0, wasExpanded: true,
-                                        searchStart: 0, searchRelease: row * 0.8), row)
+                                        searchStart: 0, searchRelease: row * 0.9), row)
+        XCTAssertEqual(policy().target(offset: 0, wasExpanded: true,
+                                        searchStart: 0, searchRelease: row * 0.8), 0)
     }
 
     @objc func testSearchFlingCannotHideVisibleField() {
@@ -79,7 +83,14 @@ final class ChatStoriesScrollTests: XCTestCase {
 
     /// Палец протянул ряд за порог — ряд задвигается.
     @objc func testFingerDragPastThresholdCollapses() {
-        XCTAssertEqual(policy().target(offset: row * 0.8, wasExpanded: true), row)
+        XCTAssertEqual(policy().target(offset: row * 0.9, wasExpanded: true), row)
+    }
+
+    /// Протянули почти весь ряд, но не дотянули до порога — отбивается назад
+    /// (владелец 07.12.2026: «задвигается с сопротивлением, а не легко»).
+    @objc func testAlmostCollapsedBouncesBack() {
+        XCTAssertEqual(policy().target(offset: row * 0.75, wasExpanded: true), 0)
+        XCTAssertEqual(policy().target(offset: row * 0.84, wasExpanded: true), 0)
     }
 
     /// Лента уже спрятана, идёт инерция списка — ряд не раскрывается.

@@ -694,7 +694,8 @@ struct ChatSectionsBar: View {
                 })
                 .padding(-3)
             }
-            .padding(4)
+            .padding(.vertical, 2)
+            .padding(.horizontal, 4)
         }
         .scrollIndicators(.hidden)
         .folderBarSurface()
@@ -724,7 +725,9 @@ struct ChatSectionsBar: View {
             .foregroundStyle(selected == id ? Color.tfRed : Color.tfText)
             .lineLimit(1)
             .padding(.horizontal, TFSpacing.md)
-            .frame(minHeight: 34)
+            // Харнесс 07.12.2026: полоска подразделов была толстовата — ниже
+            // на 4 pt; касание добирается contentShape до тех же 44.
+            .frame(minHeight: 30)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { widths[id] = $0 }
             .id(id)
             .allowsHitTesting(false)

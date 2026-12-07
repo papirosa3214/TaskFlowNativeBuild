@@ -24,7 +24,11 @@ struct ChatStoriesScrollPolicy {
     var limit: CGFloat? = nil
     /// Какая доля ряда должна уйти за верх, чтобы отпущенная лента его
     /// задвинула. Меньше — ряд отбивается назад.
-    var expandedReturnFraction: CGFloat = 0.7
+    ///
+    /// Харнесс 07.12.2026: одна ветка решала по этой доле, другая — по
+    /// ближайшему краю; в полосе 0.5…0.7 они спорили, и отпущенный ряд
+    /// дёргался. Теперь доля — единственное правило для раскрытого ряда.
+    var expandedReturnFraction: CGFloat = 0.85
     var searchCommitFraction: CGFloat = 0.88
 
     /// Куда встанет лента, если её отпустить на смещении `y`.
@@ -54,7 +58,9 @@ struct ChatStoriesScrollPolicy {
         guard rowHeight > 0 else { return y }
         if y < rowHeight {
             // Флик не прячет ряд: его задвигает только палец, прошедший порог.
-            if wasExpanded, y < rowHeight * expandedReturnFraction { return 0 }
+            // Раскрытый ряд возвращается при любом смещении меньше порога —
+            // без второго правила «по половине», которое спорило с первым.
+            if wasExpanded { return y < rowHeight * expandedReturnFraction ? 0 : rowHeight }
             return y < rowHeight / 2 ? 0 : rowHeight
         }
         if y < rowHeight + searchHeight {
@@ -75,7 +81,9 @@ struct ChatSearchCompression {
     private var travel: CGFloat { max(0, offset - rowHeight) }
     var fraction: CGFloat { min(1, travel / max(1, collapseDistance)) }
     // Сопротивление в начале, затем явное сплющивание: палец не уносит поле под шапку.
-    var visibleHeight: CGFloat { max(0, fieldHeight * (1 - fraction * fraction)) }
+    // Харнесс 07.12.2026: третья степень вместо квадрата — первые две трети
+    // хода поле почти не сжимается, и упирается оно упруго, а не «сдаётся».
+    var visibleHeight: CGFloat { max(0, fieldHeight * (1 - fraction * fraction * fraction)) }
     var translation: CGFloat { travel }
     var opacity: Double { Double(min(1, max(0, (1 - fraction) / 0.2))) }
 }

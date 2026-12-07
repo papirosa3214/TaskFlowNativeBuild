@@ -474,13 +474,21 @@ struct RoleChatsScreen: View {
         // раньше и схлопывал ряд (владелец 19.11.2026).
         .onScrollPhaseChange { _, phase in
             // Палец на экране: поле поиска идёт за ним без пружины.
+            let wasTracking = storiesMotion.isTracking
             storiesMotion.isTracking = phase == .interacting
             switch phase {
             case .interacting:
-                storiesMotion.releasedExpanded = storiesMotion.progress >= 0.5
+                // «Был раскрыт» берётся ОДИН раз, в начале жеста: пересчёт
+                // на каждом кадре переключал порог закрытия посреди жеста
+                // (0.85 → 0.5), доводчик получал противоречивые цели и
+                // лента тряслась вместо закрытия (владелец 07.12.2026).
+                if !wasTracking {
+                    storiesMotion.releasedExpanded = storiesMotion.progress >= 0.5
+                }
             case .decelerating:
-                if storiesMotion.progress >= 0.5 {
-                    storiesMotion.releasedExpanded = true
+                // Инерция начинается в точке отпускания — здесь и фиксируем.
+                if !wasTracking {
+                    storiesMotion.releasedExpanded = storiesMotion.progress >= 0.5
                 }
             default:
                 break
