@@ -147,6 +147,7 @@ struct ProjectTasksScreen: View {
     }
 
     private var emptyText: String {
+        if showsOnlyRoutineTasks { return filter == .open ? "Задач по расписанию нет" : "Нет задач с выбранным статусом" }
         if filter != .open && filter != .all { return "Нет задач с выбранным статусом" }
         if showsAllProjects { return "Задач нет" }
         return "В проекте пока нет задач"
