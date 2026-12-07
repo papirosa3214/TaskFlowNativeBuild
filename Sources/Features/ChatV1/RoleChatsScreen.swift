@@ -219,18 +219,10 @@ struct RoleChatsScreen: View {
             .modifier(ChatsSystemSearch(enabled: openedScope != nil, text: $query))
             .tint(Color.tfText)
             .toolbar {
-                // Корень раздела: назад в «Обзор». Раньше стрелка была только
-                // на вложенных разделах, и с главного экрана чатов выхода не было.
-                if isHome, let back = chatBackAction {
-                    ToolbarItem(placement: .topBarLeading) {
-                        Button(action: back) {
-                            Label("Обзор", systemImage: "chevron.left")
-                                .labelStyle(.titleAndIcon)
-                        }
-                        .accessibilityLabel("Обзор")
-                        .accessibilityIdentifier("chats.backOverview")
-                    }
-                }
+                // Корень раздела больше не рисует свою кнопку «Обзор»
+                // (владелец 07.12.2026: она задвоилась с системной стрелкой
+                // и перекрывала кружки ролей). Возврат — системная стрелка
+                // стека «Обзора»; отступ кружков остаётся по chatBackAction.
                 if isOwner, !isHome, openedScope == nil {
                     ToolbarItem(placement: .topBarLeading) {
                         Button { selectHome() } label: {
