@@ -570,12 +570,17 @@ struct RoleChatsScreen: View {
                 // прокрутке, поэтому к ряду едем сами, не дожидаясь события.
                 if !storiesMotion.placed {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+                        // Палец уже ведёт ленту — не спорим с жестом
+                        // (владелец 07.12.2026: первый жест после установки
+                        // не двигал ленту ни вперёд, ни назад).
+                        guard !storiesMotion.isTracking else { return }
                         storiesScroll.scrollTo(y: ChatStoriesLayout.rowHeight)
                     }
                 }
             }
         }
-        guard storiesActive, !storiesMotion.placed, geo.spare >= ChatStoriesLayout.rowHeight - 1 else { return }
+        guard storiesActive, !storiesMotion.placed, !storiesMotion.isTracking,
+              geo.spare >= ChatStoriesLayout.rowHeight - 1 else { return }
         // Отметка — только когда лента действительно встала на высоту ряда:
         // прокрутка, данная в тот же кадр, что и нижний отступ, обрезалась до
         // нуля, а повтора не было. Сама прокрутка — на следующем кадре.
@@ -583,7 +588,10 @@ struct RoleChatsScreen: View {
             storiesMotion.placed = true
             return
         }
-        DispatchQueue.main.async { storiesScroll.scrollTo(y: ChatStoriesLayout.rowHeight) }
+        DispatchQueue.main.async {
+            guard !storiesMotion.isTracking else { return }
+            storiesScroll.scrollTo(y: ChatStoriesLayout.rowHeight)
+        }
     }
 
     /// Сессии деревом: ветки линиями под своей сессией.
