@@ -66,6 +66,10 @@ struct RootShellView: View {
     /// Палец сейчас ведёт горизонтальный свайп — списки не принимают нажатий.
     @State private var isSwipeTracking = false
     @State private var isOverviewShown = false
+    /// Насколько «Обзор» вытянут из-под чата: 0 — чат, 1 — «Обзор».
+    @State private var overviewProgress: CGFloat = 0
+    /// Ширина экрана для расчёта хода свайпа (заполняется из разметки).
+    @State private var shellWidth: CGFloat = 390
     @State private var selectedTab: Tab = .chat
     @State private var isCreateMenuOpen = false
     /// Панель быстрого создания задачи: своя вью-модель живёт здесь, чтобы
@@ -110,18 +114,38 @@ struct RootShellView: View {
 
     @ViewBuilder
     private var mainTabContent: some View {
-        // Два корня без таббара: чат — главный, «Обзор» поверх слева.
-        ZStack {
+        // «Обзор» лежит под чатом, как экран возврата в `NavigationStack`:
+        // свайп вправо с корня чата вытягивает его из-под чата, и по мере
+        // сдвига блюр слабеет (владелец 07.12.2026). Один жест — без
+        // промежуточного шага «сначала корень, потом обзор».
+        GeometryReader { proxy in
+            let progress = min(max(overviewProgress, 0), 1)
+            ZStack {
             // Пока открыт «Обзор», чат под ним не принимает касания: иначе
             // палец, которым свайпаешь обратно в чат, «донажимал» строку чата
             // под слоем и открывал конкретную переписку (владелец 05.12.2026).
-            navigationStack(for: .chat)
-                .allowsHitTesting(!isOverviewShown && !isSwipeTracking)
-            if isOverviewShown {
-                navigationStack(for: .overview)
-                    .allowsHitTesting(!isSwipeTracking)
-                    .transition(.move(edge: .leading))
+                // Пока свайпа нет и «Обзор» закрыт, его нет и в иерархии — слои
+                // не плодятся, пока экран не понадобился.
+                if isOverviewShown || progress > 0 {
+                    navigationStack(for: .overview)
+                        .allowsHitTesting(isOverviewShown && !isSwipeTracking)
+                        // Сначала «Обзор» мутный, к концу свайпа — обычный вид.
+                        .blur(radius: (1 - progress) * 10)
+                }
+                navigationStack(for: .chat)
+                    .offset(x: proxy.size.width * progress)
+                    .allowsHitTesting(!isOverviewShown && !isSwipeTracking)
+                    .overlay {
+                        // Чат уезжает и темнеет — видно, что под ним лежит экран.
+                        Color.black
+                            .opacity(0.35 * progress)
+                            .ignoresSafeArea()
+                            .allowsHitTesting(false)
+                    }
             }
+            .frame(width: proxy.size.width, height: proxy.size.height)
+            .onAppear { shellWidth = proxy.size.width }
+            .onChange(of: proxy.size.width) { _, width in shellWidth = width }
         }
         // Свайп — распознаватель на окне, а не SwiftUI-жест: прежний вариант
         // конкурировал с вертикальной лентой (владелец 05.12.2026). Он
@@ -129,36 +153,17 @@ struct RootShellView: View {
         // ленты остаётся нетронутой.
         .background(
             HorizontalSwipeBridge(
-                onSwipe: { translation in
-                // Правило — в чистой функции (SwipeNavigation): сперва назад по
-                // стеку, «Обзор» — только с корня чата. Обратный свайп так же
-                // сперва возвращает корень «Обзора».
-                switch SwipeNavigation.target(
-                    translation: translation,
-                    isOverviewShown: isOverviewShown,
-                    chatPathIsEmpty: (paths[.chat]?.isEmpty ?? true),
-                    overviewPathIsEmpty: (paths[.overview]?.isEmpty ?? true)
-                ) {
-                case .backToChatRoot:
-                    paths[.chat] = NavigationPath()
-                case .backToOverviewRoot:
-                    paths[.overview] = NavigationPath()
-                case .showOverview:
-                    isOverviewShown = true
-                case .hideOverview:
-                    isOverviewShown = false
-                case .none:
-                    break
-                }
+                onSwipe: { translation, phase in
+                    updateOverviewSwipe(translation: translation, phase: phase)
                 },
                 // Системный возврат от левого края работает, когда у стека на
                 // экране непустой путь: «Обзор» поверх — его стек, иначе — чат.
                 onTracking: { tracking in
-                // Пока палец ведёт свайп, список чатов не принимает нажатий:
-                // иначе возврат в «Обзор» попутно открывал переписку
-                // (владелец 06.12.2026).
-                isSwipeTracking = tracking
-            },
+                    // Пока палец ведёт свайп, список чатов не принимает нажатий:
+                    // иначе возврат в «Обзор» попутно открывал переписку
+                    // (владелец 06.12.2026).
+                    isSwipeTracking = tracking
+                },
                 systemBackAvailable: {
                     isOverviewShown
                         ? !(paths[.overview]?.isEmpty ?? true)
@@ -166,6 +171,35 @@ struct RootShellView: View {
                 })
         )
         .animation(.easeOut(duration: 0.22), value: isOverviewShown)
+    }
+
+    /// Свайп вправо с корня чата вытягивает «Обзор» из-под чата, свайп влево
+    /// с открытого «Обзора» возвращает чат. Переход идёт за пальцем, а после
+    /// отпускания решается по порогу — как у системного возврата назад
+    /// (владелец 07.12.2026).
+    private func updateOverviewSwipe(translation: CGFloat, phase: HorizontalSwipePhase) {
+        switch phase {
+        case .changed:
+            guard let progress = SwipeNavigation.progress(
+                translation: translation,
+                width: shellWidth,
+                isOverviewShown: isOverviewShown,
+                chatPathIsEmpty: (paths[.chat]?.isEmpty ?? true)
+            ) else { return }
+            overviewProgress = progress
+        case .ended:
+            // Куда дотянул жест: больше половины пути — переход состоялся.
+            let show = SwipeNavigation.settlesOpen(progress: overviewProgress)
+            isOverviewShown = show
+            withAnimation(.easeOut(duration: 0.22)) {
+                overviewProgress = show ? 1 : 0
+            }
+        case .cancelled:
+            // Жест сорван системой: возвращаемся к тому, что было.
+            withAnimation(.easeOut(duration: 0.22)) {
+                overviewProgress = isOverviewShown ? 1 : 0
+            }
+        }
     }
 
     var body: some View {
@@ -292,6 +326,7 @@ struct RootShellView: View {
             isCreateMenuOpen = false
             paths[.chat] = NavigationPath()
             isOverviewShown = true
+            overviewProgress = 1
         })
         .environment(\.openRoute, { route in
             // Маршруты чата уходят в стек чата и закрывают «Обзор» (владелец
@@ -301,6 +336,7 @@ struct RootShellView: View {
             if route.belongsToChatRoot {
                 isCreateMenuOpen = false
                 isOverviewShown = false
+                overviewProgress = 0
                 selectedTab = .chat
                 paths[.chat] = NavigationPath()
                 if route != .chat {
@@ -408,6 +444,7 @@ struct RootShellView: View {
                 paths[selectedTab, default: NavigationPath()].append(AppRoute.noteEditor(noteID: parts[1]))
             case "today", "upcoming":
                 isOverviewShown = true
+                overviewProgress = 1
                 paths[.overview, default: NavigationPath()].append(AppRoute.upcoming)
             case "chat": selectedTab = .chat
             case "rolechat" where parts.count == 2:
