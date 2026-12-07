@@ -3,7 +3,7 @@ import SwiftUI
 /// Мост SwiftUI → `HorizontalSwipeObserver`: живой UIKit-распознаватель
 /// цепляется к окну, пока вью на экране, и отпускает его при уходе.
 struct HorizontalSwipeBridge: UIViewRepresentable {
-    let onSwipe: (CGFloat) -> Void
+    let onSwipe: (CGFloat, HorizontalSwipePhase) -> Void
     var onTracking: (Bool) -> Void = { _ in }
     /// Есть ли экран, который закроет системный свайп от левого края.
     var systemBackAvailable: () -> Bool = { false }

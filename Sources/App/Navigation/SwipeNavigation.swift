@@ -1,46 +1,44 @@
 import Foundation
 
-/// Куда ведёт горизонтальный свайп (владелец 05.12.2026).
+/// Правило свайпа между чатом и «Обзором» (владелец 07.12.2026).
 ///
-/// Раньше свайп слева направо всегда открывал «Обзор» — даже из открытой
-/// переписки роли. Владелец: «из роли свайпаю — не попадаю в раздел чатов,
-/// а сразу в обзор». Правило теперь такое:
-///   • внутри стека чата сначала возвращаемся в его корень;
-///   • на корне чата — открываем «Обзор», на корне «Обзора» — закрываем;
-///   • внутри стека «Обзора» ничего не делаем: там работает системный
-///     свайп-назад самого `NavigationStack`.
-public enum SwipeNavigationTarget: Equatable {
-    case backToChatRoot
-    case backToOverviewRoot
-    case showOverview
-    case hideOverview
-    case none
-}
-
+/// «Обзор» лежит под чатом, как экран возврата в `NavigationStack`: один свайп
+/// вправо с корня чата вытягивает его из-под чата, и переход идёт за пальцем.
+/// Вглубь стека чата свайп не трогаем — там закрывает системный возврат.
 public enum SwipeNavigation {
     /// Минимальное смещение, которое считается свайпом. Распознаватель уже
     /// отсекает мелкие сдвиги, но правило проверяется и отдельно — на нём
     /// стоит тест, и оно не должно зависеть от настроек жеста.
     public static let minimumTranslation: CGFloat = 40
 
+    /// Доля перехода (0 — чат, 1 — «Обзор») для текущего смещения пальца.
+    /// nil — жест к этой паре экранов не относится.
+    ///
     /// translation — смещение по X (положительное — слева направо).
-    public static func target(
+    public static func progress(
         translation: CGFloat,
+        width: CGFloat,
         isOverviewShown: Bool,
-        chatPathIsEmpty: Bool,
-        overviewPathIsEmpty: Bool
-    ) -> SwipeNavigationTarget {
-        guard abs(translation) >= minimumTranslation else { return .none }
+        chatPathIsEmpty: Bool
+    ) -> CGFloat? {
+        guard abs(translation) >= minimumTranslation, width > 0 else { return nil }
         if translation > 0 {
-            if !isOverviewShown {
-                return chatPathIsEmpty ? .showOverview : .backToChatRoot
-            }
-            return .none
+            // Вправо: только с корня чата и только когда «Обзор» закрыт.
+            guard !isOverviewShown, chatPathIsEmpty else { return nil }
+            return clamp(translation / width)
         }
-        guard translation < 0, isOverviewShown else { return .none }
-        // Вложенный экран «Обзора» закрывает сам NavigationStack своим
-        // свайпом-назад. Свой переход здесь дал бы двойной шаг — раздел
-        // закрывался и «Обзор» уезжал в чат одним жестом (владелец 05.12.2026).
-        return overviewPathIsEmpty ? .hideOverview : .none
+        // Влево: только с открытого «Обзора».
+        guard isOverviewShown else { return nil }
+        return clamp(1 + translation / width)
+    }
+
+    /// Остаётся ли «Обзор» открытым после отпускания пальца: решает, куда
+    /// дотянул жест, — как у системного возврата назад.
+    public static func settlesOpen(progress: CGFloat) -> Bool {
+        progress > 0.5
+    }
+
+    private static func clamp(_ value: CGFloat) -> CGFloat {
+        min(max(value, 0), 1)
     }
 }

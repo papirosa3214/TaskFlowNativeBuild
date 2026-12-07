@@ -34,19 +34,16 @@ enum HorizontalSwipeDecision {
         return true
     }
 
-    /// Куда ведёт жест на экране, где «Обзор» сейчас виден или нет.
-    static func action(translation: CGSize, velocity: CGPoint, overviewShown: Bool) -> SwipeAction? {
-        guard isHorizontal(translation: translation, velocity: velocity) else { return nil }
-        if translation.width > 0 || velocity.x > 0 {
-            return overviewShown ? nil : .showOverview
-        }
-        if translation.width < 0 || velocity.x < 0 {
-            return overviewShown ? .hideOverview : nil
-        }
-        return nil
-    }
+}
 
-    enum SwipeAction { case showOverview, hideOverview }
+/// Стадия горизонтального жеста для экрана, который ведёт переход за пальцем.
+enum HorizontalSwipePhase {
+    /// Палец ещё на экране: смещение живое, переход должен следовать за ним.
+    case changed
+    /// Палец отпущен: пора решить, чем кончился жест.
+    case ended
+    /// Жест сорван системой (например, звонок) — возвращаемся к прежнему виду.
+    case cancelled
 }
 
 /// Горизонтальный свайп поверх любого экрана (владелец 05.12.2026).
@@ -65,8 +62,8 @@ final class HorizontalSwipeObserver: NSObject, UIGestureRecognizerDelegate {
     private var recognizer: UIPanGestureRecognizer?
     private var retries = 0
     private var activeObserver: NSObjectProtocol?
-    /// Положительное смещение — слева направо.
-    private let onSwipe: (CGFloat) -> Void
+    /// Положительное смещение — слева направо; вторая часть — стадия жеста.
+    private let onSwipe: (CGFloat, HorizontalSwipePhase) -> Void
     /// Есть ли сейчас куда возвращаться системным свайпом от края: у стека
     /// на экране непустой путь.
     private let systemBackAvailable: () -> Bool
@@ -76,7 +73,7 @@ final class HorizontalSwipeObserver: NSObject, UIGestureRecognizerDelegate {
     private let onTracking: (Bool) -> Void
 
     init(
-        onSwipe: @escaping (CGFloat) -> Void,
+        onSwipe: @escaping (CGFloat, HorizontalSwipePhase) -> Void,
         onTracking: @escaping (Bool) -> Void = { _ in },
         systemBackAvailable: @escaping () -> Bool = { false }
     ) {
@@ -147,21 +144,34 @@ final class HorizontalSwipeObserver: NSObject, UIGestureRecognizerDelegate {
             onTracking(true)
         case .failed:
             onTracking(false)
+        case .changed:
+            // Переход должен идти за пальцем: сообщаем смещение на каждом
+            // кадре, а не только в конце жеста (владелец 07.12.2026).
+            guard let move = horizontalMove(pan) else { return }
+            onSwipe(move, .changed)
         case .ended, .cancelled:
             // Отпускаем не сразу: касание строки приходит следом за `ended`,
             // и мгновенное снятие флага снова открывало чат.
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
                 self?.onTracking(false)
             }
-            let move = pan.translation(in: pan.view)
-            let velocity = pan.velocity(in: pan.view)
-            guard HorizontalSwipeDecision.isHorizontal(
-                translation: CGSize(width: move.x, height: move.y), velocity: velocity
-            ) else { return }
-            onSwipe(move.x)
+            let phase: HorizontalSwipePhase = pan.state == .cancelled ? .cancelled : .ended
+            // Не горизонтальный жест — смещения нет: экран решает сам, оставить
+            // ли прежний вид.
+            onSwipe(horizontalMove(pan) ?? 0, phase)
         default:
             break
         }
+    }
+
+    /// Горизонтальное смещение в точках или nil, если жест — вертикаль.
+    private func horizontalMove(_ pan: UIPanGestureRecognizer) -> CGFloat? {
+        let move = pan.translation(in: pan.view)
+        let velocity = pan.velocity(in: pan.view)
+        guard HorizontalSwipeDecision.isHorizontal(
+            translation: CGSize(width: move.x, height: move.y), velocity: velocity
+        ) else { return nil }
+        return move.x
     }
 
     /// Начинаем только на горизонтальном движении. Раньше здесь стоял порог
