@@ -11,7 +11,6 @@ import SwiftUI
 /// плана. Клиент ничего не додумывает: что пришло, то и нарисовано.
 /// Несколько ролей — по строке на каждую. Плана нет — строки нет.
 struct ChatWorkPlanStrip<Content: View>: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let chatID: String
     let members: [RoleChatMember]
     /// Растёт, когда сервер прислал новое сообщение.
@@ -77,6 +76,7 @@ struct ChatWorkPlanStrip<Content: View>: View {
 
 /// Сама полоса без запросов: её рисуют и чат, и отладочная галерея кадров.
 struct ChatWorkPlanRows: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let plans: [ChatWorkPlan]
     let members: [RoleChatMember]
     /// Развёрнуто сразу — для кадров отладочной галереи; в чате свёрнуто.
