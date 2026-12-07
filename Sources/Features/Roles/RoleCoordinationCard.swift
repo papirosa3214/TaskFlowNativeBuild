@@ -111,10 +111,10 @@ struct RoleCoordinationCard: View {
     @State private var error: String?
 
     /// Вид вызова различается сразу: владелец должен видеть с первого взгляда,
-    /// это субагент, сообщение роли, помощь по карточке или совещание в теме.
+    /// это вызов роли, сообщение роли, помощь по карточке или совещание в теме.
     private var callPresentation: (title: String, icon: String) {
         switch coordination.callKind {
-        case "subagent": return ("Субагент", "wand.and.stars")
+        case "subagent": return ("Вызов роли", "wand.and.stars")
         case "plan_help": return ("Помощь по карточке", "person.badge.shield.checkmark")
         case "topic_meeting": return ("Совещание в теме", "bubble.left.and.bubble.right")
         case "role_message": return ("Сообщение роли", "envelope")

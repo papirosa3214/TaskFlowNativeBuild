@@ -4,7 +4,7 @@ enum ChatV1ThreadResourceSection: String, CaseIterable, Identifiable {
     case subagents, colleagues, files, attachments
     var id: String { rawValue }
     var title: String {
-        switch self { case .subagents: "Субагенты"; case .colleagues: "Коллеги"; case .files: "Файлы"; case .attachments: "Вложения" }
+        switch self { case .subagents: "Вызовы ролей"; case .colleagues: "Коллеги"; case .files: "Файлы"; case .attachments: "Вложения" }
     }
     var icon: String {
         switch self { case .subagents: "bot"; case .colleagues: "users"; case .files: "folder"; case .attachments: "paperclip" }
