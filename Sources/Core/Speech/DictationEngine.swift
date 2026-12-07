@@ -744,15 +744,16 @@ private final class MicRecorder {
             throw NSError(domain: "DictationEngine", code: 1, userInfo: [NSLocalizedDescriptionKey: "Микрофон недоступен"])
         }
 
-        let capacity = AVAudioFrameCount(format.sampleRate * Self.maxDuration)
-        guard let preallocated = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: capacity) else {
-            throw NSError(domain: "DictationEngine", code: 2, userInfo: [NSLocalizedDescriptionKey: "Не удалось выделить буфер записи"])
-        }
-        buffer = preallocated
+        // Формат в tap НЕ передаём: если он разойдётся с форматом оборудования
+        // на момент старта (смена маршрута, недогруженная сессия), AVAudioEngine
+        // бросает исключение и приложение падает (SIGABRT). С nil движок сам
+        // отдаёт формат своей шины, а буфер накопления выделяем по первому куску.
+        engine.stop()
+        input.removeTap(onBus: 0)
+        buffer = nil
         writeOffset = 0
 
-        input.removeTap(onBus: 0)
-        input.installTap(onBus: 0, bufferSize: 4096, format: format) { [weak self] tapBuffer, _ in
+        input.installTap(onBus: 0, bufferSize: 4096, format: nil) { [weak self] tapBuffer, _ in
             self?.append(tapBuffer)
         }
 
@@ -768,6 +769,12 @@ private final class MicRecorder {
     private func append(_ tapBuffer: AVAudioPCMBuffer) {
         lock.lock()
         defer { lock.unlock() }
+        if buffer == nil {
+            let capacity = AVAudioFrameCount(tapBuffer.format.sampleRate * Self.maxDuration)
+            guard let fresh = AVAudioPCMBuffer(pcmFormat: tapBuffer.format, frameCapacity: capacity) else { return }
+            buffer = fresh
+            writeOffset = 0
+        }
         guard let buffer, let src = tapBuffer.floatChannelData, let dst = buffer.floatChannelData else { return }
         let remaining = buffer.frameCapacity - writeOffset
         let toCopy = min(remaining, tapBuffer.frameLength)
