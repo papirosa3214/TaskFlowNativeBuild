@@ -93,12 +93,14 @@ struct ChatV1DotsGlyph: View {
                 let c = Double(faceEdges[fi].map { coverageByEdge[$0] }.min() ?? 0)
                 guard c > 0.01 else { continue }
                 let z = face.reduce(0.0) { $0 + world[$1].z } / Double(face.count)
-                items.append(Item(kind: .face(face), coverage: c, depth: z))
+                items.append(Item(kind: .face(face), coverage: c, depth: z,
+                                  facing: Glyph3D.facing(face, world)))
             }
         }
         for (i, segment) in path.enumerated() where coverage[i] > 0.005 {
             let z = (world[segment.a].z + world[segment.b].z) / 2
-            items.append(Item(kind: .edge(segment.a, segment.b), coverage: coverage[i], depth: z))
+            items.append(Item(kind: .edge(segment.a, segment.b), coverage: coverage[i], depth: z,
+                              facing: 0))
         }
         items.sort { $0.depth < $1.depth }
 
@@ -111,7 +113,10 @@ struct ChatV1DotsGlyph: View {
                     if k == 0 { shape.move(to: point) } else { shape.addLine(to: point) }
                 }
                 shape.closeSubpath()
-                context.fill(shape, with: .color(accent.opacity(0.10 * item.coverage)))
+                // светотень: грань тем ярче, чем больше смотрит на зрителя и чем ближе
+                let depth = (item.depth + 1) / 2
+                let light = (0.03 + 0.32 * item.facing) * (0.55 + 0.45 * depth)
+                context.fill(shape, with: .color(accent.opacity(light * item.coverage)))
 
             case let .edge(a, b):
                 let pa = points[a], pb = points[b]
@@ -121,25 +126,25 @@ struct ChatV1DotsGlyph: View {
                                          y: pa.y + (pb.y - pa.y) * item.coverage))
                 let depth = (item.depth + 1) / 2                       // 0 дальше … 1 ближе
                 let active = item.coverage > 0 && item.coverage < 1
-                let alpha = (0.16 + 0.84 * pow(depth, 1.1)) * (0.38 + 0.62 * min(1, item.coverage * 3))
+                let alpha = (0.10 + 0.90 * pow(depth, 1.25)) * (0.38 + 0.62 * min(1, item.coverage * 3))
                 context.stroke(line,
                                with: .color(accent.opacity(min(1, active ? alpha * 1.2 : alpha))),
-                               lineWidth: lineWidth * (0.62 + 0.66 * depth) * (active ? 1.25 : 1))
+                               lineWidth: lineWidth * (0.52 + 0.88 * depth) * (active ? 1.25 : 1))
             }
         }
 
-        let radius = max(0.85, Double(area.width) * 0.028)
+        let radius = max(0.85, Double(area.width) * 0.031)
         for (i, point) in points.enumerated() {
             let depth = (world[i].z + 1) / 2
             let c = vertexCoverage[i]
             let alpha: Double
             let r: Double
             if phase == .erase {
-                alpha = (0.55 + 0.45 * c) * (0.45 + 0.55 * depth)
-                r = radius * (0.62 + 0.55 * depth) * (0.88 + 0.12 * c)
+                alpha = (0.55 + 0.45 * c) * (0.40 + 0.60 * depth)
+                r = radius * (0.58 + 0.68 * depth) * (0.88 + 0.12 * c)
             } else {
-                alpha = (0.18 + 0.82 * c) * (0.35 + 0.65 * depth)
-                r = radius * (0.62 + 0.55 * depth) * (0.55 + 0.45 * c)
+                alpha = (0.18 + 0.82 * c) * (0.30 + 0.70 * depth)
+                r = radius * (0.58 + 0.68 * depth) * (0.55 + 0.45 * c)
             }
             context.fill(Path(ellipseIn: CGRect(x: point.x - r, y: point.y - r,
                                                 width: r * 2, height: r * 2)),
@@ -168,7 +173,7 @@ struct ChatV1DotsGlyph: View {
         let to = Glyph3D.worldVerts(index, t)
         guard !from.isEmpty, !to.isEmpty else { return }
 
-        let radius = max(0.85, Double(area.width) * 0.028)
+        let radius = max(0.85, Double(area.width) * 0.031)
         let count = to.count
 
         for i in 0..<count {
@@ -206,6 +211,8 @@ struct ChatV1DotsGlyph: View {
         let kind: Kind
         let coverage: Double
         let depth: Double
+        /// Насколько грань развёрнута к зрителю: 0 — в профиль, 1 — в лоб.
+        let facing: Double
     }
 }
 
@@ -244,8 +251,8 @@ enum Glyph3D {
     static let buildBase: Double = 0.80
     static let buildPer: Double = 0.016
 
-    static let focus: Double = 2.9
-    static let radiusFactor: Double = 0.375
+    static let focus: Double = 3.2
+    static let radiusFactor: Double = 0.395
 
     static let count = chain.count
 
@@ -258,7 +265,8 @@ enum Glyph3D {
         prism(3, 0.62, 0.88),          // 6. треугольная призма
         pyramid(4, 0.88, 1.30),        // 7. четырёхгранная пирамида
         prism(6, 0.50, 0.80),          // 8. шестигранная призма
-        pyramid(6, 0.85, 1.20)         // 9. шестигранная пирамида
+        pyramid(6, 0.85, 1.20),        // 9. шестигранная пирамида
+        dodecahedron                   // 10. шар из пятиугольников
     ]
 
     static let slots: [Slot] = {
@@ -357,6 +365,55 @@ enum Glyph3D {
         flat: false
     )
 
+    /// Додекаэдр — «шар из пятиугольников»: 20 вершин, 30 рёбер, 12 пятигранных
+    /// граней. Строим как двойственный икосаэдру: вершины — центры его граней,
+    /// рёбра — общие рёбра граней, каждая грань — пять граней вокруг вершины.
+    private static let dodecahedron: Figure = {
+        let ico = icosahedron
+        let icoFaces = ico.faces ?? []
+
+        var verts: [SIMD3<Double>] = []
+        for face in icoFaces {
+            let centre = face.reduce(SIMD3<Double>(0, 0, 0)) { $0 + ico.verts[$1] } / Double(face.count)
+            verts.append(simd_normalize(centre))
+        }
+
+        var edgeFaces: [String: [Int]] = [:]
+        for (fi, face) in icoFaces.enumerated() {
+            for k in 0..<face.count {
+                let a = face[k], b = face[(k + 1) % face.count]
+                edgeFaces["\(min(a, b))-\(max(a, b))", default: []].append(fi)
+            }
+        }
+        var edges: [(Int, Int)] = []
+        var seenEdges = Set<String>()
+        for faces in edgeFaces.values where faces.count == 2 {
+            let a = min(faces[0], faces[1]), b = max(faces[0], faces[1])
+            if seenEdges.insert("\(a)-\(b)").inserted { edges.append((a, b)) }
+        }
+        edges.sort { $0.0 == $1.0 ? $0.1 < $1.1 : $0.0 < $1.0 }
+
+        var faces: [[Int]] = []
+        for v in ico.verts.indices {
+            let around = icoFaces.indices.filter { icoFaces[$0].contains(v) }
+            guard around.count >= 3 else { continue }
+            let n = simd_normalize(ico.verts[v])
+            let helper: SIMD3<Double> = abs(n.z) < 0.9 ? SIMD3(0, 0, 1) : SIMD3(1, 0, 0)
+            let u = simd_normalize(simd_cross(helper, n))
+            let w = simd_cross(n, u)
+            func flat(_ index: Int) -> SIMD3<Double> {
+                let point = verts[index]
+                return point - n * simd_dot(point, n)
+            }
+            faces.append(around.sorted { lhs, rhs in
+                let a = flat(lhs), b = flat(rhs)
+                return atan2(simd_dot(a, w), simd_dot(a, u)) < atan2(simd_dot(b, w), simd_dot(b, u))
+            })
+        }
+
+        return Figure(verts: verts, edges: edges, faces: faces, flat: false)
+    }()
+
     private static let icosahedron: Figure = {
         let p = (1 + 5.0.squareRoot()) / 2
         let s = 1 / (1 + p * p).squareRoot()
@@ -425,6 +482,16 @@ enum Glyph3D {
         let ay = t * 0.9 + phase * 0.85
         let az = 0.08 * sin(t * 0.4 + phase * 1.3)
         return fig.verts.enumerated().map { rotate(wave($0.element, $0.offset), ax: ax, ay: ay, az: az) }
+    }
+
+    /// Насколько грань смотрит на зрителя: |cos| между нормалью и осью Z.
+    static func facing(_ face: [Int], _ world: [SIMD3<Double>]) -> Double {
+        guard face.count >= 3 else { return 0 }
+        let a = world[face[0]], b = world[face[1]], c = world[face[2]]
+        let cross = simd_cross(b - a, c - a)
+        let length = simd_length(cross)
+        guard length > 1e-9 else { return 0 }
+        return min(1, abs(cross.z / length))
     }
 
     static func project(_ v: SIMD3<Double>, _ area: CGSize) -> CGPoint {
