@@ -128,9 +128,10 @@ final class ChatStoriesMotion {
     /// Не наблюдается: пишется на каждом жесте, перерисовка вида не нужна.
     @ObservationIgnored var releasedExpanded = false
 
-    /// 0 — кружки в стопке, 1 — в ряду.
+    /// 0 — кружки в стопке, 1 — в ряду. Идут за полем поиска с задержкой:
+    /// «верёвочка» — первые точки движения ленты кружки не трогают.
     var progress: CGFloat {
-        min(1, max(0, 1 - offset / ChatStoriesLayout.rowHeight))
+        StoryAvatarProgress.progress(offset: offset, rowHeight: ChatStoriesLayout.rowHeight)
     }
 }
 

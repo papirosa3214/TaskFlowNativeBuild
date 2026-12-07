@@ -39,6 +39,22 @@ final class ChatStoriesScrollTests: XCTestCase {
 
     /// Осознанная протяжка (владелец 07.12.2026): ряд задвигается только
     /// за порогом 0.85; 0.8 — ещё «почти», оно отбивается назад.
+    /// Верёвочка: пока лента не ушла от «спрятано» на slack, кружки стоят.
+    @objc func testAvatarsHangOnSlackBeforeMoving() {
+        let row: CGFloat = 76, slack: CGFloat = 26
+        // Спрятано — 0.
+        XCTAssertEqual(StoryAvatarProgress.progress(offset: row, rowHeight: row, slack: slack), 0)
+        // Внутри верёвки — всё ещё 0: поле уже поехало, кружки висят.
+        XCTAssertEqual(StoryAvatarProgress.progress(offset: row - 10, rowHeight: row, slack: slack), 0)
+        XCTAssertEqual(StoryAvatarProgress.progress(offset: row - slack, rowHeight: row, slack: slack), 0)
+        // Раскрыто — 1.
+        XCTAssertEqual(StoryAvatarProgress.progress(offset: 0, rowHeight: row, slack: slack), 1)
+        // Середина верёвки — между краями, а не край.
+        let mid = StoryAvatarProgress.progress(offset: (row - slack) / 2, rowHeight: row, slack: slack)
+        XCTAssertTrue(mid > 0.4 && mid < 0.6, "середина верёвки: \(mid)")
+    }
+
+
     @objc func testExpandedStoriesStillCollapseAfterDeliberatePush() {
         XCTAssertEqual(policy().target(offset: 0, wasExpanded: true,
                                         searchStart: 0, searchRelease: row * 0.9), row)
@@ -162,7 +178,6 @@ final class ChatStoriesScrollTests: XCTestCase {
         XCTAssertFalse(AvatarPlaybackPolicy.shouldPlay(settingEnabled: false, liveTurn: false, allowed: true, hasLoop: true))
         XCTAssertFalse(AvatarPlaybackPolicy.shouldPlay(settingEnabled: true, liveTurn: true, allowed: true, hasLoop: false))
     }
-
 }
 
 /// Метрики для теста: те же, что в приложении (`ChatStoriesLayout`), но без

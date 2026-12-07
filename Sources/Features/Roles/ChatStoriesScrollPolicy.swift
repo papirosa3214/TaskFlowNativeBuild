@@ -89,6 +89,25 @@ struct ChatSearchCompression {
 }
 
 
+/// Насколько кружки отстают от поля поиска: «верёвочка» между ними
+/// (владелец 07.12.2026: «хочу оттягивать чуть-чуть, а аватарки пусть идут за
+/// полем резиново, не сразу»). Поле едет от первого миллиметра, кружки —
+/// после `slack` точек движения ленты.
+struct StoryAvatarProgress {
+    static let slack: CGFloat = 26
+
+    /// 0 — кружки в стопке, 1 — в ряду. `offset` — прокрутка ленты от верха
+    /// (0 — ряд раскрыт, `rowHeight` — спрятан).
+    static func progress(offset: CGFloat, rowHeight: CGFloat, slack: CGFloat = StoryAvatarProgress.slack) -> CGFloat {
+        guard rowHeight > 0 else { return 1 }
+        // Лента у «спрятано» — кружки стоят: сначала выбирается верёвка.
+        let travel = max(0, rowHeight - offset - slack)
+        let span = max(1, rowHeight - slack)
+        return min(1, max(0, travel / span))
+    }
+}
+
+
 /// Порядок только верхнего ряда; статус работы приходит с сервера.
 struct ChatStoriesOrder {
     static func activeFirst(_ ids: [String], working: Set<String>) -> [String] {
