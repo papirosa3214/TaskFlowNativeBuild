@@ -60,17 +60,9 @@ struct RootShellView: View {
     // spec/SCREENS-1.md §1.1: стартовый экран — «Обзор» (было «Сегодня» —
     // расходилось со спекой и заодно ломало бейдж «Сегодня» ниже: initial-
     // срабатывание onChange помечало бы его просмотренным при каждом запуске).
-    /// Главный экран — чат (владелец 05.12.2026). «Обзор» открывается свайпом
-    /// слева направо в любом месте экрана, а не вкладкой: нижнего таббара больше
-    /// нет, проектов в клиенте тоже — группировка задач живёт в самих задачах.
-    /// Палец сейчас ведёт горизонтальный свайп — списки не принимают нажатий.
-    @State private var isSwipeTracking = false
-    @State private var isOverviewShown = false
-    /// Насколько «Обзор» вытянут из-под чата: 0 — чат, 1 — «Обзор».
-    @State private var overviewProgress: CGFloat = 0
-    /// Ширина экрана для расчёта хода свайпа (заполняется из разметки).
-    @State private var shellWidth: CGFloat = 390
-    @State private var selectedTab: Tab = .chat
+    /// Главный экран — «Обзор» (владелец 07.12.2026): обычный корень стека,
+    /// «Чаты» открываются пушем, назад — системным свайпом и стрелкой.
+    @State private var selectedTab: Tab = .overview
     @State private var isCreateMenuOpen = false
     /// Панель быстрого создания задачи: своя вью-модель живёт здесь, чтобы
     /// пережить переход «развернуть» в полную форму без потери введённого.
@@ -112,94 +104,14 @@ struct RootShellView: View {
     @State private var debugTaskSheetID: String?
     #endif
 
+    /// Корень приложения — «Обзор», как обычный экран `NavigationStack`
+    /// (владелец 07.12.2026: «обычное поведение, как нажал по менюшке и
+    /// назад»). «Чаты» открываются пушем в тот же стек, возврат — системный
+    /// свайп от левого края и стрелка назад. Своего распознавателя поверх окна
+    /// нет: он и ловил касания списка чатов.
     @ViewBuilder
     private var mainTabContent: some View {
-        // «Обзор» лежит под чатом, как экран возврата в `NavigationStack`:
-        // свайп вправо с корня чата вытягивает его из-под чата, и по мере
-        // сдвига блюр слабеет (владелец 07.12.2026). Один жест — без
-        // промежуточного шага «сначала корень, потом обзор».
-        GeometryReader { proxy in
-            let progress = min(max(overviewProgress, 0), 1)
-            ZStack {
-            // Пока открыт «Обзор», чат под ним не принимает касания: иначе
-            // палец, которым свайпаешь обратно в чат, «донажимал» строку чата
-            // под слоем и открывал конкретную переписку (владелец 05.12.2026).
-                // Пока свайпа нет и «Обзор» закрыт, его нет и в иерархии — слои
-                // не плодятся, пока экран не понадобился.
-                if isOverviewShown || progress > 0 {
-                    navigationStack(for: .overview)
-                        .allowsHitTesting(isOverviewShown && !isSwipeTracking)
-                        // Сначала «Обзор» мутный, к концу свайпа — обычный вид.
-                        .blur(radius: (1 - progress) * 10)
-                }
-                navigationStack(for: .chat)
-                    .offset(x: proxy.size.width * progress)
-                    .allowsHitTesting(!isOverviewShown && !isSwipeTracking)
-                    .overlay {
-                        // Чат уезжает и темнеет — видно, что под ним лежит экран.
-                        Color.black
-                            .opacity(0.35 * progress)
-                            .ignoresSafeArea()
-                            .allowsHitTesting(false)
-                    }
-            }
-            .frame(width: proxy.size.width, height: proxy.size.height)
-            .onAppear { shellWidth = proxy.size.width }
-            .onChange(of: proxy.size.width) { _, width in shellWidth = width }
-        }
-        // Свайп — распознаватель на окне, а не SwiftUI-жест: прежний вариант
-        // конкурировал с вертикальной лентой (владелец 05.12.2026). Он
-        // включается только на явно горизонтальном движении, поэтому прокрутка
-        // ленты остаётся нетронутой.
-        .background(
-            HorizontalSwipeBridge(
-                onSwipe: { translation, phase in
-                    updateOverviewSwipe(translation: translation, phase: phase)
-                },
-                // Системный возврат от левого края работает, когда у стека на
-                // экране непустой путь: «Обзор» поверх — его стек, иначе — чат.
-                onTracking: { tracking in
-                    // Пока палец ведёт свайп, список чатов не принимает нажатий:
-                    // иначе возврат в «Обзор» попутно открывал переписку
-                    // (владелец 06.12.2026).
-                    isSwipeTracking = tracking
-                },
-                systemBackAvailable: {
-                    isOverviewShown
-                        ? !(paths[.overview]?.isEmpty ?? true)
-                        : !(paths[.chat]?.isEmpty ?? true)
-                })
-        )
-        .animation(.easeOut(duration: 0.22), value: isOverviewShown)
-    }
-
-    /// Свайп вправо с корня чата вытягивает «Обзор» из-под чата, свайп влево
-    /// с открытого «Обзора» возвращает чат. Переход идёт за пальцем, а после
-    /// отпускания решается по порогу — как у системного возврата назад
-    /// (владелец 07.12.2026).
-    private func updateOverviewSwipe(translation: CGFloat, phase: HorizontalSwipePhase) {
-        switch phase {
-        case .changed:
-            guard let progress = SwipeNavigation.progress(
-                translation: translation,
-                width: shellWidth,
-                isOverviewShown: isOverviewShown,
-                chatPathIsEmpty: (paths[.chat]?.isEmpty ?? true)
-            ) else { return }
-            overviewProgress = progress
-        case .ended:
-            // Куда дотянул жест: больше половины пути — переход состоялся.
-            let show = SwipeNavigation.settlesOpen(progress: overviewProgress)
-            isOverviewShown = show
-            withAnimation(.easeOut(duration: 0.22)) {
-                overviewProgress = show ? 1 : 0
-            }
-        case .cancelled:
-            // Жест сорван системой: возвращаемся к тому, что было.
-            withAnimation(.easeOut(duration: 0.22)) {
-                overviewProgress = isOverviewShown ? 1 : 0
-            }
-        }
+        navigationStack(for: .overview)
     }
 
     var body: some View {
@@ -275,9 +187,8 @@ struct RootShellView: View {
                let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
                let id = parts.queryItems?.first(where: { $0.name == "id" })?.value, !id.isEmpty,
                let kind = parts.queryItems?.first(where: { $0.name == "kind" })?.value {
-                selectedTab = .chat
-                paths[.chat] = NavigationPath()
-                if kind == "room" { paths[.chat, default: NavigationPath()].append(AppRoute.roleChat(id: id)) }
+                paths[.overview] = NavigationPath([AppRoute.chat])
+                if kind == "room" { paths[.overview, default: NavigationPath()].append(AppRoute.roleChat(id: id)) }
             }
             if url.scheme == "taskflow", url.host == "voice", voiceSession.presentation.isActive {
                 voiceSession.expand()
@@ -322,25 +233,23 @@ struct RootShellView: View {
         .onChange(of: session.currentUser?.id) { _, _ in
             Task { await voiceSession.stop() }
         }
-        .environment(\.chatBackAction, {
-            isCreateMenuOpen = false
-            paths[.chat] = NavigationPath()
-            isOverviewShown = true
-            overviewProgress = 1
-        })
+        // Корень «Обзора» — начало стека: «назад» у экрана больше не своя
+        // кнопка, а обычная стрелка/системный свайп `NavigationStack`.
+        .environment(\.chatBackAction, nil)
         .environment(\.openRoute, { route in
             // Маршруты чата уходят в стек чата и закрывают «Обзор» (владелец
             // 06.12.2026): иначе комната открывалась бы поверх обзора, свайп
             // и стрелка «назад» вели бы не туда. Корень чата (.chat) — это
             // очистка стека чата, туда ничего не пушим.
             if route.belongsToChatRoot {
+                // Чат — пуш в тот же стек, что и «Обзор»; вернуться можно
+                // системным свайпом (владелец 07.12.2026).
                 isCreateMenuOpen = false
-                isOverviewShown = false
-                overviewProgress = 0
-                selectedTab = .chat
-                paths[.chat] = NavigationPath()
+                if paths[.overview, default: NavigationPath()].isEmpty {
+                    paths[.overview, default: NavigationPath()].append(AppRoute.chat)
+                }
                 if route != .chat {
-                    paths[.chat, default: NavigationPath()].append(route)
+                    paths[.overview, default: NavigationPath()].append(route)
                 }
                 return
             }
@@ -443,13 +352,16 @@ struct RootShellView: View {
             case "noteeditor" where parts.count == 2:
                 paths[selectedTab, default: NavigationPath()].append(AppRoute.noteEditor(noteID: parts[1]))
             case "today", "upcoming":
-                isOverviewShown = true
-                overviewProgress = 1
                 paths[.overview, default: NavigationPath()].append(AppRoute.upcoming)
-            case "chat": selectedTab = .chat
+            case "chat":
+                if paths[.overview, default: NavigationPath()].isEmpty {
+                    paths[.overview, default: NavigationPath()].append(AppRoute.chat)
+                }
             case "rolechat" where parts.count == 2:
-                selectedTab = .chat
-                paths[.chat, default: NavigationPath()].append(AppRoute.roleChat(id: parts[1]))
+                if paths[.overview, default: NavigationPath()].isEmpty {
+                    paths[.overview, default: NavigationPath()].append(AppRoute.chat)
+                }
+                paths[.overview, default: NavigationPath()].append(AppRoute.roleChat(id: parts[1]))
             case "agents": paths[selectedTab, default: NavigationPath()].append(AppRoute.agents)
             case "models": paths[selectedTab, default: NavigationPath()].append(AppRoute.runtimeProviders)
             default: break
@@ -461,9 +373,7 @@ struct RootShellView: View {
     private func openVoiceChat() {
         guard let chatID = voiceSession.presentation.chatID else { return }
         voiceSession.minimize()
-        selectedTab = .chat
-        paths[.chat] = NavigationPath()
-        paths[.chat, default: NavigationPath()].append(AppRoute.roleChat(id: chatID))
+        paths[.overview] = NavigationPath([AppRoute.chat, AppRoute.roleChat(id: chatID)])
     }
 
     /// Меню создания прежней панели (`TFTabBar`, тумблер «Таббар-пилюля»
