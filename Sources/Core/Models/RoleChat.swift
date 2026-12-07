@@ -50,6 +50,9 @@ public struct RoleChat: Decodable, Identifiable, Sendable {
     public var workspaceLabel: String? = nil
     /// Слоты задачи этого чата с подписями «Разработчик 1», «Разработчик 2».
     public var slots: [RoleChatSlot]? = nil
+    /// Роль-получатель в дочерней сессии вызова (07.12.2026):
+    /// сервер ставит subagent_role_id — такая комната живёт ветвью под чатом-родителем.
+    public var subagentRoleID: String? = nil
 
     /// Постоянная комната: живёт в панели «Комнаты», а не в списке сессий.
     public var isPermanentRoom: Bool { roomKind == "personal" || roomKind == "dm" || roomKind == "common" }
@@ -78,6 +81,7 @@ public struct RoleChat: Decodable, Identifiable, Sendable {
         case workingDirectory = "working_directory"
         case workspaceLabel = "workspace_label"
         case slots
+        case subagentRoleID = "subagent_role_id"
     }
 
     public var unread: Int { unreadCount ?? 0 }

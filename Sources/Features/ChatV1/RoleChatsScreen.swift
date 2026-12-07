@@ -186,7 +186,7 @@ struct RoleChatsScreen: View {
             RoleSessionCandidate(id: $0.id, kind: $0.kind, roomKind: $0.roomKind, parentChatID: $0.parentChatID,
                                  projectID: $0.projectID, otherMemberIDs: $0.others(excluding: ownerID).map(\.id),
                                  lastActivity: $0.lastMessage?.createdAt, branchOfChatID: $0.branchOfChatID,
-                                 folder: $0.projectName)
+                                 folder: $0.projectName, subagentRoleID: $0.subagentRoleID)
         }
     }
 

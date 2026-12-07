@@ -73,10 +73,13 @@ public struct RoleSessionCandidate: Sendable {
     /// 08.11.2026 — проект больше не чат, а папка комнат его задач). Пусто или
     /// `nil` — комната лежит вне папок.
     public let folder: String?
+    /// Дочерняя сессия вызова роли (subagent_role_id на сервере): рисуется
+    /// ветвью под чатом-родителем, а не отдельной строкой панели.
+    public let subagentRoleID: String?
 
     public init(id: String, kind: String, roomKind: String?, parentChatID: String?, projectID: String?,
                 otherMemberIDs: [String], lastActivity: String?, branchOfChatID: String? = nil,
-                folder: String? = nil) {
+                folder: String? = nil, subagentRoleID: String? = nil) {
         self.id = id
         self.kind = kind
         self.roomKind = roomKind
@@ -86,6 +89,7 @@ public struct RoleSessionCandidate: Sendable {
         self.lastActivity = lastActivity
         self.branchOfChatID = branchOfChatID
         self.folder = folder
+        self.subagentRoleID = subagentRoleID
     }
 }
 
@@ -137,12 +141,16 @@ public enum RoleSessionList {
     public static func rows(_ candidates: [RoleSessionCandidate], scope: RoleSessionScope?) -> [RoleSessionRow] {
         let visible = sorted(candidates.filter { candidate in
             if let scope { return belongs(candidate, to: scope) }
-            return candidate.roomKind != "dm" && candidate.parentChatID == nil
+            return candidate.roomKind != "dm" && (candidate.parentChatID == nil || candidate.subagentRoleID != nil)
         })
         let ids = Set(visible.map(\.id))
         let parent: (RoleSessionCandidate) -> String? = { chat in
-            guard let id = chat.branchOfChatID, ids.contains(id), id != chat.id else { return nil }
-            return id
+            guard let branchID = chat.branchOfChatID ?? chat.parentChatID else { return nil }
+            guard branchID != chat.id else { return nil }
+            // Дочерняя сессия вызова роли: родитель — чат, из которого её позвали.
+            if chat.subagentRoleID != nil { return ids.contains(branchID) ? branchID : nil }
+            guard ids.contains(branchID) else { return nil }
+            return branchID
         }
         let children = Dictionary(grouping: visible.filter { parent($0) != nil }, by: { parent($0)! })
         var result: [RoleSessionRow] = []
@@ -217,6 +225,13 @@ public enum RoleSessionList {
     }
 
     private static func belongs(_ chat: RoleSessionCandidate, to scope: RoleSessionScope) -> Bool {
+        // Дочерняя сессия вызова роли показывается в панели её роли-получателя.
+        if let subagentRole = chat.subagentRoleID {
+            switch scope {
+            case .role(let id): return subagentRole == id || subagentRole == "role_" + id
+            case .groups: return false
+            }
+        }
         if chat.roomKind == "dm" || chat.parentChatID != nil { return false }
         let isGroup = chat.roomKind == "common" || chat.kind == "group" || chat.otherMemberIDs.count > 1
         switch scope {
