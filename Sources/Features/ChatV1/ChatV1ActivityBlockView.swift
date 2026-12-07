@@ -8,6 +8,7 @@ import SwiftUI
 /// предметные модели старой ленты собираем здесь, на границе отрисовки,
 /// а не в ядре.
 struct ChatV1ActivityBlockView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let row: ChatMessageV1RenderRow
     @State private var thinkingExpanded: Bool?
     /// Шаг раскрыт: владелец видит ответ инструмента прямо в ленте, а не
@@ -39,7 +40,7 @@ struct ChatV1ActivityBlockView: View {
                         icon: "text.alignleft",
                         variant: .secondary
                     ) {
-                        withAnimation(.snappy(duration: 0.24)) { stepExpanded.toggle() }
+                        withAnimation(TFMotion.animation(TFMotion.standard, reduceMotion: reduceMotion)) { stepExpanded.toggle() }
                     }
                     .accessibilityIdentifier("chatv1.step.answerToggle")
                 }
@@ -112,7 +113,7 @@ struct ChatV1ActivityBlockView: View {
         } else {
             VStack(alignment: .leading, spacing: TFSpacing.sm) {
                 Button {
-                    withAnimation(.snappy(duration: 0.28)) { thinkingExpanded = !expanded }
+                    withAnimation(TFMotion.animation(TFMotion.standard, reduceMotion: reduceMotion)) { thinkingExpanded = !expanded }
                 } label: {
                     RoleThinkingDoneRow(thinking: thinking)
                         .frame(maxWidth: .infinity, alignment: .leading)

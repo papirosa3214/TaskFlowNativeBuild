@@ -113,10 +113,11 @@ struct VoiceBarsView: View {
             }
         }
         .animation(
-            isSmooth ? .easeInOut(duration: 0.14) : .spring(duration: 0.18, bounce: 0.2),
+            reduceMotion ? TFMotion.reduced
+                : (isSmooth ? .easeInOut(duration: 0.14) : .spring(duration: 0.18, bounce: 0.2)),
             value: level
         )
-        .animation(.easeInOut(duration: 0.3), value: color)
+        .animation(reduceMotion ? TFMotion.reduced : .easeInOut(duration: 0.3), value: color)
         .accessibilityHidden(true)
     }
 

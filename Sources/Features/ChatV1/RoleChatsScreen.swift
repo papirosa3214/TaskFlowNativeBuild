@@ -31,6 +31,7 @@ struct RoleChatsScreen: View {
 
     @Environment(SessionStore.self) private var session
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var chats: [RoleChat] = []
     /// Панель «Комнаты» (владелец 21.10.2026): Общая, личные комнаты ролей и
     /// их лички. Раньше личный чат с Помощником стоял отдельным блоком над
@@ -503,7 +504,7 @@ struct RoleChatsScreen: View {
                                   // стопка кружков встаёт правее неё (владелец 06.12.2026).
                                   stackInset: (isHome && chatBackAction != nil) || (isOwner && !isHome)
                                       ? ChatStoriesLayout.stackLeadingInset : 0) {
-                    withAnimation(TFMotion.standard) { storiesScroll.scrollTo(y: 0) }
+                    withAnimation(TFMotion.animation(TFMotion.standard, reduceMotion: reduceMotion)) { storiesScroll.scrollTo(y: 0) }
                 }
             }
         }

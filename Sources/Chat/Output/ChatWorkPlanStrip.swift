@@ -11,6 +11,7 @@ import SwiftUI
 /// плана. Клиент ничего не додумывает: что пришло, то и нарисовано.
 /// Несколько ролей — по строке на каждую. Плана нет — строки нет.
 struct ChatWorkPlanStrip<Content: View>: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let chatID: String
     let members: [RoleChatMember]
     /// Растёт, когда сервер прислал новое сообщение.
@@ -134,7 +135,7 @@ struct ChatWorkPlanRows: View {
         let isOpen = expanded.contains(plan.roleID)
         return Button {
             if let onHeaderTap { onHeaderTap(); return }
-            withAnimation(TFMotion.standard) {
+            withAnimation(TFMotion.animation(TFMotion.standard, reduceMotion: reduceMotion)) {
                 if isOpen { expanded.remove(plan.roleID) } else { expanded.insert(plan.roleID) }
             }
         } label: {

@@ -64,7 +64,9 @@ private struct GlyphRevealedWord: View, Equatable {
                 }
                 guard !Task.isCancelled else { return }
                 let remaining = GlyphFlight.revealTiming(age: Date().timeIntervalSince(flight.born)).fade
-                if remaining > 0 {
+                // Reduce Motion: без въезда — глиф просто на месте
+                // (канон TFMotion: вместо перемещения короткое затухание).
+                if remaining > 0, !reduceMotion {
                     withAnimation(.easeInOut(duration: remaining)) { visible = true }
                 } else { visible = true }
             }

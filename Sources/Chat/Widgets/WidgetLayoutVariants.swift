@@ -91,6 +91,7 @@ struct ChecklistRowsWidget: View {
     var binding: ChatWidgetView.ChecklistBinding?
     @Environment(\.colorScheme) private var scheme
     @State private var toggled: Set<Int> = []
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -114,7 +115,7 @@ struct ChecklistRowsWidget: View {
 
     private func toggle(index: Int, item: WidgetData) {
         guard let binding else {
-            withAnimation(.snappy(duration: TFDuration.base)) {
+            withAnimation(TFMotion.animation(TFMotion.tap, reduceMotion: reduceMotion)) {
                 if toggled.contains(index) { toggled.remove(index) } else { toggled.insert(index) }
             }
             return

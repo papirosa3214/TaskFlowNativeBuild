@@ -513,6 +513,7 @@ private struct ProgressWidget: View {
 /// операцией `taskflow_checklist_state`, а состояние переживает перезапуск
 /// приложения. Вне переписки (галерея виджетов, превью) отметка локальная.
 private struct ChecklistWidget: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let data: WidgetData
     /// nil — виджет вне переписки (галерея, превью): отметка локальная.
     var binding: ChatWidgetView.ChecklistBinding?
@@ -556,7 +557,7 @@ private struct ChecklistWidget: View {
 
     private func toggle(index: Int, item: WidgetData) {
         guard let binding else {
-            withAnimation(.snappy(duration: 0.2)) {
+            withAnimation(TFMotion.animation(TFMotion.tap, reduceMotion: reduceMotion)) {
                 if toggled.contains(index) { toggled.remove(index) } else { toggled.insert(index) }
             }
             return
