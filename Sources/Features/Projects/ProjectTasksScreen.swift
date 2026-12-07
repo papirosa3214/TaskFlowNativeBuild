@@ -20,6 +20,10 @@ import os
 struct ProjectTasksScreen: View {
     /// `nil` — общий список всех задач, включая задачи без проекта.
     let projectID: String?
+    /// Только карточки с расписанием (владелец 07.12.2026): «Задачи по
+    /// расписанию» должны быть обычным списком задач, а не отдельным экраном
+    /// крон-задач. Фильтр по полю задачи, а не по таблице расписаний.
+    var showsOnlyRoutineTasks: Bool = false
     @Environment(ProjectStore.self) private var projectStore
     @Environment(TaskStore.self) private var taskStore
     @Environment(SessionStore.self) private var session
@@ -41,7 +45,7 @@ struct ProjectTasksScreen: View {
     @State private var expandedIDs: Set<String> = []
     /// Фильтр списка; помнится по проекту.
     @State private var filter: ProjectTaskFilter = .open
-    private var showsAllProjects: Bool { projectID == nil }
+    private var showsAllProjects: Bool { projectID == nil && !showsOnlyRoutineTasks }
     private var isStatusFilter: Bool { showsAllProjects && [.working, .review, .blocked, .waiting].contains(filter) }
     private var availableFilters: [ProjectTaskFilter] {
         // Пункта «Выполненные» и «Все, включая выполненные» больше нет:
@@ -80,13 +84,17 @@ struct ProjectTasksScreen: View {
     /// трогаем (два `filter`, НЕ `sorted(by:)` — `Array.sort` в Swift не
     /// гарантированно стабилен, а спека и веб-код требуют стабильность).
     private var tasks: [ApiTask] {
-        let source = relationshipTasks.isEmpty ? taskStore.tasks : relationshipTasks
+        var source = relationshipTasks.isEmpty ? taskStore.tasks : relationshipTasks
+        if showsOnlyRoutineTasks {
+            source = source.filter { $0.routineRuleKind != nil }
+        }
         // Корни дерева: задача без родителя — и задача, чьего родителя нет в
         // этом наборе. Иначе её негде раскрыть и она пропадает из списка
         // целиком (владелец 08.11.2026: «я вижу только четыре задачи»).
         let rootIDs = TaskTreeVisibility.visibleRootIDs(source.map { ($0.id, $0.parentId) })
-        // Общий список включает задачи с проектом и без него.
-        let inScope: (ApiTask) -> Bool = { showsAllProjects || $0.projectId == projectID }
+        // Общий список включает задачи с проектом и без него. Список «по
+        // расписанию» тоже общий: карточка с расписанием может быть в проекте.
+        let inScope: (ApiTask) -> Bool = { showsAllProjects || showsOnlyRoutineTasks || $0.projectId == projectID }
         if isStatusFilter {
             // Каждая карточка попадает ровно в один статус. Родителя с другим
             // состоянием не добавляем как контекст: это нарушило бы исключительность.
@@ -133,6 +141,7 @@ struct ProjectTasksScreen: View {
     /// Заголовок шапки. «Задачи» — режим обхода проектов, там названия
     /// проекта нет по определению.
     private var screenTitle: String {
+        if showsOnlyRoutineTasks { return "Задачи по расписанию" }
         if showsAllProjects { return "Задачи" }
         return project?.name ?? "Проект"
     }
@@ -226,7 +235,7 @@ struct ProjectTasksScreen: View {
                         .lineLimit(1)
                 }
             }
-            if project != nil || showsAllProjects {
+            if project != nil || showsAllProjects || showsOnlyRoutineTasks {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         ForEach(availableFilters) { f in

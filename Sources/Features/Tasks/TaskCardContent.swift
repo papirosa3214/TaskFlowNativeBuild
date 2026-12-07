@@ -762,18 +762,24 @@ struct TaskCardContent: View {
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("task.title.toggle")
                     .accessibilityHint(isTaskTitleExpanded ? "Свернуть" : "Развернуть")
-                    if let createdText {
-                        Text(createdText)
-                            .tfText(.caption)
-                            .foregroundStyle(Color.tfSub)
-                        if let number = TaskNumber.text(for: viewModel.loadedTask?.createdAtDate) {
-                            TFIconButton("doc.on.doc", label: "Скопировать номер задачи", size: TFIconSize.xs) {
-                                UIPasteboard.general.string = number
-                            }
-                            .accessibilityIdentifier("task.number.copy")
-                            .hintAnchor(HintAnchorID.taskNumberCopy)
+                    // Дата создания сверху убрана (владелец 07.12.2026): она
+                    // занимала строку рядом с названием, а нужна реже срока.
+                    // Остался номер задачи — его копируют.
+                    if let date = viewModel.loadedTask?.createdAtDate,
+                       let number = TaskNumber.text(for: date) {
+                        TFIconButton("doc.on.doc", label: "Скопировать номер задачи", size: TFIconSize.xs) {
+                            UIPasteboard.general.string = number
                         }
+                        .accessibilityIdentifier("task.number.copy")
+                        .hintAnchor(HintAnchorID.taskNumberCopy)
                     }
+                    // Календарь — рядом с названием (владелец 07.12.2026): тап
+                    // открывает тот же лист «Срок и расписание». Раньше срок
+                    // прятался в меню «Ещё».
+                    TFIconButton("calendar", label: "Срок: \(nativeDueText)", size: TFIconSize.xs) {
+                        isDueEditorExpanded = true
+                    }
+                    .accessibilityIdentifier("task.due.calendar")
                     if let completedText {
                         Label(completedText, systemImage: "checkmark.circle.fill")
                             .tfText(.caption)
@@ -2049,14 +2055,6 @@ struct TaskCardContent: View {
         return profile.title
     }
 
-    private var createdText: String? {
-        guard let date = viewModel.loadedTask?.createdAtDate else { return nil }
-        // Номер задачи — в той же строке, что и дата: карточка не растёт
-        // в высоту, а опознать задачу можно по короткому номеру.
-        let stamp = TaskNumber.text(for: date).map { " · \($0)" } ?? ""
-        return "Создана \(TaskDateText.absoluteTime(date))\(stamp)"
-    }
-
     /// Выполненная задача — с датой выполнения (владелец 14.10.2026: после
     /// «Принять» не было видно, что задача выполнена и когда).
     private var completedText: String? {
@@ -2367,15 +2365,8 @@ struct TaskCardContent: View {
             }
         }
         if viewModel.taskID != nil {
-            // «Координация» — ход, план, лента и миссия (владелец 12.11.2026;
-            // раньше здесь был отдельный Mission Control).
-            Button {
-                coordinationTab = nil
-                isMissionControlPresented = true
-            } label: {
-                Label("Координация", systemImage: "point.3.connected.trianglepath.dotted")
-            }
-            .accessibilityIdentifier("card.mission-control")
+            // «Координация» из меню убрана (владелец 07.12.2026): она уже есть
+            // в самой карточке кнопкой под планом.
             Button { isPreparationPresented = true } label: {
                 Text("Подготовка")
                 if let preparationWaiting { Text(preparationWaiting) }

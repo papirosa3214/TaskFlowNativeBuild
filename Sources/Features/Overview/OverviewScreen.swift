@@ -17,8 +17,6 @@ struct OverviewScreen: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var openIncidents: Int?
     @State private var busyRoles: Int?
-    /// Сколько рутин активны — значение справа в строке «Мои рутины».
-    @State private var routinesActive: Int?
     /// Сколько чатов ждут ответа: строка «Чаты» (владелец 06.12.2026).
     @State private var unreadChats: Int?
 
@@ -122,7 +120,7 @@ struct OverviewScreen: View {
             TFDivider()
             // «Задачи по расписанию» (владелец 05.12.2026): прежние «Мои
             // рутины» — тот же экран, но расписание теперь живёт в карточке.
-            navigationRow(route: .routines, title: "Задачи по расписанию", value: routinesActiveText)
+            navigationRow(route: .routines, title: "Задачи по расписанию")
             TFDivider()
             navigationRow(route: .settings, title: "Настройки")
         }
@@ -160,17 +158,6 @@ struct OverviewScreen: View {
             // «Ждут ответа» — чаты, где есть непрочитанные у меня.
             unreadChats = chats.filter { $0.unread > 0 }.count
         }
-        if let list: ApiSchedulesResponse = try? await client.request(.get, "/schedules") {
-            // Считаем все карточки с расписанием: пауза не прячет их из
-            // списка, и владелец должен видеть общее число (06.12.2026).
-            routinesActive = list.schedules.count
-        }
-    }
-
-    /// Значение справа у строки «Мои рутины»: сколько рутин активны сейчас.
-    private var routinesActiveText: String? {
-        guard let routinesActive else { return nil }
-        return routinesActive > 0 ? "\(routinesActive)" : "нет"
     }
 
     private func navigationRow(route: AppRoute, title: String, value: String? = nil, tint: Color? = nil) -> some View {

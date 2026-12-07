@@ -9,14 +9,18 @@ import SwiftUI
 /// листал содержимое и цеплялся за «потяни, чтобы обновить», свернуть было
 /// нельзя. Теперь поведение задаётся здесь одним местом.
 extension View {
-    /// Шторка карточки по идентификатору задачи. `nil` — закрыта.
+    /// Карточка задачи по идентификатору. `nil` — закрыта.
+    ///
+    /// Владелец 07.12.2026: карточка снова открывается на весь экран и
+    /// читается сверху вниз, как раньше, а не половиной шторки. Поэтому
+    /// `fullScreenCover`, и карточке передаётся флаг «в стеке» — он рисует
+    /// «×», потому что шторку свайпом больше не закрыть.
     func taskCardSheet(taskID: Binding<String?>, onDismiss: (() -> Void)? = nil) -> some View {
-        tfSheet(item: Binding(
+        fullScreenCover(item: Binding(
             get: { taskID.wrappedValue.map(TaskCardSheetID.init) },
             set: { taskID.wrappedValue = $0?.id }
         ), onDismiss: onDismiss) { ref in
-            NavigationStack { TaskFormScreen(taskID: ref.id) }
-                .taskCardSheetPresentation()
+            NavigationStack { TaskFormScreen(taskID: ref.id, isPushedInNavigationStack: true) }
         }
     }
 
@@ -35,11 +39,9 @@ extension View {
     /// Оформление шторки карточки — для мест, где шторку строит не
     /// `taskCardSheet` (например, отладочный маршрут).
     func taskCardSheetPresentation() -> some View {
-        presentationDetents([.medium, .large])
-            // Свайп сначала двигает саму шторку (до полного экрана и до
-            // закрытия), прокрутка содержимого — потом.
-            .presentationContentInteraction(.resizes)
-            .presentationDragIndicator(.visible)
+        // Полноэкранная карточка (владелец 07.12.2026): никаких половинных
+        // высот и «свайп двигает шторку вместо содержимого».
+        self
     }
 }
 
