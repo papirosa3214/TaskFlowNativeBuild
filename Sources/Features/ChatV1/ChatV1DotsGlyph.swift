@@ -250,14 +250,15 @@ enum Glyph3D {
     static let count = chain.count
 
     static let chain: [Figure] = [
-        flat(ring),
-        prism(4, 0.55, 0.78),          // куб
-        flat(triCore),
-        prism(6, 0.50, 0.80),          // шестигранник
-        flat(star),
-        octahedron,                    // ромб
-        flat(chevron),
-        icosahedron
+        tetrahedron,                   // 1. тетраэдр
+        prism(4, 0.55, 0.78),          // 2. куб
+        octahedron,                    // 3. октаэдр (ромб)
+        prism(5, 0.55, 0.82),          // 4. пятигранная призма
+        icosahedron,                   // 5. икосаэдр
+        prism(3, 0.62, 0.88),          // 6. треугольная призма
+        pyramid(4, 0.88, 1.30),        // 7. четырёхгранная пирамида
+        prism(6, 0.50, 0.80),          // 8. шестигранная призма
+        pyramid(6, 0.85, 1.20)         // 9. шестигранная пирамида
     ]
 
     static let slots: [Slot] = {
@@ -291,36 +292,38 @@ enum Glyph3D {
 
     // MARK: Фигуры
 
-    private static func flat(_ shape: (pts: [SIMD3<Double>], edges: [(Int, Int)])) -> Figure {
-        Figure(verts: shape.pts, edges: shape.edges, faces: nil, flat: true)
+    /// Правильный тетраэдр: четыре вершины куба через одну.
+    private static let tetrahedron: Figure = {
+        let s = 1 / 3.0.squareRoot()
+        let verts = [SIMD3(1.0, 1.0, 1.0), SIMD3(1.0, -1.0, -1.0),
+                     SIMD3(-1.0, 1.0, -1.0), SIMD3(-1.0, -1.0, 1.0)].map { $0 * s }
+        return Figure(verts: verts,
+                      edges: [(0, 1), (0, 2), (0, 3), (1, 2), (1, 3), (2, 3)],
+                      faces: [[0, 1, 2], [0, 1, 3], [0, 2, 3], [1, 2, 3]],
+                      flat: false)
+    }()
+
+    /// Пирамида: n вершин в основании и одна сверху.
+    private static func pyramid(_ n: Int, _ r: Double, _ height: Double) -> Figure {
+        var verts: [SIMD3<Double>] = []
+        for i in 0..<n {
+            let a = Double(i) * 2 * .pi / Double(n)
+            verts.append(SIMD3(cos(a) * r, sin(a) * r, height / 2))
+        }
+        let apex = n
+        verts.append(SIMD3(0, 0, -height / 2))
+
+        var edges: [(Int, Int)] = []
+        var faces: [[Int]] = []
+        for i in 0..<n {
+            let j = (i + 1) % n
+            edges.append((i, j))
+            edges.append((i, apex))
+            faces.append([i, j, apex])
+        }
+        faces.append(Array((0..<n).reversed()))
+        return Figure(verts: verts, edges: edges, faces: faces, flat: false)
     }
-
-    private static func ringPoint(_ degrees: Double, _ r: Double) -> SIMD3<Double> {
-        let a = (degrees - 90) * .pi / 180
-        return SIMD3(cos(a) * r, sin(a) * r, 0)
-    }
-
-    private static let ring = (
-        pts: [0.0, 60, 120, 180, 240, 300].map { ringPoint($0, 1) },
-        edges: [(0, 1), (1, 2), (2, 3), (3, 4), (4, 5), (5, 0)]
-    )
-
-    private static let triCore = (
-        pts: [ringPoint(0, 1), ringPoint(120, 1), ringPoint(240, 1),
-              ringPoint(0, 0.44), ringPoint(120, 0.44), ringPoint(240, 0.44)],
-        edges: [(0, 1), (1, 2), (2, 0), (3, 4), (4, 5), (5, 3), (0, 3), (1, 4), (2, 5)]
-    )
-
-    private static let star = (
-        pts: [0.0, 60, 120, 180, 240, 300].map { ringPoint($0, 1) },
-        edges: [(0, 2), (2, 4), (4, 0), (1, 3), (3, 5), (5, 1)]
-    )
-
-    private static let chevron = (
-        pts: [SIMD3(-0.9, -0.5, 0.0), SIMD3(0.0, 0.05, 0.0), SIMD3(0.9, -0.5, 0.0),
-              SIMD3(-0.9, 0.45, 0.0), SIMD3(0.0, 1.0, 0.0), SIMD3(0.9, 0.45, 0.0)],
-        edges: [(0, 1), (1, 2), (3, 4), (4, 5), (1, 4)]
-    )
 
     private static func prism(_ n: Int, _ h: Double, _ r: Double) -> Figure {
         var verts: [SIMD3<Double>] = []
