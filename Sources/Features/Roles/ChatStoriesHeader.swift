@@ -85,6 +85,9 @@ enum ChatStoriesLayout {
     /// Поле поиска с отступом под ним.
     static let fieldHeight: CGFloat = 40
     static let searchHeight: CGFloat = fieldHeight + TFSpacing.xs
+    /// Зазор между полем поиска и полосой разделов. Постоянный: он не тает
+    /// при сжатии поля (владелец 07.12.2026).
+    static let searchGap: CGFloat = 8
     /// Зазор от полоски проектов до первой сессии (владелец 13.11.2026:
     /// «первые сессии чуть-чуть пониже, где-то на 10 пунктов»).
     static let listTopGap: CGFloat = 10
@@ -701,7 +704,9 @@ struct ChatSectionsBar: View {
         .scrollIndicators(.hidden)
         .folderBarSurface()
         .padding(.horizontal, TFSpacing.screenHorizontal)
-        .padding(.top, TFSpacing.sm)
+        // Постоянный зазор до схлопнутого поля поиска: полоса разделов не
+        // соприкасается с ним (владелец 07.12.2026).
+        .padding(.top, TFSpacing.sm + ChatStoriesLayout.searchGap)
         .padding(.bottom, TFSpacing.xs)
         .onAppear { proxy.scrollTo(selected, anchor: .center) }
         .onChange(of: selected) { _, id in
