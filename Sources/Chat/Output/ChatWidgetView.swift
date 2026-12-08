@@ -108,7 +108,7 @@ struct ChatWidgetView: View {
                     ChatTableView(
                         table: ChatTable(
                             header: table.columns,
-                            alignments: Array(repeating: .leading, count: table.columns.count),
+                            alignments: Self.tableAlignments(columns: table.columns, rows: table.rows),
                             rows: table.rows
                         ),
                         color: .tfChatText
@@ -123,6 +123,31 @@ struct ChatWidgetView: View {
         }
     }
 
+    /// Выравнивание колонок таблицы-виджета.
+    ///
+    /// Раньше все колонки были `.leading`, и колонка с числами разъезжалась:
+    /// разряды не совпадали по вертикали (владелец 09.12.2026). Колонка, где
+    /// все непустые ячейки — числа, выравнивается вправо. Смешанная колонка
+    /// (текст и числа) остаётся по левому краю: числа в ней — подписи.
+    private static func tableAlignments(columns: [String], rows: [[String]]) -> [ChatTable.Alignment] {
+        columns.indices.map { column in
+            let cells = rows
+                .compactMap { $0.indices.contains(column) ? $0[column].trimmingCharacters(in: .whitespaces) : nil }
+                .filter { !$0.isEmpty }
+            guard cells.count >= 2 else { return .leading }
+            return cells.allSatisfy(Self.isNumericCell) ? .trailing : .leading
+        }
+    }
+
+    /// Число в ячейке: знак, разряды, проценты, деньги, дроби.
+    private static func isNumericCell(_ text: String) -> Bool {
+        let body = text.replacingOccurrences(of: " ", with: "")
+        guard !body.isEmpty else { return false }
+        let allowed = CharacterSet(charactersIn: "0123456789.,%+-$€₽/:×")
+        return body.unicodeScalars.allSatisfy { allowed.contains($0) }
+            && body.rangeOfCharacter(from: .decimalDigits) != nil
+    }
+
     /// Ветка включается наличием НОВЫХ полей, а не флагом: старый блок без них
     /// уходит в прежний вид и рисуется ровно как раньше.
     @ViewBuilder
@@ -132,6 +157,10 @@ struct ChatWidgetView: View {
             WidgetCard(title: data.string("title")) { MetricsStripWidget(items: items) }
         } else if items.contains(where: { $0.string("tone") != nil || $0.string("icon") != nil }) {
             WidgetCard(title: data.string("title")) { MetricsTilesWidget(items: items) }
+        } else if items.count <= 3 {
+            // Владелец 09.12.2026: «бедные виджеты». Два-три числа — не сетка
+            // плиток, а строка крупных значений: цифра читается первой.
+            WidgetCard(title: data.string("title")) { MetricsStripWidget(items: items) }
         } else {
             MetricsWidget(data: data)
         }
