@@ -87,6 +87,27 @@ public struct RoleNativeDocument: Codable, Sendable, Hashable, Identifiable {
     public var id: String { name }
 }
 
+public struct RoleNativeIntegration: Codable, Sendable, Hashable, Identifiable {
+    public let name: String
+    public let status: String
+    public let toolCount: Int?
+    public let needsAuth: Bool
+    public var id: String { name }
+
+    enum CodingKeys: String, CodingKey {
+        case name, status
+        case toolCount = "tool_count"
+        case needsAuth = "needs_auth"
+    }
+}
+
+public struct RoleNativeToolset: Codable, Sendable, Hashable, Identifiable {
+    public let name: String
+    public let label: String?
+    public let enabled: Bool
+    public var id: String { name }
+}
+
 public struct RoleProfile: Codable, Sendable, Hashable, Identifiable {
     public let role: String
     public let title: String
@@ -105,6 +126,9 @@ public struct RoleProfile: Codable, Sendable, Hashable, Identifiable {
     public let skills: [RoleSkill]?
     public let nativeDocuments: [RoleNativeDocument]?
     public let nativeSkillsUnavailable: Bool?
+    public let nativeMemory: [RoleNativeDocument]?
+    public let nativeIntegrations: [RoleNativeIntegration]?
+    public let nativeToolsets: [RoleNativeToolset]?
     public let tools: [String]
     /// Те же инструменты с серверными описаниями. `nil` у прежних сборок
     /// сервера — тогда экран рисует одни имена, ничего не выдумывая.
@@ -169,6 +193,9 @@ public struct RoleProfile: Codable, Sendable, Hashable, Identifiable {
         case role, title, status, problems, prompt, skills, tools, permissions, model, fallbacks
         case nativeDocuments = "native_documents"
         case nativeSkillsUnavailable = "native_skills_unavailable"
+        case nativeMemory = "native_memory"
+        case nativeIntegrations = "native_integrations"
+        case nativeToolsets = "native_toolsets"
         case toolsDetail = "tools_detail"
         case operationsDetail = "operations_detail"
         case accountID = "account_id"

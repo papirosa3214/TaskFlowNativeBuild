@@ -22,6 +22,7 @@ struct AgentProfileScreen: View {
     /// Развёрнута ли инструкция роли (тап по строке «Инструкции»).
     @State private var isInstructionsExpanded = false
     @State private var expandedNativeDocument: String?
+    @State private var showsNativeToolsets = false
     @State private var nativeSkillSearch = ""
     @State private var hermesChatError: String?
     /// Развёрнут ли список инструментов MCP (тап по строке «Инструменты»).
@@ -180,16 +181,61 @@ struct AgentProfileScreen: View {
                 ExternalAppAccessSection()
             }
 
-            if let integrations, integrations.enabled, !integrations.toolkits.isEmpty {
+            if profile.role == "hermes" {
+                if let memory = profile.nativeMemory {
+                    section(title: "Память Гермеса") {
+                        if memory.isEmpty {
+                            infoRow(icon: "brain", title: "Память", subtitle: "Файлов памяти пока нет")
+                        }
+                        ForEach(memory) { document in
+                            if document.id != memory.first?.id { rowDivider }
+                            infoRow(icon: "doc.text", title: document.name, subtitle: document.name == "USER.md" ? "О владельце · только чтение" : "Рабочая память · только чтение") {
+                                expandedNativeDocument = expandedNativeDocument == document.id ? nil : document.id
+                            }
+                            if expandedNativeDocument == document.id {
+                                instructionsBlock(document.text)
+                            }
+                        }
+                    }
+                }
+                if let items = profile.nativeIntegrations {
+                    section(title: "Интеграции Гермеса") {
+                        if items.isEmpty {
+                            infoRow(icon: "link", title: "MCP", subtitle: profile.nativeSkillsUnavailable == true ? "Шлюз не ответил" : "Нет настроенных подключений")
+                        }
+                        ForEach(items) { item in
+                            if item.id != items.first?.id { rowDivider }
+                            infoRow(icon: "link", title: item.name, subtitle: nativeIntegrationStatus(item))
+                        }
+                    }
+                }
+            } else if let integrations, integrations.enabled, !integrations.toolkits.isEmpty {
                 section(title: "Интеграции") {
                     integrationsRows(integrations)
                 }
             }
 
             section(title: "Возможности") {
-                toolsRow(profile)
-                if isToolsExpanded && !profile.tools.isEmpty {
-                    toolsBlock(profile)
+                if profile.role == "hermes" {
+                    let toolsets = profile.nativeToolsets ?? []
+                    infoRow(
+                        icon: "puzzlepiece.extension",
+                        title: "Наборы инструментов",
+                        subtitle: profile.nativeSkillsUnavailable == true ? "Шлюз не вернул список" : "В профиле включено: \(toolsets.filter(\.enabled).count)",
+                        value: toolsets.isEmpty ? nil : (showsNativeToolsets ? "Скрыть" : "Показать"),
+                        action: toolsets.isEmpty ? nil : { showsNativeToolsets.toggle() }
+                    )
+                    if showsNativeToolsets {
+                        ForEach(toolsets) { toolset in
+                            rowDivider
+                            infoRow(icon: "puzzlepiece.extension", title: toolset.label ?? toolset.name, subtitle: toolset.enabled ? "Включён в профиле" : "Выключен в профиле")
+                        }
+                    }
+                } else {
+                    toolsRow(profile)
+                    if isToolsExpanded && !profile.tools.isEmpty {
+                        toolsBlock(profile)
+                    }
                 }
                 rowDivider
                 if profile.role == "hermes" {
@@ -446,6 +492,21 @@ struct AgentProfileScreen: View {
     private static func humanizedTool(_ tool: String) -> String {
         tool.replacingOccurrences(of: "taskflow_", with: "")
             .replacingOccurrences(of: "_", with: " ")
+    }
+
+    private func nativeIntegrationStatus(_ item: RoleNativeIntegration) -> String {
+        if item.needsAuth { return "Нужно войти в Гермесе" }
+        switch item.status {
+        case "connected":
+            if let count = item.toolCount { return "Подключено · инструментов: \(count)" }
+            return "Подключено"
+        case "disabled": return "Выключено"
+        case "connecting": return "Подключается"
+        case "failed": return "Ошибка подключения"
+        case "lazy": return "Запустится по запросу"
+        case "configured": return "Настроено, соединение не проверено"
+        default: return "Состояние неизвестно"
+        }
     }
 
     private func nativeSkillsBrowser(_ skills: [RoleSkill]) -> some View {
