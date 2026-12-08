@@ -384,7 +384,11 @@ public final class DictationEngine {
             recordingState = .recording
             installPreviewFeed()
         } catch {
-            recordingState = .failed(Self.message(error))
+            let reason = Self.message(error)
+            // Причина видна владельцу сразу и в журнале телефона на сервере:
+            // без этого отказ записи был молчаливым и разбирать было нечем.
+            ClientLog.shared.add("dictation:start-fail \(reason)")
+            recordingState = .failed(reason)
         }
     }
 
