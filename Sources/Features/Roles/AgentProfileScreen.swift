@@ -16,10 +16,14 @@ struct AgentProfileScreen: View {
 
     @Environment(TaskStore.self) private var taskStore
     @Environment(SessionStore.self) private var session
+    @Environment(\.openRoute) private var openRoute
     @State private var viewModel = AgentsViewModel()
     @State private var sheetTaskID: String?
     /// Развёрнута ли инструкция роли (тап по строке «Инструкции»).
     @State private var isInstructionsExpanded = false
+    @State private var expandedNativeDocument: String?
+    @State private var nativeSkillSearch = ""
+    @State private var hermesChatError: String?
     /// Развёрнут ли список инструментов MCP (тап по строке «Инструменты»).
     @State private var isToolsExpanded = false
     /// Интеграции Composio роли — отдельным запросом профиля одной роли.
@@ -41,7 +45,7 @@ struct AgentProfileScreen: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: TFSpacing.lg) {
-                TFErrorBanner(viewModel.listErrorMessage.map { _ in "Не удалось загрузить профиль роли" })
+                TFErrorBanner(hermesChatError ?? viewModel.listErrorMessage.map { _ in "Не удалось загрузить профиль роли" })
 
                 if let profile {
                     header(profile)
@@ -63,7 +67,11 @@ struct AgentProfileScreen: View {
         .taskCardSheet(taskID: $sheetTaskID)
         .fullScreenCover(isPresented: $isSkillCatalogPresented) {
             NavigationStack {
-                SkillCatalogScreen(role: roleID, roleTitle: profile?.title ?? "роль")
+                if roleID == "hermes" {
+                    nativeSkillsBrowser(profile?.skills ?? [])
+                } else {
+                    SkillCatalogScreen(role: roleID, roleTitle: profile?.title ?? "роль")
+                }
             }
         }
         .tfSheet(isPresented: $isPortraitEditing, onDismiss: { portraitEpoch += 1 }) {
@@ -118,6 +126,20 @@ struct AgentProfileScreen: View {
             section(title: "Роль") {
                 currentRow(profile)
                 rowDivider
+                if profile.role == "hermes", canEdit, profile.nativeDocuments != nil, let accountID = profile.accountID {
+                    infoRow(icon: "bubble.left", title: "Открыть чат Гермеса", subtitle: "Сессией управляет Гермес") {
+                        Task {
+                            do {
+                                let chat = try await APIClient().personalRoom(roleID: accountID)
+                                hermesChatError = nil
+                                openRoute?(.roleChat(id: chat.id))
+                            } catch {
+                                hermesChatError = "Не удалось открыть чат Гермеса"
+                            }
+                        }
+                    }
+                    rowDivider
+                }
                 if profile.isExternalAgent {
                     // Своя модель агента; выбрать другую можно пилюлей в чате.
                     infoRow(icon: "cpu", title: "Модель", subtitle: "своя модель агента", value: profile.model ?? "по умолчанию")
@@ -125,9 +147,21 @@ struct AgentProfileScreen: View {
                     modelRow(profile)
                 }
                 rowDivider
-                instructionsRow(profile)
-                if isInstructionsExpanded && !(profile.prompt ?? "").isEmpty {
-                    instructionsBlock(profile.prompt ?? "")
+                if profile.role == "hermes", let documents = profile.nativeDocuments, !documents.isEmpty {
+                    ForEach(documents) { document in
+                        if document.id != documents.first?.id { rowDivider }
+                        infoRow(icon: "doc.text", title: document.name, subtitle: "Профиль Гермеса · только чтение") {
+                            expandedNativeDocument = expandedNativeDocument == document.id ? nil : document.id
+                        }
+                        if expandedNativeDocument == document.id {
+                            instructionsBlock(document.text)
+                        }
+                    }
+                } else {
+                    instructionsRow(profile)
+                    if isInstructionsExpanded && !(profile.prompt ?? "").isEmpty {
+                        instructionsBlock(profile.prompt ?? "")
+                    }
                 }
             }
 
@@ -158,16 +192,31 @@ struct AgentProfileScreen: View {
                     toolsBlock(profile)
                 }
                 rowDivider
-                // Тап открывает каталог ClawHub: навык ставится прямо из
-                // приложения, а не руками в папке роли (15.11.2026).
-                infoRow(
-                    icon: "graduationcap",
-                    title: "Навыки",
-                    subtitle: joined(profile.skills?.map(\.name) ?? [], empty: "не установлены"),
-                    value: "Каталог",
-                    action: { isSkillCatalogPresented = true }
-                )
-                .accessibilityIdentifier("profile-skills-catalog")
+                if profile.role == "hermes" {
+                    let count = profile.skills?.count ?? 0
+                    infoRow(
+                        icon: "graduationcap",
+                        title: "Навыки Гермеса",
+                        subtitle: profile.nativeSkillsUnavailable == true ? "Шлюз не вернул список" : "Штатный профиль · активных: \(count)",
+                        value: count > 0 ? "Показать" : nil,
+                        action: count > 0 ? {
+                            nativeSkillSearch = ""
+                            isSkillCatalogPresented = true
+                        } : nil
+                    )
+                    .accessibilityIdentifier("profile-hermes-skills")
+                } else {
+                    // Тап открывает каталог ClawHub: навык ставится прямо из
+                    // приложения, а не руками в папке роли (15.11.2026).
+                    infoRow(
+                        icon: "graduationcap",
+                        title: "Навыки",
+                        subtitle: joined(profile.skills?.map(\.name) ?? [], empty: "не установлены"),
+                        value: "Каталог",
+                        action: { isSkillCatalogPresented = true }
+                    )
+                    .accessibilityIdentifier("profile-skills-catalog")
+                }
                 if let permissions = profile.permissions, !permissions.isEmpty {
                     rowDivider
                     infoRow(icon: "lock.shield", title: "Права", subtitle: permissions)
@@ -397,6 +446,22 @@ struct AgentProfileScreen: View {
     private static func humanizedTool(_ tool: String) -> String {
         tool.replacingOccurrences(of: "taskflow_", with: "")
             .replacingOccurrences(of: "_", with: " ")
+    }
+
+    private func nativeSkillsBrowser(_ skills: [RoleSkill]) -> some View {
+        let query = nativeSkillSearch.trimmingCharacters(in: .whitespacesAndNewlines)
+        let visible = query.isEmpty ? skills : skills.filter { $0.name.localizedCaseInsensitiveContains(query) }
+        return List(visible, id: \.name) { skill in
+            Text(skill.name)
+                .textSelection(.enabled)
+        }
+        .navigationTitle("Навыки Гермеса")
+        .searchable(text: $nativeSkillSearch, prompt: "Найти навык")
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                Button("Закрыть") { isSkillCatalogPresented = false }
+            }
+        }
     }
 
     // MARK: - Данные строк

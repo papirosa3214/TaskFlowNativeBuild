@@ -81,6 +81,12 @@ public struct RoleToolDetail: Codable, Sendable, Hashable, Identifiable {
 }
 
 /// Профиль роли как его отдаёт `/api/roles`.
+public struct RoleNativeDocument: Codable, Sendable, Hashable, Identifiable {
+    public let name: String
+    public let text: String
+    public var id: String { name }
+}
+
 public struct RoleProfile: Codable, Sendable, Hashable, Identifiable {
     public let role: String
     public let title: String
@@ -97,6 +103,8 @@ public struct RoleProfile: Codable, Sendable, Hashable, Identifiable {
     public let prompt: String?
     /// Навыки роли. `nil` — в лёгкой проекции списка (см. `prompt`).
     public let skills: [RoleSkill]?
+    public let nativeDocuments: [RoleNativeDocument]?
+    public let nativeSkillsUnavailable: Bool?
     public let tools: [String]
     /// Те же инструменты с серверными описаниями. `nil` у прежних сборок
     /// сервера — тогда экран рисует одни имена, ничего не выдумывая.
@@ -159,6 +167,8 @@ public struct RoleProfile: Codable, Sendable, Hashable, Identifiable {
 
     enum CodingKeys: String, CodingKey {
         case role, title, status, problems, prompt, skills, tools, permissions, model, fallbacks
+        case nativeDocuments = "native_documents"
+        case nativeSkillsUnavailable = "native_skills_unavailable"
         case toolsDetail = "tools_detail"
         case operationsDetail = "operations_detail"
         case accountID = "account_id"

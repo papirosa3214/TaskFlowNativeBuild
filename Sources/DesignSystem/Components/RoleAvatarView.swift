@@ -59,7 +59,7 @@ struct RoleAvatarView: View {
                     loopName: nil,
                     side: size
                 )
-            } else if let ownerPhotoURL, !hidesServerIcon {
+            } else if let ownerPhotoURL, !hidesServerIcon || role == "hermes" {
                 // Своё фото владельца — главнее всего остального.
                 AnimatedImage(url: ownerPhotoURL, placeholder: { Circle().fill(tint) })
                     .resizable()
