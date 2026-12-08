@@ -94,6 +94,7 @@ struct CoordinationStageSheet: View {
             }
         }
         .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.hidden)
     }
 
     // MARK: - Разделы
@@ -401,5 +402,6 @@ private struct CoordinationAppendSheet: View {
             }
         }
         .presentationDetents([.medium])
+        .presentationDragIndicator(.hidden)
     }
 }

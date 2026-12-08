@@ -105,6 +105,7 @@ struct MemoryScreen: View {
                 Task { await load() }
             }
             .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.hidden)
         }
         .refreshable { await load() }
         .task {

@@ -291,5 +291,6 @@ struct SkillCardSheet: View {
         }
         .tfScreenBackground()
         .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.hidden)
     }
 }

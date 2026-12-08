@@ -48,6 +48,7 @@ struct FolderPickerSheet: View {
             }
         }
         .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.hidden)
     }
 
     private var flatFolders: [(folder: ApiJournalFolder, depth: Int)] {

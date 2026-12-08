@@ -140,6 +140,7 @@ struct RoleEditorSheet: View {
                     AgentProfileScreen(roleID: profile.role)
                 }
                 .presentationDetents([.large])
+                .presentationDragIndicator(.hidden)
             }
         }
     }

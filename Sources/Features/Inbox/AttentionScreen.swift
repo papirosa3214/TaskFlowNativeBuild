@@ -104,6 +104,7 @@ struct AttentionScreen: View {
                     }
                 }
                 .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.hidden)
             }
         }
     }

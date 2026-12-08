@@ -176,6 +176,7 @@ public struct UpcomingScreen: View {
         }
         .presentationDragIndicator(.hidden)
         .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.hidden)
         // В половинном состоянии жест уходит списку, а не шторке: тянешь —
         // листается, а поднять на весь экран можно за хендл (владелец
         // 10.09.2026: «как в других местах»).

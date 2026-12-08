@@ -78,6 +78,7 @@ struct RoleChatQuickActionEditor: View {
             }
         }
         .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.hidden)
         .task { nameFocused = true }
     }
 }

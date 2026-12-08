@@ -47,6 +47,7 @@ struct RoleChatContentsSheet: View {
             .navigationBarTitleDisplayMode(.inline)
         }
         .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.hidden)
     }
 
     /// Первая непустая строка без разметки.

@@ -29,6 +29,7 @@ struct LoginView: View {
         // только ручной ввод пароля.
         .tfSheet(isPresented: $showPairing) {
             DevicePairingSheet().presentationDetents([.large])
+            .presentationDragIndicator(.hidden)
         }
     }
 

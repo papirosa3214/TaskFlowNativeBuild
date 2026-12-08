@@ -178,6 +178,7 @@ struct RootView: View {
         }
         .tfSheet(item: $pairingRequest) { request in
             DevicePairingSheet(prefilledCode: request.code).presentationDetents([.large])
+            .presentationDragIndicator(.hidden)
         }
         .onChange(of: session.isAuthenticated, initial: true) { _, isAuthenticated in
             if isAuthenticated {

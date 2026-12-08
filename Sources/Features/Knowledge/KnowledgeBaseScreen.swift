@@ -168,6 +168,7 @@ struct KnowledgeSectionEditorSheet: View {
             }
         }
         .presentationDetents([.height(260)])
+        .presentationDragIndicator(.hidden)
     }
 }
 
@@ -226,6 +227,7 @@ struct KnowledgeRolesSheet: View {
             }
         }
         .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.hidden)
     }
 }
 

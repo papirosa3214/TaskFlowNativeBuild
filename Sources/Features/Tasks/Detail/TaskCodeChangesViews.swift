@@ -56,6 +56,7 @@ struct TurnCodeChangesRow: View {
                     ) { text in onInsert(text) }
                 }
                 .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.hidden)
             }
     }
 }
@@ -192,6 +193,7 @@ struct TaskCodeChangesDisclosure: View {
         .tfSheet(item: $sheetFile) { file in
             NavigationStack { TaskCodeFileScreen(file: file, comments: $comments) }
                 .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.hidden)
         }
     }
 
@@ -263,6 +265,7 @@ struct CodeChangesScreen: View {
                 TaskCodeFileScreen(file: file, comments: $comments)
             }
             .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.hidden)
         }
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {

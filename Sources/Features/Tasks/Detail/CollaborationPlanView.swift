@@ -170,6 +170,7 @@ public struct CollaborationPlanView: View {
                     } : nil
                 )
                 .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.hidden)
                 .task(id: node.slotKey) {
                     if let cardID = node.taskId, let steps = try? await api.subtasks(taskId: cardID) {
                         if detailSubtasks[cardID] != steps { detailSubtasks[cardID] = steps }

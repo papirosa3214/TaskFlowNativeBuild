@@ -448,6 +448,7 @@ struct TaskCardContent: View {
                 .tfScreenBackground()
             }
             .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.hidden)
         }
         .tfSheet(isPresented: $isStepsEditorPresented) {
             NavigationStack {

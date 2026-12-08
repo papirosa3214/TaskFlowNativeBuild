@@ -66,6 +66,7 @@ struct SettingsScreen: View {
         // Нативная сворачивающаяся шапка по официальным гайдам SwiftUI.
         .tfSheet(isPresented: $showDevicePairing) {
             DevicePairingSheet().presentationDetents([.large])
+            .presentationDragIndicator(.hidden)
         }
         .tfNativeHeader("Настройки")
         .tfScreenBackground()

@@ -57,6 +57,7 @@ public struct KnowledgeAskSheet: View {
             }
         }
         .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.hidden)
     }
 
     private var datasetSection: some View {
