@@ -52,6 +52,9 @@ public extension MessageBlockV1 {
             // Готовая серверная разметка текста едет в черновик вместе с
             // блоком: после перезапуска лента строится тем же декодером.
             if let textBlocks { object["text_blocks"] = textBlocks }
+            // "" confirms markup covers the whole live block; missing means
+            // coverage is unknown. The feed must see the same value as the wire.
+            if let textTail { object["text_tail"] = .string(textTail) }
 
         case let .table(table):
             object["header"] = .array(table.header.map { .string($0) })

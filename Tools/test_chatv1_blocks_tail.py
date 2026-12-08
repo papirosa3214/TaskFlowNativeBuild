@@ -11,7 +11,7 @@
     чистая функция, решающая, что рисовать: текст, блоки или блоки с хвостом;
   • `MessageBlockV1` / `MessageBlockDeltaV1` (`Packages/NewChatCore`) —
     приём `text_tail` с провода;
-  • `MessageReducerV1` — хвост из дельты попадает в блок и растёт вместе с ним.
+  • `MessageReducerV1` и JSON черновика — хвост доходит от дельты до ленты.
 
 Собирается `swiftc` из файлов проекта; симулятор, Xcode и UI-тесты не нужны.
 
@@ -166,11 +166,13 @@ check(effects.isEmpty, "дельта применяется без восста�
 let applied = state.message?.blocks.first
 check(applied?.content == "Привет, мир", "текст блока накоплен целиком")
 check(applied?.textTail == ", мир", "хвост из дельты сохранён в блоке")
+let validMarkup = try NewChatCore.JSONValue.parse(markup)
+
 let formattedJSON = NewChatCore.JSONValue.object([
     "block_id": .string("b-1"),
     "revision": .number(3),
     "append_text": .string(""),
-    "text_blocks": .array([]),
+    "text_blocks": validMarkup,
     "text_tail": .string(""),
 ])
 guard let formattedOnly = MessageBlockDeltaV1(json: formattedJSON) else {
@@ -185,6 +187,37 @@ let formattingEffects = MessageReducerV1.reduce(&state, event: formattedEvent)
 let refreshed = state.message?.blocks.first
 check(formattingEffects.isEmpty && refreshed?.textTail == "" && refreshed?.content == "Привет, мир",
       "кадр с одной разметкой закрывает хвост, не печатая текст повторно")
+
+// ChatV1LiveStore writes message.jsonData; the feed reads those bytes with
+// JSONValue.parse and ChatMessageV1(json:), not the in-memory reducer state.
+func restoredBlock(_ message: ChatMessageV1?) -> MessageBlockV1? {
+    guard let message else { return nil }
+    return (try? NewChatCore.JSONValue.parse(message.jsonData))
+        .flatMap { ChatMessageV1(json: $0) }?.blocks.first
+}
+
+let restored = restoredBlock(state.message)
+check(restored?.textTail == "", "БД черновика сохраняет явный пустой хвост")
+let restoredMarkup = ChatV1ServerMarkup.blocks(restored?.textBlocks?.encoded(), key: "persisted-live")
+check(ChatV1BlocksTail.drawing(text: restored?.content ?? "", blocks: restoredMarkup,
+                              tail: restored?.textTail, isStreaming: true) == .blocks,
+      "лента после чтения черновика показывает разметку до завершения сообщения")
+
+let growsAgain = MessageEventV1(
+    eventID: "e-5", conversationID: "c-1", messageID: "m-1",
+    seq: 5, messageRevision: 5, type: .blockDelta,
+    payload: .blockDelta(MessageBlockDeltaV1(
+        blockID: "b-1", revision: 4, appendText: "!", textBlocks: nil, textTail: "!"
+    ))
+)
+_ = MessageReducerV1.reduce(&state, event: growsAgain)
+let next = restoredBlock(state.message)
+let nextMarkup = ChatV1ServerMarkup.blocks(next?.textBlocks?.encoded(), key: "persisted-growing")
+check(next?.textTail == "!" && ChatV1BlocksTail.drawing(
+    text: next?.content ?? "", blocks: nextMarkup, tail: next?.textTail, isStreaming: true
+) == .blocksWithTail("!"), "БД черновика сохраняет непустой хвост, его не теряет лента")
+check(restoredBlock(startMessage)?.textTail == nil,
+      "старый черновик без поля не превращается в подтверждение полной разметки")
 
 if failures > 0 {
     print("СТОП: блоки и хвост в ChatV1 — \(failures) проверок не прошло")
