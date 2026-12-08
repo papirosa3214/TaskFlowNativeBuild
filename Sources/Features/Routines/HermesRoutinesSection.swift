@@ -129,7 +129,7 @@ struct HermesRoutinesSection: View {
 /// Собран из карточек дизайн-системы (`TFCard`), а не из системного `List`:
 /// подложка списка не берёт цвет из «Настройки → Цвет карточек», а `TFCard`
 /// берёт — поэтому и ползунок начинает работать на этом экране (владелец
-/// 08.12.2026). Фон самого листа — `tfBackground`.
+/// 08.12.2026). Фон листа не закрашиваем: его даёт система (материал шторки).
 struct HermesRoutineSheet: View {
     let routine: ApiHermesRoutine
     let store: HermesRoutinesStore
@@ -188,11 +188,8 @@ struct HermesRoutineSheet: View {
                 .padding(.horizontal, TFSpacing.screenHorizontal)
                 .padding(.vertical, TFSpacing.md)
             }
-            .background(Color.tfBackground.ignoresSafeArea())
             .navigationTitle(current.name.isEmpty ? "Рутина Гермеса" : current.name)
             .navigationBarTitleDisplayMode(.inline)
-            .toolbarBackground(Color.tfBackground, for: .navigationBar)
-            .toolbarBackgroundVisibility(.visible, for: .navigationBar)
             // Владелец 08.12.2026: «Закрыть» не нужна — шторка махом вниз
             // закрывается, а «Изменить» переехала вправо на её место.
             .toolbar {
@@ -204,7 +201,6 @@ struct HermesRoutineSheet: View {
             // Полокна вместо всего экрана: под шторкой видно список, он
             // затемняется, и границы шторки читаются.
             .presentationDetents([.medium, .large])
-            .presentationDragIndicator(.visible)
             .navigationDestination(isPresented: $isEditing) {
                 HermesRoutineEditView(routine: current, store: store)
             }
