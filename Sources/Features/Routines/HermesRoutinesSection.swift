@@ -200,7 +200,20 @@ struct HermesRoutineSheet: View {
             }
             // Полокна вместо всего экрана: под шторкой видно список, он
             // затемняется, и границы шторки читаются.
+            // Системные точки высоты: полэкрана → смахнул вверх → весь экран.
+            // Ручку сверху рисует сама система, мы её не рисуем.
             .presentationDetents([.medium, .large])
+            // Ручку сверху не показываем вовсе: тянуть можно за любое место
+            // шторки, поведение остаётся системным.
+            .presentationDragIndicator(.hidden)
+            // Тёмное стекло шторки: материал даёт настоящее размытие того, что
+            // под ней, а затемнение убирает «серость» материала в тёмной теме.
+            .presentationBackground {
+                ZStack {
+                    Rectangle().fill(.ultraThinMaterial)
+                    Color.tfBackground.opacity(0.78)
+                }
+            }
             .navigationDestination(isPresented: $isEditing) {
                 HermesRoutineEditView(routine: current, store: store)
             }
