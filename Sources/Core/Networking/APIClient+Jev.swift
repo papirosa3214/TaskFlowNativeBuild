@@ -10,6 +10,9 @@ struct JevSettings: Decodable, Sendable {
     let memoryRecallEnabled: Bool
     let memoryWriteEnabled: Bool
     let skillsEnabled: Bool
+    // На старом сервере этих сценариев нет.
+    let reportReviewEnabled: Bool?
+    let chatIntentEnabled: Bool?
     // Разбор мыслей роли (27.10.2026). Необязательные: старый сервер их не присылает.
     let thoughtReviewEnabled: Bool?
     let thoughtReviewMinConfidence: Double?
@@ -26,6 +29,8 @@ struct JevSettingsPatch: Encodable, Sendable {
     var memoryRecallEnabled: Bool?
     var memoryWriteEnabled: Bool?
     var skillsEnabled: Bool?
+    var reportReviewEnabled: Bool?
+    var chatIntentEnabled: Bool?
     var thoughtReviewEnabled: Bool?
     var thoughtReviewMinConfidence: Double?
 }

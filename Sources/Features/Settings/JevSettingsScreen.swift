@@ -158,6 +158,18 @@ struct JevSettingsScreen: View {
                     scenario("Навыки под задачу", id: "skills",
                              enabled: settings.skillsEnabled,
                              description: "У ролей с числом навыков больше шести JEV отбирает нужные карточке и текущему шагу. Если ничего не выбрал или не ответил, роль получает все навыки.") { .init(skillsEnabled: $0) }
+                    if let chatIntent = settings.chatIntentEnabled {
+                        TFDivider(inset: rowDividerInset)
+                        scenario("Намерение в чате", id: "chat-intent",
+                                 enabled: chatIntent,
+                                 description: "JEV отличает вопрос от поручения. Для оценки получает последнее сообщение и фрагмент переписки. Если не уверен, чат работает как обычно.") { .init(chatIntentEnabled: $0) }
+                    }
+                    if let reportReview = settings.reportReviewEnabled {
+                        TFDivider(inset: rowDividerInset)
+                        scenario("Проверка отчётов", id: "report-review",
+                                 enabled: reportReview,
+                                 description: "JEV проверяет фрагменты отчётов и материалы задачи: подтверждают ли они выводы и указано ли, что осталось непроверенным.") { .init(reportReviewEnabled: $0) }
+                    }
                     if let thoughtReview = settings.thoughtReviewEnabled {
                         TFDivider(inset: rowDividerInset)
                         scenario("Разбор мыслей роли", id: "thoughts",
