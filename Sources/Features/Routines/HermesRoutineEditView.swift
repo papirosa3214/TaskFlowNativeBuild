@@ -73,8 +73,11 @@ struct HermesRoutineEditView: View {
                             }
                         } label: {
                             HStack(spacing: TFSpacing.sm) {
+                                // Та же ступень, что у названия и промпта
+                                // (`.input`): иначе подпись расписания
+                                // выглядит мельче соседних полей.
                                 Text(draft.mode.title)
-                                    .tfText(.body)
+                                    .tfText(.input)
                                     .foregroundStyle(Color.tfText)
                                 Spacer(minLength: TFSpacing.xs)
                                 Image(systemName: "chevron.up.chevron.down")
