@@ -81,9 +81,13 @@ struct RoleActionGroup<Row: View>: View {
     /// Сессии: зазор между «Действия» и строкой превью меньше (владелец
     /// 13.11.2026: «чуть уменьшить интервал»). false — как было у ролей.
     var tightPreview = false
+    /// Верхняя граница развернутого списка, в обычных строках действий.
+    var expandedRowLimit: Int? = nil
     @ViewBuilder let row: (RoleChatLiveItem) -> Row
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ScaledMetric(relativeTo: .footnote) private var expandedRowHeight: CGFloat = 24
+    @State private var contentHeight: CGFloat?
 
     var body: some View {
         VStack(alignment: .leading, spacing: tightPreview && !isExpanded ? 0 : TFSpacing.sm) {
@@ -99,19 +103,9 @@ struct RoleActionGroup<Row: View>: View {
             .accessibilityHint(isExpanded ? "Свернуть действия" : "Показать все действия")
 
             if isExpanded {
-                // Не выше половины экрана, внутри своя прокрутка: длинный
+                // Своя прокрутка: длинный
                 // перечень не растягивает ленту чата (владелец 11.11.2026).
-                // Короткий перечень занимает свою высоту (`fixedSize`).
-                ScrollView {
-                    VStack(alignment: .leading, spacing: TFSpacing.sm) {
-                        ForEach(Array(items.enumerated()), id: \.offset) { _, item in row(item) }
-                    }
-                    .padding(.leading, TFSpacing.md)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .scrollBounceBehavior(.basedOnSize)
-                .frame(maxHeight: UIScreen.main.bounds.height * 0.5)
-                .fixedSize(horizontal: false, vertical: true)
+                expandedList
                 .overlay(alignment: .leading) {
                     Rectangle().fill(Color.tfStroke).frame(width: 1)
                 }
@@ -134,6 +128,41 @@ struct RoleActionGroup<Row: View>: View {
                            value: items.count)
             }
         }
+    }
+
+    @ViewBuilder
+    private var expandedList: some View {
+        if let limit = expandedRowLimit {
+            let visible = min(items.count, limit)
+            let estimated = CGFloat(visible) * expandedRowHeight + CGFloat(max(visible - 1, 0)) * TFSpacing.sm
+            let maximum = CGFloat(limit) * expandedRowHeight + CGFloat(limit - 1) * TFSpacing.sm
+            actionScrollView
+                .onScrollGeometryChange(for: CGFloat.self) { geometry in
+                    min(ceil(geometry.contentSize.height), maximum)
+                } action: { _, height in
+                    if height > 0 { contentHeight = height }
+                }
+                .frame(height: min(contentHeight ?? estimated, maximum))
+        } else {
+            actionScrollView
+                .frame(maxHeight: UIScreen.main.bounds.height * 0.5)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var actionScrollView: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: TFSpacing.sm) {
+                ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+                    row(item)
+                        .frame(minHeight: expandedRowLimit == nil ? nil : expandedRowHeight,
+                               alignment: .leading)
+                }
+            }
+            .padding(.leading, TFSpacing.md)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .scrollBounceBehavior(.basedOnSize)
     }
 
     /// Высота строки превью: одна строка шага с иконкой.

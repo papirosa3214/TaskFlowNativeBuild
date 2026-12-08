@@ -113,7 +113,8 @@ private struct ChatV1ActionsGroupBody: View {
                         ? AnyView(ChatV1DotsGlyph(isAnimating: true)
                             .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 })
                         : AnyView(EmptyView()),
-                    tightPreview: true
+                    tightPreview: true,
+                    expandedRowLimit: 5
                 ) { item in
                     itemView(item)
                 }
