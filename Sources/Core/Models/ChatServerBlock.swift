@@ -212,40 +212,24 @@ public extension ChatServerBlock {
 enum ChatV1ServerMarkup {
     private static let lock = NSLock()
     private static var cache: [String: [ChatServerBlock]] = [:]
-    /// Порядок вставки: по нему вытесняется самая старая запись.
-    private static var insertionOrder: [String] = []
     private static let cacheLimit = 96
 
     /// Готовые блоки сервера; `nil` — разметки в блоке нет или она битая.
-    ///
-    /// `data` — автозамыкание намеренно: JSON разметки собирается заново из
-    /// дерева (`encoded()`), то есть полным обходом блока, а на попадании в
-    /// кеш эти данные не нужны вовсе. Живой ход перестраивает строки ленты на
-    /// каждый тик, поэтому лишняя сборка шла на каждую видимую строку.
-    static func blocks(_ data: @autoclosure () -> Data?, key: String) -> [ChatServerBlock]? {
+    static func blocks(_ data: Data?, key: String) -> [ChatServerBlock]? {
+        guard let data, !data.isEmpty else { return nil }
+
         lock.lock()
         let cached = cache[key]
         lock.unlock()
         if let cached { return cached }
 
-        guard let payload = data(), !payload.isEmpty else { return nil }
-        guard let decoded = decode(payload) else { return nil }
+        guard let decoded = decode(data) else { return nil }
 
         lock.lock()
-        store(decoded, forKey: key)
+        if cache.count >= cacheLimit { cache.removeAll(keepingCapacity: true) }
+        cache[key] = decoded
         lock.unlock()
         return decoded
-    }
-
-    /// Вытесняем по одной записи, а не весь кеш: ключ включает ревизию блока,
-    /// на живом ходе записей много, и сброс целиком отправлял на повторный
-    /// разбор все видимые блоки через каждые `cacheLimit` ревизий.
-    private static func store(_ blocks: [ChatServerBlock], forKey key: String) {
-        if cache[key] == nil { insertionOrder.append(key) }
-        cache[key] = blocks
-        while insertionOrder.count > cacheLimit {
-            cache[insertionOrder.removeFirst()] = nil
-        }
     }
 
     private static func decode(_ data: Data) -> [ChatServerBlock]? {

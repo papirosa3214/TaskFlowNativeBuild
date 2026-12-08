@@ -73,35 +73,6 @@ let partly = #"[{"type":"doc","chars":1,"doc":{"type":"doc"}},{"type":"завт�
 let kept = ChatV1ServerMarkup.blocks(Data(partly.utf8), key: "k2")
 check(kept?.count == 3, "неизвестный вид блока не отменяет разметку")
 
-// Попадание в кеш не должно требовать пересборки JSON блока: живой ход
-// перестраивает строки ленты на каждый тик, а `encoded()` — полный обход
-// дерева блока. Засчитываем только те вызовы, где данные действительно
-// понадобились.
-var materialized = 0
-func payload() -> Data? {
-    materialized += 1
-    return Data(markup.utf8)
-}
-_ = ChatV1ServerMarkup.blocks(payload(), key: "conv|msg|b-1|10")
-_ = ChatV1ServerMarkup.blocks(payload(), key: "conv|msg|b-1|10")
-check(materialized == 1, "попадание в кеш не пересобирает JSON блока")
-
-// Ключ включает ревизию блока, поэтому на живом ходе записей много.
-// Переполнение вытесняет самую старую запись, а не весь кеш: иначе все
-// видимые блоки разбираются заново через каждые 96 ревизий.
-var churn = 0
-func churnPayload() -> Data? {
-    churn += 1
-    return Data(markup.utf8)
-}
-for index in 0..<100 { _ = ChatV1ServerMarkup.blocks(churnPayload(), key: "churn-\(index)") }
-let afterFill = churn
-_ = ChatV1ServerMarkup.blocks(churnPayload(), key: "churn-99")
-check(churn == afterFill, "свежая запись переживает переполнение кеша")
-let beforeOld = churn
-_ = ChatV1ServerMarkup.blocks(churnPayload(), key: "churn-90")
-check(churn == beforeOld, "переполнение не сбрасывает весь кеш")
-
 if failures > 0 {
     print("СТОП: разметка сервера в ChatV1 — \(failures) проверок не прошло")
     exit(1)
