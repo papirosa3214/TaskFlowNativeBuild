@@ -188,9 +188,6 @@ struct HermesRoutineSheet: View {
                 .padding(.horizontal, TFSpacing.screenHorizontal)
                 .padding(.vertical, TFSpacing.md)
             }
-            // Прокрутка включается только когда контент правда не влезает:
-            // иначе она перехватывала свайп, которым шторка тянется на весь экран.
-            .scrollBounceBehavior(.basedOnSize)
             .navigationTitle(current.name.isEmpty ? "Рутина Гермеса" : current.name)
             .navigationBarTitleDisplayMode(.inline)
             // Владелец 08.12.2026: «Закрыть» не нужна — шторка махом вниз
@@ -206,10 +203,10 @@ struct HermesRoutineSheet: View {
             // Системные точки высоты: полэкрана → смахнул вверх → весь экран.
             // Ручку сверху рисует сама система, мы её не рисуем.
             .presentationDetents([.medium, .large])
-            // Ручка — системная; через неё шторка растягивается с полэкрана
-            // на весь экран. Скрывать её нельзя: внутри `ScrollView` жест
-            // уходит в прокрутку, и расширять становится нечем.
-            .presentationDragIndicator(.visible)
+            // Ручки нет, свайп работает с любого места: жест внутри контента
+            // сначала меняет высоту шторки и только потом прокручивает.
+            .presentationDragIndicator(.hidden)
+            .presentationContentInteraction(.resizes)
             // Тёмное стекло шторки: материал даёт настоящее размытие того, что
             // под ней, а затемнение убирает «серость» материала в тёмной теме.
             .presentationBackground {
