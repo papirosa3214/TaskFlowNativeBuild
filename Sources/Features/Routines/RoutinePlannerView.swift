@@ -39,7 +39,7 @@ struct RoutineOccurrenceRow: View {
         case "blocked": return "Заблокирована"
         default: break
         }
-        switch occurrence.status {
+        return switch occurrence.status {
         case "scheduled": "По расписанию"
         case "created": "Запуск"
         case "skipped": "Пропущено"
