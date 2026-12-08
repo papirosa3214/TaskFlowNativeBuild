@@ -273,9 +273,9 @@ public enum ChatV1BlocksTail {
     /// Что делать с текстом блока.
     ///
     /// - `blocks` нет или они пусты — текст рисуется сам, как раньше;
-    /// - на живом ходе (`isStreaming`) без хвоста разметке не доверяем: она
-    ///   заведомо отстала от текста, а старый сервер хвоста не присылает —
-    ///   иначе конец ответа пропал бы;
+    /// - на живом ходе отсутствие поля (`nil`) означает старый сервер:
+    ///   разметка могла отстать, поэтому показываем весь текст;
+    /// - явная пустая строка — подтверждение, что сервер разметил весь блок;
     /// - хвост есть и действительно заканчивает текст — блоки плюс хвост;
     /// - хвост не продолжает текст (рассинхрон) или он из одних пробелов —
     ///   блоки: уже показанное второй раз не рисуем.
@@ -286,9 +286,12 @@ public enum ChatV1BlocksTail {
         isStreaming: Bool
     ) -> ChatV1TextDrawing {
         guard let blocks, !blocks.isEmpty else { return .plain }
-        let tailText = tail ?? ""
-        if tailText.isEmpty {
-            return isStreaming ? .plain : .blocks
+        guard let tailText = tail else { return isStreaming ? .plain : .blocks }
+        if tailText.isEmpty { return .blocks }
+        // A structured preview owns this tail until the next server frame.
+        // Printing the bytes below it would expose partial JSON as chat text.
+        if isStreaming, case .structuredJSONStreaming = blocks[blocks.count - 1] {
+            return .blocks
         }
         guard text.hasSuffix(tailText) else { return .blocks }
         guard tailText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false else {

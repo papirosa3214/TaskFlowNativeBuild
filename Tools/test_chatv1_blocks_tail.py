@@ -53,8 +53,8 @@ guard let blocks = ChatV1ServerMarkup.blocks(markup, key: "tail-1") else {
 let streaming = "Привет, мир"
 check(ChatV1BlocksTail.drawing(text: streaming, blocks: blocks, tail: ", мир", isStreaming: true) == .blocksWithTail(", мир"),
       "живой ход: блоки плюс хвост простым текстом")
-check(ChatV1BlocksTail.drawing(text: streaming, blocks: blocks, tail: "", isStreaming: true) == .plain,
-      "живой ход без хвоста: разметке не доверяем — рисуем текст")
+check(ChatV1BlocksTail.drawing(text: "Привет", blocks: blocks, tail: "", isStreaming: true) == .blocks,
+      "первая живая разметка с пустым хвостом рисуется сразу")
 check(ChatV1BlocksTail.drawing(text: streaming, blocks: blocks, tail: nil, isStreaming: true) == .plain,
       "старый сервер без хвоста: текст, а не обрезанная разметка")
 check(ChatV1BlocksTail.drawing(text: "Привет", blocks: blocks, tail: "", isStreaming: false) == .blocks,
@@ -69,6 +69,10 @@ check(ChatV1BlocksTail.drawing(text: streaming, blocks: blocks, tail: "друг�
       "хвост не продолжает текст: не дублируем показанное")
 check(ChatV1BlocksTail.drawing(text: streaming + "\n\n", blocks: blocks, tail: "\n\n", isStreaming: true) == .blocks,
       "хвост из одних пробелов не рисуем")
+let structured = blocks + [.structuredJSONStreaming("{")]
+let jsonTail = #""kind":"report""#
+check(ChatV1BlocksTail.drawing(text: "Привет" + jsonTail, blocks: structured, tail: jsonTail, isStreaming: true) == .blocks,
+      "до следующего кадра не выводим сырой JSON под карточкой")
 
 // Приём хвоста с провода: блок и дельта. `JSONValue` пакета указывается
 // явно: у приложения свой такой же тип (Sources/Core/Common).
@@ -162,6 +166,25 @@ check(effects.isEmpty, "дельта применяется без восста�
 let applied = state.message?.blocks.first
 check(applied?.content == "Привет, мир", "текст блока накоплен целиком")
 check(applied?.textTail == ", мир", "хвост из дельты сохранён в блоке")
+let formattedJSON = NewChatCore.JSONValue.object([
+    "block_id": .string("b-1"),
+    "revision": .number(3),
+    "append_text": .string(""),
+    "text_blocks": .array([]),
+    "text_tail": .string(""),
+])
+guard let formattedOnly = MessageBlockDeltaV1(json: formattedJSON) else {
+    print("СТОП: кадр с одной разметкой не разобрался"); exit(1)
+}
+let formattedEvent = MessageEventV1(
+    eventID: "e-4", conversationID: "c-1", messageID: "m-1",
+    seq: 4, messageRevision: 4, type: .blockDelta,
+    payload: .blockDelta(formattedOnly)
+)
+let formattingEffects = MessageReducerV1.reduce(&state, event: formattedEvent)
+let refreshed = state.message?.blocks.first
+check(formattingEffects.isEmpty && refreshed?.textTail == "" && refreshed?.content == "Привет, мир",
+      "кадр с одной разметкой закрывает хвост, не печатая текст повторно")
 
 if failures > 0 {
     print("СТОП: блоки и хвост в ChatV1 — \(failures) проверок не прошло")
