@@ -154,8 +154,9 @@ struct HermesRoutineSheet: View {
     }
 
     @ViewBuilder private var detail: some View {
-            ScrollView {
-                VStack(alignment: .leading, spacing: TFSpacing.md) {
+            // Без `ScrollView`: как в шторке срока карточки задачи — жест
+            // в любом месте меняет высоту, а не прокручивает содержимое.
+            VStack(alignment: .leading, spacing: TFSpacing.md) {
                     TFCard(surface: .grouped) {
                         VStack(spacing: 0) {
                             field("Расписание", HermesScheduleText.describe(current))
@@ -187,7 +188,6 @@ struct HermesRoutineSheet: View {
                 }
                 .padding(.horizontal, TFSpacing.screenHorizontal)
                 .padding(.vertical, TFSpacing.md)
-            }
             .navigationTitle(current.name.isEmpty ? "Рутина Гермеса" : current.name)
             .navigationBarTitleDisplayMode(.inline)
             // Владелец 08.12.2026: «Закрыть» не нужна — шторка махом вниз
@@ -203,10 +203,8 @@ struct HermesRoutineSheet: View {
             // Системные точки высоты: полэкрана → смахнул вверх → весь экран.
             // Ручку сверху рисует сама система, мы её не рисуем.
             .presentationDetents([.medium, .large])
-            // Ручки нет, свайп работает с любого места: жест внутри контента
-            // сначала меняет высоту шторки и только потом прокручивает.
-            .presentationDragIndicator(.hidden)
-            .presentationContentInteraction(.resizes)
+            // Как в шторке «Срок и расписание» карточки задачи: только точки
+            // высоты, без своей ручки и без подмены поведения жестов.
             // Тёмное стекло шторки: материал даёт настоящее размытие того, что
             // под ней, а затемнение убирает «серость» материала в тёмной теме.
             .presentationBackground {
