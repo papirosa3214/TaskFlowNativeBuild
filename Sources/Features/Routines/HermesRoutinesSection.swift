@@ -160,6 +160,14 @@ struct HermesRoutineSheet: View {
             }
             .navigationTitle(current.name.isEmpty ? "Рутина Гермеса" : current.name)
             .navigationBarTitleDisplayMode(.inline)
+            // Владелец 08.12.2026: подложка шторки идёт за настройкой
+            // «Настройки → Цвет карточек», а не за системным фоном шторки —
+            // иначе цвета на ней бледнеют.
+            .scrollContentBackground(.hidden)
+            .background(Color.tfCard.ignoresSafeArea())
+            .listRowBackground(Color.tfCard)
+            .toolbarBackground(Color.tfCard, for: .navigationBar)
+            .toolbarBackgroundVisibility(.visible, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Закрыть") { dismiss() }
