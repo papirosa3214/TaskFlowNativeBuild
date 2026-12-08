@@ -27,7 +27,7 @@ struct CardToneSettingsSection: View {
 
             if isExpanded {
                 VStack(alignment: .leading, spacing: TFSpacing.sm) {
-                    preview("Подложка настроек", color: .tfCardDeep)
+                    preview("Настройки и «Команда»", color: .tfCardDeep)
                     preview("Обычная карточка", color: .tfCard)
                     preview("Вложенная плашка", color: .tfCard2)
 

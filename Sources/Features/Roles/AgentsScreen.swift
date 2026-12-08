@@ -88,7 +88,7 @@ struct AgentsScreen: View {
     }
 
     private var commonInstructionsEntry: some View {
-        TFCard(padding: 0) {
+        TFCard(padding: 0, surface: .grouped) {
             TFListRow(icon: "text.alignleft", iconStyle: .plain,
                       title: "Общие инструкции агентов",
                       action: { showCommonInstructions = true })
@@ -100,7 +100,7 @@ struct AgentsScreen: View {
     }
 
     private var runtimeDownBanner: some View {
-        TFCard(padding: TFSpacing.md, radius: TFRadius.lg) {
+        TFCard(padding: TFSpacing.md, surface: .grouped, radius: TFRadius.lg) {
             HStack(alignment: .top, spacing: TFSpacing.sm) {
                 Image(systemName: "exclamationmark.triangle.fill")
                     .foregroundStyle(Color.tfOrange)
@@ -117,7 +117,7 @@ struct AgentsScreen: View {
     /// Вход в очередь запусков ролей (LOCK-208) — только владельцу: сервер
     /// остальным отвечает `403`. Строка как в «Настройках» (`navRow`).
     private var runJobsEntry: some View {
-        TFCard(padding: 0) {
+        TFCard(padding: 0, surface: .grouped) {
             NavigationLink(value: AppRoute.roleRunJobs) {
                 TFListRow(
                     icon: "bolt.horizontal", iconStyle: .plain, title: "Запуски агентов",
@@ -137,7 +137,7 @@ struct AgentsScreen: View {
     /// Вход в память ролей (02.10.2026): что роли запомнили, файлы,
     /// правка и закрепление — только владельцу.
     private var memoryEntry: some View {
-        TFCard(padding: 0) {
+        TFCard(padding: 0, surface: .grouped) {
             NavigationLink(value: AppRoute.memory) {
                 TFListRow(
                     icon: "brain", iconStyle: .plain, title: "Память команды",
@@ -175,7 +175,7 @@ struct AgentsScreen: View {
     /// отключённых, чтобы отделить их от рабочих без отдельной визуальной
     /// ветки в дизайн-системе.
     private func teamCard(profiles: [RoleProfile], dimmed: Bool = false) -> some View {
-        TFCard(padding: 0) {
+        TFCard(padding: 0, surface: .grouped) {
             VStack(spacing: 0) {
                 if viewModel.isLoading && viewModel.profiles.isEmpty {
                     TFLoading(.block)

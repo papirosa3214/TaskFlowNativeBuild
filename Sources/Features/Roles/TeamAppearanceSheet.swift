@@ -71,6 +71,7 @@ struct TeamAppearanceSheet: View {
                     }
                     .accessibilityIdentifier("team-appearance-" + appearance.rawValue)
                     .accessibilityValue(selected == appearance.rawValue ? "Выбран" : "Не выбран")
+                    .listRowBackground(Color.tfGroupedCard)
                 }
 
                 Section {
@@ -89,7 +90,7 @@ struct TeamAppearanceSheet: View {
                 } footer: {
                     Text("Выключено — везде статичные картинки. Включено — портреты ролей комплекта «Гравюра» играют зацикленный ролик.")
                 }
-                .listRowBackground(Color.tfFieldDark)
+                .listRowBackground(Color.tfCardDeep)
 
                 // Портретов у Помощника владельца в «Гравюре» два — прежний и новый.
                 // Выбор один на всё приложение, видим только у этого комплекта:
@@ -134,7 +135,7 @@ struct TeamAppearanceSheet: View {
                         Text("Помощник владельца")
                     }
                 }
-                .listRowBackground(Color.tfFieldDark)
+                .listRowBackground(Color.tfCardDeep)
 
             }
             .tfScreenBackground()

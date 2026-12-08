@@ -199,7 +199,7 @@ struct RoleEditorSheet: View {
     @ViewBuilder
     private var connections: some View {
         if mode.isEdit, let profile = mode.profile {
-            TFCard(padding: 0) {
+            TFCard(padding: 0, surface: .grouped) {
                 VStack(spacing: 0) {
                     TFListRow(icon: "text.alignleft", iconStyle: .plain,
                               title: "Личные инструкции", action: { showsPersonalInstructions = true })

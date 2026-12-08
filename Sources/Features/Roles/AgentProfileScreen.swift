@@ -196,7 +196,7 @@ struct AgentProfileScreen: View {
     private func section<Content: View>(title: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: TFSpacing.sm) {
             TFSectionHeader(title, style: .caps)
-            TFCard(padding: 0) {
+            TFCard(padding: 0, surface: .grouped) {
                 VStack(spacing: 0) { content() }
             }
         }

@@ -25,7 +25,10 @@ public extension Color {
     /// Глубокая подложка карточек чата и секций настроек, не полей.
     static var tfCardDeep: Color { cardColors.deep }
 
-    private typealias CardColors = (card: Color, nested: Color, deep: Color, task: Color)
+    /// Группа строк: та же тёмная заливка, что в настройках; белая в светлой теме.
+    static var tfGroupedCard: Color { cardColors.grouped }
+
+    private typealias CardColors = (card: Color, nested: Color, deep: Color, grouped: Color)
 
     private static let cardRamp: [CardColors] = TFCardTone.range.map { base in
         let tone = TFCardTone(base: base)
@@ -211,7 +214,7 @@ public extension Color {
 
     /// Карточка задачи в списке (владелец 20.11.2026): в тёмной теме заметно темнее
     /// обычной карточки `tfCard` (#101010 — тон `tfFieldDark`); светлая — как была.
-    static var tfTaskListCard: Color { cardColors.task }
+    static var tfTaskListCard: Color { tfGroupedCard }
 
     /// Ink-цвет чипа сетки часов (Today/Upcoming) — тёмный текст поверх
     /// цветной плашки, был заведён отдельно в двух местах под разными

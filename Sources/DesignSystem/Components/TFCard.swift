@@ -29,12 +29,15 @@ public struct TFCard<Content: View>: View {
         /// Тёмная подложка без рамки — карточки в чате (владелец 06.11.2026:
         /// «в чате вообще не должно быть ни у кого никакой окантовки»).
         case dark
+        /// Группа строк, совпадающая с настройками в тёмной теме.
+        case grouped
 
         var color: Color {
             switch self {
             case .card: return .tfCard
             case .card2: return .tfCard2
             case .dark: return .tfCardDeep
+            case .grouped: return .tfGroupedCard
             }
         }
     }
