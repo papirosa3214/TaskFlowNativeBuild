@@ -47,9 +47,13 @@ public extension APIClient {
     }
 
     /// `includeChildren` — query `include_children` (spec §5.1).
+    /// `routineOnly` — query `routine_only=true`: только карточки-расписания
+    /// (владелец 08.12.2026). Обычный список шаблоны рутин больше не содержит.
     func tasks(includeChildren: Bool = false, archived: Bool = false,
-               projection: TaskListProjection = .list, service: Bool = false) async throws -> [ApiTask] {
+               projection: TaskListProjection = .list, service: Bool = false,
+               routineOnly: Bool = false) async throws -> [ApiTask] {
         var query: [URLQueryItem] = []
+        if routineOnly { query.append(URLQueryItem(name: "routine_only", value: "true")) }
         // Служебные задачи (под поломку из «Состояния системы») сервер отдаёт
         // только по флагу `service` (владелец 13.11.2026: видеть их в «Все задачи»).
         if service { query.append(URLQueryItem(name: "service", value: "true")) }

@@ -408,7 +408,13 @@ struct ProjectTasksScreen: View {
     private func refreshRelationshipTasks() async {
         // В «Все задачи» — и служебные задачи под поломку: они встают под
         // подзаголовок «Состояние системы» (владелец 13.11.2026).
-        let fresh = try? await apiClient.tasks(includeChildren: true, service: showsAllProjects)
+        // Экран «Задачи по расписанию» просит только шаблоны рутин: обычный
+        // список их больше не отдаёт (владелец 08.12.2026).
+        let fresh = try? await apiClient.tasks(
+            includeChildren: true,
+            service: showsAllProjects,
+            routineOnly: showsOnlyRoutineTasks
+        )
         guard !Task.isCancelled else { return }
         relationshipTasks = fresh ?? []
         await loadPlanSteps()

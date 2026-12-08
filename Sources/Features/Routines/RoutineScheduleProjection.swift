@@ -11,11 +11,16 @@ struct RoutineOccurrence: Decodable, Identifiable, Hashable, Sendable {
     let taskId: String?
     let status: String
     let detail: String?
+    /// Состояние карточки-вхождения: active/completed и agent_state.
+    /// Нужно, чтобы в календаре было видно, что рутина сейчас выполняется.
+    let taskStatus: String?
+    let taskState: String?
 
     enum CodingKeys: String, CodingKey {
         case id, title, timezone, status, detail
         case scheduleId = "schedule_id", projectId = "project_id"
         case runAt = "run_at", taskId = "task_id"
+        case taskStatus = "task_status", taskState = "task_state"
     }
 
     var date: Date? {

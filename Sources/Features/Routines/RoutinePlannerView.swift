@@ -29,6 +29,16 @@ struct RoutineOccurrenceRow: View {
     }
 
     private var status: String {
+        // Владелец 08.12.2026: «перехожу в запланированные задачи и не вижу,
+        // выполняется ли там что-то». Карточка-вхождение помнит своё
+        // состояние — показываем его прямо в календаре.
+        if occurrence.taskStatus == "completed" { return "Выполнена" }
+        switch occurrence.taskState {
+        case "in_progress": return "Выполняется"
+        case "review": return "На проверке"
+        case "blocked": return "Заблокирована"
+        default: break
+        }
         switch occurrence.status {
         case "scheduled": "По расписанию"
         case "created": "Запуск"
