@@ -5,28 +5,36 @@ import SwiftUI
 // Пишет через сервер TaskFlow (`PATCH /hermes/routines/:id`), сервер — через
 // `hermes cron edit` на своём хосте. Промпт тянется отдельно, по одной рутине:
 // в списке он не нужен и раздувал бы ответ.
+//
+// Расписание выбирается барабанами и собирается в ту самую строку, которую
+// понимает Гермес (`30m`, `every 2h`, cron из пяти полей) — правило перевода
+// в `HermesScheduleDraft`, проверяется стендом без симулятора.
 struct HermesRoutineEditView: View {
     let routine: ApiHermesRoutine
     let store: HermesRoutinesStore
 
     @Environment(\.dismiss) private var dismiss
     @State private var name: String
-    @State private var schedule: String
+    @State private var draft: HermesScheduleDraft
     @State private var prompt = ""
     @State private var isLoaded = false
     @State private var isSaving = false
+
+    private var currentSchedule: String {
+        routine.scheduleDisplay.isEmpty ? routine.schedule : routine.scheduleDisplay
+    }
 
     init(routine: ApiHermesRoutine, store: HermesRoutinesStore) {
         self.routine = routine
         self.store = store
         _name = State(initialValue: routine.name)
-        _schedule = State(initialValue: routine.scheduleDisplay.isEmpty ? routine.schedule : routine.scheduleDisplay)
+        _draft = State(initialValue: HermesScheduleDraft(schedule: routine.scheduleDisplay.isEmpty ? routine.schedule : routine.scheduleDisplay))
     }
 
     private var canSave: Bool {
         isLoaded && !isSaving
             && !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            && !schedule.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && draft.isValid
             && !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
@@ -40,16 +48,41 @@ struct HermesRoutineEditView: View {
                             .foregroundStyle(Color.tfSub)
                         TFTextField("Название рутины", text: $name, surface: .dark)
                             .accessibilityIdentifier("hermes.routine.edit.name")
+                    }
+                }
 
+                TFCard(surface: .grouped) {
+                    VStack(alignment: .leading, spacing: TFSpacing.sm) {
                         Text("Расписание")
                             .tfText(.meta)
                             .foregroundStyle(Color.tfSub)
-                            .padding(.top, TFSpacing.xs)
-                        TFTextField("30m, every 2h или 0 8 * * 1-5", text: $schedule, surface: .dark)
-                            .accessibilityIdentifier("hermes.routine.edit.schedule")
-                        Text("Интервал («30m»), «every 2h» или cron из пяти полей.")
+                        Picker("Вид расписания", selection: $draft.mode) {
+                            ForEach(HermesScheduleDraft.Mode.allCases, id: \.self) { mode in
+                                Text(mode.title).tag(mode)
+                            }
+                        }
+                        .pickerStyle(.menu)
+                        .accessibilityIdentifier("hermes.routine.edit.mode")
+
+                        switch draft.mode {
+                        case .minutes:
+                            wheelRow(selection: $draft.amount, values: Array(1...59), suffix: "мин")
+                        case .hours:
+                            wheelRow(selection: $draft.amount, values: Array(1...23), suffix: "ч")
+                        case .daily, .weekdays:
+                            clockWheels
+                        case .days:
+                            clockWheels
+                            weekdayChips
+                        case .custom:
+                            TFTextField("например */15 * * * *", text: $draft.raw, surface: .dark)
+                                .accessibilityIdentifier("hermes.routine.edit.custom")
+                        }
+
+                        Text("Гермесу уйдёт: \(draft.schedule)")
                             .tfText(.micro)
                             .foregroundStyle(Color.tfMutedText(darkOpacity: 0.7))
+                            .accessibilityIdentifier("hermes.routine.edit.preview")
                     }
                 }
 
@@ -103,6 +136,72 @@ struct HermesRoutineEditView: View {
         .task { await loadPrompt() }
     }
 
+    // MARK: - Барабаны
+
+    private func wheelRow(selection: Binding<Int>, values: [Int], suffix: String) -> some View {
+        HStack(spacing: TFSpacing.sm) {
+            Picker("Количество", selection: selection) {
+                ForEach(values, id: \.self) { value in
+                    Text("\(value)").tag(value)
+                }
+            }
+            .pickerStyle(.wheel)
+            .frame(maxWidth: .infinity)
+            Text(suffix)
+                .tfText(.body)
+                .foregroundStyle(Color.tfSub)
+                .frame(width: 44, alignment: .leading)
+        }
+        .frame(height: 120)
+    }
+
+    private var clockWheels: some View {
+        HStack(spacing: TFSpacing.xs) {
+            Picker("Часы", selection: $draft.hour) {
+                ForEach(0...23, id: \.self) { value in
+                    Text(String(format: "%02d", value)).tag(value)
+                }
+            }
+            .pickerStyle(.wheel)
+            Text(":")
+                .tfText(.title)
+                .foregroundStyle(Color.tfSub)
+            Picker("Минуты", selection: $draft.minute) {
+                ForEach(Array(stride(from: 0, to: 60, by: 5)), id: \.self) { value in
+                    Text(String(format: "%02d", value)).tag(value)
+                }
+            }
+            .pickerStyle(.wheel)
+        }
+        .frame(height: 120)
+        .accessibilityIdentifier("hermes.routine.edit.time")
+    }
+
+    private var weekdayChips: some View {
+        HStack(spacing: TFSpacing.xs) {
+            ForEach(HermesScheduleDraft.weekdayOrder, id: \.self) { day in
+                let selected = draft.days.contains(day)
+                Button {
+                    if selected { draft.days.remove(day) } else { _ = draft.days.insert(day) }
+                } label: {
+                    Text(HermesScheduleDraft.weekdayTitles[day])
+                        .tfText(.meta)
+                        .foregroundStyle(selected ? Color.tfText : Color.tfSub)
+                        .frame(maxWidth: .infinity, minHeight: TFHitTarget.min)
+                        .background(
+                            selected ? Color.tfRed.opacity(0.18) : Color.tfFixedNeutral,
+                            in: RoundedRectangle(cornerRadius: TFRadius.lg, style: .continuous)
+                        )
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(HermesScheduleDraft.weekdayTitles[day])
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
+        }
+    }
+
+    // MARK: - Данные
+
     private func loadPrompt() async {
         if let detail = try? await APIClient().hermesRoutine(id: routine.id) {
             prompt = detail.prompt
@@ -116,12 +215,11 @@ struct HermesRoutineEditView: View {
         defer { isSaving = false }
         var fields: [String: JSONValue] = [
             "name": .string(name.trimmingCharacters(in: .whitespacesAndNewlines)),
-            "schedule": .string(schedule.trimmingCharacters(in: .whitespacesAndNewlines)),
+            "schedule": .string(draft.schedule),
             "prompt": .string(prompt.trimmingCharacters(in: .whitespacesAndNewlines)),
         ]
         // Не отправляем то, что не менялось: правка — только реальные поля.
         if fields["name"] == .string(routine.name) { fields.removeValue(forKey: "name") }
-        let currentSchedule = routine.scheduleDisplay.isEmpty ? routine.schedule : routine.scheduleDisplay
         if fields["schedule"] == .string(currentSchedule) { fields.removeValue(forKey: "schedule") }
         if fields.isEmpty { dismiss(); return }
         if await store.update(routine, fields: fields) {
