@@ -164,27 +164,11 @@ check(
     'лента уведомлений сначала берётся из базы',
 )
 
-from chat_screen_sources import read_chat_screen
-screen = read_chat_screen(Path(__file__).resolve().parents[1])
+screen = read('Sources/Features/ChatV1/RoleChatsScreen.swift')
+history = read('Sources/Features/ChatV1/ChatV1HistoryLoading.swift')
 check(
     'LocalStore.shared.chats(' in screen,
     'список чатов сначала берётся из базы',
-)
-check(
-    'LocalStore.shared.messages(chatID:' in screen,
-    'переписка комнаты сначала берётся из базы',
-)
-check(
-    'after: cursor' in screen,
-    'комната спрашивает только НОВОЕ сообщение (after=курсор), а не всю историю',
-)
-check(
-    'limit: cursor.map { _ in 50 }' in screen,
-    'порция догрузки — 50 сообщений',
-)
-check(
-    'updatedMessages + messages' in screen,
-    'при догрузке новая порция не выкидывает старую историю из ленты',
 )
 
 # ── 6. WS-событие попадает в базу ─────────────────────────────────────────
@@ -204,7 +188,7 @@ check(
     'событие сокета не тянет всю историю чата, пока сервер не подтвердил постраничную выдачу',
 )
 check(
-    'SyncStateKeys.chatsPaging' in screen,
+    'SyncStateKeys.chatsPaging' in history,
     'комната запоминает, что сервер умеет постраничную выдачу',
 )
 

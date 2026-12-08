@@ -6,10 +6,10 @@
 ## Граница со старым чатом (сверено 09.12.2026)
 
 Каталог `RoleChatsScreen` и экран архива `ChatArchiveScreen` находятся в
-`Sources/Features/ChatV1/`. `RoleChatRoomLoader` удалён. Старый
-`RoleChatRoomScreen` ещё находится в `Sources/Features/Roles/` и вызывается
-отладочным `TASKFLOW_CHAT_READING_PREVIEW` в `TaskFlowApp`; считать его
-физически удалённым или исключённым из исходников нельзя.
+`Sources/Features/ChatV1/`. `RoleChatRoomLoader`, старый `RoleChatRoomScreen`,
+его предпросмотр и DEBUG-вход `TASKFLOW_CHAT_READING_PREVIEW` удалены.
+Неиспользуемая UITableView-лента `ChatFeedVirtualList` и её политика прокрутки
+тоже удалены: V1 использует `ScrollView` и `LazyVStack`.
 
 Компоненты `Sources/Chat/`, модели `RoleChat*`, API и транспорт продолжают
 использоваться V1 и другими экранами. Их имя или происхождение не означают,
@@ -1034,7 +1034,8 @@ production-файлах.
 ## 6. Граница удаления старого пути
 
 - `RoleChatRoomLoader` удалён; рабочий маршрут использует `ChatV1RoomLoader`.
-- `RoleChatRoomScreen` остаётся в исходниках и отладочном предпросмотре.
+- `RoleChatRoomScreen`, его предпросмотр и неиспользуемые помощники старой
+  комнаты удалены по поручению владельца 09.12.2026.
 - `render_blocks` не используется ядром; действующие `text_blocks` и
   `text_tail` — другой контракт, удалять их как наследие нельзя.
 - V1 не применяет `chats:live:*`. Это не доказывает отсутствие потребителей
@@ -1066,7 +1067,7 @@ production-файлах.
 | Вопросы и метаданные сохранённой строки | `ChatV1QuestionCardView`, `ChatV1MessageSavedDetails` |
 | Ветвление от сообщения | `ChatV1MessageTextActions` → `ChatV1ChatScreen.openBranch` → `APIClient.createChatBranch` |
 | Меню треда | `ChatV1ThreadMenu`: закрепление, переименование, ID, архивирование, ресурсы; рабочая папка у личного чата с настройками |
-| Старый путь | загрузчик удалён, экран и отладочный предпросмотр остаются (§6) |
+| Старый путь | загрузчик, экран, отладочный предпросмотр и неиспользуемая UITableView-лента удалены (§6); общие действующие компоненты сохранены |
 
 Таблица описывает наличие реализации в текущей рабочей копии MacBook.
 Выкладка сервера, установка на iPhone и приёмка интерфейса подтверждаются

@@ -135,11 +135,3 @@ public struct RoomTurn: Decodable, Sendable, Equatable {
         status = try c.decodeIfPresent(String.self, forKey: .status)
     }
 }
-/// Пометка «в работе» в названии роли и сессии (владелец 11.11.2026).
-public enum ChatWorkingMark {
-    public static let label = "в работе"
-
-    public static func titled(_ name: String, running: Bool) -> String {
-        running ? "\(name) · \(label)" : name
-    }
-}

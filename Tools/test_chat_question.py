@@ -35,12 +35,6 @@ struct RoleChatMessage: Decodable {
         case question
     }
 
-    /// Правило приложения (`RoleChatRoomScreen.showsTextInChat`): пока вопрос
-    /// открыт, текст-копию сервера не рисуем — его место занимает карточка.
-    var showsTextInChat: Bool {
-        guard let question else { return true }
-        return question.status != "open"
-    }
 }
 '''
 

@@ -2,23 +2,17 @@
 # Убрать строку отсюда — только по слову владельца, с пометкой в сообщении коммита.
 
 # --- Чат: системное стекло и затухание сверху и снизу ---
-Sources/Features/Roles/RoleChatRoomScreen.swift | \.ignoresSafeArea\(edges: \.top\) | лента идёт под шапку — системное затухание сверху
-Sources/Features/Roles/RoleChatRoomScreen.swift | \.ignoresSafeArea\(\.container, edges: \.bottom\) | лента идёт под панель ввода — текст не прячется под фон (11.11.2026)
-Sources/Features/Roles/RoleChatRoomScreen.swift | \.chatComposerBar \{ | панель ввода — штатная нижняя панель
+Sources/App/TaskFlowApp.swift | \.tfSoftTopScrollEdge\(\) | системное мягкое затухание сверху
+Sources/Features/ChatV1/ChatV1ChatScreen.swift | \.hideComposerScrollEdgeEffect\(\) | снизу без плашки поверх прозрачной панели V1
+Sources/Features/ChatV1/ChatV1ChatScreen.swift | \.chatComposerBar \{ | панель ввода — штатная нижняя панель
 Sources/Chat/Composer/ChatVoiceComposer.swift | safeAreaBar\(edge: \.bottom | панель ввода без своей заливки, стекло рисует система
-Sources/Chat/Feed/ChatFeedVirtualList.swift | table\.contentInsetAdjustmentBehavior = \.automatic | safe area ленты считает таблица
-Sources/Chat/Feed/ChatFeedVirtualList.swift | table\.topEdgeEffect\.style = \.soft | мягкое затухание сверху
-Sources/Chat/Feed/ChatFeedVirtualList.swift | table\.bottomEdgeEffect\.isHidden = true | снизу без плашки: стекло только на элементах, вокруг прозрачно (11.11.2026)
-Sources/Chat/Feed/ChatFeedVirtualList.swift | table\.backgroundColor = \.clear | лента прозрачная
 
 # --- Чат: оптимизация ---
-Sources/Chat/Feed/ChatFeedVirtualList.swift | ChatFeedTableView\(frame | лента на нативной виртуализации (UITableView)
-Sources/Chat/Feed/ChatFeedVirtualList.swift | selfSizingInvalidation = \.enabledIncludingConstraints | строка перемеряется сама, без reloadData всей ленты
-Sources/Chat/Feed/ChatFeedVirtualList.swift | private func remember\(cell: | дельты хода без reloadData
-Sources/Features/Roles/RoleChatRoomScreen.swift | addChatObserver\(chatID: chat\.id | экран слушает сокет только по своему чату
-Sources/Features/Roles/RoleChatRoomScreen.swift | feedWindow = RoleChatFeedWindow\.step | чат открывается на окне истории
-Sources/Features/Roles/RoleChatRoomScreen.swift | onNearTop: \{ growFeedWindow\(\) \} | старое догружается при прокрутке вверх
-Sources/Features/Roles/RoleChatRoomScreen.swift | Self\.replyExcerpts\(from: messages\) | выдержки ответов — один проход, не квадратичный поиск
+Sources/Features/ChatV1/ChatV1ChatScreen.swift | addChatObserver\(chatID: chat\.id | экран слушает сокет только по своему чату
+Sources/Features/ChatV1/ChatV1ChatScreen.swift | feedWindowLimit = ChatV1FeedWindow\.pageSize | чат открывается на окне истории
+Sources/Features/ChatV1/ChatV1ChatScreen.swift | Task \{ await loadOlderPage\(\) \} | старое догружается при прокрутке вверх
+Sources/Features/ChatV1/ChatV1FeedProjection.swift | replyExcerpts\[messageID\] | выдержки ответов — готовый индекс, не поиск по ленте
+Sources/Features/ChatV1/ChatV1FeedProjection.swift | if next\.map\(\\\.messageID\) != rows\.map\(\\\.messageID\) | список строк не пересоздаётся при дельте одного сообщения
 Sources/Chat/Output/RoleReplyMarkdown.swift | runPieces = ParsedValueCache | кэш разметки ответа
 Sources/Chat/Output/RoleReplyMarkdown.swift | heightCache = ParsedValueCache | кэш высоты таблиц ответа
 Sources/Chat/Feed/ChatRichContent.swift | static func stableID\( | стабильные id блоков ответа

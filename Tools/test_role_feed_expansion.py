@@ -37,10 +37,8 @@ if 'expansion: RoleFeedExpansion' not in turn_text:
     print('RED: RoleLiveTurnView не берёт раскрытие из RoleFeedExpansion')
     sys.exit(1)
 
-# Строка ленты живёт вне дерева SwiftUI (ChatFeedVirtualList собирает её в
-# `cellForRowAt`), поэтому одной таблицы ключей мало: содержимое списка должно
-# быть ПОДПИСАНО на хранилище, иначе тап по полосе «Действия» не перерисовывает
-# строку и блок не раскрывается (критик 11.11.2026).
+# Содержимое списка подписано на хранилище: тап по полосе «Действия»
+# должен обновлять вид независимо от контейнера строки.
 if '@ObservedObject var store: RoleFeedExpansion' not in turn_text:
     print('RED: список элементов хода не подписан на RoleFeedExpansion — тап не перерисовывает строку')
     sys.exit(1)

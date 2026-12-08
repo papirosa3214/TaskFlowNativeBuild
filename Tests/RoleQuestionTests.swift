@@ -81,28 +81,4 @@ final class RoleQuestionTests: XCTestCase {
         XCTAssertEqual(json["note"] as? String, "заметка")
     }
 
-    // MARK: - Дубль вопроса: текст или карточка (15.11.2026)
-
-    /// Открытый вопрос показывается только карточкой: текст-копия сервера
-    /// (для Telegram и старых клиентов) в живом чате не нужен.
-    func testOpenQuestionHidesDuplicatedText() throws {
-        let json = #"{"id":"m1","text":"1. Что делаем?\n   - Вариант A","is_session_marker":false,"question":{"id":"q1","status":"open","questions":[{"question":"Что делаем?","options":[{"label":"Вариант A"}]}]}}"#
-        let message = try JSONDecoder().decode(RoleChatMessage.self, from: Data(json.utf8))
-        XCTAssertFalse(message.showsTextInChat)
-    }
-
-    /// Отвеченный вопрос: карточки нет, текст остаётся — иначе пропадёт,
-    /// о чём спрашивали.
-    func testAnsweredQuestionKeepsText() throws {
-        let json = #"{"id":"m1","text":"1. Что делаем?","is_session_marker":false,"question":{"id":"q1","status":"answered","questions":[],"answer":[]}}"#
-        let message = try JSONDecoder().decode(RoleChatMessage.self, from: Data(json.utf8))
-        XCTAssertTrue(message.showsTextInChat)
-    }
-
-    /// Обычный ответ роли без вопроса текст не теряет.
-    func testPlainMessageKeepsText() throws {
-        let json = #"{"id":"m1","text":"готово","is_session_marker":false}"#
-        let message = try JSONDecoder().decode(RoleChatMessage.self, from: Data(json.utf8))
-        XCTAssertTrue(message.showsTextInChat)
-    }
 }

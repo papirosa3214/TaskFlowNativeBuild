@@ -3,8 +3,8 @@
 
 Проверка логики на хосте: правило `RoleLiveTurnGrowth` берётся из настоящего
 исходника `Sources/Core/Models/RoleChat.swift` и прогоняется swiftc'ом, без
-симулятора. Плюс проверки исходника экрана по тем местам, которые ломали
-высоту строки (разбор 25-26.10.2026, `docs/2026-10-25-chat-window-behaviour.md`).
+симулятора. Проверки удалённой комнаты чата исключены; сохранены проверки
+общей модели и компонентов активности задач.
 
 Живой случай (30.10.2026): ход роли идёт 7 минут, снимки приходят каждые
 150 мс, а после любого сообщения в чате клиент перезапрашивает снимок хода.
@@ -17,8 +17,6 @@ import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-from chat_screen_sources import read_chat_screen
-SCREEN = read_chat_screen(ROOT)
 BUBBLE = (ROOT / 'Sources/Features/Roles/RoleLiveTurnView.swift').read_text()
 MODEL = (ROOT / 'Sources/Core/Models/RoleChat.swift').read_text()
 
@@ -97,43 +95,10 @@ bubble = block(BUBBLE, 'private func ingest(')
 check('isFinal: isComplete' in bubble,
       'законченному ходу список заменяется без правила роста')
 
-# Готовый ответ, закрывший живой ход, рисует шаги той же формы, что пузырь.
-check(SCREEN.count('if let items = closedTurnItems[message.id]') >= 2
-      and SCREEN.count('showsActionPreview: true)') >= 2,
-      'готовое сообщение рисует шаги тем же составом и формой, что живой пузырь')
-
-# Строка «В ответ на» больше не ищет вопрос перебором всей ленты.
-context = block(SCREEN, 'private func replyContext(')
-check('messages.first(where:' not in context,
-      'нет квадратичного поиска вопроса в каждой строке')
-check('let replyExcerpts = Self.replyExcerpts(from: messages)' in SCREEN,
-      'выдержки считаются один раз на кадр')
-
-# --- Лента и прокрутка: правила, из-за которых она шаталась (ревью 30.10) ---
-
-feed = block(SCREEN, 'private var messageScroll: some View')
-check('.animation(' not in feed,
-      'контейнер ленты всё ещё анимирует свои изменения — пружина перецеливается на каждой дельте')
-
-send_block = block(SCREEN, 'private func send() async')
-send_code = '\n'.join(l for l in send_block.splitlines() if not l.strip().startswith('//'))
-check('scrollTo(' not in send_code and 'withAnimation' not in send_code,
-      'отправка снова тянет ленту двумя механизмами сразу')
-
 completed = block(MODEL, 'func completed(with message: RoleChatMessage) -> Self')
 check('merged.append' in completed and '(message.steps?.items ?? []) +' not in completed,
       'на закрытии хода список пунктов подменяется, а не дополняется — пузырь проседает')
 
-line = next((l for l in SCREEN.splitlines() if 'if let previous = liveTurns[userID], previous.playbackID != turn.playbackID' in l), '')
-show = block(SCREEN, 'private func showLiveTurn(')
-check('mergeLiveTurn(turn, over: previous)' in show,
-      'снимок с другим временем начала пересоздаёт ход вместо слияния')
-
-snapshot = block(SCREEN, 'private func loadLiveTurns() async')
-check('mergeLiveTurn(turn, over: old)' in snapshot,
-      'снимок хода подменяет показанное без слияния')
-
-segments = block(SCREEN.replace(SCREEN, SCREEN), 'private var messageScroll: some View')  # заглушка
 segment_ids = (ROOT / 'Sources/Features/Roles/RoleActionGroup.swift').read_text()
 check('static func identities(' in segment_ids,
       'куски живого пузыря снова идентифицируются по номеру — пересоздание от прихода текста')
@@ -145,4 +110,4 @@ if failures:
     for name in failures:
         print('FAIL ' + name)
     raise SystemExit(1)
-print('Chat live turn height: PASS (4)')
+print('Shared live turn rendering: PASS')

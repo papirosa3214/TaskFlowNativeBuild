@@ -2,11 +2,7 @@ import Foundation
 
 // Общее русское склонение по числу — «1 задача / 2 задачи / 5 задач».
 //
-// MAK-200: разбор исключения 11–14 был скопирован в `DirectoryPluralize`,
-// `DirectoryDate.formatDaysLeft`, `TodayDate.formatDaysLeft`,
-// `TaskDateText.ruDayWord`, `ProjectCard.docWord`,
-// `RoleChatRoomScreen.participantsWord`, `TaskCardContent.pluralActions` и
-// `TaskActivityFeed.pluralService`. Теперь правило одно — здесь.
+// Одно правило для дат, карточек, списков и лент активности.
 enum DirectoryPluralize {
 
     /// Общее правило: 11–14 всегда форма «пяти»; иначе по последней цифре.

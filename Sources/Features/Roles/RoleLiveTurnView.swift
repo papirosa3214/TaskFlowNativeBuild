@@ -219,10 +219,8 @@ struct RoleLiveItemsList: View {
     var body: some View {
         // Подписка на хранилище — во вложенной вью, а не здесь: `@ObservedObject`
         // нельзя объявить на необязательном свойстве, а без подписки нажатие на
-        // полосу «Действия» меняло только таблицу ключей. Строка ленты живёт
-        // вне дерева SwiftUI (`ChatFeedVirtualList` собирает её в
-        // `cellForRowAt`), поэтому сама она не перерисовывалась — блок не
-        // раскрывался, у законченного хода вовсе (критик 11.11.2026).
+        // полосу «Действия» меняло только таблицу ключей. Подписанный контент
+        // перерисовывается при изменении раскрытий независимо от контейнера.
         RoleLiveItemsContent(items: items, textColor: textColor, fade: fade,
                              isStreaming: isStreaming, stepDetailLoader: stepDetailLoader,
                              showsActionPreview: showsActionPreview, ungrouped: ungrouped,

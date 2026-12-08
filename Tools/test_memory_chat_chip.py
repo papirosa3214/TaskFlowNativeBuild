@@ -11,17 +11,16 @@ import tempfile
 
 root = Path(__file__).resolve().parents[1]
 model = (root / "Sources/Core/Models/RoleChat.swift").read_text()
-from chat_screen_sources import read_chat_screen
-screen = read_chat_screen(root)
+screen = (root / "Sources/Features/ChatV1/ChatV1MessageRow.swift").read_text()
 hint = (root / "Sources/DesignSystem/Hints/HintScenarios.swift").read_text()
 
 checks = [
     ("struct RoleChatMemoryUpdate" in model, "нужен RoleChatMemoryUpdate"),
     ('case memoryUpdate = "memory_update"' in model, "CodingKeys memory_update"),
     ("chipLabel" in model, "подпись чипа chipLabel"),
-    ("memoryUpdateChipRow" in screen, "ветка чипа в RoleChatsScreen"),
+    ("memoryUpdateChip(update)" in screen, "ветка чипа в ChatV1MessageRow"),
     ("chat.memoryUpdateChip" in screen, "accessibility чипа"),
-    ("message.memoryUpdate" in screen, "messageRow читает memoryUpdate"),
+    ("saved.memoryUpdate" in screen, "строка V1 читает memoryUpdate"),
     ("чип «Память обновлена»" in hint, "подсказка про чип в ленте"),
 ]
 

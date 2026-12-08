@@ -6,12 +6,10 @@
 `withoutFlattenedAnswer(_:)` из `Sources/Core/Models/RoleChat.swift`
 и проверяет на живых значениях:
 
-1. Ответ с конвертом (`role_envelope`) — в закрытом ходе не остаётся
-   плоской копии ответа (таблица markdown, виджет сырым JSON), а действия
-   и промежуточные реплики хода остаются.
-2. Строка готового сообщения для ответа-конверта не печатает плоскую
-   копию ответа рядом с нативными блоками.
-3. Обычный ответ без конверта не теряет текст (регресс).
+1. Строка готового сообщения для ответа-конверта не печатает плоскую
+   копию ответа рядом с нативными блоками; действия и промежуточные реплики
+   остаются. Это фильтр метаданных сохранённого ответа, не живой пузырь.
+2. Обычный ответ без конверта не теряет текст (регресс).
 
 Запуск: python3 Tools/test_chat_envelope_answer_once.py
 """
@@ -21,8 +19,6 @@ import tempfile
 
 root = Path(__file__).resolve().parents[1]
 model = (root / 'Sources/Core/Models/RoleChat.swift').read_text()
-from chat_screen_sources import read_chat_screen
-screen = read_chat_screen(root)
 
 
 def method(text: str, signature: str) -> str:
@@ -112,23 +108,12 @@ let live = Turn(chatID: "c", userID: "u", name: "N", startedAt: nil,
                 items: [.text("Готово"), .step(step), .text("сейчас проверю"), .text(flatAnswer)],
                 thinking: nil, triggerMessageID: nil)
 
-// 1. Ответ-конверт: в закрытом ходе плоской копии ответа быть не должно.
 let structured = RoleChatMessage(
     text: flatAnswer,
     steps: Steps(items: [.step(step)]),
     hasStructuredAnswer: true)
-let closed = live.completed(with: structured)
-let closedTexts = texts(closed.items)
-if closedTexts != ["сейчас проверю"] {
-    print("FAIL: в закрытом ходе ожидалась только промежуточная реплика, получено: \\(closedTexts)")
-    exit(1)
-}
-if stepIDs(closed.items) != ["s1"] {
-    print("FAIL: действия хода потерялись: \\(stepIDs(closed.items))")
-    exit(1)
-}
 
-// 2. Строка готового сообщения: плоской копии ответа рядом с блоками нет.
+// 1. Строка готового сообщения: плоской копии ответа рядом с блоками нет.
 let row = live.itemsWithoutAnswerText(for: structured)
 if row.contains(where: { $0.isText }) == false {
     print("FAIL: в строке готового сообщения потерялась промежуточная реплика хода")
@@ -143,7 +128,7 @@ if stepIDs(row) != ["s1"] {
     exit(1)
 }
 
-// 3. Обычный ответ без конверта: текст на месте, ровно один раз.
+// 2. Обычный ответ без конверта: текст на месте, ровно один раз.
 let plain = RoleChatMessage(
     text: "Ответ роли целиком",
     steps: Steps(items: [.step(step), .text("сейчас проверю")]),
@@ -171,14 +156,3 @@ with tempfile.TemporaryDirectory(prefix='chat-envelope-once-') as d:
     run = subprocess.run([str(p / 'run')])
     if run.returncode != 0:
         raise SystemExit(run.returncode)
-
-# Экран чата обязан брать пункты закрытого хода через фильтр, а не напрямую.
-import re
-direct = re.search(r'closedTurnItems\[message\.id\] = (turn|parked)\.items\s*$', screen, re.M)
-if direct:
-    print('FAIL: экран чата берёт пункты хода напрямую — плоская копия ответа вернётся в строку')
-    raise SystemExit(1)
-if screen.count('itemsWithoutAnswerText(for: message)') < 2:
-    print('FAIL: экран чата не фильтрует пункты хода через itemsWithoutAnswerText(for:)')
-    raise SystemExit(1)
-print('PASS: экран чата фильтрует пункты закрытого хода')

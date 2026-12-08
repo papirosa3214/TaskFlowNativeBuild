@@ -146,8 +146,7 @@ final class ChatV1HistoryPageStandTests: XCTestCase {
     /// курсора (`has_more` есть в ответе), а `SyncEngine` без отметки
     /// `chats.paging` молча выбрасывает `chat:new` и новые строки не доезжают
     /// до базы (баг владельца 19.11.2026: ответ роли оставался черновиком в
-    /// хвосте ленты). Старая комната ставила отметку сама
-    /// (`RoleChatRoomScreen.swift:2830`) — теперь это делает общая загрузка.
+    /// хвосте ленты). Отметку ставит общая загрузка истории V1.
     func testPageWithHasMoreTurnsOnSyncCatchUp() async throws {
         let store = LocalStore()
         let api = APIClient()

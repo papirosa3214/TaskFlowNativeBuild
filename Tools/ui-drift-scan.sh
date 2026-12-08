@@ -97,13 +97,7 @@ KNOWN = {
     "Features/Routines/RoutinesScreen.swift": "правило 3: системный Button(«Повторить») вместо TFButton — закрывает Milestone 4 (m4-buttons-and-icon-buttons)",
 }
 
-# Экран покрыт `.tint(Color.tfText)` — системные кнопки в нём серые, а не
-# синие. Проверено чтением кода 16.10.2026: `RoleChatRoomScreen` несёт
-# `.tint(Color.tfText)` в теле экрана, и обе кнопки «Повторить» в ленте
-# лежат внутри этого тела. Находки правила 3 здесь ложные.
-TINTED_SCREENS = {
-    "Features/Roles/RoleChatRoomScreen.swift": "экран под .tint(Color.tfText): системные кнопки в нём серые",
-}
+TINTED_SCREENS = {}
 
 # Правило 2: подписи, где .primary — норма (подтверждение, сохранение).
 # Владелец 16.10.2026 жаловался на большие КРАСНЫЕ кнопки на экранах

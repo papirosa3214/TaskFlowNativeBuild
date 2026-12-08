@@ -63,7 +63,7 @@ public enum TaskFeedAuthor {
         return line.count > 140 ? String(line.prefix(140)) + "…" : line
     }
 
-    /// Цитата ответа — тот же вид, что в чате (`RoleChatRoomScreen`, `ChatV1`):
+    /// Цитата ответа — тот же вид, что в чате V1:
     /// «В ответ на: …». `nil` — комментарий не ответ и цитаты нет.
     public static func replyQuote(_ comment: ApiComment, in comments: [ApiComment]) -> String? {
         guard let replyToId = comment.replyToId else { return nil }

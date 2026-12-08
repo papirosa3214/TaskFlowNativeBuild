@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Плашка «В ответ на» над полем ввода — тот же вид, что в чате
-/// (`RoleChatRoomScreen`, `ChatV1ChatScreen`). Владелец 19.11.2026: ответ на
+/// (`ChatV1ChatScreen`). Владелец 19.11.2026: ответ на
 /// комментарий в карточке оформляется существующей плашкой, а не своей.
 struct TFReplyDraftBar: View {
     let excerpt: String

@@ -4,8 +4,7 @@ import SwiftUI
 /// Список отдаёт только id: маршрут обязан быть `Hashable` и не тащить
 /// состав чата с собой.
 ///
-/// Загружает модель комнаты для `ChatV1ChatScreen`. Маршрут не создаёт
-/// `RoleChatRoomScreen`; модели и компоненты ролей используются отдельно.
+/// Загружает модель комнаты для `ChatV1ChatScreen` из локального кеша или API.
 struct ChatV1RoomLoader: View {
     let chatID: String
     @State private var chat: RoleChat?

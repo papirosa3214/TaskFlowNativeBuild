@@ -42,10 +42,8 @@ enum RoleChatVoiceStyle {
 
 struct RoleChatRemoteVoiceBubble: View {
     let attachment: ApiChatAttachment
-    /// Расшифровка голосового — сырой текст сообщения-владельца. Прежний
-    /// экран передаёт её forwarding-инициализатором ниже (`init(message:)`),
-    /// чат v1 — готовой строкой из своей сохранённой строки. Второго разбора
-    /// текста у пузыря нет.
+    /// Расшифровка голосового — готовый текст сохранённого сообщения.
+    /// Чат V1 передаёт его строкой; пузырь текст не разбирает.
     let transcript: String
     let player: VoicePlayer
     let api: APIClient
@@ -88,30 +86,5 @@ struct RoleChatRemoteVoiceBubble: View {
                 )
             } catch { failed = true }
         }
-    }
-}
-
-extension RoleChatRemoteVoiceBubble {
-    /// Сообщение-владелец вложения: из него берётся расшифровка и строка
-    /// отправителя (иконка + имя), которая у голосового стоит ВНУТРИ пузыря.
-    /// Прежний вызов из `RoleChatRoomScreen`: расшифровка — текст сообщения.
-    /// Экран старой комнаты не меняется; чат v1 передаёт готовую строку
-    /// (`ChatV1VoiceAttachmentsView`).
-    init(
-        attachment: ApiChatAttachment,
-        message: RoleChatMessage,
-        player: VoicePlayer,
-        api: APIClient,
-        isOwn: Bool,
-        header: AnyView
-    ) {
-        self.init(
-            attachment: attachment,
-            transcript: message.text,
-            player: player,
-            api: api,
-            isOwn: isOwn,
-            header: header
-        )
     }
 }

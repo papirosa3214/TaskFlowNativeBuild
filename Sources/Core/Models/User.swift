@@ -142,8 +142,7 @@ public struct ApiUser: Codable, Identifiable, Sendable, Hashable {
 }
 
 public extension UserRole {
-    /// Право на команды HTML-панелей роли в чате: то же правило, что у
-    /// прежнего экрана (`RoleChatRoomScreen`: `role == .owner && !isSelecting`).
+    /// Команды HTML-панелей роли доступны владельцу вне чата только для чтения.
     /// Чат только для чтения (личная переписка двух ролей без владельца)
     /// команд не выполняет даже у владельца.
     func allowsPanelCommands(isReadOnlyRoom: Bool) -> Bool {
