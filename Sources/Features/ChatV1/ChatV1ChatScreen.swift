@@ -167,21 +167,20 @@ struct ChatV1ChatScreen: View {
     }
 
     var body: some View {
-        // A real viewport above the whole composer. A bar over the scroll
-        // view lets the bottom anchor land underneath the pill and input.
-        VStack(spacing: 0) {
-            ZStack { feed }
-                .keyboardDismissShield(isActive: composerFocused || keyboardUp) {
-                    dismissComposerKeyboard()
-                }
-            composerChrome
-                .layoutPriority(1)
-        }
+        ZStack { feed }
             // Владелец 19.11.2026: «убери только в самом уже чате, чтобы не
             // крутились видеоролики» — аватарки маленькие, ролики жгли
             // процессор. В открытом чате портреты ролей статичны.
             .environment(\.tfAvatarAnimationAllowed, false)
             .environment(\.chatV1FeedExpansion, feedExpansion)
+            .keyboardDismissShield(isActive: composerFocused || keyboardUp) {
+                dismissComposerKeyboard()
+            }
+            // Прозрачная панель даёт ленте пройти позади пилюли и поля. Safe
+            // area оставляет место для конца ленты; её реальный маркер ниже
+            // остаётся целью прокрутки, без расчёта высоты панели вручную.
+            .chatComposerBar { composerChrome }
+            .hideComposerScrollEdgeEffect()
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { chatAvailableHeight = $0 }
             // Секундомер пилюли: ход начался — спрашиваем сервер, когда он
             // начался на самом деле; кончился — счётчик снимаем сразу.
