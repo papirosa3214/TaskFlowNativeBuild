@@ -1,22 +1,21 @@
 import SwiftUI
 
-/// Окно сессии на v1: собственное краткоживущее состояние и композиция
-/// прежних готовых видов (`ARCHITECTURE-v1.md` §4.2).
+/// Настройки текущего чата: краткоживущее состояние и композиция
+/// `ChatSessionPanel` (`ARCHITECTURE-v1.md` §4.2).
 ///
-/// Своего вида, своих правил и своей сети у окна нет. Модель, папка и контекст
-/// — прежние `ChatModelChoice`, `ChatWorkspaceChoice`, `ChatComposerControlStore`,
-/// вид окна — прежний `ChatSessionPanel`. Здесь только то, что живёт вместе с
+/// Модель, папку и контекст загружают `ChatModelChoice`, `ChatWorkspaceChoice`
+/// и `ChatComposerControlStore`. Здесь только то, что живёт вместе с
 /// открытым экраном: загруженное с сервера, открытость окна и вложение,
 /// выбранное в окне и ждущее его закрытия (владелец 29.10.2026: вложение
 /// открывается после закрытия окна, а не поверх него).
 @MainActor
 @Observable
 final class ChatV1ComposerSession {
-    /// Выбор модели и уровня размышлений — прежний вид и прежняя загрузка.
+    /// Выбор модели и уровня размышлений с сервера.
     let modelChoice = ChatModelChoice()
-    /// Рабочая папка личного чата — прежний вид и прежняя загрузка.
+    /// Рабочая папка личного чата с сервера.
     let workspaceChoice = ChatWorkspaceChoice()
-    /// Кольца контекста и навыки — прежнее хранилище.
+    /// Серверные замеры контекста и команды роли.
     let controls = ChatComposerControlStore()
     /// Окно сессии открыто.
     var showsPanel = false
@@ -46,7 +45,7 @@ final class ChatV1ComposerSession {
 
     /// Учётка роли, чей контекст показывает окно. Настройки есть только у
     /// личного чата с одной ролью (`chat.hasOwnSettings`), поэтому роль одна;
-    /// без неё — прежний запасной `u-secretary`.
+    /// без неё используется `u-secretary`.
     func contextRoleID(for chat: RoleChat) -> String {
         chat.members.first { member in
             member.roleKey != nil || member.id == "u-secretary" || member.id.hasPrefix("role_")
@@ -59,7 +58,7 @@ final class ChatV1ComposerSession {
         !chat.isAssistantOnly || (modelChoice.isReady && !modelChoice.isSaving)
     }
 
-    /// Вид окна: прежний `ChatSessionPanel` с прежними готовыми видами.
+    /// Панель настроек из общих компонентов ввода.
     func panel(
         chat: RoleChat,
         workMode: Binding<RoleChatWorkMode>,

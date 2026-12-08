@@ -27,20 +27,19 @@ struct ChatV1ProjectedMessageRow: View {
     /// Перечитка истории после ответа. Своего сетевого вызова карточка не
     /// держит: она использует существующий `APIClient` (§4.9).
     var onQuestionAnswered: () async -> Void = {}
-    /// «Остановить обращение» в карточке роли к роли — тот же API, что у
-    /// прежней комнаты (`APIClient.stopRoleCoordination`). Сеть держит экран.
+    /// Остановка обращения через `APIClient.stopRoleCoordination`.
+    /// Сеть держит экран.
     var onStopCoordination: (String) async throws -> Void = { _ in }
     /// Раскрыта ли карточка обращения этого сообщения. Состояние живёт на
-    /// экране (`RoleFeedExpansion`), а не в строке: лента пересобирает строки.
+    /// экране (`RoleFeedExpansion`) и переживает пересоздание вида строки.
     var isCoordinationExpanded = false
     var onToggleCoordination: () -> Void = {}
-    /// Тело шага по id для окна «Действия» — тот же `messageStep`, что у
-    /// прежней комнаты.
+    /// Тело шага по id для окна «Действия» — `APIClient.messageStep`.
     var stepDetailLoader: ((String) async -> RoleChatLiveStep?)? = nil
     /// Вставка изменённых файлов в композер из строки расхода хода.
     var onInsertCodeChanges: (String) -> Void = { _ in }
     /// Раскрыт ли список трудностей хода («как шла работа»). Состояние
-    /// живёт на экране (`RoleFeedExpansion`): лента пересобирает строки.
+    /// живёт на экране (`RoleFeedExpansion`) независимо от вида строки.
     var isTurnReviewExpanded = false
     var onToggleTurnReview: () -> Void = {}
     /// Запись хода как навыка. Сеть держит экран (тот же `APIClient`), а
@@ -62,7 +61,7 @@ struct ChatV1ProjectedMessageRow: View {
 
     /// Вид строки решает сохранённая строка, а не разметка: обращение роли к
     /// роли, обновление памяти, метка сессии, служебный ход — каждый вид
-    /// заменяет строку целиком. Всё остальное — прежний пузырь v1.
+    /// заменяет строку целиком. Всё остальное — обычная реплика v1.
     @ViewBuilder
     private var rowContent: some View {
         let saved = row.saved
@@ -70,7 +69,7 @@ struct ChatV1ProjectedMessageRow: View {
         let outgoing = row.outgoing
         let question = visibleQuestion
         if let saved, saved.kind == .coordination, let coordination = saved.coordination {
-            // Карточка прежней комнаты как есть, без своей раскладки.
+            // Обращение рисует общий `RoleCoordinationCard`.
             RoleCoordinationCard(
                 coordination: coordination,
                 stop: { try await onStopCoordination(row.messageID) },
@@ -81,7 +80,7 @@ struct ChatV1ProjectedMessageRow: View {
         } else if let saved, saved.kind == .memoryUpdate, let update = saved.memoryUpdate {
             memoryUpdateChip(update)
         } else if isSessionMarkerRow || saved?.kind == .sessionMarker {
-            // Метка «Новая сессия» — прежняя плашка вместо пузыря.
+            // Метка «Новая сессия» заменяет пузырь сообщения.
             ChatV1SessionMarkerView()
         } else if let saved, saved.kind == .serviceTurn, let service = saved.serviceTurn {
             serviceTurnRow(service)
@@ -92,7 +91,7 @@ struct ChatV1ProjectedMessageRow: View {
 
     /// Обычная реплика: пузырь v1, а под ним — то, что сервер уже положил в
     /// строку: сдача этапа, полоса работы, расход, изменённые файлы, подпись
-    /// «кто ответил, сколько думал». Виды прежней комнаты, без копий.
+    /// «кто ответил, сколько думал».
     @ViewBuilder
     private func messageRow(
         saved: ChatV1MessageSavedDetails?,
@@ -115,15 +114,14 @@ struct ChatV1ProjectedMessageRow: View {
                 checklist: checklist,
                 isOwnMessage: isOwn,
                 authorName: author?.name,
-                // Цитата «В ответ на» — внутри пузыря, как в прежней
-                // комнате: сверху текста, до самих блоков.
+                // Цитата «В ответ на» — внутри пузыря, перед блоками.
                 quote: quote(saved),
                 allowsCommands: allowsCommands
             )
             .equatable()
             .opacity(outgoing.map { $0.failed ? 1 : 0.6 } ?? 1)
             if let question {
-                // Прежняя карточка как есть, без своей раскладки. Только
+                // Карточка доступна только
                 // владельцу, только сохранённой строке и только открытому
                 // вопросу — у остальных остаётся имеющийся текст.
                 ChatV1QuestionCardView(
@@ -153,7 +151,7 @@ struct ChatV1ProjectedMessageRow: View {
         }
     }
 
-    /// Всё, что прежняя комната рисовала под ответом роли: сдача этапа,
+    /// Метаданные под ответом роли: сдача этапа,
     /// свёрнутая работа хода, расход токенов и ресурсов, изменённые файлы и
     /// подпись автора. Берётся из тех же полей строки (`steps`, `handoff`,
     /// `from_user_name`), поэтому после перезахода ничего не пропадает.
@@ -248,7 +246,7 @@ struct ChatV1ProjectedMessageRow: View {
         }
     }
 
-    /// Подпись ответа роли: иконка, имя, сколько думала, время — прежний вид
+    /// Подпись ответа роли: аватар, имя, длительность хода и время сообщения.
     private func roleReplyFooter(_ saved: ChatV1MessageSavedDetails) -> some View {
         HStack(spacing: TFSpacing.xs) {
             RoleChatAvatar(message: saved.row, size: .sm)
@@ -267,7 +265,7 @@ struct ChatV1ProjectedMessageRow: View {
         .lineLimit(1)
     }
 
-    /// Цитата «В ответ на»: текст родителя из окна ленты, а пока его нет —
+    /// Цитата «В ответ на»: текст родителя из окна ленты либо подпись автора.
     private func quote(_ saved: ChatV1MessageSavedDetails?) -> String? {
         guard let saved, let id = saved.replyToMessageID else { return nil }
         if let excerpt = feed.replyExcerpt(for: id) {
@@ -276,7 +274,7 @@ struct ChatV1ProjectedMessageRow: View {
         return "В ответ на сообщение" + (saved.replyToSenderName.map { " · " + $0 } ?? "")
     }
 
-    /// Тихий чип наблюдателя памяти — тот же вид, что в прежней комнате.
+    /// Тихий чип серверного обновления памяти.
     private func memoryUpdateChip(_ update: RoleChatMemoryUpdate) -> some View {
         HStack {
             Spacer()
@@ -348,7 +346,7 @@ struct ChatV1ProjectedMessageRow: View {
         return row.composerMessage?.text
     }
 
-    /// Прежнее «Ответить»: та же цель `ChatOwnerReply.target`, только у
+    /// Цель `ChatOwnerReply.target` доступна только у
     /// сохранённой строки и не в read-only личном чате. Копирование и
     /// выделение от read-only не зависят — это чтение.
     private var savedReply: ChatOwnerReply.Target? {
@@ -357,7 +355,7 @@ struct ChatV1ProjectedMessageRow: View {
                                      isSessionMarker: metadata.isSessionMarker ?? false)
     }
 
-    /// Копия прежних плашек: тот же FlowLayout, кнопки и оформление.
+    /// Быстрые ответы в строке `FlowLayout`.
     private func quickReplyRow(_ replies: [String]) -> some View {
         FlowLayout(spacing: TFSpacing.sm) {
             ForEach(replies, id: \.self) { reply in
@@ -380,16 +378,13 @@ struct ChatV1ProjectedMessageRow: View {
 
 /// Одна реплика чата на ядре v1: блоки сообщения как есть, по порядку.
 ///
-/// Своей разметки вид не добавляет — ни фона, ни рамки, ни оттенка, ни
-/// масштаба: текст рисует существующий `RoleReplyMarkdown`, шаг и
-/// размышление — прежние виды через `ChatV1ActivityBlockView`. Текст приходит
-/// одним Markdown-полем `content`, готовой раскладки в сообщении нет, поэтому
-/// путь отрисовки текста один. Блок, которого клиент не знает, строки не даёт
-/// и места в ленте не занимает.
+/// Блоки рисуют `ChatV1BlockView` и общие компоненты текста, виджетов и шагов.
+/// `ChatV1TextBlockView` показывает серверные `text_blocks` и непокрытый хвост;
+/// живой текст без разметки выводится буквально. Неизвестный блок пропускается.
 ///
 /// Отличается только сторона строки: сохранённое сообщение владельца — прежним
 /// видом справа, с подписью и подложкой (`isOwnMessage` из автора самой строки).
-/// Блоки в обоих случаях рисуют одни и те же рендереры.
+/// Рендереры блоков одинаковы для обеих сторон.
 struct ChatV1MessageRow: View, Equatable {
     /// Совпадение — по сообщению и метаданным вида (своё/имя): подложка и
     /// сторона строки зависят от них. Контекст отметок в сравнение не входит:
@@ -434,8 +429,7 @@ struct ChatV1MessageRow: View, Equatable {
     /// Имя отправителя из той же сохранённой строки. `nil` — подписи нет.
     var authorName: String? = nil
     /// Цитата «В ответ на» построена из `reply_to_message_id` сохранённой
-    /// строки: текст родителя или его автор. Рисуется внутри пузыря сверху,
-    /// как в прежней комнате.
+    /// строки: текст родителя или его автор. Рисуется внутри пузыря сверху.
     var quote: String? = nil
     /// Разрешение на команды HTML-панели приходит с экрана; само сообщение
     /// никого владельцем не назначает. Входит в сравнение строки: смена
@@ -449,38 +443,36 @@ struct ChatV1MessageRow: View, Equatable {
                 Spacer(minLength: 48)
                 content
                     // У голосового подложка и отступ — в самом пузыре
-                    // (`RoleChatRemoteVoiceBubble`), как в прежней комнате:
+                    // (`RoleChatRemoteVoiceBubble`):
                     // второго фона и рамки вокруг него нет.
                     .padding(hasAudio ? 0 : TFSpacing.md)
                     .background {
                         if !hasAudio {
-                            // Подложка прежнего чата: `tfFieldDark`, без рамки.
+                            // Подложка текстовой реплики: `tfFieldDark`.
                             RoundedRectangle(cornerRadius: TFRadius.lg, style: .continuous)
                                 .fill(Color.tfFieldDark)
                         }
                     }
             }
         } else {
-            // Чужая реплика — прежний вид ленты v1: слева, без своей рамки.
+            // Чужая реплика — слева, без подложки строки.
             content
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
-    /// Блоки сообщения как есть, по порядку. Своей разметки этот вид не
-    /// добавляет: текст, виджет, HTML и шаг рисуют те же рендереры, что и
-    /// раньше, — меняется только внешняя рамка строки.
+    /// Автор, цитата, блоки в серверном порядке, вложения и признак прерывания.
+    /// Подряд идущие шаги и размышления объединяются визуальной группой.
     private var content: some View {
         VStack(alignment: .leading, spacing: TFSpacing.sm) {
             if isOwnMessage, let authorName, !authorName.isEmpty, !hasAudio {
-                // Подпись прежнего чата: имя и больше ничего. У голосового
-                // имя уходит ВНУТРЬ пузыря (header), как в старой комнате.
+                // У голосового имя уже находится в заголовке пузыря.
                 Text(authorName)
                     .tfText(.meta)
                     .foregroundStyle(Color.tfSub)
             }
             if let quote {
-                // Цитата прежней комнаты: без своего оттенка и кегля.
+                // Цитата использует общую типографику метаданных.
                 Text(quote)
                     .tfText(.meta)
                     .foregroundStyle(Color.tfSub)
@@ -507,7 +499,7 @@ struct ChatV1MessageRow: View, Equatable {
                 }
             }
             if !attachments.isEmpty {
-                // Голос — прежним пузырём, в порядке серверной строки; обычные
+                // Голос — `RoleChatRemoteVoiceBubble`, в порядке серверной строки; обычные
                 // фото и файлы — существующим видом. Голос не становится
                 // файлом и не рисуется дважды. Остальные блоки (виджет,
                 // таблица, HTML, шаг) не скрываются.
@@ -520,8 +512,7 @@ struct ChatV1MessageRow: View, Equatable {
                 ChatV1MessageAttachmentsView(attachments: attachments)
             }
             if let interruption = interruption {
-                // Тот же вид, что и у прежнего пути: своего оттенка, фона и
-                // кегля строка не заводит.
+                // Общая плашка прерывания ответа.
                 ChatInterruptionBadge(
                     interruption: interruption,
                     isPartial: message.partial
@@ -585,32 +576,23 @@ private struct ChatV1BlockView: View {
                 )
             }
         case let .widget(propsJSON):
-            // Вид виджета не свой: тот же `ChatWidgetView`, что и в прежнем
-            // пути, и с тем же JSON. Своего оттенка, фона и рамки у него
-            // тоже нет — вид системный.
-            //
-            // `widgetKey` — номер забора ```widget в тексте сообщения: по нему сервер
-            // находит виджет, когда у него нет `id`/`key` в JSON
-            // (`server/src/lib/chatChecklist.ts:56`). Номер считается по сырому
-            // тексту, а не по блокам и не по нарисованным строкам: битый JSON
-            // и ограда без `type` тоже занимают номер, а виджет вне белого
-            // списка номера не теряет.
+            // Нативный компонент TaskFlow `ChatWidgetView` получает JSON блока.
+            // Ключ чек-листа берётся из серверного `widget_index`; только для
+            // старых блоков без номера `ChatV1ChecklistKey` считает ограды.
             ChatWidgetView(
                 json: propsJSON,
                 widgetKey: ChatV1ChecklistKey.widgetKey(in: message, blockID: row.id.blockID),
                 checklist: checklist
             )
         case let .html(html):
-            // Та же песочница и те же права, что и на прежнем пути: флаг
+            // Право проверяет мост HTML-панели: флаг
             // владельца доходит до моста `TaskFlow.runCommand`.
             ChatHTMLView(html: html, allowsCommands: allowsCommands)
         case .step, .thinking:
-            // Прежние виды шага и размышления, без своего рендерера.
+            // Шаг и размышление используют общие компоненты активности.
             ChatV1ActivityBlockView(row: row)
         case let .table(header, align, rows):
-            // Таблицу рисует прежний `ChatTableView`: новое здесь только
-            // приведение канонических строк к уже существующей модели
-            // `ChatTable`, без второго рендерера и без правки ячеек.
+            // Адаптер к `ChatTableView` сохраняет серверные строки и ячейки.
             ChatV1TableBlockView(header: header, align: align, rows: rows)
         }
     }

@@ -13,8 +13,8 @@ import UniformTypeIdentifiers
 /// порядок строк задаёт база (сохранённые по `sequence`, черновики в конце).
 /// Снимок окна проецируется в устойчивые объекты строк (§4.5): дельта одной
 /// реплики не пересобирает список и не декодирует соседей.
-/// Текста он не разбирает, разметку не собирает и старый формат
-/// `chats:live:*` не слушает вовсе — тот остаётся другим экранам.
+/// Экран передаёт блоки компонентам отрисовки. Живой текст получает через
+/// `chats:v1:event`; события `chats:live:*` здесь не применяются.
 struct ChatV1ChatScreen: View {
     let chat: RoleChat
 
@@ -25,22 +25,21 @@ struct ChatV1ChatScreen: View {
     /// писать) и кого показывать в подсказке «@» — владельца в списке нет.
     @Environment(SessionStore.self) private var session
     /// Голосовой разговор с Помощником владельца: тот же синглтон, что
-    /// ставит `RootShellView`, и тот же старт, что у прежней комнаты.
+    /// передаёт `RootShellView` через окружение.
     @Environment(SecretaryVoiceViewModel.self) private var voiceSession: SecretaryVoiceViewModel?
     @State private var store: ChatV1LiveStore
     @State private var draft = ""
     @State private var replyTarget: ChatOwnerReply.Target?
-    /// Режим работы — тот же выбор, что у прежнего экрана: ключ хранения
-    /// общий (`ChatV1ComposerPolicy.modeStorageKey`).
+    /// Режим работы хранится по ключу `ChatV1ComposerPolicy.modeStorageKey`.
     @State private var workMode: RoleChatWorkMode
-    /// Запись, волна, расшифровка: тот же мост, что у прежнего экрана.
+    /// Запись, волна и расшифровка через общий голосовой контроллер.
     @State private var voice = RoleChatVoiceController()
-    /// Шторка контекста из удержания «+» в композере (Task 3 плана).
+    /// Шторка серверного замера контекста из композера.
     @State private var isContextSheetOpen = false
     /// Окна лимитов подписки Go (5ч/неделя/месяц), проценты израсходованного.
     @State private var rateWindows: [ChatComposerRateWindow] = []
     @State private var isPromptLibraryOpen = false
-    /// Один проигрыватель на комнату — прежний `VoicePlayer`: его читает
+    /// Один проигрыватель на комнату — `VoicePlayer`: его читает
     /// голосовой пузырь сохранённой строки через окружение. Второго плеера
     /// и своей логики воспроизведения экран не заводит.
     @State private var player = VoicePlayer()
@@ -51,8 +50,8 @@ struct ChatV1ChatScreen: View {
     /// `ARCHITECTURE-v1.md` §4.2). Экран только читает его и передаёт `id`
     /// отправке.
     @State private var attachments = ChatV1Attachments()
-    /// Окно сессии: модель, папка, контекст, режим и вложения — прежний вид
-    /// за прежним `ChatSessionPanel` (`ChatV1ComposerSession`, §4.2).
+    /// Состояние настроек чата и композиция `ChatSessionPanel`
+    /// (`ChatV1ComposerSession`, §4.2).
     @State private var composerSession = ChatV1ComposerSession()
     @State private var isPhotoPickerPresented = false
     @State private var photoPickerItem: PhotosPickerItem?
@@ -63,7 +62,7 @@ struct ChatV1ChatScreen: View {
     @State private var composerStatus = ChatComposerStatus.empty
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// План ролей: ревизия растит перечитывание, событие кладётся в полосу
-    /// без повторного запроса (как у прежней комнаты).
+    /// без повторного запроса.
     @State private var workPlanRevision = 0
     @State private var workPlanEvent: JSONValue?
     /// Видимый маркер конца надёжнее оценки высоты LazyVStack.
@@ -92,9 +91,8 @@ struct ChatV1ChatScreen: View {
     /// порядок и содержимое по-прежнему задаёт база. Живёт на объекте строки
     /// проекции, не отдельным словарём экрана.
     @State private var feedProjection = ChatV1FeedProjection()
-    /// Раскрытие карточки обращения роли к роли: состояние живёт на экране, а
-    /// не в строке (`RoleFeedExpansion` прежней комнаты): лента пересобирает
-    /// строки, и раскрытие в самой строке сбрасывалось бы.
+    /// Раскрытия карточек по id сообщения живут на экране: сохраняются при
+    /// пересоздании вида строки и изменении окна базы.
     @StateObject private var feedExpansion = RoleFeedExpansion()
     @State private var feedTask: Task<Void, Never>?
     @State private var feedReadFailed = false
@@ -103,7 +101,7 @@ struct ChatV1ChatScreen: View {
     /// окно меньше страницы выглядело бы потерянной историей.
     @State private var feedWindowLimit = ChatV1FeedWindow.pageSize
     /// `sequence` самой старой сохранённой строки на экране — курсор догрузки
-    /// вверх (тот же, что у прежнего экрана).
+    /// вверх.
     @State private var oldestSequence: Int?
     /// Старше того, что показано, в базе ещё есть строки.
     @State private var hasOlderInStore = true
@@ -151,8 +149,7 @@ struct ChatV1ChatScreen: View {
     init(chat: RoleChat) {
         self.chat = chat
         _store = State(initialValue: ChatV1LiveStore(conversationID: chat.id))
-        // Режим — из того же ключа, что у прежнего экрана: переключение
-        // маршрута на v1 не стирает выбранный режим работы.
+        // Восстанавливаем сохранённый режим этого чата.
         let saved = UserDefaults.standard.string(
             forKey: ChatV1ComposerPolicy.modeStorageKey(createdBy: chat.createdBy, chatID: chat.id))
         _workMode = State(initialValue: ChatV1ComposerPolicy.initialMode(
@@ -192,7 +189,7 @@ struct ChatV1ChatScreen: View {
                 }
             }
         .tfScreenBackground()
-        // Голосовые сохранённой строки рисует прежний пузырь, который берёт
+        // Голосовой пузырь сохранённой строки берёт
         // плеер из окружения — один на всю комнату.
         .environment(player)
         // Голосовой разговор — справа в шапке рядом с меню (владелец 03.12.2026).
@@ -223,7 +220,7 @@ struct ChatV1ChatScreen: View {
                 refreshHistory: { _ = await reloadHistory() })
         }
         // Ветка от сообщения: существующий серверный POST /chats/:id/branch в
-        // режиме inherited (Task 2 плана композера).
+        // режиме inherited: сервер переносит контекст до точки ветвления.
         .environment(\.chatForkAction, forkAction)
         .overlay(alignment: .top) {
             TFErrorBanner(branchError, variant: .inline)
@@ -248,15 +245,12 @@ struct ChatV1ChatScreen: View {
                 try? await Task.sleep(for: .seconds(60))
             }
         }
-        // Окно сессии грузится тем же путём, что у прежнего экрана: выбор
-        // только читается с сервера, программно ничего не выбирается.
+        // Настройки читаются с сервера при изменении участников.
         .task(id: chat.members.map(\.id)) {
             await composerSession.load(chat: chat)
         }
         // Комната открыта — всё в ней прочитано (владелец 20.11.2026: красные
-        // кружки чатов копились). С 17.11 чат идёт на ядре v1, а отметку
-        // «прочитано» ставил только прежний экран; без неё сервер считал
-        // непрочитанным всё, что пришло с первого открытия.
+        // кружки чатов копились). Новая последняя строка обновляет отметку.
         .task(id: feedProjection.rows.last?.messageID) { await markRoomRead() }
         .onDisappear {
             ChatSectionState.shared.release("chat-v1." + chat.id)
@@ -270,7 +264,7 @@ struct ChatV1ChatScreen: View {
             // Уход из чата не должен оставлять недописанный черновик в окне
             // записи: хвост ответа пишется сразу.
             store.flushDrafts()
-            // Звук не идёт из закрытой комнаты — как в прежнем экране.
+            // При уходе из комнаты останавливаем воспроизведение.
             player.stop()
         }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
@@ -342,12 +336,10 @@ struct ChatV1ChatScreen: View {
                             Task { await deliver(pending) }
                         },
                         // Вопрос роли отвечает только владелец; перечитка
-                        // — прежняя история, своей сетевой функции в экране
-                        // нет (`ARCHITECTURE-v1.md` §4.9).
+                        // истории идёт через `reloadHistory` (§4.9).
                         canAnswerQuestions: session.currentUser?.role == .owner,
                         onQuestionAnswered: { _ = await reloadHistory() },
-                        // «Остановить обращение» — тот же API, что у
-                        // прежней комнаты: карточка не держит своей сети.
+                        // Запрос остановки обращения выполняет экран.
                         onStopCoordination: { messageID in
                             try await api.stopRoleCoordination(
                                 chatID: chat.id, messageID: messageID)
@@ -359,7 +351,7 @@ struct ChatV1ChatScreen: View {
                             feedExpansion.toggle(
                                 RoleFeedExpansionKey.coordination(message: row.messageID))
                         },
-                        // Тело шага по id — прежний `messageStep`.
+                        // Подробности шага загружаются по серверному id.
                         stepDetailLoader: { stepID in
                             try? await api.messageStep(
                                 chatID: chat.id, messageID: row.messageID, stepID: stepID)
@@ -487,7 +479,7 @@ struct ChatV1ChatScreen: View {
 
     // MARK: - Ввод
 
-    /// Низ экрана: пилюля прежней комнаты и то же поле. Своего вида нет.
+    /// Нижняя панель: план работы, статус ролей и композер.
     private var composerChrome: some View {
         VStack(spacing: 0) {
             composerAccessories
@@ -624,7 +616,7 @@ struct ChatV1ChatScreen: View {
                     }
                 }
             }
-            // Вложения ждут отправки — те же плашки, что у прежнего экрана.
+            // Вложения, ожидающие отправки.
             if !attachments.pending.isEmpty {
                 HStack {
                     ForEach(attachments.pending) { attachment in
@@ -650,7 +642,7 @@ struct ChatV1ChatScreen: View {
                     .padding(.vertical, TFSpacing.md)
                     .accessibilityIdentifier("chat.readOnlyDirect")
             } else {
-                // Панель ввода — тот же вид, что у прежнего экрана: рост поля,
+                // Общая панель ввода: рост поля,
                 // отправка по Enter, голос с расшифровкой в черновик, меню
                 // вложений и режим работы. Своего поля у v1 нет.
                 ChatVoiceComposer(
@@ -667,7 +659,7 @@ struct ChatV1ChatScreen: View {
                     workMode: chat.hasOwnSettings ? $workMode : nil,
                     availableModes: RoleChatWorkMode.available(in: chat),
                     // Модель/папка/контекст/режим/вложения — в окне сессии:
-                    // прежний `ChatSessionPanel`, без своего вида.
+                    // `ChatSessionPanel`.
                     modelChoice: chat.hasOwnSettings ? composerSession.modelChoice : nil,
                     workspaceChoice: chat.hasOwnSettings ? composerSession.workspaceChoice : nil,
                     // Настройки есть только у личного чата: в чате задачи и
@@ -748,9 +740,7 @@ struct ChatV1ChatScreen: View {
 
     // MARK: - Окно сессии
 
-    /// Вид окна — прежний `ChatSessionPanel` из `ChatV1ComposerSession`.
-    /// Отдельное свойство, а не вызов в `.popover`: длинный список аргументов
-    /// иначе не компилируется (тот же приём, что у прежнего экрана).
+    /// Панель настроек собирается `ChatV1ComposerSession`.
     private var sessionPanelSheet: some View {
         composerSession.panel(
             chat: chat,
@@ -759,8 +749,7 @@ struct ChatV1ChatScreen: View {
             onRefresh: { await composerSession.load(chat: chat) })
     }
 
-    /// Окно закрылось: вложение, выбранное в нём, открывается только теперь.
-    /// Ветка от сохранённой строки: мод inherited — ветка получает снимок
+    /// Ветка от сохранённой строки: режим inherited — ветка получает снимок
     /// родительской сессии до точки ответвления.
     private var forkAction: ((String) -> Void)? {
         guard session.currentUser?.role == .owner, !isReadOnlyDirectRoom else { return nil }
@@ -798,6 +787,7 @@ struct ChatV1ChatScreen: View {
         }
     }
 
+    /// Вложение из панели открывается после её закрытия.
     private func sessionPopoverDidDismiss() {
         guard let source = composerSession.takePendingAttachment() else { return }
         presentAttachmentSource(source)
@@ -948,9 +938,8 @@ struct ChatV1ChatScreen: View {
         guard stalledOlderCursor != cursor else { return }
         isLoadingOlder = true
         defer { isLoadingOlder = false }
-        // Страница истории читается читателем ленты: он отдаёт строки без
-        // разбора прежнего формата. Прежний `messages(beforeSequence:)` здесь
-        // тоже работает (правило — `ARCHITECTURE-v1.md` §4.1, поправка 17.11.2026).
+        // Страница читается через `v1OlderMessages`: сырой payload
+        // декодируется проекцией, а не старым читателем `messages`.
         // Сбой чтения базы — не «страница пустая»: не знаем ничего и
         // состояние не трогаем (`olderOutcome(readFailed:)`).
         let local = await olderPage(before: cursor)
@@ -1038,8 +1027,8 @@ struct ChatV1ChatScreen: View {
                     // не должен замереть недописанным.
                     if !store.recoveryMessageIDs.isEmpty { await recoverSnapshots() }
                 case let .roleChatMessage(chatID, message):
-                    // Сохранение строки обслуживает SyncEngine; здесь — прежнее
-                    // окно контекста. План перечитывается по своему событию
+                    // Сохранение строки обслуживает SyncEngine; здесь обновляем
+                    // замер контекста. План перечитывается по своему событию
                     // (`chromeSignal` → `.workPlan`), а не на каждое сообщение:
                     // было `workPlanRevision += 1` на строку, и каждое
                     // сообщение тянуло GET work-plans (аудит 19.11.2026).

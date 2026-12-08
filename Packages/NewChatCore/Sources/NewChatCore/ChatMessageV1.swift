@@ -15,10 +15,9 @@ public enum MessageStatusV1: String, Equatable, Sendable {
 }
 
 /// Общее сообщение чата v1. Только данные и проверка wire-контракта:
-/// никакого UI, сети или runtime-подключения. Граница текста: он приходит
-/// одним Markdown-полем `content`; остальное — своими типами блоков с
-/// JSON-payload. Готовой раскладки текста телефон не получает, путь
-/// отрисовки один — разбор Markdown на устройстве.
+/// никакого UI, сети или runtime-подключения. Канонический текст — Markdown
+/// в `content`; `MessageBlockV1` также хранит серверную разметку `text_blocks`
+/// и хвост `text_tail`. Ядро сохраняет эти данные, отрисовку выполняет приложение.
 public struct ChatMessageV1: Equatable, Sendable, JSONValueDecodable {
     public let schemaVersion: Int
     public let conversationID: String
