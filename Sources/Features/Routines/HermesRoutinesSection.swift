@@ -7,7 +7,10 @@ import SwiftUI
 // TaskFlow не попадают. Секция показывает только то, что отдаёт сервер
 // (`GET /hermes/routines`), и не рисует ничего, если журнала рутин нет.
 struct HermesRoutinesSection: View {
-    @State private var store = HermesRoutinesStore()
+    /// Стор живёт в списке задач: секция может не отрисоваться (журнала рутин
+    /// нет), а загрузку надо запускать всегда — `.task` на пустой секции не
+    /// сработает.
+    let store: HermesRoutinesStore
     @State private var selected: ApiHermesRoutine?
 
     var body: some View {
@@ -32,7 +35,6 @@ struct HermesRoutinesSection: View {
                 }
             }
         }
-        .task { await store.load() }
         .tfSheet(item: $selected) { routine in
             HermesRoutineSheet(routine: routine, store: store)
         }

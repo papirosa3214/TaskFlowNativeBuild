@@ -28,6 +28,9 @@ struct ProjectTasksScreen: View {
     @Environment(TaskStore.self) private var taskStore
     @Environment(SessionStore.self) private var session
     @State private var relationshipTasks: [ApiTask] = []
+    /// Рутины Гермеса на экране «Задачи по расписанию»: загрузка живёт здесь,
+    /// потому что сама секция может не отрисоваться и её `.task` не сработает.
+    @State private var hermesRoutines = HermesRoutinesStore()
     @State private var showFiles = false
     /// Карточки плана по id карточки: один пакет `GET /api/coordination/executors?ids=…`
     /// на экран, не по запросу на строку (спецификация
@@ -213,12 +216,20 @@ struct ProjectTasksScreen: View {
             // «Задачи по расписанию» (владелец 08.12.2026). Секция сама
             // скрывается, если у Гермеса нет журнала рутин.
             if showsOnlyRoutineTasks {
-                HermesRoutinesSection()
+                HermesRoutinesSection(store: hermesRoutines)
             }
         }
         .listStyle(.plain)
         .tfScreenBackground()
+        .task {
+            if showsOnlyRoutineTasks {
+                await hermesRoutines.load()
+            }
+        }
         .refreshable {
+            if showsOnlyRoutineTasks {
+                await hermesRoutines.load()
+            }
             await taskStore.load(silent: true)
             await refreshRelationshipTasks()
         }
