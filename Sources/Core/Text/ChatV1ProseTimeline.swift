@@ -4,7 +4,7 @@ import Foundation
 /// It stores only the recent glyphs; nothing waits on this clock except opacity.
 struct ChatV1ProseTimeline {
     private static let spread: TimeInterval = 0.065
-    private static let fade: TimeInterval = 0.09
+    private static let fade: TimeInterval = 0.03
     private static let tailLimit = 72
 
     private(set) var settledCount = 0

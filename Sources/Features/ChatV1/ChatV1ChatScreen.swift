@@ -69,7 +69,8 @@ struct ChatV1ChatScreen: View {
     /// Низ ленты в кадре — кружка «вниз» нет.
     @State private var isNearBottom = true
     @State private var scrollDownTick = 0
-    @State private var feedPosition = ScrollPosition(edge: .bottom)
+    @State private var feedPosition = ScrollPosition()
+    @State private var scrollFollower = ChatV1ScrollFollower()
     @State private var outgoingScrollID: String?
     /// «Стоп» уже ушёл: второй тап не шлёт второй запрос.
     @State private var isStopping = false
@@ -80,7 +81,6 @@ struct ChatV1ChatScreen: View {
     @State private var composerInputAccessoriesHeight: CGFloat = 0
     @State private var renamedTitle: String?
     @State private var isBranching = false
-    private static let bottomID = "chat-v1-bottom"
     /// Устойчивые строки окна базы. Источник — наблюдение базы; проекция
     /// не пересобирает список на каждый снимок (`ARCHITECTURE-v1.md` §4.5).
     /// Автор сохранённой строки — только для вида ленты: своё сообщение
@@ -180,9 +180,7 @@ struct ChatV1ChatScreen: View {
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { chatAvailableHeight = $0 }
             .hideComposerScrollEdgeEffect()
             .onChange(of: scrollDownTick) { _, _ in
-                withAnimation(TFMotion.animation(TFMotion.standard, reduceMotion: reduceMotion)) {
-                    feedPosition.scrollTo(edge: .bottom)
-                }
+                if let target = scrollFollower.resume() { moveToFeedBookmark(target) }
             }
             // Секундомер пилюли: ход начался — спрашиваем сервер, когда он
             // начался на самом деле; кончился — счётчик снимаем сразу.
@@ -391,18 +389,36 @@ struct ChatV1ChatScreen: View {
                     if !unrecoveredMessageIDs.isEmpty {
                         snapshotFailureFooter
                     }
+                    // Reserve below the last line: one wrap can grow into
+                    // this space without moving the viewport.
                     Color.clear
-                        .frame(height: 1)
-                        .id(Self.bottomID)
-                        .onScrollVisibilityChange(threshold: 0.01) { visible in
-                            isNearBottom = visible
-                        }
+                        .frame(height: ChatV1ScrollFollower.reserve)
+                        .accessibilityHidden(true)
                 }
                 .padding(.horizontal, TFSpacing.screenHorizontal)
-                .padding(.vertical, TFSpacing.lg)
+                .padding(.top, TFSpacing.lg)
             }
             .scrollPosition($feedPosition)
-            .defaultScrollAnchor(.bottom)
+            .defaultScrollAnchor(.bottom, for: .initialOffset)
+            .defaultScrollAnchor(.bottom, for: .alignment)
+            .onScrollGeometryChange(for: ChatV1ScrollFollower.Sample.self) { geometry in
+                Self.followSample(geometry)
+            } action: { _, sample in
+                if isNearBottom != sample.isNearEnd { isNearBottom = sample.isNearEnd }
+                if let target = scrollFollower.observe(sample) { moveToFeedBookmark(target) }
+            }
+            .onScrollPhaseChange { _, phase, context in
+                switch phase {
+                case .tracking, .interacting, .decelerating:
+                    scrollFollower.userScrollBegan()
+                case .idle:
+                    scrollFollower.userScrollEnded(at: Self.followSample(context.geometry))
+                case .animating:
+                    break
+                @unknown default:
+                    break
+                }
+            }
             // Верх ленты — граница окна: подгружаем страницу старше. Решение
             // — `ChatV1FeedWindow`, чтение — база (курсор `sequence`).
             .onScrollGeometryChange(for: Bool.self) { geometry in
@@ -411,6 +427,20 @@ struct ChatV1ChatScreen: View {
                 guard atTop else { return }
                 Task { await loadOlderPage() }
             }
+        }
+    }
+
+    private static func followSample(_ geometry: ScrollGeometry) -> ChatV1ScrollFollower.Sample {
+        .init(contentHeight: geometry.contentSize.height.rounded(),
+              viewportHeight: geometry.containerSize.height.rounded(),
+              offsetY: geometry.contentOffset.y.rounded(),
+              topInset: geometry.contentInsets.top.rounded(),
+              bottomInset: geometry.contentInsets.bottom.rounded())
+    }
+
+    private func moveToFeedBookmark(_ target: CGFloat) {
+        withAnimation(reduceMotion ? nil : .smooth(duration: 0.24, extraBounce: 0)) {
+            feedPosition.scrollTo(y: target)
         }
     }
 

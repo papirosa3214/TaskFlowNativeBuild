@@ -30,7 +30,7 @@ private struct ChatV1ProseRevealModifier<Revision: Equatable>: ViewModifier {
             }
             .task(id: revision) {
                 ticking = true
-                do { try await Task.sleep(for: .milliseconds(210)) } catch { return }
+                do { try await Task.sleep(for: .milliseconds(145)) } catch { return }
                 ticking = false
             }
         }
