@@ -231,13 +231,15 @@ struct ProjectTasksScreen: View {
                 await hermesRoutines.load()
             }
         }
-        .refreshable {
-            if showsOnlyRoutineTasks {
-                await hermesRoutines.load()
+        // На «Задачах по расписанию» потягивания вниз нет вовсе: там статичный
+        // список, обновлять нечего, и его индикатор — лишняя механика
+        // (владелец 08.12.2026).
+        .modifier(
+            TaskListRefresh(enabled: !showsOnlyRoutineTasks) {
+                await taskStore.load(silent: true)
+                await refreshRelationshipTasks()
             }
-            await taskStore.load(silent: true)
-            await refreshRelationshipTasks()
-        }
+        )
         // Штатная шапка (просьба владельца 03.09.2026 — «нативные кнопки
         // везде одним элементом»). Была `DirectoryCompactHeader` (свой
         // ZStack) ради цветного кружка проекта перед заголовком —
@@ -512,5 +514,21 @@ struct ProjectTasksScreen: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, TFSpacing.xl)
+    }
+}
+
+
+/// `refreshable` только там, где он нужен. На экране рутин его нет совсем:
+/// иначе любое оттягивание показывает системный индикатор обновления.
+private struct TaskListRefresh: ViewModifier {
+    let enabled: Bool
+    let refresh: () async -> Void
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if enabled {
+            content.refreshable { await refresh() }
+        } else {
+            content
+        }
     }
 }
