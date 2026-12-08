@@ -25,6 +25,8 @@ struct AgentProfileScreen: View {
     @State private var showsNativeToolsets = false
     @State private var nativeSkillSearch = ""
     @State private var hermesChatError: String?
+    @State private var hermesModelChoice = ChatModelChoice()
+    @State private var showsHermesModels = false
     /// Развёрнут ли список инструментов MCP (тап по строке «Инструменты»).
     @State private var isToolsExpanded = false
     /// Интеграции Composio роли — отдельным запросом профиля одной роли.
@@ -66,6 +68,9 @@ struct AgentProfileScreen: View {
             integrations = try? await APIClient().roleIntegrations(id: roleID)
         }
         .taskCardSheet(taskID: $sheetTaskID)
+        .tfSheet(isPresented: $showsHermesModels) {
+            ChatModelPickerSheet(choice: hermesModelChoice)
+        }
         .fullScreenCover(isPresented: $isSkillCatalogPresented) {
             NavigationStack {
                 if roleID == "hermes" {
@@ -141,7 +146,23 @@ struct AgentProfileScreen: View {
                     }
                     rowDivider
                 }
-                if profile.isExternalAgent {
+                if profile.role == "hermes", canEdit, profile.nativeDocuments != nil, let accountID = profile.accountID {
+                    infoRow(
+                        icon: "cpu", title: "Модель Гермеса", subtitle: "Только для личного чата",
+                        value: hermesModelChoice.effectiveTitle ?? "Выбрать"
+                    ) {
+                        Task {
+                            do {
+                                let chat = try await APIClient().personalRoom(roleID: accountID)
+                                await hermesModelChoice.load(chat: chat)
+                                hermesChatError = nil
+                                showsHermesModels = true
+                            } catch {
+                                hermesChatError = "Не удалось открыть выбор модели Гермеса"
+                            }
+                        }
+                    }
+                } else if profile.isExternalAgent {
                     // Своя модель агента; выбрать другую можно пилюлей в чате.
                     infoRow(icon: "cpu", title: "Модель", subtitle: "своя модель агента", value: profile.model ?? "по умолчанию")
                 } else {

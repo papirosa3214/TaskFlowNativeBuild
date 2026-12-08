@@ -49,6 +49,7 @@ actor RolesCache {
 public struct RoleModels: Decodable {
     public let current: String?
     public let models: [RoleModelOption]
+    public let hermesNative: Bool?
 }
 
 public extension APIClient {
@@ -177,8 +178,9 @@ public extension APIClient {
     /// `POST /api/external-agents/refresh` — только владелец. Сервер ищет на
     /// машине установленных внешних агентов (Claude Code, Codex, …) и заводит
     /// найденных участниками команды со своей учёткой и иконкой.
-    func roleModels(role: String) async throws -> RoleModels {
-        try await request(.get, "/roles/\(role)/models")
+    func roleModels(role: String, chatID: String? = nil) async throws -> RoleModels {
+        let query = chatID.map { [URLQueryItem(name: "chat_id", value: $0)] } ?? []
+        return try await request(.get, "/roles/\(role)/models", query: query)
     }
 
     func refreshExternalAgents() async throws {

@@ -13,6 +13,7 @@ final class ChatModelChoice {
  private(set) var isSaving = false
  private(set) var isReady = false
  private(set) var errorText: String?
+ private(set) var isNativeHermes = false
  private var key: String?
  private var chatID: String?
  /// Роль, для которой загружен каталог (нужна для обновления без чата).
@@ -36,6 +37,7 @@ final class ChatModelChoice {
   let version = revision
   isReady = false
   errorText = nil
+  isNativeHermes = false
   // Роль в чате: ровно одна — к ней привязан выбор модели. В комнате ролей
   // их несколько, там своя схема (кольца контекста; владелец 29.10.2026:
   // «в чате с помощником там немножечко другая схема»).
@@ -45,10 +47,11 @@ final class ChatModelChoice {
   loadedRole = role
   key = "roleChat.model." + chat.createdBy + "." + chat.id
   do {
-   let result = try await api.roleModels(role: role)
+   let result = try await api.roleModels(role: role, chatID: chatID)
    guard revision == version else { return }
+   isNativeHermes = result.hermesNative == true
    options = result.models
-   if options.isEmpty {
+   if options.isEmpty, !isNativeHermes {
     options = await loadFallbackModels()
    }
    current = RoleModelOption.resolveSelection(result.current, in: options) ?? result.current
@@ -76,7 +79,7 @@ final class ChatModelChoice {
    isReady = true
   } catch {
    guard revision == version else { return }
-   let fallback = await loadFallbackModels()
+   let fallback = role == "hermes" ? [] : await loadFallbackModels()
    if !fallback.isEmpty {
     options = fallback
     isReady = true
@@ -107,10 +110,11 @@ final class ChatModelChoice {
  func refresh(role: String) async {
   let version = revision
   do {
-   let result = try await api.roleModels(role: role)
+   let result = try await api.roleModels(role: role, chatID: chatID)
    guard revision == version else { return }
+   isNativeHermes = result.hermesNative == true
    options = result.models
-   if options.isEmpty {
+   if options.isEmpty, !isNativeHermes {
     options = await loadFallbackModels()
    }
    current = RoleModelOption.resolveSelection(result.current, in: options) ?? result.current
@@ -124,7 +128,7 @@ final class ChatModelChoice {
   } catch {
    guard version == revision else { return }
    // Старый список лучше пустого: показываем его и пишем об ошибке.
-   if options.isEmpty {
+   if options.isEmpty, role != "hermes" {
     options = await loadFallbackModels()
     if options.isEmpty { errorText = error.localizedDescription } else { isReady = true }
    }

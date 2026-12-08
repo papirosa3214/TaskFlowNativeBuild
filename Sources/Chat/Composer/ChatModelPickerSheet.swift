@@ -35,23 +35,25 @@ struct ChatModelPickerSheet: View {
     var body: some View {
         NavigationStack {
             List {
-                Section {
-                    Button { showsEffort = true } label: {
-                        HStack {
-                            Text("Усилия")
-                                .tfText(.body)
-                                .foregroundStyle(Color.tfText)
-                            Spacer(minLength: TFSpacing.sm)
-                            Text(effortTitle)
-                                .tfText(.body)
-                                .foregroundStyle(Color.tfSub)
+                if !choice.isNativeHermes {
+                    Section {
+                        Button { showsEffort = true } label: {
+                            HStack {
+                                Text("Усилия")
+                                    .tfText(.body)
+                                    .foregroundStyle(Color.tfText)
+                                Spacer(minLength: TFSpacing.sm)
+                                Text(effortTitle)
+                                    .tfText(.body)
+                                    .foregroundStyle(Color.tfSub)
+                            }
+                            .frame(minHeight: 40)
+                            .contentShape(Rectangle())
                         }
-                        .frame(minHeight: 40)
-                        .contentShape(Rectangle())
+                        .buttonStyle(.plain)
+                        .modelPickerRow(selected: false)
+                        .accessibilityIdentifier("chat.model.effort")
                     }
-                    .buttonStyle(.plain)
-                    .modelPickerRow(selected: false)
-                    .accessibilityIdentifier("chat.model.effort")
                 }
                 if models.isEmpty {
                     Section {
