@@ -11,7 +11,9 @@ struct HermesRoutinesSection: View {
     /// нет), а загрузку надо запускать всегда — `.task` на пустой секции не
     /// сработает.
     let store: HermesRoutinesStore
-    @State private var selected: ApiHermesRoutine?
+    /// Выбор рутины живёт в списке задач: у секции он сбрасывался при
+    /// перерисовке (лист открывался и тут же закрывался — владелец 08.12.2026).
+    @Binding var selection: ApiHermesRoutine?
 
     var body: some View {
         Group {
@@ -35,14 +37,11 @@ struct HermesRoutinesSection: View {
                 }
             }
         }
-        .tfSheet(item: $selected) { routine in
-            HermesRoutineSheet(routine: routine, store: store)
-        }
     }
 
     private func row(_ routine: ApiHermesRoutine) -> some View {
         Button {
-            selected = routine
+            selection = routine
         } label: {
             HStack(alignment: .center, spacing: TFSpacing.sm) {
                 Image(systemName: routine.paused ? "pause.circle" : "play.circle")

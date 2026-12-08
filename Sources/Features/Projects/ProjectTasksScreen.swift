@@ -31,6 +31,8 @@ struct ProjectTasksScreen: View {
     /// Рутины Гермеса на экране «Задачи по расписанию»: загрузка живёт здесь,
     /// потому что сама секция может не отрисоваться и её `.task` не сработает.
     @State private var hermesRoutines = HermesRoutinesStore()
+    /// Открытая рутина Гермеса: лист вешается на список, а не на секцию.
+    @State private var hermesSelected: ApiHermesRoutine?
     @State private var showFiles = false
     /// Карточки плана по id карточки: один пакет `GET /api/coordination/executors?ids=…`
     /// на экран, не по запросу на строку (спецификация
@@ -216,11 +218,14 @@ struct ProjectTasksScreen: View {
             // «Задачи по расписанию» (владелец 08.12.2026). Секция сама
             // скрывается, если у Гермеса нет журнала рутин.
             if showsOnlyRoutineTasks {
-                HermesRoutinesSection(store: hermesRoutines)
+                HermesRoutinesSection(store: hermesRoutines, selection: $hermesSelected)
             }
         }
         .listStyle(.plain)
         .tfScreenBackground()
+        .tfSheet(item: $hermesSelected) { routine in
+            HermesRoutineSheet(routine: routine, store: hermesRoutines)
+        }
         .task {
             if showsOnlyRoutineTasks {
                 await hermesRoutines.load()
