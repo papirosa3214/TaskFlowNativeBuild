@@ -137,6 +137,10 @@ public final class DictationEngine {
 
     public private(set) var modelState: ModelState = .unknown
     public private(set) var recordingState: RecordingState = .idle
+    /// Уведомляет композер один раз: пора сохранить принятый отрезок.
+    public private(set) var recordingTimeLimitReached = false
+    private var recordingGeneration = 0
+
     /// Живой уровень громкости записи (0…1) — для анимации амплитуды у
     /// микрофона (LOCK-254, владелец 30.09.2026: «посмотри, как в чате
     /// работает голосовое, вырежи оттуда кусок, вставь сюда»). Тот же
@@ -376,6 +380,16 @@ public final class DictationEngine {
                         averageDecibels: averageDecibels,
                         peakDecibels: peakDecibels
                     )
+                }
+            }
+            recordingTimeLimitReached = false
+            recordingGeneration &+= 1
+            let generation = recordingGeneration
+            recorder.onLimitReached = { [weak self] in
+                Task { @MainActor in
+                    guard let self, self.recordingState == .recording,
+                          self.recordingGeneration == generation else { return }
+                    self.recordingTimeLimitReached = true
                 }
             }
             partialText = ""
@@ -737,9 +751,10 @@ private final class MicRecorder {
     /// переиспользует свой буфер, как только колбэк вернётся.
     var onChunk: ((AVAudioPCMBuffer) -> Void)?
 
-    /// 90с с запасом — диктовка задачи или абзаца заметки короче на порядок;
-    /// хвост, который не влез, тихо не пишется (не роняем запись целиком).
-    private static let maxDuration: Double = 90
+    /// Последний отрезок ещё помещается в двухминутное окно серверного ASR.
+    private static let maxDuration: Double = 119
+    var onLimitReached: (() -> Void)?
+    private var limitReported = false
 
     func start() throws {
         let session = AVAudioSession.sharedInstance()
@@ -760,6 +775,7 @@ private final class MicRecorder {
         input.removeTap(onBus: 0)
         buffer = nil
         writeOffset = 0
+        limitReported = false
 
         input.installTap(onBus: 0, bufferSize: 4096, format: nil) { [weak self] tapBuffer, _ in
             self?.append(tapBuffer)
@@ -791,16 +807,20 @@ private final class MicRecorder {
             (dst[channel] + Int(writeOffset)).update(from: src[channel], count: Int(toCopy))
         }
         writeOffset += toCopy
-        reportLevel(src[0], frameCount: Int(tapBuffer.frameLength))
+        reportLevel(src[0], frameCount: Int(toCopy))
 
         if let onChunk,
-           let copy = AVAudioPCMBuffer(pcmFormat: tapBuffer.format, frameCapacity: tapBuffer.frameLength),
+           let copy = AVAudioPCMBuffer(pcmFormat: tapBuffer.format, frameCapacity: toCopy),
            let copyData = copy.floatChannelData {
-            copy.frameLength = tapBuffer.frameLength
+            copy.frameLength = toCopy
             for channel in 0..<Int(tapBuffer.format.channelCount) {
-                copyData[channel].update(from: src[channel], count: Int(tapBuffer.frameLength))
+                copyData[channel].update(from: src[channel], count: Int(toCopy))
             }
             onChunk(copy)
+        }
+        if writeOffset == buffer.frameCapacity, !limitReported {
+            limitReported = true
+            onLimitReached?()
         }
     }
 

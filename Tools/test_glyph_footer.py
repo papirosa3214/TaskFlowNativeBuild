@@ -7,19 +7,23 @@ import tempfile
 
 root = Path(__file__).resolve().parents[1]
 source = (root / "Sources/Chat/Composer/ChatVoiceComposer.swift").read_text()
-start = source.index("private func toggleGlyphDictation()")
-opening = source.index("{", start)
-end, depth = opening + 1, 1
-while depth:
-    depth += (source[end] == "{") - (source[end] == "}")
-    end += 1
-method = source[start:end]
+def method_named(name):
+    start = source.index("private func " + name + "(")
+    opening = source.index("{", start)
+    end, depth = opening + 1, 1
+    while depth:
+        depth += (source[end] == "{") - (source[end] == "}")
+        end += 1
+    return source[start:end]
+
+methods = "\n".join(method_named(name) for name in ["toggleGlyphDictation", "handleGlyphTimeLimit"])
 harness = r'''
 import Foundation
 final class FooterHarness {
     enum MoundPhase { case idle, preparing, listening, thinking }
     var glyphPhase = MoundPhase.idle
     var glyphError: String?
+    var glyphReachedDurationLimit = false
     var cancelled = false
     var finished = false
     var started = false
@@ -27,6 +31,7 @@ final class FooterHarness {
     func finishGlyphDictation() { finished = true }
     func cancelGlyphDictation() { cancelled = true; glyphPhase = .idle }
     func press() { toggleGlyphDictation() }
+    func cap(_ reached: Bool) { handleGlyphTimeLimit(reached) }
 '''
 runner = r'''
 }
@@ -44,12 +49,22 @@ for phase in [FooterHarness.MoundPhase.preparing, .thinking, .listening, .idle] 
     print("\(ok ? "PASS" : "FAIL") stop action in \(phase)")
     if !ok { failures += 1 }
 }
+for phase in [FooterHarness.MoundPhase.preparing, .thinking, .listening, .idle] {
+    let h = FooterHarness()
+    h.glyphPhase = phase
+    h.cap(false)
+    if h.finished || h.glyphReachedDurationLimit { failures += 1 }
+    h.cap(true)
+    let ok = h.finished == (phase == .listening) && h.glyphReachedDurationLimit == (phase == .listening) && !h.cancelled
+    print("\(ok ? "PASS" : "FAIL") time limit uses stop-to-draft only in \(phase)")
+    if !ok { failures += 1 }
+}
 exit(failures == 0 ? 0 : 1)
 '''
 with tempfile.TemporaryDirectory(prefix="tf-glyph-footer-") as temp:
     temp = Path(temp)
     main = temp / "main.swift"
-    main.write_text(harness + method + runner)
+    main.write_text(harness + methods + runner)
     executable = temp / "tests"
     subprocess.run(["swiftc", "-j", "1", str(main), "-o", str(executable)], check=True, timeout=30)
     subprocess.run([str(executable)], timeout=30, check=True)
@@ -72,9 +87,9 @@ for width: CGFloat in [180, 280, 320, 430] {
         let globalBase: CGFloat = __GLOBAL_BASE__
         let localBase: CGFloat = __LOCAL_BASE__
         check("render and particle base touch floor \(width)x\(height)", globalBase == height && localBase + moundFrame.minY == height)
-        check("mound does not cover stop \(width)x\(height)", f.mound.maxX <= f.stop.minX - 12)
+        check("mound continues behind stop \(width)x\(height)", f.mound.maxX > f.stop.midX && f.mound.intersects(f.stop))
         check("footer inside panel \(width)x\(height)", f.mound.maxX <= width && f.stop.maxY <= height && f.mound.maxY <= height)
-        check("footer stays anchored at bottom \(width)x\(height)", height - f.stop.midY == 34)
+        check("footer stays anchored at bottom \(width)x\(height)", height - f.stop.midY == GlyphComposerGeometry.footerBottomInset + GlyphComposerGeometry.controlSize / 2)
     }
 }
 check("text grows before scrolling", GlyphComposerGeometry.textHeight(for: 100) > GlyphComposerGeometry.textHeight(for: 50))

@@ -209,8 +209,14 @@ struct ChatV1ChatScreen: View {
         // Отдельный круг контекста открывает замер и действия сессии.
         // «База знаний»: заготовки промптов и навыки роли (владелец 04.12.2026).
         .tfSheet(isPresented: $isPromptLibraryOpen) {
-            ChatPromptLibrarySheet(role: chat.members.first(where: { $0.composerRoleKey != nil })?.composerRoleKey ?? "secretary",
-                onInsert: { draft = [draft, $0].filter { !$0.isEmpty }.joined(separator: "\n\n") })
+            ChatPromptLibrarySheet(
+                chatID: chat.id,
+                skillRoles: promptLibraryRoles,
+                onInsert: { draft = [draft, $0].filter { !$0.isEmpty }.joined(separator: "\n\n") },
+                onSelectSkill: { command, role in
+                    draft = command.insertingSkill(into: draft, addressedTo: promptLibraryNeedsAddress ? role.key : nil)
+                }
+            )
         }
         .tfSheet(isPresented: $isContextSheetOpen) {
             ChatV1ContextSheet(chat: chat, controls: composerSession.controls,
@@ -703,6 +709,21 @@ struct ChatV1ChatScreen: View {
         guard session.currentUser?.role == .owner, !isReadOnlyDirectRoom else { return nil }
         return { messageID in Task { await openBranch(from: messageID) } }
     }
+    private var promptLibraryNeedsAddress: Bool {
+        chat.kind == "group" || chat.composerRoleKeys.count > 1
+    }
+
+    private var promptLibraryRoles: [ChatPromptLibraryRole] {
+        chat.members.compactMap { member in
+            guard let key = member.composerRoleKey else { return nil }
+            // Явное обращение должно поддерживаться серверным синтаксисом @role.
+            guard !promptLibraryNeedsAddress ||
+                key.range(of: "^[A-Za-z0-9_]+$", options: .regularExpression) != nil
+            else { return nil }
+            return ChatPromptLibraryRole(id: member.id, key: key, title: member.name)
+        }
+    }
+
     private var composerContextFraction: Double? {
         let roles = chat.members.filter { $0.composerRoleKey != nil }
         guard roles.count == 1 else { return nil }

@@ -27,19 +27,26 @@ func check(_ name: String, _ ok: Bool) {
 }
 let frames = GlyphComposerGeometry.footerFrames(in: CGSize(width: 390, height: 300))
 check("stop occupies the rightmost control position", frames.stop.maxX == 390 - GlyphComposerGeometry.horizontalInset)
-check("mound stays to the left of stop", frames.mound.maxX <= frames.stop.minX - GlyphComposerGeometry.horizontalInset)
-check("mound reaches floor while stop keeps its inset", frames.mound.maxY == 300 && frames.stop.maxY == 288)
-check("mound has its full tall profile", GlyphComposerGeometry.moundPeakHeight >= 58)
+check("mound fades near panel edge, behind stop", frames.mound.maxX > frames.stop.midX && frames.mound.intersects(frames.stop))
+check("mound reaches floor while stop keeps its inset", frames.mound.maxY == 300 && frames.stop.maxY == 300 - GlyphComposerGeometry.footerBottomInset)
+check("short voice footer is exactly the typing footer", frames.mound.height == GlyphComposerGeometry.footerHeight)
 
 for available: CGFloat in [300, 600, 900] {
     let budget = GlyphComposerGeometry.maximumTextHeight(availableHeight: available)
-    check("height budget fits keyboard/screen \(available)", budget + GlyphComposerGeometry.footerHeight <= available)
+    check("height budget fits keyboard/screen \(available)", budget + GlyphComposerGeometry.footerHeight == available)
     check("long dictation grows to available height \(available)", GlyphComposerGeometry.textHeight(for: 10000, availableHeight: available) == budget)
 }
 check("zero available budget never falls back to 192pt", GlyphComposerGeometry.maximumTextHeight(availableHeight: 0) == GlyphComposerGeometry.minimumTextHeight)
 check("legacy caller alone keeps previous budget", GlyphComposerGeometry.maximumTextHeight(availableHeight: nil) == 192)
-check("mound clipping frame contains the full peak", frames.mound.height >= GlyphComposerGeometry.moundPeakHeight + 12)
+check("mound clipping frame contains the full peak", frames.mound.height >= GlyphComposerGeometry.moundPeakHeight + 6)
 check("growth exceeds the former 192pt ceiling", GlyphComposerGeometry.textHeight(for: 500, availableHeight: 900) == 500)
+let shortLine = GlyphWordLayout.frames(widths: [80], width: 390).last!
+let shortTextHeight = max(GlyphComposerGeometry.minimumTextHeight, shortLine.maxY + 12)
+check("first dictated line keeps the normal composer height", shortTextHeight == GlyphComposerGeometry.minimumTextHeight)
+let longLines = GlyphWordLayout.frames(widths: Array(repeating: 100, count: 1000), width: 390)
+let fullTextHeight = max(GlyphComposerGeometry.minimumTextHeight, longLines.last!.maxY + 12)
+let viewportHeight = GlyphComposerGeometry.textHeight(for: fullTextHeight, availableHeight: 500)
+check("capped display still lays out all dictated words", longLines.count == 1000 && fullTextHeight > viewportHeight)
 check("empty resting input has no send slot", !GlyphComposerGeometry.showsSend(isFocused: false, hasDraft: false))
 check("caret shows send", GlyphComposerGeometry.showsSend(isFocused: true, hasDraft: false))
 check("unfocused dictated draft can be sent", GlyphComposerGeometry.showsSend(isFocused: false, hasDraft: true))

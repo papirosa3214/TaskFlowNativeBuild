@@ -34,8 +34,12 @@ func check(_ name: String, _ ok: Bool) {
 let profile = Profile()
 for width: CGFloat in [180, 280, 400] {
     for time in [0.0, 1.3, 4.7] {
-        check("visible low ridge spans both edges \\(width)/\\(time)",
-            [0.05, 0.1, 0.9, 0.95].allSatisfy { profile.height(width * $0, width, time) >= 4.5 })
+        check("ridge is still visible inside the tapered edges \\(width)/\\(time)",
+            [0.12, 0.88].allSatisfy { profile.height(width * $0, width, time) >= 4.5 })
+        check("edge drops smoothly without a vertical cut \(width)/\(time)",
+            profile.height(0, width, time) == 0 &&
+            profile.height(width, width, time) == 0 &&
+            profile.height(width * 0.97, width, time) < profile.height(width * 0.90, width, time))
         let left = profile.launchX(width, time, 0.05)
         let right = profile.launchX(width, time, 0.95)
         check("emission uses most of the lower width \\(width)/\\(time)", right - left >= width * 0.6)

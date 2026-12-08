@@ -286,7 +286,8 @@ struct GlyphMoundCanvas: View {
         let third = CGFloat(0.22 * max(0, sin(t * 1.9))) * exp(-pow((x - c - offset2) / (w * 0.05), 2))
         let beat = CGFloat(0.78 + 0.16 * (0.5 + 0.5 * sin(t * 6.2)) * (0.5 + 0.5 * sin(t * 2.9 + 1)))
         let pile = (0.6 * triangle + 0.4 * gauss + secondary + third) / 1.05
-        let edgeFade = min(1, max(0, min(x, w - x) / 6))
+        let edgeWidth = max(10, min(30, w * 0.12))
+        let edgeFade = min(1, max(0, min(x, w - x) / edgeWidth))
         return (0.18 + 0.82 * pile * beat) * edgeFade
     }
 

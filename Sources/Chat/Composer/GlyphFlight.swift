@@ -58,7 +58,7 @@ enum GlyphWordLayout {
     static let spacing: CGFloat = 4
 
     static func frames(widths: [CGFloat], width: CGFloat,
-                       inset: CGSize = CGSize(width: 16, height: 12),
+                       inset: CGSize = CGSize(width: 16, height: 8),
                        rightInset: CGFloat = 16) -> [CGRect] {
         let available = max(1, width - inset.width - rightInset)
         var cursor = CGPoint(x: inset.width, y: inset.height)
@@ -84,13 +84,13 @@ enum GlyphComposerGeometry {
     static let footerHeight: CGFloat = 64
     static let controlSize: CGFloat = 44
     static let horizontalInset: CGFloat = 12
-    static let moundExtraHeight: CGFloat = 42
-    static let moundPeakHeight: CGFloat = 58 + moundExtraHeight
+    private static let moundSideInset: CGFloat = 4
+    static let moundPeakHeight: CGFloat = 58
 
     static func maximumTextHeight(availableHeight: CGFloat?) -> CGFloat {
         // Старые места вызова без измерения контейнера сохраняют прежний бюджет.
         guard let availableHeight else { return 192 }
-        return max(minimumTextHeight, availableHeight - footerHeight - footerBottomInset)
+        return max(minimumTextHeight, availableHeight - footerHeight)
     }
 
     static func textHeight(for contentHeight: CGFloat, availableHeight: CGFloat? = nil) -> CGFloat {
@@ -105,9 +105,10 @@ enum GlyphComposerGeometry {
         let bottom = max(controlSize, size.height - footerBottomInset)
         let stop = CGRect(x: max(horizontalInset, size.width - horizontalInset - controlSize),
                           y: bottom - controlSize, width: controlSize, height: controlSize)
-        let mound = CGRect(x: horizontalInset, y: max(0, size.height - footerHeight - moundExtraHeight),
-                           width: max(0, stop.minX - horizontalInset * 2),
-                           height: min(footerHeight + moundExtraHeight, size.height))
+        // Текстура живёт у низа всей панели, а не в промежутке до кнопки.
+        let mound = CGRect(x: moundSideInset, y: max(0, size.height - footerHeight),
+                           width: max(0, size.width - 2 * moundSideInset),
+                           height: min(footerHeight, size.height))
         return (stop, mound)
     }
 

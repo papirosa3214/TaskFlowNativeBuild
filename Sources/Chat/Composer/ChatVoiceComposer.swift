@@ -109,6 +109,7 @@ struct ChatVoiceComposer: View {
     @State private var glyphPhaseStart: Date?
     /// Почему диктовка не пошла: показываем в карточке, а не молчим.
     @State private var glyphError: String?
+    @State private var glyphReachedDurationLimit = false
     /// Поколение причины: старая отложенная уборка не гасит новую причину.
     @State private var glyphErrorToken = 0
     @State private var isAttachmentDialogPresented = false
@@ -146,6 +147,9 @@ struct ChatVoiceComposer: View {
         // видна словами, а напечатанное остаётся в поле.
         .onChange(of: dictationState) { _, state in
             syncGlyphDictation(state)
+        }
+        .onChange(of: DictationEngine.shared.recordingTimeLimitReached) { _, reached in
+            handleGlyphTimeLimit(reached)
         }
         .onAppear { startGlyphPreviewIfRequested() }
         .onDisappear {
@@ -504,12 +508,12 @@ struct ChatVoiceComposer: View {
         glyphBaseWordCount = DictationWordReveal.words(in: glyphBaseText).count
     }
 
-    private var glyphHeightBudget: CGFloat? {
-        availableHeight.map { $0 - (glyphPhase == .idle ? 0 : GlyphComposerGeometry.moundExtraHeight) }
+    private var glyphMaximumTextHeight: CGFloat {
+        GlyphComposerGeometry.maximumTextHeight(availableHeight: availableHeight)
     }
 
-    private var glyphMaximumTextHeight: CGFloat {
-        GlyphComposerGeometry.maximumTextHeight(availableHeight: glyphHeightBudget)
+    private var glyphViewportHeight: CGFloat {
+        GlyphComposerGeometry.textHeight(for: glyphTextHeight, availableHeight: availableHeight)
     }
 
     private var glyphCard: some View {
@@ -529,27 +533,28 @@ struct ChatVoiceComposer: View {
             } else {
                 glyphDictationViewport
             }
-            if let glyphError {
-                Text(glyphError).tfText(.meta).foregroundStyle(Color.tfSub)
+            if let glyphStatusText {
+                Text(glyphStatusText).tfText(.meta).foregroundStyle(Color.tfSub)
                     .padding(.horizontal, 16)
             }
             glyphToolbar
         }
         .frame(minWidth: 0, maxWidth: .infinity)
-        .background { Color.clear.voiceRoundedSurface(cornerRadius: 22) }
-        .overlay {
-            if glyphPhase != .idle {
-                GeometryReader { geometry in
-                    GlyphMoundCanvas(words: glyphWords, phase: glyphPhase,
-                        wordFrames: glyphLayoutFrames, scrollOffset: glyphScrollOffset,
-                        textViewport: CGRect(x: 0, y: 0, width: geometry.size.width,
-                            height: GlyphComposerGeometry.textHeight(for: glyphTextHeight, availableHeight: glyphHeightBudget)),
-                        moundFrame: GlyphComposerGeometry.footerFrames(in: geometry.size).mound,
-                        baseWordCount: glyphBaseWordCount,
-                        takeStart: glyphTakeStart, phaseStart: glyphPhaseStart)
+        .background {
+            ZStack {
+                Color.clear.voiceRoundedSurface(cornerRadius: 22)
+                if glyphPhase != .idle {
+                    GeometryReader { geometry in
+                        GlyphMoundCanvas(words: glyphWords, phase: glyphPhase,
+                            wordFrames: glyphLayoutFrames, scrollOffset: glyphScrollOffset,
+                            textViewport: CGRect(x: 0, y: 0, width: geometry.size.width, height: glyphViewportHeight),
+                            moundFrame: GlyphComposerGeometry.footerFrames(in: geometry.size).mound,
+                            baseWordCount: glyphBaseWordCount,
+                            takeStart: glyphTakeStart, phaseStart: glyphPhaseStart)
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: 22))
+                    .allowsHitTesting(false)
                 }
-                .clipShape(RoundedRectangle(cornerRadius: 22))
-                .allowsHitTesting(false)
             }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
@@ -569,9 +574,16 @@ struct ChatVoiceComposer: View {
         .onChange(of: glyphPartial) { _, value in applyGlyphPartial(value) }
     }
 
+    private var glyphStatusText: String? {
+        if let glyphError { return glyphError }
+        return glyphPhase == .idle && glyphReachedDurationLimit
+            ? "Лимит записи. Нажми микрофон, чтобы продолжить черновик."
+            : nil
+    }
+
     private var glyphDictationViewport: some View {
         Color.clear
-            .frame(height: GlyphComposerGeometry.textHeight(for: glyphTextHeight, availableHeight: glyphHeightBudget))
+            .frame(height: glyphViewportHeight)
             .overlay {
                 GeometryReader { geometry in
                     ScrollViewReader { proxy in
@@ -585,6 +597,8 @@ struct ChatVoiceComposer: View {
                                 Color.clear.frame(height: 1).id("glyph-bottom")
                             }
                         }
+                        .defaultScrollAnchor(.bottom, for: .initialOffset)
+                        .scrollBounceBehavior(.basedOnSize)
                         .onScrollGeometryChange(for: GlyphScrollMetrics.self) { geometry in
                             GlyphScrollMetrics(
                                 offset: geometry.contentOffset.y + geometry.contentInsets.top,
@@ -630,7 +644,7 @@ struct ChatVoiceComposer: View {
                 .hintAnchor(HintAnchorID.chatComposerActions)
                 if let onOpenPromptLibrary {
                     Button(action: onOpenPromptLibrary) {
-                        TFActionIcon(name: "book", size: 20).frame(width: 44, height: 44)
+                        TFActionIcon(name: "book-open", size: 20).frame(width: 44, height: 44)
                     }
                     .buttonStyle(.plain).accessibilityLabel("База знаний")
                     .accessibilityIdentifier("chat.promptLibrary")
@@ -668,8 +682,7 @@ struct ChatVoiceComposer: View {
             }
         }
         .foregroundStyle(Color.tfText)
-        .frame(height: GlyphComposerGeometry.footerHeight - GlyphComposerGeometry.footerBottomInset
-            + (glyphPhase == .idle ? 0 : GlyphComposerGeometry.moundExtraHeight), alignment: .bottom)
+        .frame(height: GlyphComposerGeometry.footerHeight - GlyphComposerGeometry.footerBottomInset, alignment: .bottom)
         .padding(.horizontal, GlyphComposerGeometry.horizontalInset)
         .padding(.bottom, GlyphComposerGeometry.footerBottomInset)
     }
@@ -761,9 +774,13 @@ struct ChatVoiceComposer: View {
         switch state {
         case .failed(let message):
             glyphError = message
+            // Слова из последнего частичного ответа могут ещё ждать анимацию.
+            // Прерванная запись сохраняет их так же, как ручная отмена.
+            text = ChatDictationDraft.appending(glyphInserted.joined(separator: " "), to: glyphBaseText)
             endGlyphTake()
             scheduleGlyphErrorDismiss()
         case .idle:
+            text = ChatDictationDraft.appending(glyphInserted.joined(separator: " "), to: glyphBaseText)
             endGlyphTake()
         case .recording, .transcribing:
             break
@@ -919,6 +936,7 @@ struct ChatVoiceComposer: View {
     private func startGlyphDictation() {
         guard glyphPhase == .idle, !isRecording else { return }
         glyphError = nil
+        glyphReachedDurationLimit = false
         glyphBaseText = text
         glyphInserted = []
         glyphWords = []
@@ -957,6 +975,12 @@ struct ChatVoiceComposer: View {
             // Первый проход мог прийти, пока грузилась модель.
             applyGlyphPartial(DictationEngine.shared.partialText)
         }
+    }
+
+    private func handleGlyphTimeLimit(_ reached: Bool) {
+        guard reached, glyphPhase == .listening else { return }
+        glyphReachedDurationLimit = true
+        finishGlyphDictation()
     }
 
     private func toggleGlyphDictation() {

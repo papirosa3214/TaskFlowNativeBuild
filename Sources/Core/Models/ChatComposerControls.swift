@@ -180,6 +180,16 @@ struct ChatSlashCommand: Decodable, Identifiable, Equatable {
                 || $0.invocation.dropFirst().lowercased().contains(query)
         }
     }
+    /// Явный серверный вызов для следующего сообщения. Меняет прежнюю
+    /// команду, но не удаляет сам черновик и не отправляет его.
+    func insertingSkill(into draft: String, addressedTo role: String? = nil) -> String {
+        let existing = #"^(?:@[A-Za-z0-9_]+[ \t]+)?/(?:skill|mcp):[A-Za-z0-9_.-]+(?=\s|$)\s*"#
+        let remainder = draft.range(of: existing, options: .regularExpression)
+            .map { String(draft[$0.upperBound...]) } ?? draft
+        let address = role.map { "@\($0) " } ?? ""
+        return address + invocation.trimmingCharacters(in: .whitespacesAndNewlines) + " " + remainder
+    }
+
     func inserting(into draft: String) -> String {
         let suffix: String
         if draft.hasPrefix("/"), let end = draft.firstIndex(where: \.isWhitespace) {
