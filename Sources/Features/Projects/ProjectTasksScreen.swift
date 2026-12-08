@@ -208,6 +208,13 @@ struct ProjectTasksScreen: View {
 
             }
             .listRowInsets(EdgeInsets())
+
+            // Рутины Гермеса — второй источник расписаний на экране
+            // «Задачи по расписанию» (владелец 08.12.2026). Секция сама
+            // скрывается, если у Гермеса нет журнала рутин.
+            if showsOnlyRoutineTasks {
+                HermesRoutinesSection()
+            }
         }
         .listStyle(.plain)
         .tfScreenBackground()
