@@ -83,6 +83,8 @@ struct RoleActionGroup<Row: View>: View {
     var tightPreview = false
     /// Верхняя граница развернутого списка, в обычных строках действий.
     var expandedRowLimit: Int? = nil
+    /// В новом чате свёрнутая группа показывает только заголовок и число шагов.
+    var usesCompactHeader = false
     @ViewBuilder let row: (RoleChatLiveItem) -> Row
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -110,7 +112,7 @@ struct RoleActionGroup<Row: View>: View {
                     Rectangle().fill(Color.tfStroke).frame(width: 1)
                 }
                 .transition(.opacity)
-            } else if (showsPreview || isLive), let last = items.last {
+            } else if !usesCompactHeader, (showsPreview || isLive), let last = items.last {
                 // Превью — одна строка постоянной высоты: «думает», команда и
                 // чтение файла разной высоты, лента привязана к низу, и при
                 // смене шага строки над ним подпрыгивали (владелец 11.11.2026).
@@ -136,13 +138,21 @@ struct RoleActionGroup<Row: View>: View {
             let visible = min(items.count, limit)
             let estimated = CGFloat(visible) * expandedRowHeight + CGFloat(max(visible - 1, 0)) * TFSpacing.sm
             let maximum = CGFloat(limit) * expandedRowHeight + CGFloat(limit - 1) * TFSpacing.sm
-            actionScrollView
-                .onScrollGeometryChange(for: CGFloat.self) { geometry in
-                    min(ceil(geometry.contentSize.height), maximum)
-                } action: { _, height in
-                    if height > 0 { contentHeight = height }
-                }
-                .frame(height: min(contentHeight ?? estimated, maximum))
+            ScrollViewReader { proxy in
+                actionScrollView
+                    .defaultScrollAnchor(.bottom, for: .initialOffset)
+                    // Новый шаг двигает окно; обновление текста/статуса того же шага — нет.
+                    .onChange(of: items.last?.id, initial: true) { _, lastID in
+                        guard let lastID else { return }
+                        proxy.scrollTo(lastID, anchor: .bottom)
+                    }
+                    .onScrollGeometryChange(for: CGFloat.self) { geometry in
+                        min(ceil(geometry.contentSize.height), maximum)
+                    } action: { _, height in
+                        if height > 0 { contentHeight = height }
+                    }
+                    .frame(height: min(contentHeight ?? estimated, maximum))
+            }
         } else {
             actionScrollView
                 .frame(maxHeight: UIScreen.main.bounds.height * 0.5)
@@ -154,9 +164,14 @@ struct RoleActionGroup<Row: View>: View {
         ScrollView {
             VStack(alignment: .leading, spacing: TFSpacing.sm) {
                 ForEach(Array(items.enumerated()), id: \.offset) { _, item in
-                    row(item)
-                        .frame(minHeight: expandedRowLimit == nil ? nil : expandedRowHeight,
-                               alignment: .leading)
+                    if expandedRowLimit != nil {
+                        row(item)
+                            .frame(minHeight: expandedRowHeight, alignment: .leading)
+                            .id(item.id)
+                    } else {
+                        row(item)
+                            .frame(minHeight: nil, alignment: .leading)
+                    }
                 }
             }
             .padding(.leading, TFSpacing.md)
@@ -204,6 +219,10 @@ struct RoleActionGroup<Row: View>: View {
     }
 
     private var summary: String {
+        if usesCompactHeader {
+            let count = steps
+            return "\(count) \(Self.plural(count))"
+        }
         var parts: [String] = []
         if steps > 0 { parts.append("\(steps) \(Self.plural(steps))") }
         if thinkingSeconds >= 1 { parts.append("думал \(RoleLiveFormat.duration(seconds: thinkingSeconds))") }

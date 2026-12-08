@@ -66,10 +66,12 @@ struct ChatV1ChatScreen: View {
     /// без повторного запроса (как у прежней комнаты).
     @State private var workPlanRevision = 0
     @State private var workPlanEvent: JSONValue?
-    /// Низ ленты в кадре — кружка «вниз» нет.
-    @State private var isNearBottom = true
+    /// Видимый маркер конца надёжнее оценки высоты LazyVStack.
+    @State private var isNearBottomByGeometry = true
+    @State private var endMarkerVisible = false
     @State private var scrollDownTick = 0
-    @State private var feedPosition = ScrollPosition()
+    @State private var followScrollTick = 0
+    private static let feedEndID = "chat-v1-feed-end"
     @State private var scrollFollower = ChatV1ScrollFollower()
     @State private var outgoingScrollID: String?
     /// «Стоп» уже ушёл: второй тап не шлёт второй запрос.
@@ -165,23 +167,22 @@ struct ChatV1ChatScreen: View {
     }
 
     var body: some View {
-        ZStack { feed }
+        // A real viewport above the whole composer. A bar over the scroll
+        // view lets the bottom anchor land underneath the pill and input.
+        VStack(spacing: 0) {
+            ZStack { feed }
+                .keyboardDismissShield(isActive: composerFocused || keyboardUp) {
+                    dismissComposerKeyboard()
+                }
+            composerChrome
+                .layoutPriority(1)
+        }
             // Владелец 19.11.2026: «убери только в самом уже чате, чтобы не
             // крутились видеоролики» — аватарки маленькие, ролики жгли
             // процессор. В открытом чате портреты ролей статичны.
             .environment(\.tfAvatarAnimationAllowed, false)
             .environment(\.chatV1FeedExpansion, feedExpansion)
-            .keyboardDismissShield(isActive: composerFocused || keyboardUp) {
-                dismissComposerKeyboard()
-            }
-            // Панель ввода — та же нижняя панель, что у прежней комнаты:
-            // лента уходит под неё, стекло только на пилюле и поле.
-            .chatComposerBar { composerChrome }
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { chatAvailableHeight = $0 }
-            .hideComposerScrollEdgeEffect()
-            .onChange(of: scrollDownTick) { _, _ in
-                if let target = scrollFollower.resume() { moveToFeedBookmark(target) }
-            }
             // Секундомер пилюли: ход начался — спрашиваем сервер, когда он
             // начался на самом деле; кончился — счётчик снимаем сразу.
             .onChange(of: feedProjection.isWorking) { _, working in
@@ -314,120 +315,147 @@ struct ChatV1ChatScreen: View {
                 action: { watchFeed(); Task { await reloadHistory() } }
             )
         } else {
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: TFSpacing.lg) {
-                    ForEach(feedProjection.rows) { row in
-                        ChatV1ProjectedMessageRow(
-                            row: row,
-                            checklist: checklistContext(messageID: row.messageID),
-                            currentUserID: session.currentUser?.id,
-                            // Кнопки HTML-панелей роли требуют того же
-                            // права, что и прежний экран: владелец и не
-                            // личка ролей только для чтения.
-                            allowsCommands: session.currentUser?.role
-                                .allowsPanelCommands(isReadOnlyRoom: isReadOnlyDirectRoom) ?? false,
-                            feed: feedProjection,
-                            isReadOnly: isReadOnlyDirectRoom,
-                            isSending: isSending,
-                            onReply: { replyTarget = $0; composerFocused = true },
-                            onQuickReply: { draft = $0; send() },
-                            onRetry: { pending in
-                                guard !isSending else { return }
-                                isSending = true
-                                Task { await deliver(pending) }
-                            },
-                            // Вопрос роли отвечает только владелец; перечитка
-                            // — прежняя история, своей сетевой функции в экране
-                            // нет (`ARCHITECTURE-v1.md` §4.9).
-                            canAnswerQuestions: session.currentUser?.role == .owner,
-                            onQuestionAnswered: { _ = await reloadHistory() },
-                            // «Остановить обращение» — тот же API, что у
-                            // прежней комнаты: карточка не держит своей сети.
-                            onStopCoordination: { messageID in
-                                try await api.stopRoleCoordination(
-                                    chatID: chat.id, messageID: messageID)
-                            },
-                            isCoordinationExpanded: feedExpansion.isExpanded(
-                                RoleFeedExpansionKey.coordination(message: row.messageID)
-                            ),
-                            onToggleCoordination: {
-                                feedExpansion.toggle(
-                                    RoleFeedExpansionKey.coordination(message: row.messageID))
-                            },
-                            // Тело шага по id — прежний `messageStep`.
-                            stepDetailLoader: { stepID in
-                                try? await api.messageStep(
-                                    chatID: chat.id, messageID: row.messageID, stepID: stepID)
-                            },
-                            // Вставка изменённых файлов — в ту же строку ввода.
-                            onInsertCodeChanges: { text in
-                                draft = draft.isEmpty ? text : draft + "\n\n" + text
-                                composerFocused = true
-                            },
-                            // Раскрытие трудностей хода — тот же механизм ленты.
-                            isTurnReviewExpanded: feedExpansion.isExpanded(
-                                RoleFeedExpansionKey.turnReview(message: row.messageID)
-                            ),
-                            onToggleTurnReview: {
-                                feedExpansion.toggle(
-                                    RoleFeedExpansionKey.turnReview(message: row.messageID))
-                            },
-                            // «Записать как навык» — сервер сам решает,
-                            // записан ли навык (409 = уже записан); после
-                            // ответа — та же перечитка истории.
-                            onSaveSkill: { messageID in
-                                try await api.saveRoleChatSkill(chatID: chat.id, messageID: messageID)
-                                _ = await reloadHistory()
-                            }
-                        )
-                    }
-                    if feedReadFailed {
-                        TFButton("Лента не обновляется. Повторить", icon: "arrow.clockwise", variant: .outline) {
-                            watchFeed()
+            ScrollViewReader(content: scrollableFeed)
+        }
+    }
+
+    private func scrollableFeed(_ reader: ScrollViewProxy) -> some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: TFSpacing.lg) {
+                ForEach(feedProjection.rows) { row in
+                    ChatV1ProjectedMessageRow(
+                        row: row,
+                        checklist: checklistContext(messageID: row.messageID),
+                        currentUserID: session.currentUser?.id,
+                        // Кнопки HTML-панелей роли требуют того же
+                        // права, что и прежний экран: владелец и не
+                        // личка ролей только для чтения.
+                        allowsCommands: session.currentUser?.role
+                            .allowsPanelCommands(isReadOnlyRoom: isReadOnlyDirectRoom) ?? false,
+                        feed: feedProjection,
+                        isReadOnly: isReadOnlyDirectRoom,
+                        isSending: isSending,
+                        onReply: { replyTarget = $0; composerFocused = true },
+                        onQuickReply: { draft = $0; send() },
+                        onRetry: { pending in
+                            guard !isSending else { return }
+                            isSending = true
+                            Task { await deliver(pending) }
+                        },
+                        // Вопрос роли отвечает только владелец; перечитка
+                        // — прежняя история, своей сетевой функции в экране
+                        // нет (`ARCHITECTURE-v1.md` §4.9).
+                        canAnswerQuestions: session.currentUser?.role == .owner,
+                        onQuestionAnswered: { _ = await reloadHistory() },
+                        // «Остановить обращение» — тот же API, что у
+                        // прежней комнаты: карточка не держит своей сети.
+                        onStopCoordination: { messageID in
+                            try await api.stopRoleCoordination(
+                                chatID: chat.id, messageID: messageID)
+                        },
+                        isCoordinationExpanded: feedExpansion.isExpanded(
+                            RoleFeedExpansionKey.coordination(message: row.messageID)
+                        ),
+                        onToggleCoordination: {
+                            feedExpansion.toggle(
+                                RoleFeedExpansionKey.coordination(message: row.messageID))
+                        },
+                        // Тело шага по id — прежний `messageStep`.
+                        stepDetailLoader: { stepID in
+                            try? await api.messageStep(
+                                chatID: chat.id, messageID: row.messageID, stepID: stepID)
+                        },
+                        // Вставка изменённых файлов — в ту же строку ввода.
+                        onInsertCodeChanges: { text in
+                            draft = draft.isEmpty ? text : draft + "\n\n" + text
+                            composerFocused = true
+                        },
+                        // Раскрытие трудностей хода — тот же механизм ленты.
+                        isTurnReviewExpanded: feedExpansion.isExpanded(
+                            RoleFeedExpansionKey.turnReview(message: row.messageID)
+                        ),
+                        onToggleTurnReview: {
+                            feedExpansion.toggle(
+                                RoleFeedExpansionKey.turnReview(message: row.messageID))
+                        },
+                        // «Записать как навык» — сервер сам решает,
+                        // записан ли навык (409 = уже записан); после
+                        // ответа — та же перечитка истории.
+                        onSaveSkill: { messageID in
+                            try await api.saveRoleChatSkill(chatID: chat.id, messageID: messageID)
+                            _ = await reloadHistory()
                         }
-                    }
-                    if !unrecoveredMessageIDs.isEmpty {
-                        snapshotFailureFooter
-                    }
-                    // Reserve below the last line: one wrap can grow into
-                    // this space without moving the viewport.
-                    Color.clear
-                        .frame(height: ChatV1ScrollFollower.reserve)
-                        .accessibilityHidden(true)
+                    )
                 }
-                .padding(.horizontal, TFSpacing.screenHorizontal)
-                .padding(.top, TFSpacing.lg)
-            }
-            .scrollPosition($feedPosition)
-            .defaultScrollAnchor(.bottom, for: .initialOffset)
-            .defaultScrollAnchor(.bottom, for: .alignment)
-            .onScrollGeometryChange(for: ChatV1ScrollFollower.Sample.self) { geometry in
-                Self.followSample(geometry)
-            } action: { _, sample in
-                if isNearBottom != sample.isNearEnd { isNearBottom = sample.isNearEnd }
-                if let target = scrollFollower.observe(sample) { moveToFeedBookmark(target) }
-            }
-            .onScrollPhaseChange { _, phase, context in
-                switch phase {
-                case .tracking, .interacting, .decelerating:
-                    scrollFollower.userScrollBegan()
-                case .idle:
-                    scrollFollower.userScrollEnded(at: Self.followSample(context.geometry))
-                case .animating:
-                    break
-                @unknown default:
-                    break
+                if feedReadFailed {
+                    TFButton("Лента не обновляется. Повторить", icon: "arrow.clockwise", variant: .outline) {
+                        watchFeed()
+                    }
                 }
+                if !unrecoveredMessageIDs.isEmpty {
+                    snapshotFailureFooter
+                }
+                feedEndMarker
+                    .id(Self.feedEndID)
             }
-            // Верх ленты — граница окна: подгружаем страницу старше. Решение
-            // — `ChatV1FeedWindow`, чтение — база (курсор `sequence`).
-            .onScrollGeometryChange(for: Bool.self) { geometry in
-                geometry.contentOffset.y - geometry.contentInsets.top < 40
-            } action: { _, atTop in
-                guard atTop else { return }
-                Task { await loadOlderPage() }
+            .padding(.horizontal, TFSpacing.screenHorizontal)
+            .padding(.top, TFSpacing.lg)
+        }
+        .hideComposerScrollEdgeEffect()
+        .defaultScrollAnchor(.bottom, for: .initialOffset)
+        .defaultScrollAnchor(.bottom, for: .alignment)
+        .onScrollGeometryChange(for: ChatV1ScrollFollower.Sample.self) { geometry in
+            Self.followSample(geometry)
+        } action: { _, sample in
+            if isNearBottomByGeometry != sample.isNearEnd { isNearBottomByGeometry = sample.isNearEnd }
+            if scrollFollower.observe(sample) { followScrollTick += 1 }
+        }
+        .onScrollPhaseChange { _, phase, context in
+            switch phase {
+            case .tracking, .interacting, .decelerating:
+                scrollFollower.userScrollBegan()
+            case .idle:
+                scrollFollower.userScrollEnded(at: Self.followSample(context.geometry),
+                                               endMarkerVisible: endMarkerVisible)
+            case .animating:
+                break
+            @unknown default:
+                break
             }
         }
+        // Верх ленты — граница окна: подгружаем страницу старше. Решение
+        // — `ChatV1FeedWindow`, чтение — база (курсор `sequence`).
+        .onScrollGeometryChange(for: Bool.self) { geometry in
+            geometry.contentOffset.y - geometry.contentInsets.top < 40
+        } action: { _, atTop in
+            guard atTop else { return }
+            Task { await loadOlderPage() }
+        }
+        .onChange(of: scrollDownTick) { _, _ in
+            scrollFollower.resume()
+            moveToFeedBookmark(reader)
+        }
+        .onChange(of: followScrollTick) { _, _ in
+            if scrollFollower.canFollow { moveToFeedBookmark(reader) }
+        }
+    }
+
+    // Reserve below the last line, with a marker on its last point. The
+    // arrow can disappear on real visibility even if LazyVStack's estimate
+    // of the end is temporarily wrong.
+    private var feedEndMarker: some View {
+        VStack(spacing: 0) {
+            Color.clear.frame(height: ChatV1ScrollFollower.reserve - 1)
+            Color.clear.frame(height: 1)
+                .onScrollVisibilityChange(threshold: 0.01) { endMarkerVisible = $0 }
+                .onDisappear { endMarkerVisible = false }
+        }
+        .accessibilityHidden(true)
+    }
+
+    private var isNearBottom: Bool {
+        ChatV1ScrollFollower.isNearEnd(estimated: isNearBottomByGeometry,
+                                       endMarkerVisible: endMarkerVisible)
     }
 
     private static func followSample(_ geometry: ScrollGeometry) -> ChatV1ScrollFollower.Sample {
@@ -438,9 +466,9 @@ struct ChatV1ChatScreen: View {
               bottomInset: geometry.contentInsets.bottom.rounded())
     }
 
-    private func moveToFeedBookmark(_ target: CGFloat) {
+    private func moveToFeedBookmark(_ reader: ScrollViewProxy) {
         withAnimation(reduceMotion ? nil : .smooth(duration: 0.24, extraBounce: 0)) {
-            feedPosition.scrollTo(y: target)
+            reader.scrollTo(Self.feedEndID, anchor: .bottom)
         }
     }
 

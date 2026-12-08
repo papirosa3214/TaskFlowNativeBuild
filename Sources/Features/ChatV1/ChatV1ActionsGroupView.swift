@@ -5,10 +5,8 @@ import SwiftUI
 /// действия, как это было в сессиях удалённых — перенеси к нам»).
 ///
 /// Подряд идущие шаги и размышления одного сообщения складываются под одну
-/// полосу «Действия · N шагов», тап раскрывает весь перечень, пока ход идёт —
-/// под полосой виден текущий шаг. Вид — прежний `RoleActionGroup`, что и в
-/// удалённых сессиях (`showsPreview: true`); строки внутри — те же
-/// `ChatV1ActivityBlockView`. Порядок строк не меняется, текст их не
+/// полосу «Действия · N шагов». Тап раскрывает окно со списком сразу
+/// на последнем действии. Порядок строк не меняется, текст их не
 /// разделяет: группа — только способ показать уже готовую серверную
 /// последовательность (`ARCHITECTURE-v1.md` §5, п. 1 не нарушается: ничего
 /// не считается, не сортируется и не выбирается).
@@ -103,7 +101,6 @@ private struct ChatV1ActionsGroupBody: View {
                 RoleActionGroup(
                     items: items,
                     isLive: isLive,
-                    showsPreview: true,
                     isExpanded: store.isExpanded(key),
                     onToggle: { store.toggle(key) },
                     // Три точки в 3D вместо трёх плиток — только пока действие
@@ -114,7 +111,8 @@ private struct ChatV1ActionsGroupBody: View {
                             .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 })
                         : AnyView(EmptyView()),
                     tightPreview: true,
-                    expandedRowLimit: 5
+                    expandedRowLimit: 5,
+                    usesCompactHeader: true
                 ) { item in
                     itemView(item)
                 }
