@@ -107,7 +107,7 @@ struct ChatModelPickerSheet: View {
         }
         .environment(\.tfTypeSettingsEnabled, true)
         .presentationDetents([.medium, .large], selection: $presentationDetent)
-        .presentationDragIndicator(.visible)
+        .presentationDragIndicator(.hidden)
     }
 
     @ViewBuilder

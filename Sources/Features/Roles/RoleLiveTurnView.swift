@@ -924,7 +924,7 @@ struct RoleLiveDetailSheet: View {
             }
         }
         .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
+        .presentationDragIndicator(.hidden)
         .tfSheet(item: $artifact) { request in
             ToolResultArtifactSheet(artifactID: request.id)
         }

@@ -188,6 +188,7 @@ struct HermesRoutineSheet: View {
                 }
                 .padding(.horizontal, TFSpacing.screenHorizontal)
                 .padding(.vertical, TFSpacing.md)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .navigationTitle(current.name.isEmpty ? "Рутина Гермеса" : current.name)
             .navigationBarTitleDisplayMode(.inline)
             // Владелец 08.12.2026: «Закрыть» не нужна — шторка махом вниз

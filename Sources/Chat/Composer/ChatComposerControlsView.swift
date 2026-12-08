@@ -74,7 +74,7 @@ struct ChatContextControl: View {
     private var contextSheet: some View {
         ChatContextSheet(snapshot: snapshot, roleName: roleName, loadError: loadError, onRefresh: onRefresh)
             .presentationDetents([.medium, .large], selection: $contextDetent)
-            .presentationDragIndicator(.visible)
+            .presentationDragIndicator(.hidden)
     }
 }
 

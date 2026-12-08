@@ -45,7 +45,7 @@ struct ChatV1ThreadResourcesSheet: View {
             .task { await load() }
             .refreshable { await load() }
         }
-        .presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
+        .presentationDetents([.medium, .large]).presentationDragIndicator(.hidden)
     }
 
     @ViewBuilder private var subagents: some View {

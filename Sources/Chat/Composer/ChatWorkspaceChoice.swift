@@ -76,7 +76,7 @@ struct ChatWorkspaceMenu<MenuLabel: View>: View {
             .tfSheet(isPresented: $isPresented) {
                 ChatWorkspaceBrowser(choice: choice)
                     .presentationDetents([.medium, .large], selection: $presentationDetent)
-                    .presentationDragIndicator(.visible)
+                    .presentationDragIndicator(.hidden)
             }
     }
 }

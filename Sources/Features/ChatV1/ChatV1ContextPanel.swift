@@ -146,7 +146,7 @@ struct ChatV1ContextSheet: View {
             .task { await controls.load(chat: chat) }
         }
         .presentationDetents([.medium, .large], selection: $detent)
-        .presentationDragIndicator(.visible)
+        .presentationDragIndicator(.hidden)
     }
     private func metric(_ title: String, _ value: Int) -> some View {
         HStack { Text(title); Spacer(); Text(ChatContextSnapshot.compact(value)).monospacedDigit().foregroundStyle(Color.tfSub) }

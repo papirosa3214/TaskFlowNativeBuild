@@ -26,7 +26,7 @@ struct SelectableTextSheet: View {
                     }
                 }
         }
-        .presentationDragIndicator(.visible)
+        .presentationDragIndicator(.hidden)
     }
 }
 

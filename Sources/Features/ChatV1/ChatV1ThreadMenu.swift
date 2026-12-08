@@ -50,7 +50,7 @@ private struct ChatV1ThreadMenuModifier: ViewModifier {
             .tfSheet(isPresented: $showsModel) { ChatModelPickerSheet(choice: composerSession.modelChoice) }
             .tfSheet(isPresented: $showsWorkspace) {
                 ChatWorkspaceBrowser(choice: composerSession.workspaceChoice)
-                    .presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
+                    .presentationDetents([.medium, .large]).presentationDragIndicator(.hidden)
             }
             .tfSheet(isPresented: $showsRename) {
                 ChatV1RenameSheet(initialTitle: confirmedTitle ?? chat.title ?? "") { title in await rename(title) }

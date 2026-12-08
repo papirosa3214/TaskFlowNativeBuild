@@ -48,7 +48,7 @@ struct KnowledgePickerSheet: View {
             }
         }
         .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
+        .presentationDragIndicator(.hidden)
         .task { await load() }
     }
 

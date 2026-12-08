@@ -93,7 +93,7 @@ struct RoleWorkSheet: View {
             }
         }
         .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
+        .presentationDragIndicator(.hidden)
     }
 
     @Environment(\.dismiss) private var dismiss

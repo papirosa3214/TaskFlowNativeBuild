@@ -83,7 +83,7 @@ struct AgentsScreen: View {
         .tfSheet(item: $editorMode) { mode in
             RoleEditorSheet(mode: mode, viewModel: viewModel)
                 .presentationDetents([.large])
-                .presentationDragIndicator(.visible)
+                .presentationDragIndicator(.hidden)
         }
     }
 

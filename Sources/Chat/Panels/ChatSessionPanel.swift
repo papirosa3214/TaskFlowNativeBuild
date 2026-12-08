@@ -109,7 +109,7 @@ struct ChatSessionPanel: View {
             ChatContextSheet(snapshot: context, roleName: nil, loadError: controls.errorText,
                              onRefresh: { Task { await onRefresh() } })
                 .presentationDetents([.medium, .large], selection: $contextDetent)
-                .presentationDragIndicator(.visible)
+                .presentationDragIndicator(.hidden)
         }
         .tfSheet(isPresented: $showsModelPicker) {
             ChatModelPickerSheet(choice: choice)

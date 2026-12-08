@@ -78,7 +78,7 @@ public extension View {
                 // активности, задачи из текста заметки, перенос с «Сегодня» и из
                 // разделов).
                 .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
+                .presentationDragIndicator(.hidden)
         }
     }
 }

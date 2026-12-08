@@ -89,7 +89,7 @@ struct ToolResultArtifactSheet: View {
             }
         }
         .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
+        .presentationDragIndicator(.hidden)
     }
 
     private func loadNext() async {
