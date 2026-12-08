@@ -18,10 +18,32 @@ public extension Color {
 
     /// Фон экрана, самый нижний слой глубины.
     static let tfBackground = dynamic(dark: "#000000", light: "#f4f4f5")
-    /// Поверхность: карточки, шапка, шторка, поле, панель таббара.
-    static let tfCard = dynamic(dark: "#242424", light: "#ffffff")
-    /// Элемент внутри карточки: подложка тумблера, выпадающее меню, чип.
-    static let tfCard2 = dynamic(dark: "#2b2b2b", light: "#ececee")
+    /// Основная подложка карточки.
+    static var tfCard: Color { cardColors.card }
+    /// Вложенная подложка.
+    static var tfCard2: Color { cardColors.nested }
+    /// Глубокая подложка карточек чата и секций настроек, не полей.
+    static var tfCardDeep: Color { cardColors.deep }
+
+    private typealias CardColors = (card: Color, nested: Color, deep: Color, task: Color)
+
+    private static let cardRamp: [CardColors] = TFCardTone.range.map { base in
+        let tone = TFCardTone(base: base)
+        let deep = tone.hex(.deep)
+        return (
+            dynamic(dark: tone.hex(.card), light: "#ffffff"),
+            dynamic(dark: tone.hex(.nested), light: "#ececee"),
+            dynamic(dark: deep, light: "#f7f7f7"),
+            dynamic(dark: deep, light: "#ffffff")
+        )
+    }
+
+    private static var cardColors: CardColors {
+        cardRamp[TFCardTonePreferences.shared.tone.base - TFCardTone.range.lowerBound]
+    }
+
+    /// Обычное поле ввода сохраняет прежний фон при регулировке карточек.
+    static let tfFieldOnCard = dynamic(dark: "#242424", light: "#ffffff")
     /// Поле ввода в форме рутины: почти чёрная поверхность, отличие от фона
     /// минимальное (владелец 30.10.2026: «чуть-чуть отличается от чёрного»).
     static let tfFieldDark = dynamic(dark: "#101010", light: "#f7f7f7")
@@ -119,7 +141,8 @@ public extension Color {
     /// Пользовательские цвета проектов/меток: сохраняем оттенок, затемняем только текст в светлой теме.
     /// Цвет API и заливки/аватары остаются исходными; целевой контраст текста ≥7:1 на tfCard2.
     static func tfReadableText(_ color: Color) -> Color {
-        Color(uiColor: UIColor { trait in
+        let card = UIColor(Color.tfCard2)
+        return Color(uiColor: UIColor { trait in
             let resolved = UIColor(color).resolvedColor(with: trait)
             guard trait.userInterfaceStyle != .dark else { return resolved }
             var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, alpha: CGFloat = 0
@@ -132,7 +155,7 @@ public extension Color {
                 return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b)
             }
             var br: CGFloat = 0, bg: CGFloat = 0, bb: CGFloat = 0
-            UIColor(Color.tfCard2).resolvedColor(with: trait).getRed(&br, green: &bg, blue: &bb, alpha: nil)
+            card.resolvedColor(with: trait).getRed(&br, green: &bg, blue: &bb, alpha: nil)
             let maximum = (luminance(br, bg, bb) + 0.05) / 7 - 0.05
             var low: CGFloat = 0, high: CGFloat = 1
             if luminance(r, g, b) > maximum {
@@ -188,7 +211,7 @@ public extension Color {
 
     /// Карточка задачи в списке (владелец 20.11.2026): в тёмной теме заметно темнее
     /// обычной карточки `tfCard` (#101010 — тон `tfFieldDark`); светлая — как была.
-    static let tfTaskListCard = dynamic(dark: "#101010", light: "#ffffff")
+    static var tfTaskListCard: Color { cardColors.task }
 
     /// Ink-цвет чипа сетки часов (Today/Upcoming) — тёмный текст поверх
     /// цветной плашки, был заведён отдельно в двух местах под разными

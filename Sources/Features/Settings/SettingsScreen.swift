@@ -155,6 +155,10 @@ struct SettingsScreen: View {
                 verticalPadding: TFSpacing.xs
             )
             TFDivider(inset: rowDividerInset)
+            if darkThemeBinding.wrappedValue {
+                CardToneSettingsSection()
+                TFDivider(inset: rowDividerInset)
+            }
             navRow(icon: "textformat", title: "Шрифт", route: .fontSettings)
                 .accessibilityIdentifier("settings-font")
             TFDivider(inset: rowDividerInset)

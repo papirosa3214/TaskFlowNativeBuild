@@ -24,7 +24,7 @@ public struct TFCard<Content: View>: View {
     public enum Surface {
         /// Основная карточка — `tfCard`.
         case card
-        /// Вложенная подложка — `tfCard2` (на тон темнее).
+        /// Вложенная подложка — `tfCard2` (в тёмной теме чуть светлее).
         case card2
         /// Тёмная подложка без рамки — карточки в чате (владелец 06.11.2026:
         /// «в чате вообще не должно быть ни у кого никакой окантовки»).
@@ -34,7 +34,7 @@ public struct TFCard<Content: View>: View {
             switch self {
             case .card: return .tfCard
             case .card2: return .tfCard2
-            case .dark: return .tfFieldDark
+            case .dark: return .tfCardDeep
             }
         }
     }
@@ -48,6 +48,7 @@ public struct TFCard<Content: View>: View {
     /// Окантовка как у полей рутины: тонкая тёмно-красная `tfFieldBorder`
     /// (владелец 03.11.2026 — скрин рутины, не светлый `tfStroke`).
     let bordered: Bool
+    @Environment(\.tfSuppressRedOutline) private var isSettingsSurface
 
     public init(
         padding: CGFloat = TFSpacing.lg,
@@ -63,12 +64,17 @@ public struct TFCard<Content: View>: View {
         self.content = content()
     }
 
+    private var fill: Color {
+        guard bordered else { return surface.color }
+        return isSettingsSurface ? .tfCardDeep : .tfFieldDark
+    }
+
     public var body: some View {
         content
             .padding(padding)
             // С окантовкой — почти чёрная подложка рутины, иначе светлый
             // `tfCard` и «толстая светлая линия» (жалоба владельца 03.11.2026).
-            .background(bordered ? Color.tfFieldDark : surface.color)
+            .background(fill)
             .modifier(ClipRadius(radius: radius))
             .modifier(TFCardBorder(radius: radius, enabled: bordered))
     }
@@ -121,7 +127,7 @@ private struct TFSelectTileModifier: ViewModifier {
         content
             .background(
                 RoundedRectangle(cornerRadius: radius, style: .continuous)
-                    .fill(Color.tfFieldDark)
+                    .fill(suppressRedOutline ? Color.tfCardDeep : Color.tfFieldDark)
             )
             .overlay {
                 if selected, !suppressRedOutline {
@@ -435,10 +441,10 @@ public extension View {
     }
 
     /// Строка `List`/`Form` в настройках: одна сплошная группа как карточка
-    /// рутины (без щелей → без «пилюль»), `tfFieldDark` + тонкая тёмно-красная
+    /// рутины (без щелей → без «пилюль»), `tfCardDeep` + тонкая тёмно-красная
     /// окантовка у выбранной (владелец 03.11.2026). В настройках флаг
     /// `tfSuppressRedOutline` эту окантовку не рисует.
-    func tfSettingsListRow(selected: Bool = false, background: Color = .tfFieldDark) -> some View {
+    func tfSettingsListRow(selected: Bool = false, background: Color = .tfCardDeep) -> some View {
         listRowInsets(EdgeInsets(
             top: 0, leading: TFSpacing.md,
             bottom: 0, trailing: TFSpacing.md

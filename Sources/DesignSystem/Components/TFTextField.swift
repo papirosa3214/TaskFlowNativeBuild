@@ -3,7 +3,7 @@ import SwiftUI
 /// Поля ввода — spec/DESIGN-TOKENS.md §4 «Поля ввода» + §2 (16px обязателен
 /// для текста внутри поля — единственное место, где эта ступень шкалы легальна).
 public enum TFFieldSurface {
-    /// Обычное поле на карточке (`tfCard`).
+    /// Обычное поле на карточке (`tfFieldOnCard`).
     case card
     /// Почти чёрное поле с тонкой тёмно-красной кромкой — форма рутины.
     case dark
@@ -46,7 +46,7 @@ public struct TFTextField: View {
         }
         .padding(.horizontal, TFSpacing.lg)
         .frame(minHeight: minHeight)
-        .background(surface == .dark ? Color.tfFieldDark : surface == .tile ? Color.tfTile : Color.tfCard)
+        .background(surface == .dark ? Color.tfFieldDark : surface == .tile ? Color.tfTile : Color.tfFieldOnCard)
         .clipShape(RoundedRectangle(cornerRadius: TFRadius.lg))
         .overlay {
             if surface == .dark {
