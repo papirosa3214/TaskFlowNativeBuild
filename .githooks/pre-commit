@@ -1,0 +1,5 @@
+#!/bin/sh
+# Страж ручек шторок (владелец 08.12.2026): коммит не проходит, если у шторки
+# с точками высоты не задан явно `.presentationDragIndicator(.hidden)` —
+# иначе система сама нарисует ручку, а сказать «ручек нет» будет неправдой.
+exec python3 "$(git rev-parse --show-toplevel)/Tools/sheets-grabber-guard.py"
