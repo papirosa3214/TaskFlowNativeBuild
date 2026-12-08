@@ -56,12 +56,39 @@ struct HermesRoutineEditView: View {
                         Text("Расписание")
                             .tfText(.meta)
                             .foregroundStyle(Color.tfSub)
-                        Picker("Вид расписания", selection: $draft.mode) {
+                        // Своё меню вместо системного `Picker`: у того подпись
+                        // красится системным синим и не идёт за шрифтом
+                        // приложения (владелец 08.12.2026).
+                        Menu {
                             ForEach(HermesScheduleDraft.Mode.allCases, id: \.self) { mode in
-                                Text(mode.title).tag(mode)
+                                Button {
+                                    draft.mode = mode
+                                } label: {
+                                    if draft.mode == mode {
+                                        Label(mode.title, systemImage: "checkmark")
+                                    } else {
+                                        Text(mode.title)
+                                    }
+                                }
                             }
+                        } label: {
+                            HStack(spacing: TFSpacing.sm) {
+                                Text(draft.mode.title)
+                                    .tfText(.body)
+                                    .foregroundStyle(Color.tfText)
+                                Spacer(minLength: TFSpacing.xs)
+                                Image(systemName: "chevron.up.chevron.down")
+                                    .tfText(.meta)
+                                    .foregroundStyle(Color.tfSub)
+                            }
+                            .padding(.horizontal, TFSpacing.md)
+                            .frame(maxWidth: .infinity, minHeight: TFHitTarget.min)
+                            .background(
+                                Color.tfFieldDark,
+                                in: RoundedRectangle(cornerRadius: TFRadius.lg, style: .continuous)
+                            )
                         }
-                        .pickerStyle(.menu)
+                        .tint(Color.tfText)
                         .accessibilityIdentifier("hermes.routine.edit.mode")
 
                         switch draft.mode {
@@ -146,6 +173,7 @@ struct HermesRoutineEditView: View {
                 }
             }
             .pickerStyle(.wheel)
+            .tfText(.body)
             .frame(maxWidth: .infinity)
             Text(suffix)
                 .tfText(.body)
@@ -163,6 +191,7 @@ struct HermesRoutineEditView: View {
                 }
             }
             .pickerStyle(.wheel)
+            .tfText(.body)
             Text(":")
                 .tfText(.title)
                 .foregroundStyle(Color.tfSub)
@@ -172,6 +201,7 @@ struct HermesRoutineEditView: View {
                 }
             }
             .pickerStyle(.wheel)
+            .tfText(.body)
         }
         .frame(height: 120)
         .accessibilityIdentifier("hermes.routine.edit.time")
