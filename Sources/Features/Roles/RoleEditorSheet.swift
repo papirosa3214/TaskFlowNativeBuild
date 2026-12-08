@@ -125,12 +125,12 @@ struct RoleEditorSheet: View {
                 }
             }
         }) {
-            if let profile = mode.profile {
+            if usesTaskFlowLaunchSettings, let profile = mode.profile {
                 RoleRuntimeContextSheet(role: profile)
             }
         }
         .tfSheet(isPresented: $showsPersonalInstructions) {
-            if let profile = mode.profile {
+            if usesTaskFlowLaunchSettings, let profile = mode.profile {
                 RolePromptSettingsSheet(role: profile, blockID: "role.prompt", title: "Личные инструкции")
             }
         }
@@ -201,19 +201,24 @@ struct RoleEditorSheet: View {
         if mode.isEdit, let profile = mode.profile {
             TFCard(padding: 0, surface: .grouped) {
                 VStack(spacing: 0) {
-                    TFListRow(icon: "text.alignleft", iconStyle: .plain,
-                              title: "Личные инструкции", action: { showsPersonalInstructions = true })
-                        .accessibilityIdentifier("role.personal-instructions")
-                    TFDivider(inset: TFSpacing.lg)
+                    if usesTaskFlowLaunchSettings {
+                        TFListRow(icon: "text.alignleft", iconStyle: .plain,
+                                  title: "Личные инструкции", action: { showsPersonalInstructions = true })
+                            .accessibilityIdentifier("role.personal-instructions")
+                        TFDivider(inset: TFSpacing.lg)
+                    }
                     TFListRow(icon: "person.text.rectangle", iconStyle: .plain,
-                              title: "Профиль и инструменты", action: { showsProfile = true })
+                              title: usesTaskFlowLaunchSettings ? "Профиль и инструменты" : "Профиль Гермеса",
+                              action: { showsProfile = true })
                         .accessibilityHint("Открывает карточку роли: модель, навыки и полный список инструментов с описаниями")
                         .accessibilityIdentifier("role.openProfile")
                     TFDivider(inset: TFSpacing.lg)
-                    TFListRow(icon: "text.alignleft", iconStyle: .plain,
-                              title: "Дополнительные настройки запуска", action: { showsRuntimeContext = true })
-                        .accessibilityHint("Открывает постоянные правила и источники запуска \(profile.title)")
-                    TFDivider(inset: TFSpacing.lg)
+                    if usesTaskFlowLaunchSettings {
+                        TFListRow(icon: "text.alignleft", iconStyle: .plain,
+                                  title: "Дополнительные настройки запуска", action: { showsRuntimeContext = true })
+                            .accessibilityHint("Открывает постоянные правила и источники запуска \(profile.title)")
+                        TFDivider(inset: TFSpacing.lg)
+                    }
                     TFListRow(icon: profile.isEnabled ? "archivebox" : "tray.and.arrow.up", iconStyle: .plain,
                               title: profile.isEnabled ? "Отключить роль" : "Включить роль",
                               action: { Task { await toggleEnabled(profile: profile) } })
@@ -269,8 +274,11 @@ struct RoleEditorSheet: View {
         return summary != original
     }
 
+    /// Гермес ведёт собственный профиль; TaskFlow не редактирует инструкции его запуска.
+    private var usesTaskFlowLaunchSettings: Bool { mode.profile?.role != "hermes" }
+
     private var promptChanged: Bool {
-        return prompt != promptBaseline
+        usesTaskFlowLaunchSettings && prompt != promptBaseline
     }
 
     private var keyError: String? {
