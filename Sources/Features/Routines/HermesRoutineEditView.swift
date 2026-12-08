@@ -46,7 +46,7 @@ struct HermesRoutineEditView: View {
                         Text("Название")
                             .tfText(.meta)
                             .foregroundStyle(Color.tfSub)
-                        TFTextField("Название рутины", text: $name, surface: .dark)
+                        TFTextField("Название рутины", text: $name, surface: .tile)
                             .accessibilityIdentifier("hermes.routine.edit.name")
                     }
                 }
@@ -105,11 +105,6 @@ struct HermesRoutineEditView: View {
                             TFTextField("например */15 * * * *", text: $draft.raw, surface: .dark)
                                 .accessibilityIdentifier("hermes.routine.edit.custom")
                         }
-
-                        Text("Гермесу уйдёт: \(draft.schedule)")
-                            .tfText(.micro)
-                            .foregroundStyle(Color.tfMutedText(darkOpacity: 0.7))
-                            .accessibilityIdentifier("hermes.routine.edit.preview")
                     }
                 }
 
