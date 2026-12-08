@@ -343,6 +343,10 @@ public final class DictationEngine {
     /// `stopRecordingAndTranscribe`) — получаем текст. Дозагружает модель
     /// сама, если она ещё не скачана (первая диктовка в жизни установки).
     public func startRecording() async {
+        // После ошибки состояние остаётся .failed, а следующая диктовка
+        // молча выходила по guard ниже: кнопка «мертва» до перезапуска
+        // приложения (владелец 08.12.2026). Новая попытка снимает ошибку.
+        if case .failed = recordingState { recordingState = .idle }
         guard recordingState == .idle else { return }
         // Выключено в настройках — не пишем и не докачиваем модель втихую.
         guard isEnabled else {
@@ -529,6 +533,7 @@ public final class DictationEngine {
         // состояние `.failed`, а полуфраза от превью на экране осталась бы.
         partialText = ""
         previewReset()
+        if case .failed = recordingState { recordingState = .idle; return }
         guard recordingState == .recording else { return }
         recorder.onChunk = nil
         _ = recorder.stop()
