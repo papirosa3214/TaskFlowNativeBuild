@@ -421,8 +421,7 @@ public final class DictationEngine {
             // Сначала спрашиваем финал у потока GigaAM (`flush` → `final`): там
             // полноконтекстный проход и пунктуация. Потока не было (живой
             // текст выключен) или он отвалился — тот же протокол на готовой
-            // записи. POST на whisper — самый последний запасной путь: службы
-            // на `:1235` больше нет.
+            // записи. POST через API — запасной транспорт к тому же GigaAM.
             var text: String?
             if let stream = serverStream {
                 text = await stream.finish()

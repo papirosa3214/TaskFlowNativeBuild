@@ -3,16 +3,9 @@ import Foundation
 
 // ═══════════ Серверное превью диктовки: GigaAM-v4 по WebSocket ═══════════
 //
-// Зачем: Parakeet (и его скользящее окно) не потоковый — первый живой текст
-// приходит через ~1,5 с. На `.110` поднят потоковый GigaAM-v4 RNN-T
-// (`~/giga/asr_server.py`, systemd-юнит `giga-asr.service`, порт 8021):
-// частичные слова начинают идти примерно через 0,4–0,5 с речи, с пунктуацией
-// и заглавными из e2e-головы.
-//
-// Здесь только мост: микрофон (родной формат, обычно 48 кГц float) →
-// 16 кГц s16le → WebSocket → текст. Финальный текст диктовки по-прежнему
-// даёт whisper large-v3-turbo через `POST /api/audio/transcribe`
-// (`DictationEngine.transcribeOnServer`) — этот класс превью не подменяет.
+// Микрофон (48/44,1 кГц float) → 16 кГц s16le → WebSocket TaskFlow.
+// GigaAM выполняет превью и финальное распознавание внутри Linux VM;
+// клиент использует тот же внешний адрес и порт, что остальной API.
 //
 // Протокол сервера — шапка `~/giga/asr_server.py`: бинарные кадры s16le,
 // в ответ JSON `{"type":"partial","text":"..."}`, где `text` — ВСЯ фраза
@@ -22,9 +15,6 @@ public final class ServerPreviewStream: @unchecked Sendable {
     /// Модель на сервере ждёт 16 кГц — единственная частота, которую понимает
     /// экспортированный фронтенд.
     private static let sampleRate: Double = 16_000
-    /// Порт GigaAM-сервера; API TaskFlow живёт на 3001, это соседний процесс.
-    private static let port = 8021
-
     private let lock = NSLock()
     private let session: URLSession
     private var socket: URLSessionWebSocketTask?
@@ -37,15 +27,16 @@ public final class ServerPreviewStream: @unchecked Sendable {
         self.session = session
     }
 
-    /// Адрес потока `ws://<host>:8021/asr` — хост берём из адреса API, чтобы
-    /// при переезде сервера (или тестовом 127.0.0.1) ничего не менять здесь.
+    /// Использует общий API-путь, сохраняя адрес, порт и префикс прокси.
     public static var endpoint: URL? {
-        guard let host = APIClient.baseURL.host else { return nil }
-        var components = URLComponents()
-        components.scheme = APIClient.baseURL.scheme == "https" ? "wss" : "ws"
-        components.host = host
-        components.port = port
-        components.path = "/asr"
+        let url = APIEndpoint.url("/audio/transcribe/stream", base: APIClient.baseURL)
+        guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              components.host != nil else { return nil }
+        switch components.scheme {
+        case "http": components.scheme = "ws"
+        case "https": components.scheme = "wss"
+        default: return nil
+        }
         return components.url
     }
 
@@ -56,7 +47,9 @@ public final class ServerPreviewStream: @unchecked Sendable {
         onText: @escaping @Sendable (String) -> Void
     ) {
         guard let url = Self.endpoint else { return }
-        let socket = session.webSocketTask(with: url)
+        var request = URLRequest(url: url)
+        APIClient.applyIdentity(to: &request)
+        let socket = session.webSocketTask(with: request)
         self.socket = socket
         socket.resume()
 
@@ -142,8 +135,8 @@ public final class ServerPreviewStream: @unchecked Sendable {
     ///
     /// Сервер на `flush` делает полноконтекстный проход по всему звуку фразы
     /// и присылает готовый текст с пунктуацией (`~/giga/asr_server.py`). Это и
-    /// есть финал диктовки: отдельный POST на whisper больше не нужен, он и
-    /// не работал — службы на `:1235` нет.
+    /// есть финал диктовки. POST используется как запасной транспорт
+    /// и тоже обращается к GigaAM через API TaskFlow.
     ///
     /// `nil` — если поток не открылся, сокет отвалился или сервер молчит
     /// дольше `timeout`. Вызывающий тогда идёт запасным путём.

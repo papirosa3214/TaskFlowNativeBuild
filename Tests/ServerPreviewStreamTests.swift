@@ -58,13 +58,13 @@ final class ServerPreviewStreamTests: XCTestCase {
         }
     }
 
-    func testEndpointUsesAPIHostAndStreamPort() throws {
+    func testEndpointUsesAPIHostAndPort() throws {
         let url = try XCTUnwrap(ServerPreviewStream.endpoint)
 
-        XCTAssertEqual(url.scheme, "ws")
+        XCTAssertEqual(url.scheme, APIClient.baseURL.scheme == "https" ? "wss" : "ws")
         XCTAssertEqual(url.host, APIClient.baseURL.host)
-        XCTAssertEqual(url.port, 8021)
-        XCTAssertEqual(url.path, "/asr")
+        XCTAssertEqual(url.port, APIClient.baseURL.port)
+        XCTAssertTrue(url.path.hasSuffix("/api/audio/transcribe/stream"))
     }
 
     /// Один кусок микрофона (100 мс при 48 кГц) остаётся 100 мс звука.

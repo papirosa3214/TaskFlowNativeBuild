@@ -254,7 +254,7 @@ public final class APIClient: Sendable {
     /// Признак «это приложение, а не скрипт»: по нему сервер пускает вход
     /// без пароля из домашней сети (`looksLikeBrowser` в server/src/auth.ts).
     /// Браузер там опознаётся по своим заголовкам, у нативного клиента их нет.
-    private static func applyIdentity(to request: inout URLRequest) {
+    static func applyIdentity(to request: inout URLRequest) {
         request.setValue("ios-native", forHTTPHeaderField: "X-TaskFlow-Client")
         if let token = KeychainService.shared.token {
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
