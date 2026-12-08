@@ -111,6 +111,11 @@ struct HermesRoutinesSection: View {
 }
 
 /// Лист рутины: поля, действия и история прогонов.
+///
+/// Собран из карточек дизайн-системы (`TFCard`), а не из системного `List`:
+/// подложка списка не берёт цвет из «Настройки → Цвет карточек», а `TFCard`
+/// берёт — поэтому и ползунок начинает работать на этом экране (владелец
+/// 08.12.2026). Фон самого листа — `tfBackground`.
 struct HermesRoutineSheet: View {
     let routine: ApiHermesRoutine
     let store: HermesRoutinesStore
@@ -125,48 +130,41 @@ struct HermesRoutineSheet: View {
 
     var body: some View {
         NavigationStack {
-            List {
-                Section {
-                    label("Расписание", HermesScheduleText.describe(current))
-                    label("Ближайший запуск", nextRunText)
-                    label("Последний запуск", lastRunText)
-                    label("Состояние", current.paused ? "на паузе" : "активна")
-                    if let model = current.model {
-                        label("Модель", model)
-                    }
-                    if let error = current.lastError {
-                        label("Последняя ошибка", error)
-                    }
-                }
-
-                Section {
-                    actions
-                }
-
-                Section {
-                    if runs.isEmpty {
-                        Text(runsLoaded ? "Прогонов ещё не было" : "Загружаю историю…")
-                            .tfText(.meta)
-                            .foregroundStyle(Color.tfSub)
-                    } else {
-                        ForEach(runs) { run in
-                            runRow(run)
+            ScrollView {
+                VStack(alignment: .leading, spacing: TFSpacing.md) {
+                    TFCard(surface: .grouped) {
+                        VStack(spacing: 0) {
+                            field("Расписание", HermesScheduleText.describe(current))
+                            separator
+                            field("Ближайший запуск", nextRunText)
+                            separator
+                            field("Последний запуск", lastRunText)
+                            separator
+                            field("Состояние", current.paused ? "на паузе" : "активна")
+                            if let model = current.model {
+                                separator
+                                field("Модель", model)
+                            }
+                            if let error = current.lastError {
+                                separator
+                                field("Последняя ошибка", error)
+                            }
                         }
                     }
-                } header: {
-                    TFSectionHeader("История прогонов")
-                        .padding(.horizontal, TFSpacing.md)
+
+                    VStack(spacing: TFSpacing.sm) {
+                        actions
+                    }
+
+                    history
                 }
+                .padding(.horizontal, TFSpacing.screenHorizontal)
+                .padding(.vertical, TFSpacing.md)
             }
+            .background(Color.tfBackground.ignoresSafeArea())
             .navigationTitle(current.name.isEmpty ? "Рутина Гермеса" : current.name)
             .navigationBarTitleDisplayMode(.inline)
-            // Владелец 08.12.2026: подложка шторки идёт за настройкой
-            // «Настройки → Цвет карточек», а не за системным фоном шторки —
-            // иначе цвета на ней бледнеют.
-            .scrollContentBackground(.hidden)
-            .background(Color.tfCard.ignoresSafeArea())
-            .listRowBackground(Color.tfCard)
-            .toolbarBackground(Color.tfCard, for: .navigationBar)
+            .toolbarBackground(Color.tfBackground, for: .navigationBar)
             .toolbarBackgroundVisibility(.visible, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -177,7 +175,39 @@ struct HermesRoutineSheet: View {
         }
     }
 
-    private var nextRunText: String { nextRunText(for: current) }
+    private var separator: some View {
+        Divider().padding(.vertical, TFSpacing.xs)
+    }
+
+    private var history: some View {
+        VStack(alignment: .leading, spacing: TFSpacing.sm) {
+            TFSectionHeader("История прогонов")
+            if runs.isEmpty {
+                TFCard(surface: .grouped) {
+                    Text(runsLoaded ? "Прогонов ещё не было" : "Загружаю историю…")
+                        .tfText(.meta)
+                        .foregroundStyle(Color.tfSub)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            } else {
+                TFCard(surface: .grouped) {
+                    VStack(spacing: 0) {
+                        ForEach(Array(runs.enumerated()), id: \.element.id) { index, run in
+                            if index > 0 { separator }
+                            runRow(run)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private var nextRunText: String {
+        RoutineFormat.nextRunLabel(
+            nextRunAt: current.nextRunAt,
+            timezone: current.timezone ?? RoutineFormat.defaultTimezone
+        ) ?? "—"
+    }
 
     private var lastRunText: String {
         guard let label = RoutineFormat.lastRunLabel(
@@ -187,14 +217,7 @@ struct HermesRoutineSheet: View {
         return current.lastStatus.map { "\(label) · \($0)" } ?? label
     }
 
-    private func nextRunText(for routine: ApiHermesRoutine) -> String {
-        RoutineFormat.nextRunLabel(
-            nextRunAt: routine.nextRunAt,
-            timezone: routine.timezone ?? RoutineFormat.defaultTimezone
-        ) ?? "—"
-    }
-
-    private func label(_ title: String, _ value: String) -> some View {
+    private func field(_ title: String, _ value: String) -> some View {
         HStack(alignment: .firstTextBaseline) {
             Text(title)
                 .tfText(.meta)
@@ -218,14 +241,13 @@ struct HermesRoutineSheet: View {
                     Task { await store.act("pause", on: current) }
                 }
             }
-            TFButton("Запустить сейчас", icon: "bolt", variant: .secondary) {
+            TFButton("Запустить сейчас", icon: "bolt") {
                 Task {
                     await store.act("run", on: current)
                     await loadRuns()
                 }
             }
         }
-        .padding(.vertical, TFSpacing.xs)
     }
 
     private func runRow(_ run: ApiHermesRoutineRun) -> some View {
@@ -246,7 +268,7 @@ struct HermesRoutineSheet: View {
                     .lineLimit(2)
             }
         }
-        .padding(.vertical, TFSpacing.xs)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func runLabel(_ run: ApiHermesRoutineRun) -> String {
