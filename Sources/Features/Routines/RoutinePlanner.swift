@@ -17,8 +17,15 @@ final class RoutinePlanner {
                 URLQueryItem(name: "from", value: formatter.string(from: from)),
                 URLQueryItem(name: "until", value: formatter.string(from: until))
             ])
+            // Рутины Гермеса живут на его стороне и приходят отдельным
+            // запросом; в календаре они рисуются теми же вхождениями.
+            let hermes: Response? = try? await APIClient().request(.get, "/hermes/occurrences", query: [
+                URLQueryItem(name: "from", value: formatter.string(from: from)),
+                URLQueryItem(name: "until", value: formatter.string(from: until))
+            ])
             guard requestGeneration == generation else { return }
-            occurrences = response.occurrences
+            occurrences = (response.occurrences + (hermes?.occurrences ?? []))
+                .sorted { ($0.date ?? .distantFuture) < ($1.date ?? .distantFuture) }
             error = nil
         } catch is CancellationError { return }
         catch {

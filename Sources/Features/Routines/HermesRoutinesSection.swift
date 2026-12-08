@@ -120,6 +120,9 @@ struct HermesRoutineSheet: View {
     let routine: ApiHermesRoutine
     let store: HermesRoutinesStore
 
+    /// `false` — рутина открыта из календаря, где `NavigationStack` уже есть.
+    var embedsNavigation = true
+
     @Environment(\.dismiss) private var dismiss
     @State private var runs: [ApiHermesRoutineRun] = []
     @State private var runsLoaded = false
@@ -130,7 +133,14 @@ struct HermesRoutineSheet: View {
     }
 
     var body: some View {
-        NavigationStack {
+        if embedsNavigation {
+            NavigationStack { detail }
+        } else {
+            detail
+        }
+    }
+
+    @ViewBuilder private var detail: some View {
             ScrollView {
                 VStack(alignment: .leading, spacing: TFSpacing.md) {
                     TFCard(surface: .grouped) {
@@ -180,7 +190,6 @@ struct HermesRoutineSheet: View {
                 HermesRoutineEditView(routine: current, store: store)
             }
             .task { await loadRuns() }
-        }
     }
 
     private var separator: some View {

@@ -57,16 +57,28 @@ struct RoutineOccurrenceDestination: View {
     @State private var cardTaskID: String?
 
     var body: some View {
-        Group {
-            if let cardTaskID {
+        if let jobId = hermesJobID {
+            // Вхождение рутины Гермеса: карточки задачи у неё нет, открываем
+            // саму рутину — так же, как задача открывается карточкой.
+            HermesOccurrenceRoutineView(jobId: jobId)
+        } else {
+            Group {
+                if let cardTaskID {
                 TFLoading(.block)
                     .taskCardSheet(taskID: $cardTaskID)
-            } else {
-                TFLoading(.block)
+                } else {
+                    TFLoading(.block)
+                }
+            }
+            .task {
+                cardTaskID = occurrence.taskId ?? occurrence.scheduleId
             }
         }
-        .task {
-            cardTaskID = occurrence.taskId ?? occurrence.scheduleId
-        }
+    }
+
+    /// `hermes:<job_id>` — вхождение рутины Гермеса, а не задачи.
+    private var hermesJobID: String? {
+        let prefix = "hermes:"
+        return occurrence.scheduleId.hasPrefix(prefix) ? String(occurrence.scheduleId.dropFirst(prefix.count)) : nil
     }
 }

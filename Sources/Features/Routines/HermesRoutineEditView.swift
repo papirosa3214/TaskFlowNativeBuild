@@ -129,3 +129,36 @@ struct HermesRoutineEditView: View {
         }
     }
 }
+
+// Рутина, открытая из календаря: календарь знает только идентификатор рутины
+// (`hermes:<job_id>`), саму рутину и историю подтягиваем здесь.
+struct HermesOccurrenceRoutineView: View {
+    let jobId: String
+    @State private var store = HermesRoutinesStore()
+    @State private var routine: ApiHermesRoutine?
+    @State private var failed = false
+
+    var body: some View {
+        Group {
+            if let routine {
+                HermesRoutineSheet(routine: routine, store: store, embedsNavigation: false)
+            } else if failed {
+                Text("Рутина не найдена")
+                    .tfText(.body)
+                    .foregroundStyle(Color.tfSub)
+            } else {
+                TFLoading(.block)
+                    .task { await load() }
+            }
+        }
+    }
+
+    private func load() async {
+        do {
+            routine = try await APIClient().hermesRoutine(id: jobId).routine
+            await store.load()
+        } catch {
+            failed = true
+        }
+    }
+}
