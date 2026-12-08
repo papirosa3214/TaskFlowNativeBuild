@@ -34,6 +34,23 @@ public final class HermesRoutinesStore {
         }
     }
 
+    /// Правка рутины: имя, расписание, промпт, зона. Возвращает `true`,
+    /// когда сервер принял правку, — форма по этому флагу закрывается.
+    public func update(_ routine: ApiHermesRoutine, fields: [String: JSONValue]) async -> Bool {
+        guard !busyIDs.contains(routine.id) else { return false }
+        busyIDs.insert(routine.id)
+        errorMessage = nil
+        defer { busyIDs.remove(routine.id) }
+        do {
+            _ = try await apiClient.patchHermesRoutine(id: routine.id, fields: fields)
+            await load()
+            return true
+        } catch {
+            errorMessage = (error as? APIError)?.errorDescription ?? error.localizedDescription
+            return false
+        }
+    }
+
     /// `pause` / `resume` / `run` — действие владельца. Ошибка остаётся в
     /// `errorMessage` и видна строкой над списком, как у задач.
     public func act(_ action: String, on routine: ApiHermesRoutine) async {

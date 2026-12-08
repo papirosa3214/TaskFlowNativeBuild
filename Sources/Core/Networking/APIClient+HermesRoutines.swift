@@ -20,6 +20,18 @@ public extension APIClient {
         return response.runs
     }
 
+    /// `GET /hermes/routines/:id` — рутина целиком, с промптом для формы правки.
+    func hermesRoutine(id: String) async throws -> ApiHermesRoutineDetail {
+        try await request(.get, "/hermes/routines/\(id)")
+    }
+
+    /// `PATCH /hermes/routines/:id` — правка имени, расписания, промпта и зоны.
+    @discardableResult
+    func patchHermesRoutine(id: String, fields: [String: JSONValue]) async throws -> ApiHermesRoutine? {
+        let response: ApiHermesRoutineAction = try await request(.patch, "/hermes/routines/\(id)", body: fields)
+        return response.routine
+    }
+
     /// `POST /hermes/routines/:id/pause|resume|run` — действие владельца.
     @discardableResult
     func hermesRoutineAction(id: String, action: String) async throws -> ApiHermesRoutine? {

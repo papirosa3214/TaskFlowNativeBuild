@@ -123,6 +123,7 @@ struct HermesRoutineSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var runs: [ApiHermesRoutineRun] = []
     @State private var runsLoaded = false
+    @State private var isEditing = false
 
     private var current: ApiHermesRoutine {
         store.routines.first { $0.id == routine.id } ?? routine
@@ -167,9 +168,16 @@ struct HermesRoutineSheet: View {
             .toolbarBackground(Color.tfBackground, for: .navigationBar)
             .toolbarBackgroundVisibility(.visible, for: .navigationBar)
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Изменить") { isEditing = true }
+                        .accessibilityIdentifier("hermes.routine.edit")
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Закрыть") { dismiss() }
                 }
+            }
+            .navigationDestination(isPresented: $isEditing) {
+                HermesRoutineEditView(routine: current, store: store)
             }
             .task { await loadRuns() }
         }

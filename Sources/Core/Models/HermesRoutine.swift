@@ -70,3 +70,9 @@ public struct ApiHermesRoutineAction: Decodable, Hashable {
     public let ok: Bool
     public let routine: ApiHermesRoutine?
 }
+
+/// Рутина целиком с промптом — только для формы правки.
+public struct ApiHermesRoutineDetail: Decodable, Hashable {
+    public let routine: ApiHermesRoutine
+    public let prompt: String
+}
