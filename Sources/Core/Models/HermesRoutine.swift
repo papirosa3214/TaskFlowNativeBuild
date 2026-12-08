@@ -22,9 +22,13 @@ public struct ApiHermesRoutine: Decodable, Identifiable, Hashable {
     public let deliver: String?
     public let model: String?
     public let provider: String?
+    /// Прямо сейчас идёт прогон — в списке это показывается живой анимацией.
+    /// Опционально: старый сервер поля не присылает, и список не должен
+    /// разваливаться из-за этого.
+    public let running: Bool?
 
     enum CodingKeys: String, CodingKey {
-        case id, name, schedule, timezone, paused, enabled, deliver, model, provider
+        case id, name, schedule, timezone, paused, enabled, deliver, model, provider, running
         case scheduleDisplay = "schedule_display"
         case pausedReason = "paused_reason"
         case nextRunAt = "next_run_at"

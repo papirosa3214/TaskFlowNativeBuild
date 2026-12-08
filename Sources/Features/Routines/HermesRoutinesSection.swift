@@ -60,9 +60,24 @@ struct HermesRoutinesSection: View {
                 }
                 Spacer(minLength: TFSpacing.xs)
                 VStack(alignment: .trailing, spacing: 2) {
-                    Text(routine.paused ? "пауза" : "активна")
-                        .tfText(.meta)
-                        .foregroundStyle(Color.tfSub)
+                    if routine.running == true {
+                        // Идёт прогон: то же живое пульсирование, что у строк
+                        // работ в карточке задачи.
+                        HStack(spacing: TFSpacing.xs) {
+                            Image(systemName: "bolt.circle.fill")
+                                .tfText(.meta)
+                                .foregroundStyle(Color.tfSub)
+                                .symbolEffect(.pulse, options: .repeating)
+                            Text("выполняется")
+                                .tfText(.meta)
+                                .foregroundStyle(Color.tfSub)
+                        }
+                        .accessibilityIdentifier("hermes.routine.running.\(routine.id)")
+                    } else {
+                        Text(routine.paused ? "пауза" : "активна")
+                            .tfText(.meta)
+                            .foregroundStyle(Color.tfSub)
+                    }
                     if routine.paused, let reason = routine.lastError ?? routine.pausedReason {
                         Text(reason)
                             .tfText(.micro)
@@ -151,7 +166,10 @@ struct HermesRoutineSheet: View {
                             separator
                             field("Последний запуск", lastRunText)
                             separator
-                            field("Состояние", current.paused ? "на паузе" : "активна")
+                            field(
+                                "Состояние",
+                                current.running == true ? "выполняется" : (current.paused ? "на паузе" : "активна")
+                            )
                             if let model = current.model {
                                 separator
                                 field("Модель", model)

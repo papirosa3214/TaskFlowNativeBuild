@@ -16,6 +16,8 @@ public final class HermesRoutinesStore {
     public var errorMessage: String?
 
     private let apiClient: APIClient
+    /// Обновление, пока идёт прогон: список сам оживает без перезахода.
+    private var watcher: Task<Void, Never>?
 
     public init(apiClient: APIClient = APIClient()) {
         self.apiClient = apiClient
@@ -29,6 +31,9 @@ public final class HermesRoutinesStore {
             let list = try await apiClient.hermesRoutines()
             available = list.available
             routines = list.routines
+            if list.routines.contains(where: { $0.running == true }) {
+                watchRunningRoutines()
+            }
         } catch {
             errorMessage = (error as? APIError)?.errorDescription ?? error.localizedDescription
         }
@@ -48,6 +53,20 @@ public final class HermesRoutinesStore {
         } catch {
             errorMessage = (error as? APIError)?.errorDescription ?? error.localizedDescription
             return false
+        }
+    }
+
+    /// Пока у рутины идёт прогон — перечитываем список раз в 5 секунд, чтобы
+    /// «выполняется» гасло само, без перезахода на экран.
+    private func watchRunningRoutines() {
+        watcher?.cancel()
+        watcher = Task { [weak self] in
+            for _ in 0..<36 {
+                try? await Task.sleep(for: .seconds(5))
+                guard let self, !Task.isCancelled else { return }
+                await self.load()
+                if !self.routines.contains(where: { $0.running == true }) { return }
+            }
         }
     }
 
