@@ -59,11 +59,48 @@ struct RoleTurnUsageRow: View {
 struct RoleTurnResourceUsageRow: View {
     let usage: RoleTurnResourceUsage
 
+    /// «Навыки 2 · память 1 · БЗ 0 · скрипты 5 · подсказки 2 (plan_hint)».
+    /// Хвост со скриптами и подсказками — только когда сервер их прислал:
+    /// у старых ходов полей нет, и выдумывать нули незачем.
+    private var line: String {
+        var parts = [
+            "Навыки \(usage.skillsUsed)",
+            "память \(usage.memoryCalls)",
+            "БЗ \(usage.knowledgeCalls)",
+        ]
+        if let scripts = usage.scriptsCalls { parts.append("скрипты \(scripts)") }
+        if let hints = usage.serverHints {
+            var hintsPart = "подсказки \(hints)"
+            if let triggers = usage.hintTriggers, !triggers.isEmpty {
+                hintsPart += " (\(triggers.joined(separator: ", ")))"
+            }
+            parts.append(hintsPart)
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    private var accessibilityLine: String {
+        var parts = [
+            "Использовано навыков: \(usage.skillsUsed)",
+            "Обращений в память: \(usage.memoryCalls)",
+            "Обращений в базу знаний: \(usage.knowledgeCalls)",
+        ]
+        if let scripts = usage.scriptsCalls { parts.append("Вызовов скриптов: \(scripts)") }
+        if let hints = usage.serverHints {
+            var hintsPart = "Подсказок сервера: \(hints)"
+            if let triggers = usage.hintTriggers, !triggers.isEmpty {
+                hintsPart += " (\(triggers.joined(separator: ", ")))"
+            }
+            parts.append(hintsPart)
+        }
+        return parts.joined(separator: ". ") + "."
+    }
+
     var body: some View {
-        Text("Навыки \(usage.skillsUsed) · память \(usage.memoryCalls) · БЗ \(usage.knowledgeCalls)")
+        Text(line)
             .tfText(.caption)
             .monospacedDigit()
             .foregroundStyle(Color.tfSub)
-            .accessibilityLabel("Использовано навыков: \(usage.skillsUsed). Обращений в память: \(usage.memoryCalls). Обращений в базу знаний: \(usage.knowledgeCalls).")
+            .accessibilityLabel(accessibilityLine)
     }
 }

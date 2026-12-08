@@ -528,11 +528,19 @@ public struct RoleTurnResourceUsage: Decodable, Sendable, Equatable {
     public let skillsUsed: Int
     public let memoryCalls: Int
     public let knowledgeCalls: Int
+    /// Скрипты и оболочка (bash/execute) — с 08.12.2026.
+    public let scriptsCalls: Int?
+    /// Служебные подсказки сервера за ход и чем они были вызваны.
+    public let serverHints: Int?
+    public let hintTriggers: [String]?
 
     enum CodingKeys: String, CodingKey {
         case skillsUsed = "skills_used"
         case memoryCalls = "memory_calls"
         case knowledgeCalls = "kb_calls"
+        case scriptsCalls = "scripts_calls"
+        case serverHints = "server_hints"
+        case hintTriggers = "hint_triggers"
     }
 }
 
