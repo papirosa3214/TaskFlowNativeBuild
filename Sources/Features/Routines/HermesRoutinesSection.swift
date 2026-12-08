@@ -137,7 +137,6 @@ struct HermesRoutineSheet: View {
     /// `false` — рутина открыта из календаря, где `NavigationStack` уже есть.
     var embedsNavigation = true
 
-    @Environment(\.dismiss) private var dismiss
     @State private var runs: [ApiHermesRoutineRun] = []
     @State private var runsLoaded = false
     @State private var isEditing = false
@@ -194,15 +193,18 @@ struct HermesRoutineSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(Color.tfBackground, for: .navigationBar)
             .toolbarBackgroundVisibility(.visible, for: .navigationBar)
+            // Владелец 08.12.2026: «Закрыть» не нужна — шторка махом вниз
+            // закрывается, а «Изменить» переехала вправо на её место.
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
+                ToolbarItem(placement: .topBarTrailing) {
                     Button("Изменить") { isEditing = true }
                         .accessibilityIdentifier("hermes.routine.edit")
                 }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Закрыть") { dismiss() }
-                }
             }
+            // Полокна вместо всего экрана: под шторкой видно список, он
+            // затемняется, и границы шторки читаются.
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
             .navigationDestination(isPresented: $isEditing) {
                 HermesRoutineEditView(routine: current, store: store)
             }
