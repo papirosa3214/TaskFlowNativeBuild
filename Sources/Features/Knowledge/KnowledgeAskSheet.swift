@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// «Спросить базу»: датасеты чипсами, вопрос, ответ модели и источники.
+/// «Спросить базу»: выбор источников, вопрос, ответ модели и источники.
 ///
 /// Шторка системная: раскрывается и закрывается свайпом, кнопок «Готово» и
 /// «Закрыть» внизу нет (правило владельца 05.11.2026).
@@ -21,7 +21,7 @@ public struct KnowledgeAskSheet: View {
     public var body: some View {
         NavigationStack {
             List {
-                Section { datasetChips }
+                datasetSection
                 Section { questionField }
                 if viewModel.errorMessage != nil {
                     Section { TFErrorBanner(viewModel.errorMessage, variant: .block) }
@@ -59,23 +59,34 @@ public struct KnowledgeAskSheet: View {
         .presentationDetents([.medium, .large])
     }
 
-    private var datasetChips: some View {
-        VStack(alignment: .leading, spacing: TFSpacing.sm) {
+    private var datasetSection: some View {
+        Section {
+            ForEach(viewModel.datasets) { dataset in
+                let selected = viewModel.selectedDatasetIds.contains(dataset.id)
+                Button {
+                    viewModel.toggle(dataset)
+                } label: {
+                    HStack(alignment: .firstTextBaseline, spacing: TFSpacing.sm) {
+                        Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                            .foregroundStyle(selected ? Color.tfText : Color.tfDim)
+                            .accessibilityHidden(true)
+                        Text(dataset.name)
+                            .tfText(.body)
+                            .foregroundStyle(Color.tfText)
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: TFHitTarget.min, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
+        } header: {
             Text("Где искать")
                 .tfText(.action)
                 .foregroundStyle(Color.tfSub)
-            FlowLayout(spacing: TFSpacing.sm) {
-                ForEach(viewModel.datasets) { dataset in
-                    let isSelected = viewModel.selectedDatasetIds.contains(dataset.id)
-                    KnowledgeRimButton(
-                        title: dataset.name,
-                        systemImage: isSelected ? "checkmark.circle.fill" : "circle"
-                    ) {
-                        viewModel.toggle(dataset)
-                    }
-                    .accessibilityAddTraits(isSelected ? [.isSelected] : [])
-                }
-            }
+        } footer: {
             if let hint = viewModel.hintText {
                 Text(hint).tfText(.action).foregroundStyle(Color.tfSub)
             }
