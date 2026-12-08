@@ -3,7 +3,7 @@ import SwiftUI
 /// Отображает только подготовленные сервером блоки; исходный текст не разбирает.
 struct RoleReplyMarkdown: View, Equatable {
     static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.text == rhs.text && lhs.color == rhs.color && lhs.allowsCommands == rhs.allowsCommands && lhs.fade == rhs.fade && lhs.isStreaming == rhs.isStreaming && lhs.serverBlocks == rhs.serverBlocks && lhs.prepared == rhs.prepared && lhs.usesChatTables == rhs.usesChatTables && lhs.textGroup == rhs.textGroup && lhs.pacesChatV1Prose == rhs.pacesChatV1Prose
+        lhs.text == rhs.text && lhs.color == rhs.color && lhs.allowsCommands == rhs.allowsCommands && lhs.fade == rhs.fade && lhs.isStreaming == rhs.isStreaming && lhs.serverBlocks == rhs.serverBlocks && lhs.prepared == rhs.prepared && lhs.usesChatTables == rhs.usesChatTables && lhs.textGroup == rhs.textGroup
     }
 
     let text: String
@@ -29,9 +29,6 @@ struct RoleReplyMarkdown: View, Equatable {
     var usesChatTables = true
     /// Рассуждения используют собственную группу внутри Markdown, а не внешний font.
     var textGroup: TFChatTypeGroup = .body
-    /// Chat V1 uses the visual clock only on inline prose. Code/table/card
-    /// branches (including structured JSON) don't inherit this effect.
-    var pacesChatV1Prose = false
     /// Жирный читает «Подзаголовок» — без этого счётчика `.equatable()` не
     /// перерисует ответ при смене ступени в настройках.
     @AppStorage(TFTypeScale.revisionKey) private var typeRevision = 0
@@ -41,7 +38,7 @@ struct RoleReplyMarkdown: View, Equatable {
         let segments = prepared
             ?? serverBlocks.map { ChatRichContent.segments(fromServer: $0, key: text) }
             ?? []
-        if !pacesChatV1Prose, segments.count == 1, case .document(let blocks, _) = segments[0] {
+        if segments.count == 1, case .document(let blocks, _) = segments[0] {
             documentBody(blocks)
         } else if segments.isEmpty {
             if !text.isEmpty {
@@ -273,7 +270,6 @@ struct RoleReplyMarkdown: View, Equatable {
     /// сбивал бы уровень (владелец 17.10.2026: жирное сливалось с текстом).
     private func inline(_ block: NoteBlock, liftBold: Bool = true, baseFont: Font? = nil) -> some View {
         Self.readableText(Self.pieces(for: block), color: color, liftBold: liftBold, baseFont: baseFont, textGroup: textGroup)
-            .chatV1ProseReveal(enabled: pacesChatV1Prose && isStreaming, revision: block.runs)
             .textSelection(.enabled)
             .frame(maxWidth: .infinity, alignment: .leading)
             .fixedSize(horizontal: false, vertical: true)

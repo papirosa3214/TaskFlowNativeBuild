@@ -581,8 +581,7 @@ private struct ChatV1BlockView: View {
                     isStreaming: isStreaming,
                     serverBlocks: row.serverBlocks,
                     serverTail: row.serverTail,
-                    checklist: checklist,
-                    pacesProse: message.role == .assistant
+                    checklist: checklist
                 )
             }
         case let .widget(propsJSON):
@@ -634,7 +633,6 @@ private struct ChatV1TextBlockView: View {
     /// Передаётся на случай, когда текст и виджет окажутся в одном блоке, —
     /// второго пути отрисовки он не заводит.
     let checklist: ChecklistSyncContext?
-    let pacesProse: Bool
 
     var body: some View {
         let drawing = ChatV1BlocksTail.drawing(
@@ -645,16 +643,13 @@ private struct ChatV1TextBlockView: View {
         )
         switch drawing {
         case .blocks, .blocksWithTail:
-            // Same view identity whether there is an uncovered tail or not.
-            // Drawing-ready tables/cards in RoleReplyMarkdown never use the
-            // prose clock, even when they arrive in the same or a later frame.
+            // Keep the same view identity whether there is an uncovered tail or not.
             VStack(alignment: .leading, spacing: 0) {
                 RoleReplyMarkdown(
                     text: content,
                     isStreaming: isStreaming,
                     checklist: checklist,
-                    serverBlocks: serverBlocks,
-                    pacesChatV1Prose: pacesProse
+                    serverBlocks: serverBlocks
                 )
                 if case let .blocksWithTail(tail) = drawing {
                     plainText(tail)
@@ -675,7 +670,6 @@ private struct ChatV1TextBlockView: View {
         Text(verbatim: text)
             .tfText(.body)
             .foregroundStyle(Color.tfChatText)
-            .chatV1ProseReveal(enabled: pacesProse && isStreaming, revision: text)
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
