@@ -162,7 +162,7 @@ struct ActivityChart: View {
     }
 
     private var segmentControl: some View {
-        TFCard(padding: 2, surface: .card2, radius: TFRadius.lg) {
+        TFCard(padding: 2, surface: .control, radius: TFRadius.lg) {
             HStack(spacing: 2) {
                 segmentButton("Кривая", isOn: chartType == .line) { chartType = .line }
                 segmentButton("Кольцо", isOn: chartType == .donut) { chartType = .donut }
@@ -179,7 +179,7 @@ struct ActivityChart: View {
                 .padding(.horizontal, TFSpacing.sm)
                 .padding(.vertical, 5)
                 .frame(maxWidth: .infinity)
-                .background(isOn ? Color.tfCard : Color.clear)
+                .background(isOn ? Color.tfFixedNeutral : Color.clear)
                 .clipShape(RoundedRectangle(cornerRadius: TFRadius.md))
         }
         .buttonStyle(TFTapScaleStyle())

@@ -217,7 +217,7 @@ public struct TFAvatar: View {
                         .resizable()
                         .scaledToFit()
                         .frame(width: side, height: side)
-                        .background(Color.tfCard2)
+                        .background(Color.tfFixedNeutralRaised)
                         .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
                 }
             } else if !blocksForeignPortrait, let image {
@@ -225,7 +225,7 @@ public struct TFAvatar: View {
                     .resizable()
                     .scaledToFit() // object-fit: contain
                     .frame(width: side, height: side)
-                    .background(Color.tfCard2)
+                    .background(Color.tfFixedNeutralRaised)
                     .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
             } else {
                 Circle()

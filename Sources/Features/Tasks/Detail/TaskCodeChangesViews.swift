@@ -241,7 +241,7 @@ struct CodeChangesScreen: View {
             } footer: {
                 Text(footer)
             }
-            .listRowBackground(Color.tfFieldDark)
+            .listRowBackground(Color.tfCardDeep)
             if !comments.isEmpty {
                 Section("Замечания") {
                     ForEach(comments) { comment in
@@ -254,7 +254,7 @@ struct CodeChangesScreen: View {
                     }
                     .onDelete { comments.remove(atOffsets: $0) }
                 }
-                .listRowBackground(Color.tfFieldDark)
+                .listRowBackground(Color.tfCardDeep)
             }
         }
         .tfNativeHeader("Изменения кода", displayMode: .inline)

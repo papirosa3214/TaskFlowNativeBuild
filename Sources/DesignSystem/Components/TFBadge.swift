@@ -145,7 +145,7 @@ public struct TFDuePill: View {
             .foregroundStyle(Color.tfSub)
             .padding(.horizontal, TFSpacing.sm)
             .padding(.vertical, 2)
-            .background(Color.tfCard)
+            .background(Color.tfFixedNeutral)
             .clipShape(RoundedRectangle(cornerRadius: TFRadius.pill))
     }
 }
@@ -203,7 +203,7 @@ public struct TFDueChip: View {
             .foregroundStyle(Color.tfSub)
             .padding(.horizontal, TFSpacing.sm)
             .padding(.vertical, 2)
-            .background(Color.tfCard)
+            .background(Color.tfFixedNeutral)
             .clipShape(RoundedRectangle(cornerRadius: TFRadius.pill))
         }
     }

@@ -31,6 +31,8 @@ public struct TFCard<Content: View>: View {
         case dark
         /// Группа строк, совпадающая с настройками в тёмной теме.
         case grouped
+        /// Плашка сегментного переключателя, не подложка содержимого.
+        case control
 
         var color: Color {
             switch self {
@@ -38,6 +40,7 @@ public struct TFCard<Content: View>: View {
             case .card2: return .tfCard2
             case .dark: return .tfCardDeep
             case .grouped: return .tfGroupedCard
+            case .control: return .tfFixedNeutralRaised
             }
         }
     }
@@ -130,7 +133,7 @@ private struct TFSelectTileModifier: ViewModifier {
         content
             .background(
                 RoundedRectangle(cornerRadius: radius, style: .continuous)
-                    .fill(suppressRedOutline ? Color.tfCardDeep : Color.tfFieldDark)
+                    .fill(Color.tfFieldDark)
             )
             .overlay {
                 if selected, !suppressRedOutline {

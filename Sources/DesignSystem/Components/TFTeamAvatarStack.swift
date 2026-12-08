@@ -45,12 +45,12 @@ struct TFTeamAvatarStack: View {
                            loopName: loop, side: side * 0.92)
                 .overlay(Circle().stroke(Color.tfBackground, lineWidth: 1.5))
         } else if !url.isEmpty, let full = TFAvatar.fullURL(url) {
-            AnimatedImage(url: full, placeholder: { Circle().fill(Color.tfCard2) })
+            AnimatedImage(url: full, placeholder: { Circle().fill(Color.tfFixedNeutralRaised) })
                 .resizable().scaledToFill()
                 .clipShape(Circle())
                 .overlay(Circle().stroke(Color.tfBackground, lineWidth: 1.5))
         } else {
-            Circle().fill(Color.tfCard2)
+            Circle().fill(Color.tfFixedNeutralRaised)
         }
     }
 }

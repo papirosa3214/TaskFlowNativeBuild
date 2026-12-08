@@ -45,8 +45,12 @@ public extension Color {
         cardRamp[TFCardTonePreferences.shared.tone.base - TFCardTone.range.lowerBound]
     }
 
+    /// Нейтральная заливка самого контрола, бейджа или аватара, а не его окружения.
+    static let tfFixedNeutral = dynamic(dark: "#242424", light: "#ffffff")
+    static let tfFixedNeutralRaised = dynamic(dark: "#2b2b2b", light: "#ececee")
+
     /// Обычное поле ввода сохраняет прежний фон при регулировке карточек.
-    static let tfFieldOnCard = dynamic(dark: "#242424", light: "#ffffff")
+    static let tfFieldOnCard = tfFixedNeutral
     /// Поле ввода в форме рутины: почти чёрная поверхность, отличие от фона
     /// минимальное (владелец 30.10.2026: «чуть-чуть отличается от чёрного»).
     static let tfFieldDark = dynamic(dark: "#101010", light: "#f7f7f7")

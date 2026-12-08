@@ -264,7 +264,7 @@ struct CoordinationBoardView: View {
                 .tfTypeFont(size: 13, weight: .semibold)
                 .foregroundStyle(Color.tfSub)
                 .frame(width: 28, height: 28)
-                .background(Color.tfCard2, in: Circle())
+                .background(Color.tfFixedNeutralRaised, in: Circle())
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }

@@ -143,7 +143,7 @@ struct MemoryScreen: View {
                 .tfText(.body).fontWeight(filter == value ? .semibold : .regular)
                 .padding(.horizontal, TFSpacing.md)
                 .padding(.vertical, TFSpacing.xs)
-                .background(filter == value ? Color.tfRed.opacity(0.15) : Color.tfCard, in: Capsule())
+                .background(filter == value ? Color.tfRed.opacity(0.15) : Color.tfFixedNeutral, in: Capsule())
                 .foregroundStyle(filter == value ? Color.tfRed : Color.tfText)
         }
         .buttonStyle(.plain)

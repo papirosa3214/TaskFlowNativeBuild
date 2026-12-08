@@ -46,7 +46,7 @@ struct NotificationsScreen: View {
                 TFErrorBanner(systemStateError, variant: .inline)
                 TFErrorBanner(openTaskError, variant: .inline)
 
-                TFCard(padding: 0) {
+                TFCard(padding: 0, surface: .grouped) {
                     SystemSummaryRows(items: summaryItems) { taskId in
                         Task { await openTaskFromTicket(taskId) }
                     }
@@ -254,7 +254,7 @@ struct NotificationsScreen: View {
                 }
         } else {
             Circle()
-                .fill(Color.tfCard2)
+                .fill(Color.tfFixedNeutralRaised)
                 .frame(width: 36, height: 36)
                 .overlay {
                     Image(systemName: "gearshape").tfTypeFont(size: 17).foregroundStyle(Color.tfDim)

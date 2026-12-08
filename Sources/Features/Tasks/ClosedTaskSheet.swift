@@ -43,7 +43,7 @@ struct ClosedTaskSheet: View {
                         LabeledContent("В архиве с", value: archiveDate(date))
                     }
                 }
-                .listRowBackground(Color.tfFieldDark)
+                .listRowBackground(Color.tfCardDeep)
                 Section {
                     Button("Восстановить", systemImage: "arrow.uturn.backward") {
                         onRestore()

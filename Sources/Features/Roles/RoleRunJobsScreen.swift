@@ -66,7 +66,7 @@ struct RoleRunJobsScreen: View {
     private func section(_ title: String, jobs: [RoleRunJob], emptyText: String?) -> some View {
         VStack(alignment: .leading, spacing: TFSpacing.sm) {
             TFSectionHeader(title)
-            TFCard(padding: 0) {
+            TFCard(padding: 0, surface: .grouped) {
                 VStack(spacing: 0) {
                     ForEach(Array(jobs.enumerated()), id: \.element.id) { index, job in
                         if index > 0 { TFDivider(inset: TFSpacing.lg) }
