@@ -549,7 +549,13 @@ private struct ChecklistWidget: View {
     @State private var toggled: Set<Int> = []
 
     var body: some View {
+        let items = data.array("items")
+        let doneCount = items.indices.filter { isDone(index: $0, item: items[$0]) }.count
         WidgetCard(title: data.string("title")) {
+            // Сколько отмечено — видно до чтения пунктов (владелец 09.12.2026).
+            if items.count > 1 {
+                ChecklistProgress(count: doneCount, total: items.count)
+            }
             // Пункты разделены линией цвета рамки (`ChecklistDivider`).
             VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(data.array("items").enumerated()), id: \.offset) { index, item in
@@ -592,6 +598,42 @@ private struct ChecklistWidget: View {
             return
         }
         binding.toggle(index, item)
+    }
+}
+
+/// Полоса «отмечено N из M» над пунктами чек-листа.
+private struct ChecklistProgress: View {
+    let count: Int
+    let total: Int
+
+    var body: some View {
+        let fraction = total > 0 ? Double(count) / Double(total) : 0
+        VStack(alignment: .leading, spacing: TFSpacing.xs) {
+            HStack(spacing: TFSpacing.sm) {
+                Text("\(count) из \(total)")
+                    .tfText(.meta)
+                    .tfMonospaced(12)
+                    .foregroundStyle(Color.tfChatText)
+                Spacer(minLength: 0)
+                if count == total {
+                    Label("готово", systemImage: "checkmark")
+                        .tfText(.meta)
+                        .foregroundStyle(Color.tfGreen)
+                }
+            }
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.tfTile)
+                    Capsule()
+                        .fill(Color.tfGreen)
+                        .frame(width: max(0, geo.size.width * fraction))
+                }
+            }
+            .frame(height: 4)
+        }
+        .padding(.bottom, TFSpacing.xs)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Отмечено \(count) из \(total)")
     }
 }
 

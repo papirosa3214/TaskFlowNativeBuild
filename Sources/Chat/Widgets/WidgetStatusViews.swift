@@ -18,7 +18,10 @@ struct StatusBoardWidget: View {
     var body: some View {
         WidgetCard(title: nil) {
             WidgetTitle(title: data.string("title"), note: data.string("note"))
-            let groups = Array(data.array("groups").prefix(8))
+            // Доли считаются и без поля `share`: роль часто присылает только
+            // value, и тогда полоса состава и проценты пропадали целиком
+            // (владелец 09.12.2026: «бедные виджеты»).
+            let groups = Self.withShares(Array(data.array("groups").prefix(8)))
             if groups.isEmpty {
                 WidgetEmptyNote(text: "Данных пока нет")
             } else {
@@ -32,6 +35,22 @@ struct StatusBoardWidget: View {
                     }
                 }
             }
+        }
+    }
+}
+
+private extension StatusBoardWidget {
+    /// Группы с долей: если роль не прислала `share`, считаем его от суммы
+    /// значений. Сумма нулевая — доля не рисуется, как и раньше.
+    static func withShares(_ groups: [WidgetData]) -> [WidgetData] {
+        guard !groups.isEmpty, !groups.contains(where: { $0.number("share") != nil }) else { return groups }
+        let total = groups.reduce(0.0) { $0 + max($1.number("value") ?? 0, 0) }
+        guard total > 0 else { return groups }
+        return groups.map { group in
+            let share = max(group.number("value") ?? 0, 0) / total * 100
+            var raw = group.raw
+            raw["share"] = share
+            return WidgetData(raw: raw)
         }
     }
 }
