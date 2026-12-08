@@ -581,7 +581,8 @@ private struct ChatV1BlockView: View {
                     isStreaming: isStreaming,
                     serverBlocks: row.serverBlocks,
                     serverTail: row.serverTail,
-                    checklist: checklist
+                    checklist: checklist,
+                    pacesProse: message.role == .assistant
                 )
             }
         case let .widget(propsJSON):
@@ -633,54 +634,49 @@ private struct ChatV1TextBlockView: View {
     /// Передаётся на случай, когда текст и виджет окажутся в одном блоке, —
     /// второго пути отрисовки он не заводит.
     let checklist: ChecklistSyncContext?
+    let pacesProse: Bool
 
     var body: some View {
-        switch ChatV1BlocksTail.drawing(
+        let drawing = ChatV1BlocksTail.drawing(
             text: content,
             blocks: serverBlocks,
             tail: serverTail,
             isStreaming: isStreaming
-        ) {
-        case .blocks:
-            // Сервер прислал блоки на весь текст — рисуем их, текст не разбираем.
-            RoleReplyMarkdown(
-                text: content,
-                isStreaming: isStreaming,
-                checklist: checklist,
-                serverBlocks: serverBlocks
-            )
-        case let .blocksWithTail(tail):
-            // Разметка отстала от текста (приходит не чаще раза в 300 мс):
-            // её хвост дописываем простым текстом, без `MarkdownParser`.
-            // Иначе последние символы ответа не видел никто.
+        )
+        switch drawing {
+        case .blocks, .blocksWithTail:
+            // Same view identity whether there is an uncovered tail or not.
+            // Drawing-ready tables/cards in RoleReplyMarkdown never use the
+            // prose clock, even when they arrive in the same or a later frame.
             VStack(alignment: .leading, spacing: 0) {
                 RoleReplyMarkdown(
                     text: content,
                     isStreaming: isStreaming,
                     checklist: checklist,
-                    serverBlocks: serverBlocks
+                    serverBlocks: serverBlocks,
+                    pacesChatV1Prose: pacesProse
                 )
-                Text(verbatim: tail)
-                    .tfText(.body)
-                    .foregroundStyle(Color.tfChatText)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                if case let .blocksWithTail(tail) = drawing {
+                    plainText(tail)
+                }
             }
         case .plain:
             if isStreaming {
-                // Первый кадр блока (разметка приходит не позже 300 мс) или
-                // разметка без хвоста: показываем текст как есть. `MarkdownParser`
-                // здесь не вызывается: при `streaming` он обходит кэш и разбирает
-                // весь ответ на каждый тик — это и был нагрев («тонкий клиент»).
-                Text(verbatim: content)
-                    .tfText(.body)
-                    .foregroundStyle(Color.tfChatText)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                // Older servers can send live text before the prepared blocks.
+                plainText(content)
             } else {
-                // Готовый ответ без серверной разметки — старое сообщение. Один
-                // разбор со своим кэшем: `cached: true`, без streaming-пути.
+                // Historical replies without server markup retain the old renderer.
                 RoleReplyMarkdown(text: content, isStreaming: false, checklist: checklist)
             }
         }
+    }
+
+    private func plainText(_ text: String) -> some View {
+        Text(verbatim: text)
+            .tfText(.body)
+            .foregroundStyle(Color.tfChatText)
+            .chatV1ProseReveal(enabled: pacesProse && isStreaming, revision: text)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
