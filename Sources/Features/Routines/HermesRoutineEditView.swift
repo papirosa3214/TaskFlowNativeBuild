@@ -273,7 +273,9 @@ struct HermesOccurrenceRoutineView: View {
                     .tfText(.body)
                     .foregroundStyle(Color.tfSub)
             } else {
-                TFLoading(.block)
+                // Тихая загрузка: никаких индикаторов в шторке — там статичные
+                // данные, и «солнышко» только мешает (владелец 08.12.2026).
+                Color.clear
                     .task { await load() }
             }
         }

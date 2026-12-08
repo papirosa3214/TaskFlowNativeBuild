@@ -212,7 +212,9 @@ struct HermesRoutineSheet: View {
             .presentationBackground {
                 ZStack {
                     Rectangle().fill(.ultraThinMaterial)
-                    Color.tfBackground.opacity(0.78)
+                    // Плотно: под шторкой не должно просвечивать ничего —
+                    // ни список, ни его индикатор обновления (владелец 08.12.2026).
+                    Color.tfBackground.opacity(0.94)
                 }
             }
             .navigationDestination(isPresented: $isEditing) {
