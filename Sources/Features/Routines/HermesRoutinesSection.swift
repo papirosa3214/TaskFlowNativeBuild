@@ -160,6 +160,14 @@ struct HermesRoutineSheet: View {
             }
             .navigationTitle(current.name.isEmpty ? "Рутина Гермеса" : current.name)
             .navigationBarTitleDisplayMode(.inline)
+            // Владелец 08.12.2026: шторка была светлой и «прибледняла» цвета —
+            // гасим системный фон списка и верхнюю полосу, кладём фон приложения
+            // на всю площадь шторки (обычный `tfScreenBackground` внутри
+            // `tfSheet` прозрачен специально, поэтому здесь фон задан явно).
+            .scrollContentBackground(.hidden)
+            .background(Color.tfBackground.ignoresSafeArea())
+            .toolbarBackground(Color.tfBackground, for: .navigationBar)
+            .toolbarBackgroundVisibility(.visible, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Закрыть") { dismiss() }
