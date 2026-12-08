@@ -36,7 +36,8 @@ public struct ApiHermesRoutine: Decodable, Identifiable, Hashable {
 
 /// Прогон рутины Гермеса из его durable-журнала (`executions.db`).
 public struct ApiHermesRoutineRun: Decodable, Identifiable, Hashable {
-    public let id: Int
+    /// Идентификатор прогона в журнале Гермеса — hex-строка, не число.
+    public let id: String
     public let jobId: String
     public let source: String?
     public let status: String

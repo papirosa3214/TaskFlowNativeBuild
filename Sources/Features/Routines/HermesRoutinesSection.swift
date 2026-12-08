@@ -261,7 +261,13 @@ struct HermesRoutineSheet: View {
             TFButton("Запустить сейчас", icon: "bolt") {
                 Task {
                     await store.act("run", on: current)
-                    await loadRuns()
+                    // Прогон идёт секунды: сразу после запроса история ещё
+                    // пустая, поэтому ждём и обновляем дважды.
+                    for delay in [8.0, 12.0] {
+                        try? await Task.sleep(for: .seconds(delay))
+                        await loadRuns()
+                        if !runs.isEmpty { break }
+                    }
                 }
             }
         }
