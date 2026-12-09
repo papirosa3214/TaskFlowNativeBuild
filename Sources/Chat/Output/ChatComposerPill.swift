@@ -97,7 +97,7 @@ struct ChatComposerPill: View {
             // плашки над пилюлей (владелец 11.11.2026: «пилюля должна сразу
             // раскрывать чек-лист… а не плашка, на которую надо нажать»).
             // 09.12.2026: раскрываем поверх ленты, не меняя высоту композера.
-            // Капсула остаётся доступной для повторного нажатия и закрытия.
+            // Одна поверхность: раскрытая карточка заменяет капсулу; закрытие — заголовком.
             TFGlassGroup(spacing: TFSpacing.sm) {
                         // Раскрытие идёт из пилюли: масштаб от неё, а не «фейд
                         // из воздуха» — так поверхность читается как один слой
@@ -109,9 +109,11 @@ struct ChatComposerPill: View {
                     // поля ввода, когда кружок появляется (владелец 11.11.2026).
                 HStack(spacing: TFSpacing.md) {
                     Spacer(minLength: 0)
-                    pill
-                    if showsScrollDown {
-                        ChatScrollToBottomButton(action: onScrollDown, glassNamespace: glassNamespace)
+                    if !openPartHasContent {
+                        pill
+                        if showsScrollDown {
+                            ChatScrollToBottomButton(action: onScrollDown, glassNamespace: glassNamespace)
+                        }
                     }
                     Spacer(minLength: 0)
                 }
@@ -120,7 +122,7 @@ struct ChatComposerPill: View {
                     if openPartHasContent {
                         panel
                             .frame(maxHeight: 340)
-                            .padding(.bottom, TFHitTarget.min + TFSpacing.sm)
+                            .tfGlassID("pill", in: glassNamespace)
                             .transition(.scale(scale: 0.96, anchor: .bottom).combined(with: .opacity))
                             .zIndex(1)
                     }
