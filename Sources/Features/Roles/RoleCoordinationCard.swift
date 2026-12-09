@@ -177,64 +177,52 @@ struct RoleCoordinationCard: View {
         return child
     }
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: TFSpacing.sm) {
-            if showsDisclosure {
-                Button(action: onToggle) {
-                    header(showsChevron: true)
-                }
-                .buttonStyle(.plain)
-                .accessibilityHint(isExpanded ? "Свернуть вопрос" : "Показать вопрос")
-                if isExpanded {
-                    VStack(alignment: .leading, spacing: TFSpacing.sm) {
-                        Text("Вопрос").tfText(.meta)
-                        RoleReplyMarkdown(text: coordination.question, serverBlocks: coordination.questionBlocks).textSelection(.enabled)
-                        if !coordination.isAnswered, let answer = coordination.answer, !answer.isEmpty {
-                            Text(coordination.status == "error" ? "Причина ошибки" : "Ответ").tfText(.meta)
-                            RoleReplyMarkdown(text: answer, serverBlocks: coordination.answerBlocks).textSelection(.enabled)
-                        }
-                    }
-                } else if let preview = RoleCoordinationPreview.line(coordination.question) {
-                    // Свёрнутая карточка: одна строка вопроса, чтобы обращение
-                    // не разрасталось в ленте, но было узнаваемо.
-                    Text(preview).tfText(.meta).lineLimit(1)
-                }
-            } else {
                 // Строка внутри пачки: вопрос двумя строками, ответ виден сразу
                 // после него. Пачка не должна разрастаться (владелец 30.11.2026).
-                header(showsChevron: false)
-                Text(coordination.question)
-                    .tfText(.meta)
-                    .lineLimit(2)
-            }
             // Ответ роли виден сразу, не под раскрытием (владелец 28.10.2026:
             // «хотелось бы, чтобы он выделялся, этот ответ»).
             // В свёрнутой карточке — одной строкой, целиком — в раскрытой
             // (владелец 09.12.2026: «раскрываемые вопрос и ответ»).
-            if coordination.isAnswered, let answer = coordination.answer, !answer.isEmpty {
-                if showsDisclosure && !isExpanded {
-                    if let preview = RoleCoordinationPreview.line(answer) {
-                        GroupBox {
-                            Text("Ответ: " + preview).tfText(.meta).lineLimit(1)
-                        } label: {
-                            Label(coordination.recipientName, systemImage: "arrowshape.turn.up.left")
-                        }
-                    }
-                } else {
-                    GroupBox {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            if showsDisclosure {
+                Button(action: onToggle) { header(showsChevron: true) }
+                    .buttonStyle(.plain)
+                    .accessibilityHint(isExpanded ? "Свернуть карточку" : "Раскрыть вопрос и ответ")
+            } else {
+                header(showsChevron: false)
+            }
+            // Вопрос — самостоятельный блок, не обрезанная служебная строка.
+            if isExpanded || !showsDisclosure {
+                RoleReplyMarkdown(text: coordination.question, serverBlocks: coordination.questionBlocks)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                Text(coordination.question)
+                    .font(.system(size: 14))
+                    .foregroundStyle(Color.tfDim)
+                    .lineLimit(3)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if let answer = coordination.answer, !answer.isEmpty {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(coordination.status == "error" ? "Причина ошибки" : "Ответ " + coordination.recipientName)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(callPresentation.tint)
+                    if isExpanded || !showsDisclosure {
                         RoleReplyMarkdown(text: answer, serverBlocks: coordination.answerBlocks)
                             .textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    } label: {
-                        Label("Ответ: " + coordination.recipientName, systemImage: "arrowshape.turn.up.left")
+                    } else {
+                        Text(answer)
+                            .font(.system(size: 14))
+                            .lineLimit(3)
                     }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(12)
+                .background(Color.tfDim.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
             }
-            // Внутри пачки карточка не раскрывается, поэтому переход к дочерней
-            // сессии — сразу строкой; у одиночной он под раскрытием.
-            if !showsDisclosure || isExpanded {
-                childSessionRow
-            }
+            childSessionRow
             if !coordination.terminal, showsDisclosure {
                 TimelineView(.periodic(from: .now, by: 1)) { timeline in
                     if let seconds = RoleCoordinationTime.seconds(since: coordination.createdAt, now: timeline.date) {
@@ -258,7 +246,13 @@ struct RoleCoordinationCard: View {
             }
             if let error { Text(error).tfText(.meta) }
         }
-        .padding(.vertical, TFSpacing.sm)
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.tfDim.opacity(0.025), in: RoundedRectangle(cornerRadius: 16))
+        .overlay {
+            RoundedRectangle(cornerRadius: 16)
+                .strokeBorder(Color.tfDim.opacity(0.20), lineWidth: 1)
+        }
         .accessibilityIdentifier("chat.coordination")
     }
 
@@ -281,36 +275,38 @@ struct RoleCoordinationCard: View {
     /// Заголовок: аватар получателя, вид вызова, активность, чип состояния и шеврон.
     @ViewBuilder
     private func header(showsChevron: Bool) -> some View {
-        HStack(alignment: .top, spacing: TFSpacing.sm) {
-            RoleAvatarView(
-                initials: recipientInitials,
-                tint: roleAccentColor(recipientRole ?? ""),
-                size: 28,
-                role: recipientRole
-            )
-            .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: TFSpacing.xs) {
-                Label {
-                    Text(callPresentation.title + ": " + coordination.requesterName + " → " + coordination.recipientName)
-                        .tfText(.action)
-                        .foregroundStyle(callPresentation.tint)
-                } icon: {
-                    Image(systemName: callPresentation.icon) // design-system-guard: ignore — значок вида вызова рядом с подписью
-                        .tfTypeFont(size: 11, weight: .semibold)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .center, spacing: 10) {
+                RoleAvatarView(
+                    initials: recipientInitials,
+                    tint: roleAccentColor(recipientRole ?? ""),
+                    size: 36,
+                    role: recipientRole
+                )
+                .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(coordination.recipientName)
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(Color.tfText)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text(callPresentation.title)
+                        .font(.system(size: 12))
                         .foregroundStyle(callPresentation.tint)
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if showsChevron {
+                    Image(systemName: isExpanded ? "chevron.down" : "chevron.right") // design-system-guard: ignore — раскрытие карточки
+                        .tfTypeFont(size: 12, weight: .semibold)
+                        .foregroundStyle(Color.tfDim)
+                }
+            }
+            // Статус не конкурирует с именем за ширину узкого экрана.
+            RoleCoordinationChip(coordination: coordination)
+            if !coordination.terminal {
                 RoleCoordinationStatusLine(coordination: coordination)
             }
-            Spacer(minLength: TFSpacing.xs)
-            RoleCoordinationChip(coordination: coordination)
-            if showsChevron {
-                // Шеврон рядом с подписью, как у пачки «Действия».
-                Image(systemName: isExpanded ? "chevron.down" : "chevron.right") // design-system-guard: ignore — раскрывающая пара, как в RoleActionGroup
-                    .tfTypeFont(size: 12, weight: .semibold)
-                    .foregroundStyle(Color.tfDim)
-            }
         }
-        .frame(maxWidth: .infinity, minHeight: showsChevron ? TFHitTarget.min : 0, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
     }
 }
