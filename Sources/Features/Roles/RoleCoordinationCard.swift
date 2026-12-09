@@ -135,13 +135,10 @@ struct RoleCoordinationCard: View {
     /// отделён от вызова роли: у него своя дочерняя сессия (`child_chat_id`).
     private var callPresentation: (title: String, icon: String, tint: Color) {
         switch coordination.callKind {
-        // Вид вызова решает сервер (`call_kind`): вызов роли — это и есть
-        // отдельная дочерняя сессия, которую сервер заводит всегда. Наличие
-        // `child_chat_id` видом вызова не является — оно есть у каждой карточки
-        // (`chatCoordination.ts:80,100`), поэтому подпись «Вызов роли» была
-        // недостижима (09.12.2026).
+        // Различаем по серверному call_kind, не по наличию child_chat_id.
+        // subagent — отдельная дочерняя сессия; role_message — сообщение роли.
         case "subagent":
-            return ("Вызов роли", "wand.and.stars", Color.tfBlue)
+            return ("Вызов субагента", "bolt.horizontal.circle", Color.tfPurple)
         case "plan_help": return ("Помощь по карточке", "person.badge.shield.checkmark", Color.tfTeal)
         case "topic_meeting": return ("Совещание в теме", "bubble.left.and.bubble.right", Color.tfCoral)
         case "role_message": return ("Сообщение роли", "envelope", Color.tfDim)
