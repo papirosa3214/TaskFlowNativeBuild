@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import WebKit
 
 // ═══════════ NotesScreen — единая «База знаний» ═══════════
 //
@@ -53,6 +54,9 @@ public struct NotesScreen: View {
             ScrollViewReader { _ in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
+                    NavigationLink { NotebookResearchView() } label: {
+                        Text("Исследования").font(.headline).padding()
+                    }
                     TFErrorBanner(viewModel.foldersErrorMessage)
                         .padding(.horizontal, TFSpacing.screenHorizontal)
                     TFErrorBanner(viewModel.notesErrorMessage)
@@ -589,4 +593,27 @@ private func presentShareSheet(urls: [URL]) {
         popover.permittedArrowDirections = []
     }
     top.present(controller, animated: true)
+}
+
+
+private struct NotebookResearchView: UIViewRepresentable {
+    func makeUIView(context: Context) -> WKWebView {
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = .nonPersistent()
+        let view = WKWebView(frame: .zero, configuration: configuration)
+        guard let token = KeychainService.shared.token,
+              let host = APIClient.baseURL.host,
+              let url = URL(string: "/research/", relativeTo: APIClient.baseURL)?.absoluteURL,
+              let cookie = HTTPCookie(properties: [
+                .domain: host, .path: "/research/", .name: "tf_notebook",
+                .value: token, .expires: Date().addingTimeInterval(3600),
+                HTTPCookiePropertyKey("HttpOnly"): "TRUE",
+                HTTPCookiePropertyKey("SameSite"): "Strict"
+              ]) else { return view }
+        configuration.websiteDataStore.httpCookieStore.setCookie(cookie) {
+            view.load(URLRequest(url: url))
+        }
+        return view
+    }
+    func updateUIView(_ uiView: WKWebView, context: Context) {}
 }
