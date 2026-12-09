@@ -52,7 +52,7 @@ public struct RoleModels: Decodable {
     public let hermesNative: Bool?
 }
 
-public enum RoleInstructionFile: String, CaseIterable, Identifiable, Sendable {
+public enum RoleInstructionFile: String, CaseIterable, Identifiable, Sendable, Decodable {
     case role = "ROLE.md"
     case agents = "AGENTS.md"
     case system = "SYSTEM.md"
