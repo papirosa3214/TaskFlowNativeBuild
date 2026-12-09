@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import UIKit
 
 // Общий смысловой слой виджетов: словарь «тон → цвет + иконка» из визуального
 // языка §1.4 (`docs/2026-10-14-widget-visual-language.md`), плотности заливок
@@ -58,6 +59,22 @@ enum WidgetTone: String {
         }
     }
 
+    /// Та же иконка из набора Lucide (MIT), собранного в ассеты приложения
+    /// (`TFIcon*`). SF Symbol остаётся запасным: если ассет не попал в сборку,
+    /// виджет не остаётся без значка.
+    var assetIcon: String {
+        switch self {
+        case .over: return "TFIconOver"
+        case .block: return "TFIconBlock"
+        case .inprog: return "TFIconInprog"
+        case .review: return "TFIconReview"
+        case .done: return "TFIconDone"
+        case .free: return "TFIconFree"
+        case .noasg: return "TFIconNoasg"
+        case .future: return "TFIconFuture"
+        }
+    }
+
     /// Подпись для VoiceOver: строка должна читаться одной фразой, а не
     /// «кружок, график, Просрочено» (галерея §7.1).
     var label: String {
@@ -103,6 +120,27 @@ struct WidgetInk {
     }
 }
 
+/// Значок смысла из набора Lucide (`TFIcon*`, MIT). Векторный PDF с
+/// `template-rendering-intent`: цвет берётся из `foregroundStyle`, как у
+/// SF Symbols. Если ассета в сборке нет — рисуется системный SF Symbol.
+struct WidgetToneGlyph: View {
+    let tone: WidgetTone
+    var size: CGFloat = TFIconSize.xs
+
+    var body: some View {
+        if UIImage(named: tone.assetIcon) != nil {
+            Image(tone.assetIcon)
+                .renderingMode(.template)
+                .resizable()
+                .scaledToFit()
+                .frame(width: size, height: size)
+        } else {
+            WidgetToneGlyph(tone: tone)
+                .font(.system(size: size))
+        }
+    }
+}
+
 /// Значок состояния: круг с иконкой смысла (в галерее — `StateMark`).
 /// Диаметр 21, как у кружка статуса подзадачи в остальном приложении.
 ///
@@ -121,7 +159,7 @@ struct WidgetStateMark: View {
         // хотя круглый `circle` выживал. Здесь размер значка задаёт сам значок.
         ZStack {
             Circle().fill(ink.fill(tone))
-            Image(systemName: tone.icon)
+            WidgetToneGlyph(tone: tone)
                 .tfTypeFont(size: glyph, weight: .semibold)
                 .foregroundStyle(Color.tfChatText)
         }

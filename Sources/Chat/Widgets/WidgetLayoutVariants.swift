@@ -142,7 +142,7 @@ private struct ChecklistStatusRow: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if let meta = item.string("meta") {
                     HStack(spacing: 4) {
-                        Image(systemName: tone.icon)
+                        WidgetToneGlyph(tone: tone)
                             .tfTypeFont(size: TFIconSize.xs)
                         Text(meta).tfText(.caption)
                     }

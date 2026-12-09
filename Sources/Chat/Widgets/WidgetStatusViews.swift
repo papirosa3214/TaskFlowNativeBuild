@@ -166,7 +166,7 @@ private struct BarsListRow: View {
                     .lineLimit(2)
                 Spacer(minLength: TFSpacing.sm)
                 if tone == .over {
-                    Image(systemName: tone.icon)
+                    WidgetToneGlyph(tone: tone)
                         .tfTypeFont(size: TFIconSize.xs)
                         .foregroundStyle(tone.color)
                 }
@@ -243,7 +243,7 @@ private struct ChainStepRow: View {
             VStack(spacing: 0) {
                 ZStack {
                     Circle().fill(ink.fill(tone))
-                    Image(systemName: tone.icon)
+                    WidgetToneGlyph(tone: tone)
                         .tfTypeFont(size: TFIconSize.xs, weight: .semibold)
                         .foregroundStyle(Color.tfChatText)
                 }
