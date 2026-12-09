@@ -71,22 +71,37 @@ struct ChatStoriesScrollPolicy {
 }
 
 
+enum ChatStoriesMode {
+    case compact, expanded
+
+    static func settled(offset: CGFloat, rowHeight: CGFloat) -> Self? {
+        guard rowHeight > 2 else { return nil }
+        if offset <= 1 { return .expanded }
+        if offset >= rowHeight - 1 { return .compact }
+        return nil
+    }
+}
+
 /// Стартовое положение выставляется один раз и никогда после касания пользователя.
 struct ChatStoriesInitialPlacement {
     private var finished = false
 
     mutating func yieldToUser() { finished = true }
 
-    mutating func shouldPlace(offset: CGFloat, spare: CGFloat, rowHeight: CGFloat) -> Bool {
-        guard !finished, rowHeight > 0 else { return false }
+    mutating func takeTarget(offset: CGFloat, spare: CGFloat, rowHeight: CGFloat, mode: ChatStoriesMode) -> CGFloat? {
+        guard !finished, rowHeight > 0 else { return nil }
+        if mode == .expanded {
+            finished = true
+            return offset > 1 ? 0 : nil
+        }
         if offset >= rowHeight - 1 {
             finished = true
-            return false
+            return nil
         }
         // Измерять фактически доступный ход: новая вставка ещё может не попасть в layout.
-        guard spare >= rowHeight else { return false }
+        guard spare >= rowHeight else { return nil }
         finished = true
-        return true
+        return rowHeight
     }
 }
 

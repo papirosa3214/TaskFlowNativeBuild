@@ -71,6 +71,7 @@ struct RoleChatsScreen: View {
     /// положение прокрутки, которым ряд прячут под шапку и раскрывают.
     @State private var storiesMotion = ChatStoriesMotion()
     @State private var storiesScroll = ScrollPosition(edge: .top)
+    @AppStorage("chats.storiesExpanded") private var storiesExpanded = false
     /// Нижний отступ короткого списка: дотягивает ленту до «видимая часть плюс
     /// ряд». Иначе при двух сессиях ленте не на что прокрутиться, ряд не
     /// прячется под шапку и висит раскрытым (владелец 12.11.2026: «в обычном
@@ -331,7 +332,10 @@ struct RoleChatsScreen: View {
                     ChatSectionState.shared.hold(Self.tabBarHoldKey)
                 }
             }
-            .onDisappear { ChatSectionState.shared.release(Self.tabBarHoldKey) }
+            .onDisappear {
+                storiesMotion.remembersCurrentDrag = false
+                ChatSectionState.shared.release(Self.tabBarHoldKey)
+            }
             // Возврат из комнаты: бейдж непрочитанных считается на сервере от
             // отметки прочтения, а отпечаток списка от неё не зависит — с 304
             // локальная база вернула бы старый счётчик (владелец 08.11.2026:
@@ -467,7 +471,7 @@ struct RoleChatsScreen: View {
         // палец дотянул ряд. Раньше в .interacting писали false, а true
         // ставили только в .decelerating — `updateTarget` часто успевал
         // раньше и схлопывал ряд (владелец 19.11.2026).
-        .onScrollPhaseChange { _, phase in
+        .onScrollPhaseChange { _, phase, context in
             let wasTracking = storiesMotion.isTracking
             storiesMotion.isTracking = phase == .interacting
             if phase == .tracking || phase == .interacting {
@@ -475,6 +479,7 @@ struct RoleChatsScreen: View {
             }
             switch phase {
             case .interacting:
+                if storiesActive { storiesMotion.remembersCurrentDrag = true }
                 // «Был раскрыт» берётся ОДИН раз, в начале жеста: пересчёт
                 // на каждом кадре переключал порог закрытия посреди жеста
                 // (0.85 → 0.5), доводчик получал противоречивые цели и
@@ -486,6 +491,16 @@ struct RoleChatsScreen: View {
                 // Инерция начинается в точке отпускания — здесь и фиксируем.
                 if !wasTracking {
                     storiesMotion.releasedExpanded = storiesMotion.progress >= 0.5
+                }
+            case .idle:
+                let changedByUser = storiesMotion.remembersCurrentDrag
+                storiesMotion.remembersCurrentDrag = false
+                let geometry = context.geometry
+                if storiesActive, changedByUser,
+                   let mode = ChatStoriesMode.settled(offset: geometry.contentOffset.y + geometry.contentInsets.top,
+                                                     rowHeight: ChatStoriesLayout.rowHeight) {
+                    let expanded = mode == .expanded
+                    if storiesExpanded != expanded { storiesExpanded = expanded }
                 }
             default:
                 break
@@ -512,6 +527,7 @@ struct RoleChatsScreen: View {
 
     private func revealStories() {
         storiesMotion.initialPlacement.yieldToUser()
+        if !storiesExpanded { storiesExpanded = true }
         withAnimation(reduceMotion ? nil : TFMotion.standard) { storiesScroll.scrollTo(y: 0) }
     }
 
@@ -541,9 +557,8 @@ struct RoleChatsScreen: View {
         }
     }
 
-    /// Кадр прокрутки → полёт кружков. Первый раз, когда список дорос до
-    /// высоты, при которой ряд можно спрятать, лента встаёт на высоту ряда:
-    /// в покое кружки лежат стопкой у заголовка.
+    /// Кадр прокрутки → полёт кружков. Новая лента получает сохранённый
+    /// режим один раз, когда её геометрия уже допускает нужное положение.
     private func trackStories(_ geo: ChatStoriesGeometry) {
         storiesMotion.update(offset: geo.offset, topInset: geo.topInset)
         if storiesActive {
@@ -568,9 +583,11 @@ struct RoleChatsScreen: View {
         // имеют приоритет, а геометрия может подтвердить ход только один раз
         // (владелец 07.12.2026: первый жест после установки не двигал ленту).
         guard storiesActive, !storiesMotion.isTracking,
-              storiesMotion.initialPlacement.shouldPlace(offset: geo.offset, spare: geo.spare,
-                                                        rowHeight: ChatStoriesLayout.rowHeight) else { return }
-        storiesScroll.scrollTo(y: ChatStoriesLayout.rowHeight)
+              let target = storiesMotion.initialPlacement.takeTarget(offset: geo.offset, spare: geo.spare,
+                                                                     rowHeight: ChatStoriesLayout.rowHeight,
+                                                                     mode: storiesExpanded ? .expanded : .compact)
+        else { return }
+        storiesScroll.scrollTo(y: target)
     }
 
     /// Сессии деревом: ветки линиями под своей сессией.
@@ -744,12 +761,12 @@ struct RoleChatsScreen: View {
         Button {
             avatarRoleID = role.id
         } label: {
-            RoleMemberAvatar(member: role.member)
+            RoleMemberAvatar(member: role.member, size: ChatListRow.avatarSize)
                 .environment(\.tfAvatarAnimationAllowed, false)
                 .id("\(role.id)-\(avatarEpoch)")
                 .padding(.leading, TFSpacing.screenHorizontal)
-                .padding(.trailing, TFSpacing.xs)
-                .padding(.vertical, TFSpacing.xs)
+                .padding(.trailing, ChatListRow.avatarGap)
+                .padding(.vertical, ChatListRow.verticalPadding)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Поставить фото, \(role.name)")
@@ -865,7 +882,7 @@ struct RoleChatsScreen: View {
 
     /// Разделитель отбит до начала текста: у строки с аватаром — за кружком.
     private func rowDivider(afterAvatar: Bool = false) -> some View {
-        let extra: CGFloat = afterAvatar ? TFAvatar.Size.xl.rawValue + TFSpacing.xs : 0
+        let extra: CGFloat = afterAvatar ? ChatListRow.avatarSize.rawValue + ChatListRow.avatarGap : 0
         return TFDivider(inset: TFSpacing.screenHorizontal + extra)
     }
 
@@ -1064,16 +1081,30 @@ struct RoleChatsScreen: View {
         return others.count == 1 ? others.first : nil
     }
 
+    private var isRoleCatalog: Bool {
+        guard !isHome, case .role = selectedScope else { return false }
+        return true
+    }
+
     private func rowTitle(_ chat: RoleChat, isBranch: Bool) -> String {
         if chat.roomKind == "personal" { return "Личная комната" }
-        let title = chat.displayTitle(excluding: session.currentUser?.id)
+        let ownerID = session.currentUser?.id
+        if !isHome, case .role(let roleID) = selectedScope,
+           chat.title?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true {
+            let peers = chat.others(excluding: ownerID)
+            if peers.count == 1, peers.first?.id == roleID {
+                return chat.kind == "group" ? "Групповой чат" : "Чат"
+            }
+        }
+        let title = chat.displayTitle(excluding: ownerID)
         // В дереве и так видно, что это ветка.
         return isBranch && title.hasPrefix("Ветка: ") ? String(title.dropFirst("Ветка: ".count)) : title
     }
 
-    /// Чьё последнее сообщение — видно по имени: в личке ролей «Вы» не бывает.
+    /// В общем каталоге имя отличает участников; внутри роли оно уже в шапке.
     private func dmPreview(_ message: ChatRoomsSnapshot.RoomMessage?) -> String {
         guard let message else { return "" }
+        guard !isRoleCatalog else { return message.text }
         let author = rooms?.role(message.fromUserID)?.name
         return author.map { "\($0): \(message.text)" } ?? message.text
     }
@@ -1083,8 +1114,8 @@ struct RoleChatsScreen: View {
         let body = last.displayText
         guard !body.isEmpty else { return "" }
         if last.fromUserID == session.currentUser?.id { return "Вы: \(body)" }
-        // Имя отправителя нужно только там, где он неочевиден, — в группе.
-        if chat.kind == "group", let name = last.fromUserName, !name.isEmpty {
+        // В общем списке групп имя помогает ориентироваться; внутри роли оно не дублируется.
+        if !isRoleCatalog, chat.kind == "group", let name = last.fromUserName, !name.isEmpty {
             return "\(name): \(body)"
         }
         return body

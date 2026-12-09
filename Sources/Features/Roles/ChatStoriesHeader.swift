@@ -119,6 +119,7 @@ final class ChatStoriesMotion {
     }
     /// Ленту уже поставили в покой «ряд спрятан». Делается один раз.
     @ObservationIgnored var initialPlacement = ChatStoriesInitialPlacement()
+    @ObservationIgnored var remembersCurrentDrag = false
     var horizontalOffset: CGFloat = 0
     var toolbarStackFrame: CGRect = .zero
     /// Наибольшая виденная высота ленты: из неё считается нижний отступ.

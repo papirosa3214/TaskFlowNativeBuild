@@ -9,6 +9,11 @@ import QuickLook
 /// аватар, имя, превью, время, бейдж непрочитанных. Строка во всю ширину,
 /// без карточки и шеврона — вид списка, а не меню настроек.
 struct ChatListRow: View {
+    static let avatarSize: TFAvatar.Size = .rail
+    static let avatarGap = TFSpacing.md
+    static let verticalPadding = TFSpacing.sm
+    private static let minimumHeight = avatarSize.rawValue + verticalPadding * 2
+
     let title: String
     let preview: String
     let time: String?
@@ -72,16 +77,16 @@ struct ChatListRow: View {
     }
 
     var body: some View {
-        HStack(alignment: .center, spacing: TFSpacing.xs) {
+        HStack(alignment: .center, spacing: Self.avatarGap) {
             if let member, !omitsAvatar {
-                RoleMemberAvatar(member: member)
+                RoleMemberAvatar(member: member, size: Self.avatarSize)
                     .environment(\.tfAvatarAnimationAllowed, false)
                     .accessibilityHidden(true)
             }
             VStack(alignment: .leading, spacing: 2) {
                 if showsSessionDetails {
                     HStack(alignment: .firstTextBaseline, spacing: TFSpacing.xs) {
-                        Text(title).tfText(.body).fontWeight(unread > 0 ? .semibold : .regular)
+                        Text(title).tfText(.listTitle).fontWeight(unread > 0 ? .semibold : .regular)
                             .foregroundStyle(Color.tfText).lineLimit(1)
                         if let mark = statusMark {
                             Text(mark.label).tfText(.micro).foregroundStyle(mark.color).lineLimit(1)
@@ -89,13 +94,13 @@ struct ChatListRow: View {
                     }
                 } else {
                     Text(displayedTitle)
-                        .tfText(.body)
+                        .tfText(.listTitle)
                         .fontWeight(unread > 0 ? .semibold : .regular)
                         .foregroundStyle(Color.tfText)
                         .lineLimit(1)
                 }
                 Text(preview)
-                    .tfText(.action)
+                    .tfText(.body)
                     .foregroundStyle(Color.tfSub)
                     .lineLimit(1)
                 if showsSessionDetails {
@@ -129,19 +134,23 @@ struct ChatListRow: View {
                         .lineLimit(1)
                 }
             }
-            Spacer(minLength: TFSpacing.xs)
-            VStack(alignment: .trailing, spacing: TFSpacing.xs) {
-                if let time {
-                    Text(time)
-                        .tfText(.meta)
-                        .foregroundStyle(Color.tfDim)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if time != nil || unread > 0 {
+                VStack(alignment: .trailing, spacing: TFSpacing.xs) {
+                    if let time {
+                        Text(time)
+                            .tfText(.meta)
+                            .foregroundStyle(Color.tfDim)
+                    }
+                    if unread > 0 { badge }
                 }
-                if unread > 0 { badge }
+                .fixedSize(horizontal: true, vertical: false)
             }
         }
         .padding(.leading, omitsAvatar ? 0 : TFSpacing.screenHorizontal)
         .padding(.trailing, TFSpacing.screenHorizontal)
-        .padding(.vertical, TFSpacing.xs)
+        .padding(.vertical, Self.verticalPadding)
+        .frame(minHeight: Self.minimumHeight)
         .contentShape(Rectangle())
         // Строка целиком — одна единица для VoiceOver: без этого он читает
         // аватар, имя, превью и время как четыре отдельных элемента.
