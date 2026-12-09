@@ -203,10 +203,6 @@ struct ChainWidget: View {
     let data: WidgetData
     @Environment(\.colorScheme) private var scheme
 
-    /// При шести звеньях на 360 pt подписи не влезают: показываем первые
-    /// четыре и говорим сколько ещё (галерея §Т7).
-    private let visibleLimit = 4
-
     var body: some View {
         WidgetCard(title: nil) {
             WidgetTitle(title: data.string("title"), note: data.string("summary"))
@@ -214,80 +210,68 @@ struct ChainWidget: View {
             if links.isEmpty {
                 WidgetEmptyNote(text: "Шагов нет")
             } else {
-                ChainRow(links: Array(links.prefix(visibleLimit)), ink: WidgetInk(scheme))
-                if links.count > visibleLimit {
-                    Text("ещё \(links.count - visibleLimit)")
-                        .tfText(.caption)
-                        .foregroundStyle(Color.tfDim)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                // Владелец 09.12.2026: горизонтальная цепочка обрезала подписи
+                // и прятала звенья в «ещё N». Теперь звенья идут сверху вниз,
+                // видны все, подпись переносится на две строки.
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array(links.enumerated()), id: \.offset) { index, link in
+                        ChainStepRow(
+                            link: link,
+                            ink: WidgetInk(scheme),
+                            passed: WidgetTone(link.string("state")) == .done,
+                            hasNext: index < links.count - 1
+                        )
+                    }
                 }
             }
         }
     }
 }
 
-private struct ChainRow: View {
-    let links: [WidgetData]
-    let ink: WidgetInk
-
-    var body: some View {
-        HStack(alignment: .top, spacing: 0) {
-            ForEach(Array(links.enumerated()), id: \.offset) { index, link in
-                if index > 0 {
-                    ChainConnector(passed: isPassed(links[index - 1]))
-                }
-                ChainLink(link: link, ink: ink)
-                    .frame(maxWidth: .infinity)
-            }
-        }
-    }
-
-    private func isPassed(_ link: WidgetData) -> Bool {
-        WidgetTone(link.string("state")) == .done
-    }
-}
-
-private struct ChainConnector: View {
-    let passed: Bool
-
-    var body: some View {
-        Path { path in
-            path.move(to: CGPoint(x: 0, y: 14))
-            path.addLine(to: CGPoint(x: 10, y: 14))
-        }
-        .stroke(passed ? Color.tfStroke : Color.tfDim,
-                style: StrokeStyle(lineWidth: 1, dash: passed ? [] : [3, 3]))
-        .frame(width: 10, height: 28)
-        .accessibilityHidden(true)
-    }
-}
-
-private struct ChainLink: View {
+/// Одно звено вертикальной цепочки: отметка, подпись и подпись-пояснение.
+/// Слева сплошная линия у пройденного звена и пунктир у предстоящего —
+/// так цепочка читается как путь, а не как список.
+private struct ChainStepRow: View {
     let link: WidgetData
     let ink: WidgetInk
+    let passed: Bool
+    let hasNext: Bool
 
     var body: some View {
         let tone = WidgetTone(link.string("state"))
-        VStack(spacing: TFSpacing.xs) {
-            ZStack {
-                Circle().fill(ink.fill(tone))
-                Image(systemName: tone.icon)
-                    .tfTypeFont(size: TFIconSize.xs, weight: .semibold)
+        HStack(alignment: .top, spacing: TFSpacing.sm) {
+            VStack(spacing: 0) {
+                ZStack {
+                    Circle().fill(ink.fill(tone))
+                    Image(systemName: tone.icon)
+                        .tfTypeFont(size: TFIconSize.xs, weight: .semibold)
+                        .foregroundStyle(Color.tfChatText)
+                }
+                .frame(width: 26, height: 26)
+                if hasNext {
+                    Path { path in
+                        path.move(to: CGPoint(x: 13, y: 0))
+                        path.addLine(to: CGPoint(x: 13, y: 26))
+                    }
+                    .stroke(passed ? Color.tfStroke : Color.tfDim,
+                            style: StrokeStyle(lineWidth: 1.5, dash: passed ? [] : [3, 3]))
+                    .frame(width: 26, height: 22)
+                }
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(link.string("label") ?? "—")
+                    .tfText(.row)
                     .foregroundStyle(Color.tfChatText)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let meta = link.string("meta") {
+                    Text(meta)
+                        .tfText(.micro)
+                        .foregroundStyle(Color.tfDim)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
-            .frame(width: 28, height: 28)
-            Text(link.string("label") ?? "—")
-                .tfText(.caption)
-                .foregroundStyle(Color.tfChatText)
-                .lineLimit(2)
-                .multilineTextAlignment(.center)
-            if let meta = link.string("meta") {
-                Text(meta)
-                    .tfText(.micro)
-                    .foregroundStyle(Color.tfDim)
-                    .lineLimit(2)
-                    .multilineTextAlignment(.center)
-            }
+            .padding(.bottom, hasNext ? TFSpacing.sm : 0)
+            Spacer(minLength: 0)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(link.string("label") ?? "—"), \(tone.label)")
