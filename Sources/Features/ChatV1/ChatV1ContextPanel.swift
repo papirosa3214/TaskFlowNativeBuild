@@ -12,7 +12,11 @@ struct ChatV1ContextSheet: View {
     var rateWindows: [ChatComposerRateWindow] = []
     /// Выбор модели живёт в этой же шторке (владелец 06.12.2026).
     var modelChoice: ChatModelChoice? = nil
-    @State private var showsModelPicker = false
+    private struct ModelPickerPresentation: Identifiable {
+        let choice: ChatModelChoice
+        var id: ObjectIdentifier { ObjectIdentifier(choice) }
+    }
+    @State private var modelPicker: ModelPickerPresentation?
     private enum QuotaTab: String, CaseIterable {
         case go, codex
         var title: String { self == .go ? "OpenCode Go" : "Work / Codex" }
@@ -64,7 +68,7 @@ struct ChatV1ContextSheet: View {
                 }
                 if let modelChoice {
                     Section("Модель") {
-                        Button { showsModelPicker = true } label: {
+                        Button { modelPicker = ModelPickerPresentation(choice: modelChoice) } label: {
                             TFListRow(
                                 title: "Модель",
                                 trailing: AnyView(
@@ -80,9 +84,6 @@ struct ChatV1ContextSheet: View {
                         .buttonStyle(.plain)
                         .disabled(modelChoice.isSaving)
                         .accessibilityIdentifier("context.model.row")
-                    }
-                    .tfSheet(isPresented: $showsModelPicker) {
-                        ChatModelPickerSheet(choice: modelChoice)
                     }
                 }
                 subscriptionQuotaSection
@@ -186,6 +187,11 @@ struct ChatV1ContextSheet: View {
                 guard quotaTab == .codex else { return }
                 await observeCodexQuota()
             }
+        }
+        // Первый замер обновляет секции списка. Не привязываем к ним уже
+        // открытое окно выбора и сохраняем исходный объект модели на время показа.
+        .tfSheet(item: $modelPicker) { presentation in
+            ChatModelPickerSheet(choice: presentation.choice)
         }
         .presentationDetents([.medium, .large], selection: $detent)
         .presentationDragIndicator(.hidden)
