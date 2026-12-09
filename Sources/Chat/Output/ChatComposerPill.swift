@@ -466,8 +466,23 @@ struct ChatComposerPill: View {
                         .accessibilityIdentifier("chat.composerPill.running.\(item.chatID)")
                 }
             }
+            // Закрытие в нижнем крае карточки: внутри исходной области касаний
+            // композера, а не только в заголовке поверх ленты.
+            Button(action: collapse) {
+                HStack {
+                    Text("Свернуть")
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.down") // design-system-guard: ignore — закрытие раскрытой пилюли
+                }
+                .tfText(.action)
+                .padding(.horizontal, TFSpacing.lg)
+                .frame(maxWidth: .infinity, minHeight: TFHitTarget.min)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("chat.composerPill.collapse")
         }
-        .padding(.vertical, TFSpacing.xs)
+        .padding(.top, TFSpacing.xs)
         .frame(maxWidth: .infinity, alignment: .leading)
         .voiceRoundedSurface(cornerRadius: TFRadius.xl)
     }
