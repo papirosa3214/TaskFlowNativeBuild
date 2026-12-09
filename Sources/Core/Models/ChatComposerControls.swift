@@ -72,6 +72,21 @@ struct ChatComposerControls: Decodable {
     let commands: [ChatSlashCommand]
 }
 
+/// Текст окна, который сервер реально собрал к ходу: не оценка долей, а части.
+struct ChatContextAssembly: Decodable, Equatable {
+    struct Part: Decodable, Equatable, Identifiable {
+        let id: String
+        let title: String
+        let tokens: Int
+        let text: String
+    }
+
+    let roleID: String
+    let source: String
+    let reason: String?
+    let parts: [Part]
+}
+
 /// Из чего состоит занятое окно (сервер, 26.10.2026): оценка по частям,
 /// в сумме — настоящий итог `tokens`.
 struct ChatContextBreakdown: Decodable, Equatable {

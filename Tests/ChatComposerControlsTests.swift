@@ -72,6 +72,26 @@ final class ChatComposerControlsTests: XCTestCase {
         XCTAssertTrue(ChatComposerPolicy.isAssistantOnly(["secretary"]))
         XCTAssertFalse(ChatComposerPolicy.isAssistantOnly(["secretary", "builder"]))
     }
+    func testContextAssemblyKeepsServerPartsAndEmptyReason() throws {
+        let assembly = try JSONDecoder().decode(ChatContextAssembly.self, from: Data(#"""
+        {"roleID":"u-secretary","source":"pi_live","reason":null,"parts":[{"id":"system","title":"Инструкция","tokens":12,"text":"ты помощник"}]}
+        """#.utf8))
+        XCTAssertEqual(assembly.source, "pi_live")
+        XCTAssertNil(assembly.reason)
+        XCTAssertEqual(assembly.parts.map(\.id), ["system"])
+        XCTAssertEqual(assembly.parts.first?.text, "ты помощник")
+        XCTAssertEqual(assembly.parts.first?.tokens, 12)
+    }
+
+    func testMissingContextAssemblyIsUnavailableNotInvented() throws {
+        let assembly = try JSONDecoder().decode(ChatContextAssembly.self, from: Data(#"""
+        {"roleID":"role_hermes","source":"unavailable","reason":"Живой сессии нет","parts":[]}
+        """#.utf8))
+        XCTAssertEqual(assembly.source, "unavailable")
+        XCTAssertEqual(assembly.parts.count, 0)
+        XCTAssertEqual(assembly.reason, "Живой сессии нет")
+    }
+
     private func decodeContext(_ text: String) throws -> ChatContextSnapshot {
         try JSONDecoder().decode(ChatContextSnapshot.self, from: Data(text.utf8))
     }

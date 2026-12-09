@@ -406,6 +406,14 @@ extension APIClient {
     func chatComposerControls(chatID: String, roleID: String) async throws -> ChatComposerControls {
         try await request(.get, "/chats/\(chatID)/controls", query: [URLQueryItem(name: "role_id", value: roleID)])
     }
+
+    func chatContextAssembly(chatID: String, roleID: String) async throws -> ChatContextAssembly {
+        try await request(
+            .get, "/chats/\(chatID)/context-assembly",
+            query: [URLQueryItem(name: "role_id", value: roleID)],
+            timeout: 15,
+            caching: false)
+    }
 }
 
 private struct RoleChatDiscussionEnvelope: Decodable { let discussion: RoleChatDiscussion }

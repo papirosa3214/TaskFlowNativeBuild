@@ -22,6 +22,9 @@ struct ChatV1ContextSheet: View {
     private struct CodexQuotaSnapshot: Decodable { let windows: [QuotaWindowState] }
     @State private var quotaTab = QuotaTab.go
     @State private var codexWindows: [ChatComposerRateWindow]?
+    @State private var assembly: ChatContextAssembly?
+    @State private var assemblyError: String?
+    @State private var assemblyLoading = false
     private var selectedWindows: [ChatComposerRateWindow] {
         quotaTab == .go ? rateWindows : codexWindows ?? []
     }
@@ -104,8 +107,46 @@ struct ChatV1ContextSheet: View {
                     } else { Text("Границы сжатия пока неизвестны").foregroundStyle(Color.tfSub) }
                     if let reason = compaction?.reason { Text(reason).tfText(.meta).foregroundStyle(Color.tfSub) }
                 }
+                Section("Собранный контекст") {
+                    if selectedRoleID.isEmpty {
+                        Text("Выберите роль").foregroundStyle(Color.tfSub)
+                    } else if assemblyLoading {
+                        TFLoading(.inline)
+                    } else if let assemblyError {
+                        Text(assemblyError).foregroundStyle(Color.tfRed)
+                    } else if let assembly {
+                        if let reason = assembly.reason, !reason.isEmpty {
+                            Text(reason).tfText(.meta).foregroundStyle(Color.tfSub)
+                        }
+                        if assembly.parts.isEmpty {
+                            Text("Сборки окна сейчас нет").foregroundStyle(Color.tfSub)
+                        } else {
+                            ForEach(assembly.parts) { part in
+                                NavigationLink {
+                                    ScrollView {
+                                        Text(part.text.isEmpty ? "Пусто" : part.text)
+                                            .textSelection(.enabled)
+                                            .frame(maxWidth: .infinity, alignment: .leading)
+                                            .padding()
+                                    }
+                                    .navigationTitle(part.title)
+                                    .navigationBarTitleDisplayMode(.inline)
+                                } label: {
+                                    HStack {
+                                        Text(part.title)
+                                        Spacer()
+                                        Text(ChatContextSnapshot.compact(part.tokens))
+                                            .monospacedDigit()
+                                            .foregroundStyle(Color.tfSub)
+                                    }
+                                }
+                                .accessibilityIdentifier("chat.context.assembly.\(part.id)")
+                            }
+                        }
+                    }
+                }
                 if let snapshot, snapshot.fraction != nil, let breakdown = snapshot.breakdown {
-                    Section("Состав контекста · оценка") {
+                    Section("Состав · оценка токенов") {
                         ForEach(breakdown.parts) { part in
                             HStack {
                                 Circle().fill(ChatContextPalette.color(part.id)).frame(width: 8, height: 8)
@@ -127,7 +168,12 @@ struct ChatV1ContextSheet: View {
                         } label: { Label { Text("Новая сессия") } icon: { TFActionIcon(name: "rotate-ccw") } }
                         .disabled(actions.isRunning).accessibilityIdentifier("chat.context.newSession")
                     }
-                    Button("Обновить замер", systemImage: "arrow.clockwise") { Task { await controls.load(chat: chat) } }
+                    Button("Обновить замер", systemImage: "arrow.clockwise") {
+                        Task {
+                            await controls.load(chat: chat)
+                            await loadAssembly()
+                        }
+                    }
                         .disabled(actions.isRunning).accessibilityIdentifier("chat.context.refresh")
                     if let notice = actions.errorText ?? actions.successText { Text(notice).tfText(.meta) }
                     if let error = controls.errorText { Text(error).foregroundStyle(Color.tfRed) }
@@ -135,6 +181,7 @@ struct ChatV1ContextSheet: View {
             }
             .navigationTitle("Контекст").navigationBarTitleDisplayMode(.inline)
             .task { await controls.load(chat: chat) }
+            .task(id: selectedRoleID) { await loadAssembly() }
             .task(id: quotaTab) {
                 guard quotaTab == .codex else { return }
                 await observeCodexQuota()
@@ -253,5 +300,22 @@ struct ChatV1ContextSheet: View {
     private func marker(at tokens: Int, window: Int, width: CGFloat) -> some View {
         Rectangle().frame(width: 2, height: 18)
             .offset(x: max(0, min(width - 2, width * Double(tokens) / Double(window))), y: -3)
+    }
+
+    private func loadAssembly() async {
+        guard !selectedRoleID.isEmpty else {
+            assembly = nil
+            assemblyError = nil
+            return
+        }
+        assemblyLoading = true
+        defer { assemblyLoading = false }
+        do {
+            assembly = try await APIClient().chatContextAssembly(chatID: chat.id, roleID: selectedRoleID)
+            assemblyError = nil
+        } catch {
+            assembly = nil
+            assemblyError = error.localizedDescription
+        }
     }
 }
