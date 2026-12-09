@@ -196,7 +196,7 @@ struct RoleCoordinationCard: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             } else {
                 Text(coordination.question)
-                    .font(.system(size: 14))
+                    .tfText(.body)
                     .foregroundStyle(Color.tfDim)
                     .lineLimit(3)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -204,14 +204,15 @@ struct RoleCoordinationCard: View {
             if let answer = coordination.answer, !answer.isEmpty {
                 VStack(alignment: .leading, spacing: 10) {
                     Text(coordination.status == "error" ? "Причина ошибки" : "Ответ " + coordination.recipientName)
-                        .font(.system(size: 12, weight: .semibold))
+                        .tfText(.meta)
+                        .fontWeight(.semibold)
                         .foregroundStyle(callPresentation.tint)
                     if isExpanded || !showsDisclosure {
                         RoleReplyMarkdown(text: answer, serverBlocks: coordination.answerBlocks)
                             .textSelection(.enabled)
                     } else {
                         Text(answer)
-                            .font(.system(size: 14))
+                            .tfText(.body)
                             .lineLimit(3)
                     }
                 }
@@ -283,11 +284,12 @@ struct RoleCoordinationCard: View {
                 .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(coordination.recipientName)
-                        .font(.system(size: 14, weight: .semibold))
+                        .tfText(.body)
+                        .fontWeight(.semibold)
                         .foregroundStyle(Color.tfText)
                         .fixedSize(horizontal: false, vertical: true)
                     Text(callPresentation.title)
-                        .font(.system(size: 12))
+                        .tfText(.meta)
                         .foregroundStyle(callPresentation.tint)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)

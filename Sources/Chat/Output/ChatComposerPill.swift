@@ -160,7 +160,7 @@ struct ChatComposerPill: View {
             pillBody(compact: true, keepsWorkingText: true)
             pillBody(compact: true)
         }
-        .sheet(isPresented: $showsBackground) {
+        .tfSheet(isPresented: $showsBackground) {
             NavigationStack {
                 List {
                     if status.background.isEmpty {
@@ -169,15 +169,15 @@ struct ChatComposerPill: View {
                     ForEach(status.background) { job in
                         VStack(alignment: .leading, spacing: 8) {
                             HStack {
-                                Text(job.title).font(.subheadline.weight(.semibold))
+                                Text(job.title).tfText(.body).fontWeight(.semibold)
                                 Spacer()
-                                Text(job.role).font(.caption).foregroundStyle(.secondary)
+                                Text(job.role).tfText(.meta).foregroundStyle(Color.tfSub)
                             }
-                            Text(job.command).font(.body).textSelection(.enabled)
+                            Text(job.command).tfText(.body).textSelection(.enabled)
                             TimelineView(.periodic(from: .now, by: 1)) { context in
                                 let seconds = Int(max(0, job.durationMs ?? (context.date.timeIntervalSince1970 * 1000 - job.startedAt)) / 1000)
                                 Text("\(seconds) с" + (job.exitCode.map { " · код \($0)" } ?? ""))
-                                    .font(.caption).foregroundStyle(.secondary)
+                                    .tfText(.meta).foregroundStyle(Color.tfSub)
                             }
                         }
                         .padding(.vertical, 4)
