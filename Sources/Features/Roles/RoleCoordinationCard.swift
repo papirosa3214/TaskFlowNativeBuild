@@ -79,6 +79,20 @@ struct RoleCoordinationChip: View {
     }
 }
 
+/// Одна строка из текста вопроса или ответа для свёрнутой карточки: без
+/// разметки, без пустых строк. Разметку по-прежнему готовит сервер — здесь
+/// только обрезка готового текста для показа.
+enum RoleCoordinationPreview {
+    static func line(_ text: String, limit: Int = 120) -> String? {
+        let first = text
+            .split(whereSeparator: \.isNewline)
+            .first { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+        guard let first, !first.isEmpty else { return nil }
+        return first.count > limit ? String(first.prefix(limit)) + "…" : first
+    }
+}
+
 /// Разбор серверных дат обращения в одном месте: карточка, чип и пачка
 /// читают одно и то же, формат разбора не расходится.
 enum RoleCoordinationTime {
@@ -107,19 +121,57 @@ struct RoleCoordinationCard: View {
     /// Внутри пачки карточка открыта всегда: сворачивает сама пачка, и второй
     /// шеврон внутри путал бы (владелец 30.11.2026).
     var showsDisclosure = true
+    /// Комната, в которой нарисована карточка: у обращения своей комнаты нет,
+    /// а `child_chat_id` — комната, где работал получатель. Переход предлагаем
+    /// только в другую, существующую сессию.
+    var currentChatID = ""
+    @Environment(\.openRoute) private var openRoute
     @State private var stopping = false
     @State private var error: String?
 
     /// Вид вызова различается сразу: владелец должен видеть с первого взгляда,
     /// это вызов роли, сообщение роли, помощь по карточке или совещание в теме.
-    private var callPresentation: (title: String, icon: String) {
+    /// Название и цвет берутся из одного места — вида вызова; вызов субагента
+    /// отделён от вызова роли: у него своя дочерняя сессия (`child_chat_id`).
+    private var callPresentation: (title: String, icon: String, tint: Color) {
         switch coordination.callKind {
-        case "subagent": return ("Вызов роли", "wand.and.stars")
-        case "plan_help": return ("Помощь по карточке", "person.badge.shield.checkmark")
-        case "topic_meeting": return ("Совещание в теме", "bubble.left.and.bubble.right")
-        case "role_message": return ("Сообщение роли", "envelope")
-        default: return ("Обращение", "person.2")
+        case "subagent":
+            return coordination.childChatID == nil
+                ? ("Вызов роли", "wand.and.stars", Color.tfBlue)
+                : ("Вызов субагента", "bolt.horizontal.circle", Color.tfPurple)
+        case "plan_help": return ("Помощь по карточке", "person.badge.shield.checkmark", Color.tfTeal)
+        case "topic_meeting": return ("Совещание в теме", "bubble.left.and.bubble.right", Color.tfCoral)
+        case "role_message": return ("Сообщение роли", "envelope", Color.tfDim)
+        default: return ("Обращение", "person.2", Color.tfDim)
         }
+    }
+
+    /// Ключ роли получателя — из `recipient_id` (`role_builder` → `builder`).
+    /// Своего `role_key` в карточке нет: сервер присылает только id.
+    private var recipientRole: String? {
+        RoleAvatarAsset.role(forUserID: coordination.recipientID)
+    }
+
+    /// Подпись на кружке, если вшитого портрета роли нет.
+    private var recipientInitials: String {
+        let words = coordination.recipientName
+            .split(separator: " ")
+            .prefix(2)
+            .compactMap { $0.first }
+        let initials = String(words).uppercased()
+        return initials.isEmpty ? "?" : initials
+    }
+
+    /// Куда вести из карточки: `child_chat_id`, если это отдельная сессия.
+    ///
+    /// Сервер всегда заполняет `child_chat_id` — при вызове внутри своей же
+    /// комнаты там лежит она сама (`chatCoordination.ts:80,99`). Ссылка на
+    /// текущую комнату бессмысленна, поэтому она не показывается; и карточка
+    /// не выдумывает переход, когда сервер дочерней сессии не назвал.
+    private var childSessionID: String? {
+        guard let child = coordination.childChatID, !child.isEmpty else { return nil }
+        guard child != currentChatID else { return nil }
+        return child
     }
 
     var body: some View {
@@ -139,6 +191,10 @@ struct RoleCoordinationCard: View {
                             RoleReplyMarkdown(text: answer, serverBlocks: coordination.answerBlocks).textSelection(.enabled)
                         }
                     }
+                } else if let preview = RoleCoordinationPreview.line(coordination.question) {
+                    // Свёрнутая карточка: одна строка вопроса, чтобы обращение
+                    // не разрасталось в ленте, но было узнаваемо.
+                    Text(preview).tfText(.meta).lineLimit(1)
                 }
             } else {
                 // Строка внутри пачки: вопрос двумя строками, ответ виден сразу
@@ -150,15 +206,31 @@ struct RoleCoordinationCard: View {
             }
             // Ответ роли виден сразу, не под раскрытием (владелец 28.10.2026:
             // «хотелось бы, чтобы он выделялся, этот ответ»).
-            if coordination.isAnswered, let answer = coordination.answer, !answer.isEmpty,
-               showsDisclosure || isExpanded {
-                GroupBox {
-                    RoleReplyMarkdown(text: answer, serverBlocks: coordination.answerBlocks)
-                        .textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                } label: {
-                    Label("Ответ: " + coordination.recipientName, systemImage: "arrowshape.turn.up.left")
+            // В свёрнутой карточке — одной строкой, целиком — в раскрытой
+            // (владелец 09.12.2026: «раскрываемые вопрос и ответ»).
+            if coordination.isAnswered, let answer = coordination.answer, !answer.isEmpty {
+                if showsDisclosure && !isExpanded {
+                    if let preview = RoleCoordinationPreview.line(answer) {
+                        GroupBox {
+                            Text("Ответ: " + preview).tfText(.meta).lineLimit(1)
+                        } label: {
+                            Label(coordination.recipientName, systemImage: "arrowshape.turn.up.left")
+                        }
+                    }
+                } else {
+                    GroupBox {
+                        RoleReplyMarkdown(text: answer, serverBlocks: coordination.answerBlocks)
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    } label: {
+                        Label("Ответ: " + coordination.recipientName, systemImage: "arrowshape.turn.up.left")
+                    }
                 }
+            }
+            // Внутри пачки карточка не раскрывается, поэтому переход к дочерней
+            // сессии — сразу строкой; у одиночной он под раскрытием.
+            if !showsDisclosure || isExpanded {
+                childSessionRow
             }
             if !coordination.terminal, showsDisclosure {
                 TimelineView(.periodic(from: .now, by: 1)) { timeline in
@@ -187,13 +259,43 @@ struct RoleCoordinationCard: View {
         .accessibilityIdentifier("chat.coordination")
     }
 
-    /// Заголовок: вид вызова, активность, чип состояния и шеврон.
+    /// Переход в дочернюю сессию — только когда она действительно есть.
+    @ViewBuilder
+    private var childSessionRow: some View {
+        if let child = childSessionID {
+            Button {
+                openRoute?(.roleChat(id: child))
+            } label: {
+                Label("Открыть сессию", systemImage: "arrow.up.forward.square")
+                    .tfText(.action)
+            }
+            .buttonStyle(.plain)
+            .tint(Color.tfText)
+            .accessibilityHint("Сессия, в которой работал " + coordination.recipientName)
+        }
+    }
+
+    /// Заголовок: аватар получателя, вид вызова, активность, чип состояния и шеврон.
     @ViewBuilder
     private func header(showsChevron: Bool) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: TFSpacing.sm) {
+        HStack(alignment: .top, spacing: TFSpacing.sm) {
+            RoleAvatarView(
+                initials: recipientInitials,
+                tint: roleAccentColor(recipientRole ?? ""),
+                size: 28,
+                role: recipientRole
+            )
+            .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: TFSpacing.xs) {
-                Label(callPresentation.title + ": " + coordination.requesterName + " → " + coordination.recipientName,
-                      systemImage: callPresentation.icon)
+                Label {
+                    Text(callPresentation.title + ": " + coordination.requesterName + " → " + coordination.recipientName)
+                        .tfText(.action)
+                        .foregroundStyle(callPresentation.tint)
+                } icon: {
+                    Image(systemName: callPresentation.icon) // design-system-guard: ignore — значок вида вызова рядом с подписью
+                        .tfTypeFont(size: 11, weight: .semibold)
+                        .foregroundStyle(callPresentation.tint)
+                }
                 RoleCoordinationStatusLine(coordination: coordination)
             }
             Spacer(minLength: TFSpacing.xs)
@@ -241,6 +343,9 @@ struct RoleCoordinationGroup: View {
     let messages: [RoleChatMessage]
     /// Остановка по id сообщения обращения — та же ручка, что у карточки.
     let stop: (String) async throws -> Void
+    /// Комната, в которой нарисована пачка: нужна карточкам, чтобы не
+    /// предлагать переход в неё же.
+    var currentChatID = ""
     var isExpanded = false
     var onToggle: () -> Void = {}
 
@@ -277,7 +382,8 @@ struct RoleCoordinationGroup: View {
                             RoleCoordinationCard(coordination: coordination,
                                                  stop: { try await stop(message.id) },
                                                  isExpanded: true,
-                                                 showsDisclosure: false)
+                                                 showsDisclosure: false,
+                                                 currentChatID: currentChatID)
                         }
                     }
                 }

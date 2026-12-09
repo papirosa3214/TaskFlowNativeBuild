@@ -74,7 +74,11 @@ struct ChatV1ProjectedMessageRow: View {
                 coordination: coordination,
                 stop: { try await onStopCoordination(row.messageID) },
                 isExpanded: isCoordinationExpanded,
-                onToggle: onToggleCoordination
+                onToggle: onToggleCoordination,
+                // Комната строки из самого сообщения: переход в неё же не
+                // предлагается — у вызова внутри своей комнаты `child_chat_id`
+                // совпадает с ней (`chatCoordination.ts:80,99`).
+                currentChatID: saved.row.chatID ?? ""
             )
             .hintAnchor(HintAnchorID.chatCoordination)
         } else if let saved, saved.kind == .memoryUpdate, let update = saved.memoryUpdate {
