@@ -55,7 +55,7 @@ public struct NotesScreen: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     NavigationLink { NotebookResearchView() } label: {
-                        Text("Исследования").font(.headline).padding()
+                        Text("Исследования").tfText(.action).padding()
                     }
                     TFErrorBanner(viewModel.foldersErrorMessage)
                         .padding(.horizontal, TFSpacing.screenHorizontal)
