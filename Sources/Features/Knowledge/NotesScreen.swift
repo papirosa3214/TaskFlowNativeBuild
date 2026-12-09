@@ -16,6 +16,7 @@ public struct NotesScreen: View {
     @State private var libraryRevision = 0
     @State private var openedDocument: KnowledgeDocumentRef?
     @State private var isAskOpen = false
+    @State private var isNotebookOpen = false
     @State private var isDatasetCreationOpen = false
     @State private var newDatasetName = ""
     @State private var sectionEditor: SectionEditorState?
@@ -54,7 +55,7 @@ public struct NotesScreen: View {
             ScrollViewReader { _ in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
-                    NavigationLink { NotebookResearchScreen().ignoresSafeArea(.container, edges: .bottom).toolbar(.hidden, for: .navigationBar).toolbar(.hidden, for: .tabBar).navigationBarTitleDisplayMode(.inline) } label: {
+                    Button { isNotebookOpen = true } label: {
                         Text("Исследования").tfText(.action).padding()
                     }
                     TFErrorBanner(viewModel.foldersErrorMessage)
@@ -111,6 +112,7 @@ public struct NotesScreen: View {
             }
             }
         }
+        .fullScreenCover(isPresented: $isNotebookOpen) { NotebookResearchScreen() }
         .tfNativeHeader("База знаний", displayMode: .inline)
         .searchable(
             text: $knowledgeQuery,
@@ -598,17 +600,24 @@ private func presentShareSheet(urls: [URL]) {
 
 private struct NotebookResearchScreen: View {
     @Environment(\.dismiss) private var dismiss
-    var body: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Button("Назад", systemImage: "chevron.left") { dismiss() }
-                Spacer()
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 4)
-            NotebookResearchView()
+
+    // Match Notebook’s canvas in both system appearances. Only the background
+    // extends under the status and home indicators; controls stay in bounds.
+    private static let canvas = UIColor { traits in
+        if traits.userInterfaceStyle == .dark {
+            return UIColor(red: 25.0 / 255, green: 27.0 / 255, blue: 30.0 / 255, alpha: 1)
         }
-        .background(Color(uiColor: .systemBackground))
+        return UIColor(red: 244.0 / 255, green: 240.0 / 255, blue: 232.0 / 255, alpha: 1)
+    }
+
+    var body: some View {
+        NotebookResearchView()
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background { Color(uiColor: Self.canvas).ignoresSafeArea() }
+            .overlay(alignment: .topLeading) {
+                TFIconButton("chevron.left", label: "Назад в базу знаний") { dismiss() }
+                    .padding(.leading, TFSpacing.xs)
+            }
     }
 }
 
@@ -616,6 +625,7 @@ private struct NotebookResearchView: UIViewRepresentable {
     func makeUIView(context: Context) -> WKWebView {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
+        configuration.applicationNameForUserAgent = "TaskFlowNotebook"
         let view = WKWebView(frame: .zero, configuration: configuration)
         view.scrollView.contentInsetAdjustmentBehavior = .never
         view.isOpaque = false
