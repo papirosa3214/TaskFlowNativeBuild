@@ -105,6 +105,8 @@ public struct RoleSessionRow: Equatable, Sendable {
         case branch
         /// Отвод к последней ветке.
         case lastBranch
+        /// Отвод без видимого родителя: ни к какой соседней строке не ведёт.
+        case detachedBranch
     }
 
     public let id: String
@@ -135,36 +137,67 @@ public enum RoleSessionList {
     /// Сколько комнат откроется внутри пункта панели. Тем же отбором, что и у
     /// списка: счётчик строки роли не считает групповые комнаты задач и топики.
     public static func count(_ candidates: [RoleSessionCandidate], scope: RoleSessionScope) -> Int {
-        candidates.reduce(0) { $0 + (belongs($1, to: scope) ? 1 : 0) }
+        scopedCandidates(candidates, scope: scope).count
+    }
+
+    private static func scopedCandidates(_ candidates: [RoleSessionCandidate], scope: RoleSessionScope) -> [RoleSessionCandidate] {
+        let own = candidates.filter { belongs($0, to: scope) }
+        guard case .role = scope else { return own }
+
+        // У помощника видны результаты вызванных им ролей, у исполнителя —
+        // его дочерние сессии даже без чата, из которого его позвали.
+        var visibleIDs = Set(own.map(\.id))
+        var pending = Array(visibleIDs)
+        var childrenByParent: [String: [String]] = [:]
+        for chat in candidates where chat.subagentRoleID != nil {
+            if let parent = branchParentID(of: chat) {
+                childrenByParent[parent, default: []].append(chat.id)
+            }
+        }
+        while let id = pending.popLast() {
+            for child in childrenByParent[id] ?? [] where visibleIDs.insert(child).inserted {
+                pending.append(child)
+            }
+        }
+        return candidates.filter { visibleIDs.contains($0.id) }
+    }
+
+    private static func branchParentID(of chat: RoleSessionCandidate) -> String? {
+        guard let id = chat.branchOfChatID ?? chat.parentChatID, id != chat.id else { return nil }
+        return id
     }
 
     public static func rows(_ candidates: [RoleSessionCandidate], scope: RoleSessionScope?) -> [RoleSessionRow] {
-        let visible = sorted(candidates.filter { candidate in
-            if let scope { return belongs(candidate, to: scope) }
-            return candidate.roomKind != "dm" && (candidate.parentChatID == nil || candidate.subagentRoleID != nil)
+        let visible = sorted(scope.map { scopedCandidates(candidates, scope: $0) } ?? candidates.filter {
+            $0.roomKind != "dm" && ($0.parentChatID == nil || $0.subagentRoleID != nil)
         })
         let ids = Set(visible.map(\.id))
         let parent: (RoleSessionCandidate) -> String? = { chat in
-            guard let branchID = chat.branchOfChatID ?? chat.parentChatID else { return nil }
-            guard branchID != chat.id else { return nil }
-            // Дочерняя сессия вызова роли: родитель — чат, из которого её позвали.
-            if chat.subagentRoleID != nil { return ids.contains(branchID) ? branchID : nil }
-            guard ids.contains(branchID) else { return nil }
-            return branchID
+            guard let id = branchParentID(of: chat), ids.contains(id) else { return nil }
+            return id
         }
-        let children = Dictionary(grouping: visible.filter { parent($0) != nil }, by: { parent($0)! })
+        var children: [String: [RoleSessionCandidate]] = [:]
+        for chat in visible {
+            if let id = parent(chat) { children[id, default: []].append(chat) }
+        }
         var result: [RoleSessionRow] = []
-        func append(_ chat: RoleSessionCandidate, prefix: [RoleSessionRow.Line], last: Bool?) {
-            let own: [RoleSessionRow.Line] = last.map { prefix + [$0 ? .lastBranch : .branch] } ?? []
+        func append(_ chat: RoleSessionCandidate, prefix: [RoleSessionRow.Line], line: RoleSessionRow.Line?) {
+            let own: [RoleSessionRow.Line] = line.map { prefix + [$0] } ?? []
             result.append(RoleSessionRow(id: chat.id, lines: own))
-            let next: [RoleSessionRow.Line] = last.map { prefix + [$0 ? .blank : .through] } ?? []
+            let next: [RoleSessionRow.Line] = line.map { prefix + [$0 == .branch ? .through : .blank] } ?? []
             let branches = children[chat.id] ?? []
             for (index, branch) in branches.enumerated() {
-                append(branch, prefix: next, last: index == branches.count - 1)
+                append(branch, prefix: next, line: index == branches.count - 1 ? .lastBranch : .branch)
             }
         }
         for root in visible where parent(root) == nil {
-            append(root, prefix: [], last: nil)
+            let showDetachedBranch: Bool
+            if case .role = scope, root.subagentRoleID != nil, branchParentID(of: root) != nil {
+                showDetachedBranch = true
+            } else {
+                showDetachedBranch = false
+            }
+            append(root, prefix: [], line: showDetachedBranch ? .detachedBranch : nil)
         }
         return result
     }

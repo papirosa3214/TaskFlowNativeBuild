@@ -4,9 +4,10 @@ import XCTest
 final class RoleSessionListTests: XCTestCase {
     private func item(_ id: String, others: [String], kind: String = "direct", room: String? = nil,
                       parent: String? = nil, project: String? = nil, last: String? = nil, branchOf: String? = nil,
-                      folder: String? = nil) -> RoleSessionCandidate {
+                      folder: String? = nil, subagent: String? = nil) -> RoleSessionCandidate {
         RoleSessionCandidate(id: id, kind: kind, roomKind: room, parentChatID: parent, projectID: project,
-                             otherMemberIDs: others, lastActivity: last, branchOfChatID: branchOf, folder: folder)
+                             otherMemberIDs: others, lastActivity: last, branchOfChatID: branchOf, folder: folder,
+                             subagentRoleID: subagent)
     }
 
     func testRoleShowsOnlyItsOwnPrivateSessions() {
@@ -92,6 +93,31 @@ final class RoleSessionListTests: XCTestCase {
             [.through, .lastBranch],
             [.lastBranch],
         ])
+    }
+
+    func testCrossRoleChildDrawsTheSameBranchUnderTheAssistantSession() {
+        let list = [
+            item("install", others: ["u-secretary"], last: "2026-12-09 01:00:00"),
+            item("child", others: ["developer"], parent: "install", last: "2026-12-09 02:00:00", subagent: "role_developer"),
+            item("unrelated", others: ["developer"], last: "2026-12-09 03:00:00"),
+        ]
+        let scope = RoleSessionScope.role("u-secretary")
+        let rows = RoleSessionList.rows(list, scope: scope)
+        XCTAssertEqual(rows.map(\.id), ["install", "child"])
+        XCTAssertEqual(RoleSessionList.count(list, scope: scope), 2)
+        XCTAssertEqual(rows.last?.lines, [.lastBranch])
+        XCTAssertEqual(rows.last, RoleSessionList.rows(list, scope: nil).last)
+        XCTAssertEqual(RoleSessionList.rows(list, scope: .groups), [])
+    }
+
+    func testChildStillShowsItsBranchInTheExecutingRoleWithoutAddingItsParent() {
+        let list = [
+            item("install", others: ["u-secretary"]),
+            item("child", others: ["developer"], parent: "install", subagent: "role_developer"),
+        ]
+        let rows = RoleSessionList.rows(list, scope: .role("developer"))
+        XCTAssertEqual(rows.map(\.id), ["child"])
+        XCTAssertEqual(rows.first?.lines, [.detachedBranch])
     }
 
     func testDeepRowUnderLastBranchHasNoThroughLine() {

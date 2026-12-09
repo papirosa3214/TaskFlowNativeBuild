@@ -604,8 +604,11 @@ struct RoleChatsScreen: View {
             }
             .fixedSize(horizontal: false, vertical: true)
             // Под сессией с ветками линии не прерываем разделителем.
-            if index < rows.count - 1, rows[index + 1].row.lines.isEmpty {
-                rowDivider(afterAvatar: rowMember(item.chat) != nil)
+            if index < rows.count - 1 {
+                let nextLines = rows[index + 1].row.lines
+                if nextLines.isEmpty || nextLines == [.detachedBranch] {
+                    rowDivider(afterAvatar: rowMember(item.chat) != nil)
+                }
             }
         }
     }
@@ -1257,8 +1260,9 @@ private struct SessionBranchLineShape: Shape {
             path.addLine(to: CGPoint(x: x, y: rect.maxY))
             path.move(to: CGPoint(x: x, y: rect.midY))
             path.addLine(to: CGPoint(x: rect.maxX, y: rect.midY))
-        case .lastBranch:
-            path.move(to: CGPoint(x: x, y: rect.minY))
+        case .lastBranch, .detachedBranch:
+            let startY = line == .detachedBranch ? max(rect.minY, rect.midY - 8) : rect.minY
+            path.move(to: CGPoint(x: x, y: startY))
             path.addLine(to: CGPoint(x: x, y: rect.midY))
             path.addLine(to: CGPoint(x: rect.maxX, y: rect.midY))
         }
