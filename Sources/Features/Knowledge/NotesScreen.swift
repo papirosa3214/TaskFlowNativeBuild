@@ -54,7 +54,7 @@ public struct NotesScreen: View {
             ScrollViewReader { _ in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
-                    NavigationLink { NotebookResearchView().ignoresSafeArea(.container, edges: .bottom).toolbarBackground(.hidden, for: .navigationBar).toolbar(.hidden, for: .tabBar).navigationBarTitleDisplayMode(.inline) } label: {
+                    NavigationLink { NotebookResearchScreen().ignoresSafeArea(.container, edges: .bottom).toolbar(.hidden, for: .navigationBar).toolbar(.hidden, for: .tabBar).navigationBarTitleDisplayMode(.inline) } label: {
                         Text("Исследования").tfText(.action).padding()
                     }
                     TFErrorBanner(viewModel.foldersErrorMessage)
@@ -595,6 +595,22 @@ private func presentShareSheet(urls: [URL]) {
     top.present(controller, animated: true)
 }
 
+
+private struct NotebookResearchScreen: View {
+    @Environment(\.dismiss) private var dismiss
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Button("Назад", systemImage: "chevron.left") { dismiss() }
+                Spacer()
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 4)
+            NotebookResearchView()
+        }
+        .background(Color(uiColor: .systemBackground))
+    }
+}
 
 private struct NotebookResearchView: UIViewRepresentable {
     func makeUIView(context: Context) -> WKWebView {
