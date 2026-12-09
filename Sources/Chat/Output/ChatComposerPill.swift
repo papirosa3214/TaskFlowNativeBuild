@@ -96,40 +96,35 @@ struct ChatComposerPill: View {
             // пилюлю — одно стекло перетекает (glassEffectID), без отдельной
             // плашки над пилюлей (владелец 11.11.2026: «пилюля должна сразу
             // раскрывать чек-лист… а не плашка, на которую надо нажать»).
-            // 09.12.2026: раскрываем поверх ленты, не меняя высоту композера.
-            // Одна поверхность: раскрытая карточка заменяет капсулу; закрытие — заголовком.
             TFGlassGroup(spacing: TFSpacing.sm) {
+                if openPartHasContent {
+                    panel
                         // Раскрытие идёт из пилюли: масштаб от неё, а не «фейд
                         // из воздуха» — так поверхность читается как один слой
                         // (HIG: движение начинается там, где было нажатие).
+                        .transition(.asymmetric(
+                            insertion: .scale(scale: 0.92, anchor: .bottom).combined(with: .opacity),
+                            removal: .opacity
+                        ))
+                        .tfGlassID("pill", in: glassNamespace)
+                } else {
                     // Кружок на фиксированном расстоянии от пилюли, стекло не
                     // сливается (как в T3 Code, владелец 11.11.2026).
+                    HStack(spacing: TFSpacing.md) {
                         // Пилюля по центру над полем ввода (владелец 11.11.2026).
-                    // Ряд всегда высотой кружка: пилюля не подпрыгивает от
-                    // поля ввода, когда кружок появляется (владелец 11.11.2026).
-                HStack(spacing: TFSpacing.md) {
-                    Spacer(minLength: 0)
-                    if !openPartHasContent {
+                        Spacer(minLength: 0)
                         pill
                         if showsScrollDown {
                             ChatScrollToBottomButton(action: onScrollDown, glassNamespace: glassNamespace)
                         }
+                        Spacer(minLength: 0)
                     }
-                    Spacer(minLength: 0)
+                    // Ряд всегда высотой кружка: пилюля не подпрыгивает от
+                    // поля ввода, когда кружок появляется (владелец 11.11.2026).
+                    .frame(minHeight: TFHitTarget.min)
                 }
-                .frame(minHeight: TFHitTarget.min)
-                .overlay(alignment: .bottom) {
-                    if openPartHasContent {
-                        panel
-                            .frame(maxHeight: 340)
-                            .tfGlassID("pill", in: glassNamespace)
-                            .transition(.scale(scale: 0.96, anchor: .bottom).combined(with: .opacity))
-                            .zIndex(1)
-                    }
-                }
-
             }
-            .animation(reduceMotion ? nil : .spring(response: 0.36, dampingFraction: 0.86), value: openPart)
+            .animation(TFMotion.animation(TFMotion.standard, reduceMotion: reduceMotion), value: expanded)
             .animation(TFMotion.animation(TFMotion.standard, reduceMotion: reduceMotion), value: stretches)
             .animation(TFMotion.animation(TFMotion.standard, reduceMotion: reduceMotion), value: showsScrollDown)
             .animation(TFMotion.animation(TFMotion.standard, reduceMotion: reduceMotion), value: segmentKey)
@@ -466,23 +461,8 @@ struct ChatComposerPill: View {
                         .accessibilityIdentifier("chat.composerPill.running.\(item.chatID)")
                 }
             }
-            // Закрытие в нижнем крае карточки: внутри исходной области касаний
-            // композера, а не только в заголовке поверх ленты.
-            Button(action: collapse) {
-                HStack {
-                    Text("Свернуть")
-                    Spacer(minLength: 0)
-                    Image(systemName: "chevron.down") // design-system-guard: ignore — закрытие раскрытой пилюли
-                }
-                .tfText(.action)
-                .padding(.horizontal, TFSpacing.lg)
-                .frame(maxWidth: .infinity, minHeight: TFHitTarget.min)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("chat.composerPill.collapse")
         }
-        .padding(.top, TFSpacing.xs)
+        .padding(.vertical, TFSpacing.xs)
         .frame(maxWidth: .infinity, alignment: .leading)
         .voiceRoundedSurface(cornerRadius: TFRadius.xl)
     }
