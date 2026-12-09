@@ -115,7 +115,8 @@ final class ChatStoriesMotion {
         if abs(newTopInset - topInset) >= Self.offsetEpsilon { topInset = newTopInset }
     }
     /// Ленту уже поставили в покой «ряд спрятан». Делается один раз.
-    @ObservationIgnored var placed = false
+    @ObservationIgnored var initialPlacement = ChatStoriesInitialPlacement()
+    var horizontalOffset: CGFloat = 0
     /// Наибольшая виденная высота ленты: из неё считается нижний отступ.
     @ObservationIgnored var fullHeight: CGFloat = 0
     /// Ряд был виден больше чем наполовину в момент отпускания пальца.
@@ -206,18 +207,20 @@ struct ChatStoryName: View {
     }
 }
 
-/// Настоящий ряд в ленте над полем поиска. Виден, когда раскрыт целиком;
-/// пока кружки летят, вместо него рисует слой полёта.
+/// Настоящий ряд над пилюлей. В конце движения он подхватывает слой полёта,
+/// сохраняя позицию горизонтальной прокрутки.
 struct ChatStoriesRow: View {
     let stories: [ChatStory]
     let motion: ChatStoriesMotion
     /// Дополнительный отступ слева: во вложенном списке чатов над рядом стоит
     /// системная кнопка назад, и первый кружок уходил под неё.
     var leadingInset: CGFloat = 0
-    @State private var position = ScrollPosition(edge: .leading)
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let shown = motion.progress >= 0.999
+        let rowOpacity = ChatStoriesHandoff.rowOpacity(offset: motion.offset, progress: motion.progress,
+                                                       reduceMotion: reduceMotion)
+        let interactive = rowOpacity > 0.98
         ScrollView(.horizontal) {
             HStack(spacing: 0) {
                 ForEach(stories) { story in
@@ -239,17 +242,19 @@ struct ChatStoriesRow: View {
             .padding(.top, ChatStoriesLayout.topPadding)
             .padding(.bottom, ChatStoriesLayout.bottomPadding)
         }
-        .scrollPosition($position)
+        .onScrollGeometryChange(for: CGFloat.self) { geo in
+            geo.contentOffset.x + geo.contentInsets.leading
+        } action: { _, offset in
+            if abs(offset - motion.horizontalOffset) >= ChatStoriesMotion.offsetEpsilon {
+                motion.horizontalOffset = offset
+            }
+        }
         .scrollIndicators(.hidden)
         .scrollClipDisabled()
         .frame(height: ChatStoriesLayout.rowHeight)
-        .opacity(shown ? 1 : 0)
-        .allowsHitTesting(shown)
-        .accessibilityHidden(!shown)
-        .onChange(of: shown) { _, isShown in
-            // Ряд свернулся — следующий раз кружки вылетят в начало ряда.
-            if !isShown { position.scrollTo(edge: .leading) }
-        }
+        .opacity(Double(rowOpacity))
+        .allowsHitTesting(interactive)
+        .accessibilityHidden(!interactive)
     }
 }
 
@@ -270,22 +275,28 @@ struct ChatStoriesFlight: View {
     var body: some View {
         // «Уменьшить движение»: кружки не летят по экрану, а меняются на месте —
         // промежуточный кадр берётся по ближайшему краю (HIG, Motion).
-        let p = reduceMotion ? (motion.progress >= 0.5 ? 1 : 0) : motion.progress
+        let rowOpacity = ChatStoriesHandoff.rowOpacity(offset: motion.offset, progress: motion.progress,
+                                                       reduceMotion: reduceMotion)
+        let p = reduceMotion ? rowOpacity : motion.progress
         // Слой не убирается, а прячется: собранный заново, он грузил бы
         // картинки кружков с нуля, и в момент подмены ряда мелькали одни
         // подписи без аватарок.
         GeometryReader { geo in
             content(width: geo.size.width, progress: p)
         }
-        .opacity(p < 0.999 ? 1 : 0)
+        .opacity(Double(1 - rowOpacity))
         .ignoresSafeArea()
     }
 
     @ViewBuilder
     private func content(width: CGFloat, progress p: CGFloat) -> some View {
         let fits = Int(((width - ChatStoriesLayout.leading) / ChatStoriesLayout.cell).rounded(.up))
-        let shown = Array(stories.prefix(max(fits, 0)))
-        let stackCount = min(ChatStoriesLayout.stackCount, shown.count)
+        let stackCount = min(ChatStoriesLayout.stackCount, max(fits, 0), stories.count)
+        // Подхватываем те же кружки, даже если настоящий ряд был пролистан вбок.
+        // Остальные в кадр не строим.
+        let first = min(stories.count, max(0, Int((motion.horizontalOffset / ChatStoriesLayout.cell).rounded(.down)) - 1))
+        let visibleEnd = min(stories.count, first + max(fits + 3, 0))
+        let shown = stories.indices.filter { $0 < max(fits, 0) || (p > 0.5 && $0 >= first && $0 < visibleEnd) }
         let stackWidth = ChatStoriesLayout.stackSize + CGFloat(max(stackCount - 1, 0)) * ChatStoriesLayout.stackStep
         // Стопка выровнена по левому краю — по линии аватаров списка: слева в
         // шапке корня кнопок нет, к заголовку прижиматься незачем (владелец
@@ -303,7 +314,10 @@ struct ChatStoriesFlight: View {
         let bandTop = motion.topInset + ChatStoriesLayout.topPadding
         let fit = (searchTop - ChatStoriesLayout.topPadding - bandTop) / ChatStoriesLayout.box
         let bandScale = min(1, max(stackScale, fit))
-        let rowY = bandTop + ChatStoriesLayout.box * bandScale / 2
+        let bandY = bandTop + ChatStoriesLayout.box * bandScale / 2
+        let actualY = rowTop + ChatStoriesLayout.topPadding + ChatStoriesLayout.box / 2
+        let rowAlignment = reduceMotion ? p : 1 - Self.smooth((motion.offset - ChatStoriesHandoff.distance) / ChatStoriesHandoff.distance)
+        let rowY = bandY + (actualY - bandY) * rowAlignment
 
         // Сбор в две фазы (владелец 12.11.2026): сначала кружки в полный
         // размер съезжают влево плотной кучкой — крайний правый встаёт у начала
@@ -319,14 +333,17 @@ struct ChatStoriesFlight: View {
             : 0
 
         ZStack(alignment: .topLeading) {
-            ForEach(Array(shown.enumerated()), id: \.element.id) { index, story in
+            ForEach(shown, id: \.self) { index in
+                let story = stories[index]
                 let slot = min(index, max(stackCount - 1, 0))
-                let rowX = ChatStoriesLayout.rowCenterX(index)
+                let rowX = ChatStoriesLayout.rowCenterX(index) - motion.horizontalOffset
                 let clusterX = clusterFirst + CGFloat(slot) * clusterStep
                 let stackX = stackStart + ChatStoriesLayout.stackSize / 2 + CGFloat(slot) * ChatStoriesLayout.stackStep
-                let x = p >= 0.5 ? rowX + (clusterX - rowX) * slide : clusterX + (stackX - clusterX) * lift
+                let flightX = p >= 0.5 ? rowX + (clusterX - rowX) * slide : clusterX + (stackX - clusterX) * lift
+                let x = flightX + (rowX - flightX) * rowAlignment
                 let y = rowY + (barCenter - rowY) * lift
-                let scale = bandScale + (stackScale - bandScale) * lift
+                let flightScale = bandScale + (stackScale - bandScale) * lift
+                let scale = flightScale + (1 - flightScale) * rowAlignment
                 // Кто не помещается в стопку (шестой и дальше), гаснет, пока
                 // съезжает в кучку.
                 let alpha = index < ChatStoriesLayout.stackCount ? 1 : Double(1 - slide)
@@ -552,53 +569,71 @@ struct ChatSectionsBar: View {
     private var searchOpen: Bool { searching || !query.isEmpty }
     private let actionSize: CGFloat = 44
 
+    private var transition: Animation { reduceMotion ? TFMotion.reduced : TFMotion.tap }
+
     var body: some View {
         HStack(spacing: 0) {
-            Group {
-                if searchOpen {
-                    searchField
-                } else if create != nil {
-                    sectionTabs
-                } else {
-                    Text("Все чаты")
-                        .tfText(.body)
-                        .padding(.leading, TFSpacing.md)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
+            ZStack {
+                sectionContent
+                    .opacity(searchOpen ? 0 : 1)
+                    .allowsHitTesting(!searchOpen)
+                    .accessibilityHidden(searchOpen)
+                searchField
+                    .opacity(searchOpen ? 1 : 0)
+                    .offset(x: searchOpen || reduceMotion ? 0 : TFSpacing.xs)
+                    .allowsHitTesting(searchOpen)
+                    .accessibilityHidden(!searchOpen)
             }
+            .animation(transition, value: searchOpen)
 
             Rectangle()
                 .fill(Color.tfStroke)
                 .frame(width: TFBorder.width, height: 18)
                 .accessibilityHidden(true)
 
-            if searchOpen {
-                Button(action: closeSearch) {
-                    Image(systemName: "xmark")
-                        .foregroundStyle(Color.tfSub)
-                        .frame(width: actionSize, height: actionSize)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Закрыть поиск")
-                .keyboardShortcut(.cancelAction)
-            } else {
-                Button { searching = true } label: {
+            Button(action: toggleSearch) {
+                ZStack {
                     TFActionIcon(name: "search", size: 19)
-                        .foregroundStyle(Color.tfSub)
-                        .frame(width: actionSize, height: actionSize)
-                        .contentShape(Rectangle())
+                        .opacity(searchOpen ? 0 : 1)
+                    Image(systemName: "xmark")
+                        .opacity(searchOpen ? 1 : 0)
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel(ChatsSystemSearch.prompt)
-                .accessibilityIdentifier("chats.search.open")
+                .animation(transition, value: searchOpen)
+                .foregroundStyle(Color.tfSub)
+                .frame(width: actionSize, height: actionSize)
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
+            .keyboardShortcut(searchOpen ? .cancelAction : nil)
+            .accessibilityLabel(searchOpen ? "Закрыть поиск" : ChatsSystemSearch.prompt)
+            .accessibilityIdentifier(searchOpen ? "chats.search.close" : "chats.search.open")
         }
         .frame(minHeight: actionSize)
         .folderBarSurface()
         .padding(.horizontal, TFSpacing.screenHorizontal)
         .padding(.top, TFSpacing.sm)
         .padding(.bottom, TFSpacing.xs)
+    }
+
+    @ViewBuilder
+    private var sectionContent: some View {
+        if create != nil {
+            sectionTabs
+        } else {
+            Text("Все чаты")
+                .tfText(.body)
+                .padding(.leading, TFSpacing.md)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private func toggleSearch() {
+        if searchOpen {
+            closeSearch()
+        } else {
+            searching = true
+            searchFocused = true
+        }
     }
 
     private var searchField: some View {
@@ -611,9 +646,6 @@ struct ChatSectionsBar: View {
             .autocorrectionDisabled()
             .submitLabel(.search)
             .onSubmit { searchFocused = false }
-            .task {
-                if searching { searchFocused = true }
-            }
             .accessibilityIdentifier("chats.search")
     }
 

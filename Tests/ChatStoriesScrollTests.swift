@@ -13,6 +13,30 @@ final class ChatStoriesScrollTests: XCTestCase {
         ChatStoriesScrollPolicy(rowHeight: row, searchHeight: search, limit: limit)
     }
 
+    @objc func testInitialPlacementWaitsForRoomAndIssuesOnlyOneRequest() {
+        var placement = ChatStoriesInitialPlacement()
+        XCTAssertFalse(placement.shouldPlace(offset: 0, spare: row - 4, rowHeight: row))
+        XCTAssertTrue(placement.shouldPlace(offset: 0, spare: row + 2, rowHeight: row))
+        XCTAssertFalse(placement.shouldPlace(offset: 0, spare: row + 2, rowHeight: row))
+    }
+
+    @objc func testInitialPlacementNeverOverridesTouchOrRestoredPosition() {
+        var placement = ChatStoriesInitialPlacement()
+        placement.yieldToUser()
+        XCTAssertFalse(placement.shouldPlace(offset: 0, spare: row + 2, rowHeight: row))
+        var restored = ChatStoriesInitialPlacement()
+        XCTAssertFalse(restored.shouldPlace(offset: row, spare: row + 2, rowHeight: row))
+        XCTAssertFalse(restored.shouldPlace(offset: 0, spare: row + 2, rowHeight: row))
+    }
+
+    @objc func testAvatarHandoffIsContinuousAndUsesSameReducedMotionBoundary() {
+        XCTAssertEqual(ChatStoriesHandoff.rowOpacity(offset: 18, progress: 0.8, reduceMotion: false), 0)
+        XCTAssertEqual(ChatStoriesHandoff.rowOpacity(offset: 9, progress: 0.9, reduceMotion: false), 0.5)
+        XCTAssertEqual(ChatStoriesHandoff.rowOpacity(offset: 0, progress: 1, reduceMotion: false), 1)
+        XCTAssertEqual(ChatStoriesHandoff.rowOpacity(offset: 9, progress: 0.49, reduceMotion: true), 0)
+        XCTAssertEqual(ChatStoriesHandoff.rowOpacity(offset: 9, progress: 0.50, reduceMotion: true), 1)
+    }
+
     @objc func testPullingStoriesFromVisibleSearchKeepsThemExpanded() {
         XCTAssertEqual(policy().target(offset: 0, wasExpanded: true,
                                         searchStart: row, searchRelease: 0), 0)

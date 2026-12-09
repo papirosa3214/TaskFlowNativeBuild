@@ -469,6 +469,9 @@ struct RoleChatsScreen: View {
         .onScrollPhaseChange { _, phase in
             let wasTracking = storiesMotion.isTracking
             storiesMotion.isTracking = phase == .interacting
+            if phase == .tracking || phase == .interacting {
+                storiesMotion.initialPlacement.yieldToUser()
+            }
             switch phase {
             case .interacting:
                 // «Был раскрыт» берётся ОДИН раз, в начале жеста: пересчёт
@@ -505,7 +508,8 @@ struct RoleChatsScreen: View {
                                   // стопка кружков встаёт правее неё (владелец 06.12.2026).
                                   stackInset: (isHome && chatBackAction != nil) || (isOwner && !isHome)
                                       ? ChatStoriesLayout.stackLeadingInset : 0) {
-                    withAnimation(TFMotion.animation(TFMotion.standard, reduceMotion: reduceMotion)) { storiesScroll.scrollTo(y: 0) }
+                    storiesMotion.initialPlacement.yieldToUser()
+                    withAnimation(reduceMotion ? nil : TFMotion.standard) { storiesScroll.scrollTo(y: 0) }
                 }
             }
         }
@@ -559,32 +563,15 @@ struct RoleChatsScreen: View {
             let need = max(0, storiesMotion.fullHeight + ChatStoriesLayout.rowHeight + 2 - base)
             if abs(need - storiesFiller) > 1 {
                 storiesFiller = need
-                // Ленивый список сообщает новую высоту только при следующей
-                // прокрутке, поэтому к ряду едем сами, не дожидаясь события.
-                if !storiesMotion.placed {
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-                        // Палец уже ведёт ленту — не спорим с жестом
-                        // (владелец 07.12.2026: первый жест после установки
-                        // не двигал ленту ни вперёд, ни назад).
-                        guard !storiesMotion.isTracking else { return }
-                        storiesScroll.scrollTo(y: ChatStoriesLayout.rowHeight)
-                    }
-                }
             }
         }
-        guard storiesActive, !storiesMotion.placed, !storiesMotion.isTracking,
-              geo.spare >= ChatStoriesLayout.rowHeight - 1 else { return }
-        // Отметка — только когда лента действительно встала на высоту ряда:
-        // прокрутка, данная в тот же кадр, что и нижний отступ, обрезалась до
-        // нуля, а повтора не было. Сама прокрутка — на следующем кадре.
-        if geo.offset >= ChatStoriesLayout.rowHeight - 1 {
-            storiesMotion.placed = true
-            return
-        }
-        DispatchQueue.main.async {
-            guard !storiesMotion.isTracking else { return }
-            storiesScroll.scrollTo(y: ChatStoriesLayout.rowHeight)
-        }
+        // Не ставим команду в очередь: первый палец или нажатие на стопку
+        // имеют приоритет, а геометрия может подтвердить ход только один раз
+        // (владелец 07.12.2026: первый жест после установки не двигал ленту).
+        guard storiesActive, !storiesMotion.isTracking,
+              storiesMotion.initialPlacement.shouldPlace(offset: geo.offset, spare: geo.spare,
+                                                        rowHeight: ChatStoriesLayout.rowHeight) else { return }
+        storiesScroll.scrollTo(y: ChatStoriesLayout.rowHeight)
     }
 
     /// Сессии деревом: ветки линиями под своей сессией.

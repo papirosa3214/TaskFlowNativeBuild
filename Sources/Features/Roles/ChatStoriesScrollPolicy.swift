@@ -71,6 +71,36 @@ struct ChatStoriesScrollPolicy {
 }
 
 
+/// Стартовое положение выставляется один раз и никогда после касания пользователя.
+struct ChatStoriesInitialPlacement {
+    private var finished = false
+
+    mutating func yieldToUser() { finished = true }
+
+    mutating func shouldPlace(offset: CGFloat, spare: CGFloat, rowHeight: CGFloat) -> Bool {
+        guard !finished, rowHeight > 0 else { return false }
+        if offset >= rowHeight - 1 {
+            finished = true
+            return false
+        }
+        // Измерять фактически доступный ход: новая вставка ещё может не попасть в layout.
+        guard spare >= rowHeight else { return false }
+        finished = true
+        return true
+    }
+}
+
+/// Два представления ряда разделяют один прогресс, без двоичного переключения на краю.
+enum ChatStoriesHandoff {
+    static let distance: CGFloat = 18
+
+    static func rowOpacity(offset: CGFloat, progress: CGFloat, reduceMotion: Bool) -> CGFloat {
+        if reduceMotion { return progress >= 0.5 ? 1 : 0 }
+        let t = min(1, max(0, 1 - offset / distance))
+        return t * t * (3 - 2 * t)
+    }
+}
+
 /// Геометрия поиска вынесена из SwiftUI, чтобы проверить упор без симулятора.
 struct ChatSearchCompression {
     let offset: CGFloat
