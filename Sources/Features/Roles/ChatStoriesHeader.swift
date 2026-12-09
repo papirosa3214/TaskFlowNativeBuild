@@ -5,7 +5,7 @@ import UIKit
 // 12.11.2026: «разместить наверху как в Telegram… когда оттягивал, они
 // вылазили и вставали в полосу над поиском»; «сделай с нуля»).
 //
-// В покое пять кружков лежат стопкой по центру под шапкой. Над пилюлей разделов в
+// В покое пять кружков лежат стопкой слева от заголовка. Над пилюлей разделов в
 // ленте есть место под ряд, но лента стоит прокрученной ровно на его высоту —
 // ряд спрятан под шапкой. Потяг вниз прокручивает к ряду, и кружки по ходу
 // пальца вылетают из стопки на свои места; прокрутка вверх уводит их обратно.
@@ -65,11 +65,21 @@ enum ChatStoriesLayout {
     static let box: CGFloat = avatar.rawValue + 8
     /// Визуальный диаметр стопки (включая рамку) и отдельная зона касания.
     static let stackSize: CGFloat = 38
-    static let stackLaneHeight: CGFloat = 46
+    static let stackTapHeight: CGFloat = 44
     /// Шаг кружков в стопке (они наезжают друг на друга).
-    static let stackStep: CGFloat = 24
+    static let stackStep: CGFloat = 15
     /// Сколько кружков лежит в стопке (владелец 12.11.2026: «не три, а пять»).
     static let stackCount = 5
+
+    static func stackWidth(count: Int) -> CGFloat {
+        stackSize + CGFloat(max(count - 1, 0)) * stackStep
+    }
+
+    /// Обмен кадрами со стопкой в тулбаре, когда полёт подходит к шапке.
+    static func dockOpacity(progress: CGFloat) -> CGFloat {
+        let t = min(1, max(0, (0.32 - progress) / 0.22))
+        return t * t * (3 - 2 * t)
+    }
     /// Ширина места одной роли в ряду.
     static let cell: CGFloat = 80
     static let topPadding: CGFloat = TFSpacing.xs
@@ -115,6 +125,7 @@ final class ChatStoriesMotion {
     /// Ленту уже поставили в покой «ряд спрятан». Делается один раз.
     @ObservationIgnored var initialPlacement = ChatStoriesInitialPlacement()
     var horizontalOffset: CGFloat = 0
+    var toolbarStackFrame: CGRect = .zero
     /// Наибольшая виденная высота ленты: из неё считается нижний отступ.
     @ObservationIgnored var fullHeight: CGFloat = 0
     /// Ряд был виден больше чем наполовину в момент отпускания пальца.
@@ -256,14 +267,59 @@ struct ChatStoriesRow: View {
     }
 }
 
-/// Слой поверх экрана: центральная стопка под заголовком и полёт кружков в ряд.
+/// Стопка и название делят один нативный слот, поэтому iOS сама учитывает кнопки по сторонам.
+struct ChatStoriesTitle: View {
+    let title: String
+    let stories: [ChatStory]
+    let motion: ChatStoriesMotion
+    let onTapStack: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AppStorage(TFTypeScale.revisionKey) private var typeRevision = 0
+
+    var body: some View {
+        let _ = typeRevision
+        HStack(spacing: TFSpacing.sm) {
+            if !stories.isEmpty { stack }
+            TFNavBarTitleFont.title(title, caps: false, multiplier: TFTypeGroup.heading.multiplier, face: TFTypeFace.saved)
+                .lineLimit(1)
+                .accessibilityAddTraits(.isHeader)
+        }
+    }
+
+    private var stack: some View {
+        let visible = Array(stories.prefix(ChatStoriesLayout.stackCount))
+        let p = reduceMotion ? (motion.progress >= 0.5 ? CGFloat(1) : 0) : motion.progress
+        let opacity = ChatStoriesLayout.dockOpacity(progress: p)
+        return Button(action: onTapStack) {
+            ZStack(alignment: .topLeading) {
+                ForEach(Array(visible.enumerated()), id: \.element.id) { index, story in
+                    ChatStoryAvatar(story: story, outline: 1)
+                        .scaleEffect(ChatStoriesLayout.stackSize / ChatStoriesLayout.box)
+                        .position(x: ChatStoriesLayout.stackSize / 2 + CGFloat(index) * ChatStoriesLayout.stackStep,
+                                  y: ChatStoriesLayout.stackTapHeight / 2)
+                        .zIndex(Double(-index))
+                }
+            }
+            .frame(width: ChatStoriesLayout.stackWidth(count: visible.count), height: ChatStoriesLayout.stackTapHeight)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+            if !frame.isEmpty { motion.toolbarStackFrame = frame }
+        }
+        .opacity(Double(opacity))
+        .allowsHitTesting(opacity > 0.95)
+        .accessibilityHidden(opacity <= 0.95)
+        .accessibilityLabel("Показать роли")
+        .accessibilityIdentifier("chats.stories.stack")
+    }
+}
+
+/// Слой полёта между стопкой в шапке и рядом в ленте.
 /// Координаты — экранные, поэтому слой ставится с `.ignoresSafeArea()`.
 struct ChatStoriesFlight: View {
     let stories: [ChatStory]
     let motion: ChatStoriesMotion
-    /// Тап по стопке раскрывает ряд.
-    let onTapStack: () -> Void
-
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -276,25 +332,29 @@ struct ChatStoriesFlight: View {
         // картинки кружков с нуля, и в момент подмены ряда мелькали одни
         // подписи без аватарок.
         GeometryReader { geo in
-            content(width: geo.size.width, progress: p)
+            let frame = geo.frame(in: .global)
+            let dock = motion.toolbarStackFrame
+            if !dock.isEmpty {
+                content(width: geo.size.width, progress: p,
+                        dock: CGPoint(x: dock.midX - frame.minX, y: dock.midY - frame.minY))
+            }
         }
-        .opacity(Double(1 - rowOpacity))
+        .opacity(Double((1 - rowOpacity) * (1 - ChatStoriesLayout.dockOpacity(progress: p))))
         .ignoresSafeArea()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 
     @ViewBuilder
-    private func content(width: CGFloat, progress p: CGFloat) -> some View {
+    private func content(width: CGFloat, progress p: CGFloat, dock: CGPoint) -> some View {
         let fits = Int(((width - ChatStoriesLayout.leading) / ChatStoriesLayout.cell).rounded(.up))
-        let stackCount = min(ChatStoriesLayout.stackCount, max(fits, 0), stories.count)
+        let stackCount = min(ChatStoriesLayout.stackCount, stories.count)
         // Подхватываем те же кружки, даже если настоящий ряд был пролистан вбок.
         // Остальные в кадр не строим.
         let first = min(stories.count, max(0, Int((motion.horizontalOffset / ChatStoriesLayout.cell).rounded(.down)) - 1))
         let visibleEnd = min(stories.count, first + max(fits + 3, 0))
-        let shown = stories.indices.filter { $0 < max(fits, 0) || (p > 0.5 && $0 >= first && $0 < visibleEnd) }
-        let stackWidth = ChatStoriesLayout.stackSize + CGFloat(max(stackCount - 1, 0)) * ChatStoriesLayout.stackStep
-        let stackCenterX = width / 2
-        let stackStart = stackCenterX - stackWidth / 2
-        let stackCenterY = motion.topInset + ChatStoriesLayout.stackLaneHeight / 2
+        let shown = stories.indices.filter { $0 < max(fits, stackCount) || (p > 0.5 && $0 >= first && $0 < visibleEnd) }
+        let stackStart = dock.x - ChatStoriesLayout.stackWidth(count: stackCount) / 2
         // Кружки живут в полосе между шапкой и поиском и уменьшаются, когда
         // она сужается (как в Telegram). Стоя на месте ряда в покое, они
         // уходили под поиск; поднимаясь с лентой в полный размер — наезжали
@@ -310,12 +370,12 @@ struct ChatStoriesFlight: View {
         let rowAlignment = reduceMotion ? p : 1 - Self.smooth((motion.offset - ChatStoriesHandoff.distance) / ChatStoriesHandoff.distance)
         let rowY = bandY + (actualY - bandY) * rowAlignment
 
-        // Сбор в две фазы: кружки сходятся к центру, затем едут в стопку.
+        // Сбор в две фазы: кружки сходятся к месту стыка, затем едут в стопку.
         // Раскрытие идёт тем же путём обратно.
         let slide = Self.smooth((1 - p) / 0.5)
         let lift = Self.smooth((0.5 - p) / 0.5)
         let clusterStep = ChatStoriesLayout.stackStep + TFSpacing.sm
-        let clusterFirst = stackCenterX - CGFloat(max(stackCount - 1, 0)) * clusterStep / 2
+        let clusterFirst = dock.x - CGFloat(max(stackCount - 1, 0)) * clusterStep / 2
 
         ZStack(alignment: .topLeading) {
             ForEach(shown, id: \.self) { index in
@@ -326,7 +386,7 @@ struct ChatStoriesFlight: View {
                 let stackX = stackStart + ChatStoriesLayout.stackSize / 2 + CGFloat(slot) * ChatStoriesLayout.stackStep
                 let flightX = p >= 0.5 ? rowX + (clusterX - rowX) * slide : clusterX + (stackX - clusterX) * lift
                 let x = flightX + (rowX - flightX) * rowAlignment
-                let y = rowY + (stackCenterY - rowY) * lift
+                let y = rowY + (dock.y - rowY) * lift
                 let flightScale = bandScale + (stackScale - bandScale) * lift
                 let scale = flightScale + (1 - flightScale) * rowAlignment
                 // Кто не помещается в стопку (шестой и дальше), гаснет, пока
@@ -345,21 +405,8 @@ struct ChatStoriesFlight: View {
                         .opacity(Double((p - 0.75) / 0.25))
                 }
             }
-            if p < 0.02, stackCount > 0 {
-                Color.clear
-                    .frame(width: stackWidth + 16, height: ChatStoriesLayout.stackLaneHeight)
-                    .contentShape(Rectangle())
-                    .position(x: stackCenterX, y: stackCenterY)
-                    .onTapGesture(perform: onTapStack)
-                    .accessibilityElement()
-                    .accessibilityLabel("Показать роли")
-                    .accessibilityAddTraits(.isButton)
-                    .accessibilityIdentifier("chats.stories.stack")
-            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .allowsHitTesting(p < 0.02)
-        .accessibilityHidden(p >= 0.999)
     }
 
     /// Плавный ход 0…1 с замедлением на концах.

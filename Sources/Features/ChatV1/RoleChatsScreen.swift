@@ -211,15 +211,19 @@ struct RoleChatsScreen: View {
 
     var body: some View {
         chatScroll
-            // «Чаты» только в нативной шапке; стопка ролей занимает подзаголовок.
-            .tfNativeHeader(headerTitle)
+            .navigationTitle("")
+            .toolbarTitleDisplayMode(.inline)
             .modifier(ChatsSystemSearch(enabled: openedScope != nil, text: $query))
             .tint(Color.tfText)
             .toolbar {
+                ToolbarItem(placement: .principal) {
+                    ChatStoriesTitle(title: headerTitle, stories: storiesActive ? stories : [],
+                                     motion: storiesMotion, onTapStack: revealStories)
+                }
                 // Корень раздела больше не рисует свою кнопку «Обзор»
                 // (владелец 07.12.2026: она задвоилась с системной стрелкой
                 // и перекрывала кружки ролей). Возврат — системная стрелка
-                // стека «Обзора»; стопка под заголовком не пересекается с кнопками.
+                // стека «Обзора»; стопка занимает место рядом с названием.
                 if isOwner, !isHome, openedScope == nil {
                     ToolbarItem(placement: .topBarLeading) {
                         Button { selectHome() } label: {
@@ -443,8 +447,6 @@ struct RoleChatsScreen: View {
                                     selected: $selectedChatSection, query: $query,
                                     edit: canManageSections ? { editSection($0) } : nil,
                                     create: canManageSections ? { editSection(nil) } : nil)
-                        // Постоянный карман: аватарки не накрывают поиск и ленту.
-                        .padding(.top, storiesActive ? ChatStoriesLayout.stackLaneHeight : 0)
                 }
               }
             }
@@ -501,13 +503,15 @@ struct RoleChatsScreen: View {
 
         .overlay {
             if storiesActive {
-                ChatStoriesFlight(stories: stories, motion: storiesMotion) {
-                    storiesMotion.initialPlacement.yieldToUser()
-                    withAnimation(reduceMotion ? nil : TFMotion.standard) { storiesScroll.scrollTo(y: 0) }
-                }
+                ChatStoriesFlight(stories: stories, motion: storiesMotion)
             }
         }
         .tfScreenBackground()
+    }
+
+    private func revealStories() {
+        storiesMotion.initialPlacement.yieldToUser()
+        withAnimation(reduceMotion ? nil : TFMotion.standard) { storiesScroll.scrollTo(y: 0) }
     }
 
     /// Ряд ролей есть только в корне раздела, на «Все чаты».
