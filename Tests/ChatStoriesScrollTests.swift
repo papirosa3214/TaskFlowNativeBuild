@@ -13,6 +13,33 @@ final class ChatStoriesScrollTests: XCTestCase {
         ChatStoriesScrollPolicy(rowHeight: row, searchHeight: search, limit: limit)
     }
 
+    @objc func testSharedAvatarsStayOpaqueAtBothHandoffs() {
+        var visible: Set<String> = []
+        for step in 0...400 {
+            let offset = CGFloat(step) * row / 400
+            let progress = StoryAvatarProgress.progress(offset: offset, rowHeight: row)
+            let layers = ChatStoriesAvatarLayers(offset: offset, progress: progress, reduceMotion: false)
+            let copies = [("row", layers.row), ("flight", layers.flight), ("toolbar", layers.toolbar)]
+            let opaque = copies.filter { $0.1 == 1 }
+            if opaque.count != 1 || copies.contains(where: { $0.1 != 0 && $0.1 != 1 }) {
+                XCTFail("Expected exactly one opaque copy at offset \(offset)")
+                break
+            }
+            visible.formUnion(opaque.map(\.0))
+            if layers.toolbar == 1 { XCTAssertEqual(ChatStoriesDock.lift(progress: progress), 1) }
+            if layers.row == 1 { XCTAssertLessThanOrEqual(offset, ChatStoriesHandoff.distance) }
+        }
+        XCTAssertEqual(visible, ["row", "flight", "toolbar"])
+    }
+
+    @objc func testReducedMotionSwitchesWithoutAnIntermediateFlight() {
+        let open = ChatStoriesAvatarLayers(offset: 10, progress: 0.5, reduceMotion: true)
+        let closed = ChatStoriesAvatarLayers(offset: 80, progress: 0.49, reduceMotion: true)
+        XCTAssertEqual(open.row, 1)
+        XCTAssertEqual(closed.toolbar, 1)
+        XCTAssertEqual(open.flight + closed.flight, 0)
+    }
+
     @objc func testSearchStaysAtTheEdgeDuringTheFirstFewPointsOfPull() {
         for pull: CGFloat in [-8, 0] {
             XCTAssertEqual(ChatStoriesSearchSlack.lag(pull: pull), 0)

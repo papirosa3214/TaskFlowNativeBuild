@@ -222,9 +222,8 @@ struct ChatStoriesRow: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let rowOpacity = ChatStoriesHandoff.rowOpacity(offset: motion.offset, progress: motion.progress,
-                                                       reduceMotion: reduceMotion)
-        let interactive = rowOpacity > 0.98
+        let layers = ChatStoriesAvatarLayers(offset: motion.offset, progress: motion.progress, reduceMotion: reduceMotion)
+        let interactive = layers.row == 1
         ScrollView(.horizontal) {
             HStack(spacing: 0) {
                 ForEach(stories) { story in
@@ -256,7 +255,8 @@ struct ChatStoriesRow: View {
         .scrollIndicators(.hidden)
         .scrollClipDisabled()
         .frame(height: ChatStoriesLayout.rowHeight)
-        .opacity(Double(rowOpacity))
+        .opacity(Double(layers.row))
+        .animation(nil, value: layers.row)
         .allowsHitTesting(interactive)
         .accessibilityHidden(!interactive)
     }
@@ -283,8 +283,7 @@ struct ChatStoriesTitle: View {
 
     private var stack: some View {
         let visible = Array(stories.prefix(ChatStoriesLayout.stackCount))
-        let p = reduceMotion ? (motion.progress >= 0.5 ? CGFloat(1) : 0) : motion.progress
-        let opacity = ChatStoriesDock.toolbarOpacity(progress: p)
+        let layers = ChatStoriesAvatarLayers(offset: motion.offset, progress: motion.progress, reduceMotion: reduceMotion)
         return Button(action: onTapStack) {
             ZStack(alignment: .topLeading) {
                 ForEach(Array(visible.enumerated()), id: \.element.id) { index, story in
@@ -302,9 +301,10 @@ struct ChatStoriesTitle: View {
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
             if !frame.isEmpty { motion.toolbarStackFrame = frame }
         }
-        .opacity(Double(opacity))
-        .allowsHitTesting(opacity > 0.95)
-        .accessibilityHidden(opacity <= 0.95)
+        .opacity(Double(layers.toolbar))
+        .animation(nil, value: layers.toolbar)
+        .allowsHitTesting(layers.toolbar == 1)
+        .accessibilityHidden(layers.toolbar == 0)
         .accessibilityLabel("Показать роли")
         .accessibilityIdentifier("chats.stories.stack")
     }
@@ -323,6 +323,7 @@ struct ChatStoriesFlight: View {
         let rowOpacity = ChatStoriesHandoff.rowOpacity(offset: motion.offset, progress: motion.progress,
                                                        reduceMotion: reduceMotion)
         let p = reduceMotion ? rowOpacity : motion.progress
+        let layers = ChatStoriesAvatarLayers(offset: motion.offset, progress: motion.progress, reduceMotion: reduceMotion)
         // Слой не убирается, а прячется: собранный заново, он грузил бы
         // картинки кружков с нуля, и в момент подмены ряда мелькали одни
         // подписи без аватарок.
@@ -334,7 +335,8 @@ struct ChatStoriesFlight: View {
                         dock: CGPoint(x: dock.midX - frame.minX, y: dock.midY - frame.minY))
             }
         }
-        .opacity(Double((1 - rowOpacity) * (1 - ChatStoriesDock.toolbarOpacity(progress: p))))
+        .opacity(Double(layers.flight))
+        .animation(nil, value: layers.flight)
         .ignoresSafeArea()
         .allowsHitTesting(false)
         .accessibilityHidden(true)
@@ -387,7 +389,7 @@ struct ChatStoriesFlight: View {
                 // Кто не помещается в стопку (шестой и дальше), гаснет, пока
                 // съезжает в кучку.
                 let alpha = index < ChatStoriesLayout.stackCount ? 1 : Double(1 - slide)
-                ChatStoryAvatar(story: story, outline: max(slide, 1 - p))
+                ChatStoryAvatar(story: story, outline: max(slide, 1 - p) * (1 - rowAlignment))
                     .scaleEffect(scale)
                     .position(x: x, y: y)
                     .opacity(alpha)
@@ -397,7 +399,7 @@ struct ChatStoriesFlight: View {
                     ChatStoryName(name: story.name)
                         .position(x: rowX,
                                   y: rowTop + ChatStoriesLayout.topPadding + ChatStoriesLayout.box + ChatStoriesLayout.nameGap + ChatStoriesLayout.nameHeight / 2)
-                        .opacity(Double((p - 0.75) / 0.25))
+                        .opacity(Double(max(rowAlignment, (p - 0.75) / 0.25)))
                 }
             }
         }

@@ -116,6 +116,23 @@ enum ChatStoriesDock {
     }
 }
 
+/// Какая копия общей аватарки сейчас попадает на экран.
+struct ChatStoriesAvatarLayers {
+    let row: CGFloat
+    let flight: CGFloat
+    let toolbar: CGFloat
+
+    init(offset: CGFloat, progress: CGFloat, reduceMotion: Bool) {
+        let rowAlpha = ChatStoriesHandoff.rowOpacity(offset: offset, progress: progress, reduceMotion: reduceMotion)
+        let dockAlpha = ChatStoriesDock.toolbarOpacity(progress: reduceMotion ? rowAlpha : progress)
+        // Два полупрозрачных изображения не дают непрозрачный кадр:
+        // фон просвечивает. Меняем слой только внутри зоны совпадающих поз.
+        row = rowAlpha >= 0.5 ? 1 : 0
+        toolbar = row == 0 && dockAlpha >= 0.5 ? 1 : 0
+        flight = 1 - row - toolbar
+    }
+}
+
 /// Геометрическая компенсация панели при потяге от свёрнутого ряда.
 enum ChatStoriesSearchSlack {
     static func lag(pull: CGFloat) -> CGFloat {
