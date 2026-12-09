@@ -5,7 +5,7 @@ import UIKit
 // 12.11.2026: «разместить наверху как в Telegram… когда оттягивал, они
 // вылазили и вставали в полосу над поиском»; «сделай с нуля»).
 //
-// В покое пять кружков лежат стопкой у левого края шапки. Над полем поиска в
+// В покое пять кружков лежат стопкой у левого края шапки. Над пилюлей разделов в
 // ленте есть место под ряд, но лента стоит прокрученной ровно на его высоту —
 // ряд спрятан под шапкой. Потяг вниз прокручивает к ряду, и кружки по ходу
 // пальца вылетают из стопки на свои места; прокрутка вверх уводит их обратно.
@@ -21,8 +21,7 @@ import UIKit
 //
 // Кружок — тот же `RoleMemberAvatar`, что у строки роли в списке.
 // `TFTeamAvatarStack` не подошёл: это неподвижная стопка бригады плана,
-// кружки из неё не вылетают. Поле поиска — капсула штатного поиска, а не
-// `TFTextField` (поле-карточка 52 pt для форм).
+// кружки из неё не вылетают.
 
 /// Роль в ряду: кто, как выглядит и идёт ли у неё сейчас ход.
 struct ChatStory: Identifiable, Equatable {
@@ -82,12 +81,6 @@ enum ChatStoriesLayout {
     /// Отступ ряда слева: кружок первой роли стоит по краю текста списка.
     static let leading: CGFloat = max(0, TFSpacing.screenHorizontal - (cell - box) / 2)
     static let rowHeight: CGFloat = topPadding + box + nameGap + nameHeight + bottomPadding
-    /// Поле поиска с отступом под ним.
-    static let fieldHeight: CGFloat = 40
-    static let searchHeight: CGFloat = fieldHeight + TFSpacing.xs
-    /// Зазор между полем поиска и полосой разделов. Постоянный: он не тает
-    /// при сжатии поля (владелец 07.12.2026).
-    static let searchGap: CGFloat = 8
     /// Зазор от полоски проектов до первой сессии (владелец 13.11.2026:
     /// «первые сессии чуть-чуть пониже, где-то на 10 пунктов»).
     static let listTopGap: CGFloat = 10
@@ -106,8 +99,7 @@ final class ChatStoriesMotion {
     var offset: CGFloat = ChatStoriesLayout.rowHeight
     /// Верхний отступ ленты: строка состояния плюс шапка.
     var topInset: CGFloat = 0
-    /// Палец сейчас ведёт ленту (фаза `.interacting`). Пока ведёт — поле
-    /// поиска идёт за пальцем без пружины.
+    /// Палец сейчас ведёт ленту (фаза `.interacting`).
     var isTracking = false
 
     /// Порог изменения прокрутки, ниже которого вид не перерисовывается.
@@ -131,8 +123,7 @@ final class ChatStoriesMotion {
     /// Не наблюдается: пишется на каждом жесте, перерисовка вида не нужна.
     @ObservationIgnored var releasedExpanded = false
 
-    /// 0 — кружки в стопке, 1 — в ряду. Идут за полем поиска с задержкой:
-    /// «верёвочка» — первые точки движения ленты кружки не трогают.
+    /// 0 — кружки в стопке, 1 — в ряду. Первые точки движения ленты их не трогают.
     var progress: CGFloat {
         StoryAvatarProgress.progress(offset: offset, rowHeight: ChatStoriesLayout.rowHeight)
     }
@@ -141,16 +132,10 @@ final class ChatStoriesMotion {
 /// Отпустил ленту, когда ряд виден наполовину, — она доезжает до ближайшего
 /// края: ряд либо раскрыт целиком, либо спрятан. Дальше ряда не вмешивается.
 struct ChatStoriesSnap: ScrollTargetBehavior {
-    var deliberateSearch = false
-    var searchCommitFraction: CGFloat = 0.75
     var rowHeight: CGFloat
-    /// Высота поля поиска: оно тоже доводится — либо видно целиком, либо
-    /// сжато в ноль (как в Telegram, владелец 12.11.2026).
-    var searchHeight: CGFloat = ChatStoriesLayout.searchHeight
-    /// Короткий список (добран пустым местом): дальше схлопнутого поиска он не
-    /// уезжает — строки не прячутся под полоску проектов, после прокрутки
-    /// список возвращается к ней (владелец 12.11.2026: «не должен заезжать за
-    /// эту панельку»). `nil` — список длинный, прокручивается как обычно.
+    /// Для короткого списка ограничиваем ход высотой ряда; длинный свободен.
+    /// Строки не прячутся под панелью: список возвращается к панели
+    /// (владелец 12.11.2026: «не должен заезжать за эту панельку»).
     var limit: CGFloat? = nil
     /// Где сейчас лента: из неё берётся, был ли ряд раскрыт в момент
     /// отпускания пальца. Тогда флик ряд не утаскивает.
@@ -164,14 +149,9 @@ struct ChatStoriesSnap: ScrollTargetBehavior {
         // раскрытым (владелец 19.11.2026).
         let wasExpanded = (motion?.releasedExpanded ?? false)
             || (rowHeight > 0 && startY < rowHeight * 0.5)
-        let policy = ChatStoriesScrollPolicy(rowHeight: rowHeight,
-                                             searchHeight: searchHeight,
-                                             limit: limit,
-                                             searchCommitFraction: searchCommitFraction)
-        target.rect.origin.y = policy.target(offset: y,
-                                             wasExpanded: wasExpanded,
-                                             searchStart: deliberateSearch ? startY : nil,
-                                             searchRelease: deliberateSearch ? motion?.offset : nil)
+        let policy = ChatStoriesScrollPolicy(rowHeight: rowHeight, searchHeight: 0, limit: limit)
+        target.rect.origin.y = policy.target(offset: y, wasExpanded: wasExpanded,
+                                             searchRelease: motion?.offset)
     }
 }
 
@@ -417,116 +397,7 @@ struct ChatStoriesFlight: View {
     }
 }
 
-/// Поле поиска корня раздела. Своё, а не `.searchable`: системное приклеено к
-/// заголовку, и вставить ряд над ним нельзя (выбор владельца 12.11.2026).
-/// Подпись та же, что у системного поиска на экранах ролей.
-/// Выраженная поверхность с верхним бликом и тенью отделяет ввод от фона.
-struct ChatsSearchField: View {
-    var topGap: CGFloat = 0
-    @Binding var text: String
-    /// Откуда брать прокрутку для сжатия; нет — поле обычное.
-    var motion: ChatStoriesMotion? = nil
-    /// Сколько ленты над полем (ряд ролей): сжатие начинается после него.
-    var rowHeight: CGFloat = 0
-    var protectedCollapse = false
-    @FocusState private var focused: Bool
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        // Как в Telegram (владелец 12.11.2026, скриншоты): при прокрутке вверх
-        // поле не уезжает под шапку, а сжимается на месте в полоску и
-        // пропадает. Место в ленте прежнее — меняется только рисунок.
-        let shrink = min(ChatStoriesLayout.fieldHeight, max(0, (motion?.offset ?? 0) - rowHeight - topGap))
-        let visible = ChatStoriesLayout.fieldHeight - shrink
-        if protectedCollapse {
-            let shape = ChatSearchCompression(offset: motion?.offset ?? 0, rowHeight: rowHeight,
-                                              topGap: topGap, collapseDistance: ChatStoriesLayout.searchHeight + topGap)
-            field
-                .scaleEffect(x: 1, y: focused ? 1 : max(0.001, shape.visibleHeight / ChatStoriesLayout.fieldHeight), anchor: .top)
-                .frame(height: focused ? ChatStoriesLayout.fieldHeight : shape.visibleHeight, alignment: .top)
-                .clipShape(Capsule())
-                .background { searchSurface }
-                .opacity(focused ? 1 : shape.opacity)
-                .frame(height: ChatStoriesLayout.fieldHeight, alignment: .top)
-                .offset(y: shape.translation)
-                .padding(.horizontal, TFSpacing.screenHorizontal)
-                .padding(.top, topGap)
-                .padding(.bottom, TFSpacing.xs)
-                .allowsHitTesting(focused || shape.fraction < 0.7)
-                .accessibilityHidden(!focused && shape.fraction >= 1)
-                // Доводчик после отпускания пальца: лента встаёт на место
-                // пружиной и отбивается, а не щёлкает (владелец 05.12.2026).
-                // Пока палец ведёт, значение меняется мелко — пружина почти
-                // не видна, а на отпускании догоняет положение упруго.
-                // Анимация только на доводчике после отпускания: пока палец
-                // ведёт ленту, поле идёт за ним без пружины (иначе оно
-                // «догоняет» палец и выглядит вязко — разбор 07.12.2026).
-                .animation(reduceMotion || motion?.isTracking == true ? nil : TFMotion.settle,
-                           value: shape.fraction)
-                .animation(reduceMotion ? nil : TFMotion.settle, value: focused)
-                .zIndex(1)
-        } else {
-            field
-                .opacity(Double(max(0, 1 - shrink / (ChatStoriesLayout.fieldHeight * (topGap > 0 ? 1 : 0.5)))))
-                .frame(height: visible, alignment: .bottom)
-                .clipShape(Capsule())
-                .background { searchSurface }
-                .frame(height: ChatStoriesLayout.fieldHeight, alignment: .top)
-                .offset(y: shrink)
-                .animation(reduceMotion || motion?.isTracking == true ? nil : TFMotion.settle,
-                           value: shrink)
-                .padding(.horizontal, TFSpacing.screenHorizontal)
-                .padding(.top, topGap)
-                .padding(.bottom, TFSpacing.xs)
-                .zIndex(1)
-        }
-    }
-
-    private var searchSurface: some View {
-        Capsule()
-            .fill(LinearGradient(colors: [Color.tfCard2, Color.tfCard],
-                                 startPoint: .top, endPoint: .bottom))
-            .overlay {
-                Capsule()
-                    .strokeBorder(LinearGradient(colors: [Color.tfText.opacity(focused ? 0.32 : 0.18), Color.tfStroke],
-                                                 startPoint: .top, endPoint: .bottom),
-                                  lineWidth: TFBorder.width)
-            }
-            .shadow(color: .black.opacity(0.2), radius: 3, x: 0, y: 2)
-    }
-
-    private var field: some View {
-        HStack(spacing: TFSpacing.xs) {
-            Image(systemName: "magnifyingglass")
-                .foregroundStyle(Color.tfSub)
-            TextField(text: $text, prompt: Text(ChatsSystemSearch.prompt).foregroundStyle(Color.tfSub)) {
-                Text(ChatsSystemSearch.prompt)
-            }
-                .focused($focused)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .submitLabel(.search)
-                .accessibilityIdentifier("chats.search")
-            if !text.isEmpty {
-                Button {
-                    text = ""
-                    focused = false
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .foregroundStyle(Color.tfDim)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Очистить поиск")
-            }
-        }
-        .padding(.horizontal, 12)
-        .frame(height: ChatStoriesLayout.fieldHeight)
-    }
-}
-
-
-/// Системный поиск в шапке — только на экранах, открытых переходом. В корне
-/// раздела поле своё, под рядом историй.
+/// На вложенных экранах остаётся штатный поиск навигационной панели.
 struct ChatsSystemSearch: ViewModifier {
     static let prompt = "Поиск по чатам"
     let enabled: Bool
@@ -669,59 +540,134 @@ private final class TracklessSegmentedControl: UISegmentedControl {
 struct ChatSectionsBar: View {
     let sections: [ChatSection]
     @Binding var selected: String
-    let edit: (ChatSection) -> Void
-    let create: () -> Void
+    @Binding var query: String
+    let edit: ((ChatSection) -> Void)?
+    let create: (() -> Void)?
     @State private var widths: [String: CGFloat] = [:]
+    @State private var searching = false
+    @FocusState private var searchFocused: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     private var ids: [String] { [""] + sections.map(\.id) }
+    private var searchOpen: Bool { searching || !query.isEmpty }
+    private let actionSize: CGFloat = 44
 
     var body: some View {
-        ScrollViewReader { proxy in
-        ScrollView(.horizontal) {
-            HStack(spacing: 2) {
-                chip("Все", id: "")
-                ForEach(sections) { chip($0.name, id: $0.id) }
+        HStack(spacing: 0) {
+            Group {
+                if searchOpen {
+                    searchField
+                } else if create != nil {
+                    sectionTabs
+                } else {
+                    Text("Все чаты")
+                        .tfText(.body)
+                        .padding(.leading, TFSpacing.md)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
             }
-            .background {
-                FolderSystemLens(widths: ids.enumerated().map { index, id in
-                    (widths[id] ?? 0) + (index < ids.count - 1 ? 2 : 0) + (index == 0 ? 3 : 0) + (index == ids.count - 1 ? 3 : 0)
-                }, selectedIndex: ids.firstIndex(of: selected) ?? 0, onSelect: { index in
-                    guard ids.indices.contains(index) else { return }
-                    withAnimation(TFMotion.standard) { selected = ids[index] }
-                }, menu: { index in
-                    var actions: [UIMenuElement] = []
-                    if index > 0, sections.indices.contains(index - 1) {
-                        let section = sections[index - 1]
-                        actions.append(UIAction(title: "Изменить раздел", image: UIImage(systemName: "pencil")) { _ in edit(section) })
-                    }
-                    actions.append(UIAction(title: "Новый раздел", image: UIImage(systemName: "folder.badge.plus")) { _ in create() })
-                    return UIMenu(children: actions)
-                })
-                .padding(-3)
+
+            Rectangle()
+                .fill(Color.tfStroke)
+                .frame(width: TFBorder.width, height: 18)
+                .accessibilityHidden(true)
+
+            if searchOpen {
+                Button(action: closeSearch) {
+                    Image(systemName: "xmark")
+                        .foregroundStyle(Color.tfSub)
+                        .frame(width: actionSize, height: actionSize)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Закрыть поиск")
+                .keyboardShortcut(.cancelAction)
+            } else {
+                Button { searching = true } label: {
+                    TFActionIcon(name: "search", size: 19)
+                        .foregroundStyle(Color.tfSub)
+                        .frame(width: actionSize, height: actionSize)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(ChatsSystemSearch.prompt)
+                .accessibilityIdentifier("chats.search.open")
             }
-            .padding(.vertical, 2)
-            .padding(.horizontal, 4)
         }
-        .scrollIndicators(.hidden)
+        .frame(minHeight: actionSize)
         .folderBarSurface()
         .padding(.horizontal, TFSpacing.screenHorizontal)
-        // Постоянный зазор до схлопнутого поля поиска: полоса разделов не
-        // соприкасается с ним (владелец 07.12.2026).
-        .padding(.top, TFSpacing.sm + ChatStoriesLayout.searchGap)
+        .padding(.top, TFSpacing.sm)
         .padding(.bottom, TFSpacing.xs)
-        .onAppear { proxy.scrollTo(selected, anchor: .center) }
-        .onChange(of: selected) { _, id in
-            withAnimation(TFMotion.standard) { proxy.scrollTo(id, anchor: .center) }
-        }
-        .accessibilityRepresentation {
-            HStack {
-                Button("Все") { selected = "" }.accessibilityAddTraits(selected.isEmpty ? .isSelected : [])
-                ForEach(sections) { section in
-                    Button(section.name) { selected = section.id }
-                        .accessibilityAddTraits(selected == section.id ? .isSelected : [])
+    }
+
+    private var searchField: some View {
+        TextField(ChatsSystemSearch.prompt, text: $query)
+            .tfText(.body)
+            .padding(.horizontal, TFSpacing.md)
+            .frame(maxWidth: .infinity, minHeight: actionSize)
+            .focused($searchFocused)
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+            .submitLabel(.search)
+            .onSubmit { searchFocused = false }
+            .task {
+                if searching { searchFocused = true }
+            }
+            .accessibilityIdentifier("chats.search")
+    }
+
+    private func closeSearch() {
+        searchFocused = false
+        query = ""
+        searching = false
+    }
+
+    private var sectionTabs: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal) {
+                HStack(spacing: 2) {
+                    chip("Все", id: "")
+                    ForEach(sections) { chip($0.name, id: $0.id) }
+                }
+                .background {
+                    FolderSystemLens(widths: ids.enumerated().map { index, id in
+                        (widths[id] ?? 0) + (index < ids.count - 1 ? 2 : 0) + (index == 0 ? 3 : 0) + (index == ids.count - 1 ? 3 : 0)
+                    }, selectedIndex: ids.firstIndex(of: selected) ?? 0, onSelect: { index in
+                        guard ids.indices.contains(index) else { return }
+                        withAnimation(reduceMotion ? nil : TFMotion.standard) { selected = ids[index] }
+                    }, menu: { index in
+                        var actions: [UIMenuElement] = []
+                        if let edit, index > 0, sections.indices.contains(index - 1) {
+                            let section = sections[index - 1]
+                            actions.append(UIAction(title: "Изменить раздел", image: UIImage(systemName: "pencil")) { _ in edit(section) })
+                        }
+                        if let create {
+                            actions.append(UIAction(title: "Новый раздел", image: UIImage(systemName: "folder.badge.plus")) { _ in create() })
+                        }
+                        return UIMenu(children: actions)
+                    })
+                    .padding(-3)
+                }
+                .padding(.vertical, 2)
+                .padding(.horizontal, 4)
+            }
+            .scrollIndicators(.hidden)
+            .onAppear { proxy.scrollTo(selected, anchor: .center) }
+            .onChange(of: selected) { _, id in
+                withAnimation(reduceMotion ? nil : TFMotion.standard) { proxy.scrollTo(id, anchor: .center) }
+            }
+            .accessibilityRepresentation {
+                HStack {
+                    Button("Все") { selected = "" }.accessibilityAddTraits(selected.isEmpty ? .isSelected : [])
+                    ForEach(sections) { section in
+                        Button(section.name) { selected = section.id }
+                            .accessibilityAddTraits(selected == section.id ? .isSelected : [])
+                    }
                 }
             }
         }
-        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func chip(_ title: String, id: String) -> some View {

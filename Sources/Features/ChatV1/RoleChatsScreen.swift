@@ -17,7 +17,7 @@ import QuickLook
 /// (надиктовка → карточка), но в списке он выглядит как обычный собеседник.
 /// Владелец 21.09.2026: «сделай его просто как отдельный вид участника», без
 /// подписей-подсказок.
-/// Аватар роли стоит слева у строки её чата. В корне раздела над полем поиска —
+/// Аватар роли стоит слева у строки её чата. В корне раздела над панелью разделов —
 /// ряд ролей, как истории в Telegram (`ChatStoriesHeader.swift`, владелец 12.11.2026).
 struct RoleChatsScreen: View {
     /// Экран, открытый переходом: у него системный возврат и своя область
@@ -66,11 +66,11 @@ struct RoleChatsScreen: View {
     /// Свёрнутые папки проектов в каталоге «Групповые чаты»: свернул — комнаты
     /// задач этого проекта убраны, развернул — снова видны.
     @State private var openProjects: Set<String> = []
-    /// Штатный поиск в шапке списка.
+    /// Поиск по всем чатам: пилюля разделов в корне, системное поле во вложенных списках.
     @State private var query = ""
     @State private var hits: [ChatSearchHit] = []
     @State private var isSearching = false
-    /// Ряд ролей над поиском: где сейчас лента (кадры полёта кружков) и
+    /// Ряд ролей над панелью разделов: где сейчас лента (кадры полёта кружков) и
     /// положение прокрутки, которым ряд прячут под шапку и раскрывают.
     @State private var storiesMotion = ChatStoriesMotion()
     @State private var storiesScroll = ScrollPosition(edge: .top)
@@ -390,12 +390,9 @@ struct RoleChatsScreen: View {
     /// в шапке (владелец 11.11.2026: «при переходе из чатов в чаты роли идёт
     /// задержка с появлением списка и поля ввода»). `LazyVStack` строит только
     /// то, что видно, — остальное достраивается по прокрутке.
-    private var sessionSearchGap: CGFloat { openedScope == nil ? TFSpacing.xs : 0 }
-    private var sessionSearchHeight: CGFloat { ChatStoriesLayout.searchHeight + sessionSearchGap }
-
     private var chatScroll: some View {
         ScrollView {
-            // Ряд и поиск — в обычном стеке над ленивым списком: внутри
+            // Ряд — в обычном стеке над ленивым списком: внутри
             // ленивого их высота пересчитывалась, когда ряд уходил за экран, и
             // лента откатывалась на 76 точек (журнал 12.11.2026).
             VStack(spacing: 0) {
@@ -406,12 +403,8 @@ struct RoleChatsScreen: View {
                                    // без отступа кружки уезжают под неё (владелец 06.12.2026).
                                    leadingInset: (isOwner && !isHome) ? 76 : 0)
                 }
-                ChatsSearchField(topGap: sessionSearchGap, text: $query, motion: storiesMotion,
-                                 rowHeight: storiesActive ? ChatStoriesLayout.rowHeight : 0,
-                                 protectedCollapse: true)
             }
-            // Полоска проектов — липкий заголовок списка: едет со списком,
-            // а дойдя до шапки, прилипает под ней; поиск над ней схлопывается
+            // Пилюля разделов и поиска прилипает под шапкой списка.
             // (владелец 12.11.2026: «липкий подзаголовок»).
             LazyVStack(spacing: 0, pinnedViews: [.sectionHeaders]) {
               Section {
@@ -448,9 +441,12 @@ struct RoleChatsScreen: View {
                }
                .padding(.top, ChatStoriesLayout.listTopGap)
               } header: {
-                if openedScope == nil, isOwner, isHome, !chatSections.isEmpty, !isSearchMode {
-                    ChatSectionsBar(sections: chatSections, selected: $selectedChatSection,
-                                    edit: { editSection($0) }, create: { editSection(nil) })
+                if openedScope == nil {
+                    let canManageSections = isOwner && isHome
+                    ChatSectionsBar(sections: canManageSections ? chatSections : [],
+                                    selected: $selectedChatSection, query: $query,
+                                    edit: canManageSections ? { editSection($0) } : nil,
+                                    create: canManageSections ? { editSection(nil) } : nil)
                 }
               }
             }
@@ -460,11 +456,9 @@ struct RoleChatsScreen: View {
         }
         .scrollIndicators(.hidden)
         .scrollPosition($storiesScroll)
-        .scrollTargetBehavior(ChatStoriesSnap(deliberateSearch: openedScope == nil,
-                                              searchCommitFraction: 0.88, rowHeight: storiesActive ? ChatStoriesLayout.rowHeight : 0,
-                                              searchHeight: sessionSearchHeight,
+        .scrollTargetBehavior(ChatStoriesSnap(rowHeight: storiesActive ? ChatStoriesLayout.rowHeight : 0,
                                               limit: storiesActive && storiesFiller > 0
-                                                  ? ChatStoriesLayout.rowHeight + sessionSearchHeight : nil,
+                                                  ? ChatStoriesLayout.rowHeight : nil,
                                               motion: storiesMotion))
         // Упругость (владелец 13.11.2026): флик не утаскивает ряд ролей и
         // полоску проектов.
@@ -473,7 +467,6 @@ struct RoleChatsScreen: View {
         // ставили только в .decelerating — `updateTarget` часто успевал
         // раньше и схлопывал ряд (владелец 19.11.2026).
         .onScrollPhaseChange { _, phase in
-            // Палец на экране: поле поиска идёт за ним без пружины.
             let wasTracking = storiesMotion.isTracking
             storiesMotion.isTracking = phase == .interacting
             switch phase {
@@ -563,7 +556,7 @@ struct RoleChatsScreen: View {
             // Наибольшее смещение = высота содержимого минус высота прокрутки,
             // шапка в него не входит (журнал: при 737 содержимого лента
             // упиралась в 30 вместо 106).
-            let need = max(0, storiesMotion.fullHeight + ChatStoriesLayout.rowHeight + sessionSearchHeight + 2 - base)
+            let need = max(0, storiesMotion.fullHeight + ChatStoriesLayout.rowHeight + 2 - base)
             if abs(need - storiesFiller) > 1 {
                 storiesFiller = need
                 // Ленивый список сообщает новую высоту только при следующей
@@ -632,12 +625,18 @@ struct RoleChatsScreen: View {
 
     private func runSearch() async {
         let text = query.trimmingCharacters(in: .whitespaces)
-        guard !text.isEmpty else { hits = []; return }
+        guard !text.isEmpty else {
+            hits = []
+            isSearching = false
+            return
+        }
         try? await Task.sleep(nanoseconds: 250_000_000)
         guard !Task.isCancelled else { return }
         isSearching = true
-        defer { isSearching = false }
-        hits = (try? await api.chatSearch(query: text)) ?? []
+        let results = (try? await api.chatSearch(query: text)) ?? []
+        guard !Task.isCancelled, text == query.trimmingCharacters(in: .whitespaces) else { return }
+        hits = results
+        isSearching = false
     }
 
     private func applyRename() async {
