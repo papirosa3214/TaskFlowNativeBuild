@@ -96,35 +96,38 @@ struct ChatComposerPill: View {
             // пилюлю — одно стекло перетекает (glassEffectID), без отдельной
             // плашки над пилюлей (владелец 11.11.2026: «пилюля должна сразу
             // раскрывать чек-лист… а не плашка, на которую надо нажать»).
+            // 09.12.2026: раскрываем поверх ленты, не меняя высоту композера.
+            // Капсула остаётся доступной для повторного нажатия и закрытия.
             TFGlassGroup(spacing: TFSpacing.sm) {
-                if openPartHasContent {
-                    panel
                         // Раскрытие идёт из пилюли: масштаб от неё, а не «фейд
                         // из воздуха» — так поверхность читается как один слой
                         // (HIG: движение начинается там, где было нажатие).
-                        .transition(.asymmetric(
-                            insertion: .scale(scale: 0.92, anchor: .bottom).combined(with: .opacity),
-                            removal: .opacity
-                        ))
-                        .tfGlassID("pill", in: glassNamespace)
-                } else {
                     // Кружок на фиксированном расстоянии от пилюли, стекло не
                     // сливается (как в T3 Code, владелец 11.11.2026).
-                    HStack(spacing: TFSpacing.md) {
                         // Пилюля по центру над полем ввода (владелец 11.11.2026).
-                        Spacer(minLength: 0)
-                        pill
-                        if showsScrollDown {
-                            ChatScrollToBottomButton(action: onScrollDown, glassNamespace: glassNamespace)
-                        }
-                        Spacer(minLength: 0)
-                    }
                     // Ряд всегда высотой кружка: пилюля не подпрыгивает от
                     // поля ввода, когда кружок появляется (владелец 11.11.2026).
-                    .frame(minHeight: TFHitTarget.min)
+                HStack(spacing: TFSpacing.md) {
+                    Spacer(minLength: 0)
+                    pill
+                    if showsScrollDown {
+                        ChatScrollToBottomButton(action: onScrollDown, glassNamespace: glassNamespace)
+                    }
+                    Spacer(minLength: 0)
                 }
+                .frame(minHeight: TFHitTarget.min)
+                .overlay(alignment: .bottom) {
+                    if openPartHasContent {
+                        panel
+                            .frame(maxHeight: 340)
+                            .padding(.bottom, TFHitTarget.min + TFSpacing.sm)
+                            .transition(.scale(scale: 0.96, anchor: .bottom).combined(with: .opacity))
+                            .zIndex(1)
+                    }
+                }
+
             }
-            .animation(TFMotion.animation(TFMotion.standard, reduceMotion: reduceMotion), value: expanded)
+            .animation(reduceMotion ? nil : .spring(response: 0.36, dampingFraction: 0.86), value: openPart)
             .animation(TFMotion.animation(TFMotion.standard, reduceMotion: reduceMotion), value: stretches)
             .animation(TFMotion.animation(TFMotion.standard, reduceMotion: reduceMotion), value: showsScrollDown)
             .animation(TFMotion.animation(TFMotion.standard, reduceMotion: reduceMotion), value: segmentKey)
