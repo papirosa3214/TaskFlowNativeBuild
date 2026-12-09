@@ -377,3 +377,23 @@ private struct LadderStep: View {
         .accessibilityHidden(true)
     }
 }
+
+// #Preview цепочки — для проверки вида через Canvas или RenderPreview
+// (Xcode MCP), без сборки приложения. Debug only: в Release этих типов нет.
+#if DEBUG
+private struct PreviewChainCard: View {
+    private let json = #"""
+{"type":"chain","title":"TaskFlow: как диаграмма попадает в чат","summary":"все звенья видны, подписи не обрезаны","links":[{"label":"Владелец просит диаграмму","state":"done"},{"label":"TaskFlow передаёт поручение роли","state":"done"},{"label":"Роль зовёт Lucid MCP","state":"done"},{"label":"Lucid MCP создаёт документ и PNG","state":"done"},{"label":"Диаграмма появляется в чате","state":"inprog"}]}
+"""#
+
+    var body: some View {
+        ChatWidgetView(json: json)
+            .padding(TFSpacing.lg)
+            .tfScreenBackground()
+    }
+}
+
+#Preview("Цепочка из пяти звеньев") {
+    PreviewChainCard()
+}
+#endif

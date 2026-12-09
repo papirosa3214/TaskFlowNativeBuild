@@ -158,21 +158,27 @@ struct WidgetTitle: View {
 
     var body: some View {
         if title != nil || note != nil {
-            HStack(alignment: .firstTextBaseline, spacing: TFSpacing.sm) {
+            // Заголовок и пояснение — в столбик (владелец 09.12.2026: скриншот
+            // цепочки, где «TaskFlow: как диаграмма попад…» и «теперь все
+            // звенья видны,…» обрезаны). В одну строку им не хватает ширины
+            // телефона: заголовок режется, пояснение превращается в «…».
+            VStack(alignment: .leading, spacing: TFSpacing.xs) {
                 if let title {
                     Text(title)
                         .tfText(.title)
                         .foregroundStyle(Color.tfChatText)
-                        .lineLimit(2)
+                        .lineLimit(3)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                Spacer(minLength: 0)
                 if let note {
                     Text(note)
                         .tfText(.caption)
                         .foregroundStyle(Color.tfDim)
-                        .lineLimit(1)
+                        .lineLimit(3)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 }
