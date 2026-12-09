@@ -52,9 +52,6 @@ struct RoleChatsScreen: View {
     @State private var isLoading = true
     @State private var errorMessage: String?
     @Environment(\.openRoute) private var openRoute
-    /// Выход из раздела чатов обратно в «Обзор» — кнопкой в шапке
-    /// (владелец 06.12.2026: «из раздела чаты я могу нажать кнопку назад»).
-    @Environment(\.chatBackAction) private var chatBackAction
     @Environment(\.dismiss) private var dismiss
     /// Чат, выбранный для окончательного удаления: ждёт подтверждения,
     /// потому что вернуть его уже будет нельзя.
@@ -204,7 +201,7 @@ struct RoleChatsScreen: View {
     }
     private var headerTitle: String {
         guard isOwner else { return "Чаты" }
-        if selectedScopeRaw == Self.ChatHomeScopeKey { return "Чат" }
+        if isHome { return "Чаты" }
         switch selectedScope {
         case .groups: return "Групповые чаты"
         case .role(let id): return rooms?.role(id)?.name ?? "Чаты"
@@ -214,16 +211,15 @@ struct RoleChatsScreen: View {
 
     var body: some View {
         chatScroll
-            // Главный экран имя не пишет (владелец 05.12.2026). Вложенные
-            // разделы (комната роли, групповые) заголовок сохраняют.
-            .tfNativeHeader(isHome ? "" : headerTitle)
+            // «Чаты» только в нативной шапке; стопка ролей занимает подзаголовок.
+            .tfNativeHeader(headerTitle)
             .modifier(ChatsSystemSearch(enabled: openedScope != nil, text: $query))
             .tint(Color.tfText)
             .toolbar {
                 // Корень раздела больше не рисует свою кнопку «Обзор»
                 // (владелец 07.12.2026: она задвоилась с системной стрелкой
                 // и перекрывала кружки ролей). Возврат — системная стрелка
-                // стека «Обзора»; отступ кружков остаётся по chatBackAction.
+                // стека «Обзора»; стопка под заголовком не пересекается с кнопками.
                 if isOwner, !isHome, openedScope == nil {
                     ToolbarItem(placement: .topBarLeading) {
                         Button { selectHome() } label: {
@@ -447,6 +443,8 @@ struct RoleChatsScreen: View {
                                     selected: $selectedChatSection, query: $query,
                                     edit: canManageSections ? { editSection($0) } : nil,
                                     create: canManageSections ? { editSection(nil) } : nil)
+                        // Постоянный карман: аватарки не накрывают поиск и ленту.
+                        .padding(.top, storiesActive ? ChatStoriesLayout.stackLaneHeight : 0)
                 }
               }
             }
@@ -503,11 +501,7 @@ struct RoleChatsScreen: View {
 
         .overlay {
             if storiesActive {
-                ChatStoriesFlight(stories: stories, motion: storiesMotion, title: headerTitle,
-                                  // Кнопка «Обзор»/«Чаты» слева в шапке — свёрнутая
-                                  // стопка кружков встаёт правее неё (владелец 06.12.2026).
-                                  stackInset: (isHome && chatBackAction != nil) || (isOwner && !isHome)
-                                      ? ChatStoriesLayout.stackLeadingInset : 0) {
+                ChatStoriesFlight(stories: stories, motion: storiesMotion) {
                     storiesMotion.initialPlacement.yieldToUser()
                     withAnimation(reduceMotion ? nil : TFMotion.standard) { storiesScroll.scrollTo(y: 0) }
                 }
@@ -674,7 +668,6 @@ struct RoleChatsScreen: View {
         let ordinary = RoleSessionList.rows(candidates.filter { byID[$0.id] != nil }, scope: nil)
             .compactMap { row in byID[row.id].map { (row: row, chat: $0) } }
         if !ordinary.isEmpty {
-            homeHeader("Чаты")
             sessionList(ordinary)
         }
 

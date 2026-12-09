@@ -5,7 +5,7 @@ import UIKit
 // 12.11.2026: «разместить наверху как в Telegram… когда оттягивал, они
 // вылазили и вставали в полосу над поиском»; «сделай с нуля»).
 //
-// В покое пять кружков лежат стопкой у левого края шапки. Над пилюлей разделов в
+// В покое пять кружков лежат стопкой по центру под шапкой. Над пилюлей разделов в
 // ленте есть место под ряд, но лента стоит прокрученной ровно на его высоту —
 // ряд спрятан под шапкой. Потяг вниз прокручивает к ряду, и кружки по ходу
 // пальца вылетают из стопки на свои места; прокрутка вверх уводит их обратно.
@@ -63,10 +63,11 @@ enum ChatStoriesLayout {
     static let avatar = TFAvatar.Size.taskList
     /// Кружок вместе с кольцом.
     static let box: CGFloat = avatar.rawValue + 8
-    /// Кружок в стопке у заголовка.
-    static let stackSize: CGFloat = 30
+    /// Визуальный диаметр стопки (включая рамку) и отдельная зона касания.
+    static let stackSize: CGFloat = 38
+    static let stackLaneHeight: CGFloat = 46
     /// Шаг кружков в стопке (они наезжают друг на друга).
-    static let stackStep: CGFloat = 18
+    static let stackStep: CGFloat = 24
     /// Сколько кружков лежит в стопке (владелец 12.11.2026: «не три, а пять»).
     static let stackCount = 5
     /// Ширина места одной роли в ряду.
@@ -75,9 +76,6 @@ enum ChatStoriesLayout {
     static let nameGap: CGFloat = 0
     static let nameHeight: CGFloat = 18
     static let bottomPadding: CGFloat = TFSpacing.xs
-    /// Отступ стопки кружков слева, когда над шапкой висит системная кнопка
-    /// назад (владелец 06.12.2026: кнопка налезала на свёрнутые аватарки).
-    static let stackLeadingInset: CGFloat = 76
     /// Отступ ряда слева: кружок первой роли стоит по краю текста списка.
     static let leading: CGFloat = max(0, TFSpacing.screenHorizontal - (cell - box) / 2)
     static let rowHeight: CGFloat = topPadding + box + nameGap + nameHeight + bottomPadding
@@ -258,15 +256,11 @@ struct ChatStoriesRow: View {
     }
 }
 
-/// Слой поверх экрана: стопка у заголовка и полёт кружков в ряд.
+/// Слой поверх экрана: центральная стопка под заголовком и полёт кружков в ряд.
 /// Координаты — экранные, поэтому слой ставится с `.ignoresSafeArea()`.
 struct ChatStoriesFlight: View {
     let stories: [ChatStory]
     let motion: ChatStoriesMotion
-    /// Заголовок шапки: стопка его не задевает.
-    let title: String
-    /// Слева в шапке висит системная кнопка назад: стопка уходит правее неё.
-    var stackInset: CGFloat = 0
     /// Тап по стопке раскрывает ряд.
     let onTapStack: () -> Void
 
@@ -298,12 +292,9 @@ struct ChatStoriesFlight: View {
         let visibleEnd = min(stories.count, first + max(fits + 3, 0))
         let shown = stories.indices.filter { $0 < max(fits, 0) || (p > 0.5 && $0 >= first && $0 < visibleEnd) }
         let stackWidth = ChatStoriesLayout.stackSize + CGFloat(max(stackCount - 1, 0)) * ChatStoriesLayout.stackStep
-        // Стопка выровнена по левому краю — по линии аватаров списка: слева в
-        // шапке корня кнопок нет, к заголовку прижиматься незачем (владелец
-        // 12.11.2026). Длинный заголовок она всё равно не задевает.
-        let stackStart = min(TFSpacing.screenHorizontal + stackInset,
-                             width / 2 - Self.titleWidth(title) / 2 - TFSpacing.md - stackWidth)
-        let barCenter = (Self.windowTopInset + motion.topInset) / 2
+        let stackCenterX = width / 2
+        let stackStart = stackCenterX - stackWidth / 2
+        let stackCenterY = motion.topInset + ChatStoriesLayout.stackLaneHeight / 2
         // Кружки живут в полосе между шапкой и поиском и уменьшаются, когда
         // она сужается (как в Telegram). Стоя на месте ряда в покое, они
         // уходили под поиск; поднимаясь с лентой в полный размер — наезжали
@@ -319,18 +310,12 @@ struct ChatStoriesFlight: View {
         let rowAlignment = reduceMotion ? p : 1 - Self.smooth((motion.offset - ChatStoriesHandoff.distance) / ChatStoriesHandoff.distance)
         let rowY = bandY + (actualY - bandY) * rowAlignment
 
-        // Сбор в две фазы (владелец 12.11.2026): сначала кружки в полный
-        // размер съезжают влево плотной кучкой — крайний правый встаёт у начала
-        // заголовка; потом кучка резко уменьшается и уходит вверх в стопку.
-        // Раскрытие — тот же путь обратно. p: 1 — ряд, 0 — стопка.
-        let slide = Self.smooth((1 - p) / 0.5)          // фаза 1: ряд → кучка
-        let lift = Self.smooth((0.5 - p) / 0.5)         // фаза 2: кучка → стопка
-        let titleLeft = width / 2 - Self.titleWidth(title) / 2 - TFSpacing.xs
-        let clusterFirst = TFSpacing.screenHorizontal + stackInset + ChatStoriesLayout.box / 2
-        let clusterLast = max(clusterFirst, titleLeft - ChatStoriesLayout.box / 2)
-        let clusterStep = stackCount > 1
-            ? min(ChatStoriesLayout.cell, (clusterLast - clusterFirst) / CGFloat(stackCount - 1))
-            : 0
+        // Сбор в две фазы: кружки сходятся к центру, затем едут в стопку.
+        // Раскрытие идёт тем же путём обратно.
+        let slide = Self.smooth((1 - p) / 0.5)
+        let lift = Self.smooth((0.5 - p) / 0.5)
+        let clusterStep = ChatStoriesLayout.stackStep + TFSpacing.sm
+        let clusterFirst = stackCenterX - CGFloat(max(stackCount - 1, 0)) * clusterStep / 2
 
         ZStack(alignment: .topLeading) {
             ForEach(shown, id: \.self) { index in
@@ -341,7 +326,7 @@ struct ChatStoriesFlight: View {
                 let stackX = stackStart + ChatStoriesLayout.stackSize / 2 + CGFloat(slot) * ChatStoriesLayout.stackStep
                 let flightX = p >= 0.5 ? rowX + (clusterX - rowX) * slide : clusterX + (stackX - clusterX) * lift
                 let x = flightX + (rowX - flightX) * rowAlignment
-                let y = rowY + (barCenter - rowY) * lift
+                let y = rowY + (stackCenterY - rowY) * lift
                 let flightScale = bandScale + (stackScale - bandScale) * lift
                 let scale = flightScale + (1 - flightScale) * rowAlignment
                 // Кто не помещается в стопку (шестой и дальше), гаснет, пока
@@ -362,9 +347,9 @@ struct ChatStoriesFlight: View {
             }
             if p < 0.02, stackCount > 0 {
                 Color.clear
-                    .frame(width: stackWidth + 16, height: ChatStoriesLayout.stackSize + 16)
+                    .frame(width: stackWidth + 16, height: ChatStoriesLayout.stackLaneHeight)
                     .contentShape(Rectangle())
-                    .position(x: stackStart + stackWidth / 2, y: barCenter)
+                    .position(x: stackCenterX, y: stackCenterY)
                     .onTapGesture(perform: onTapStack)
                     .accessibilityElement()
                     .accessibilityLabel("Показать роли")
@@ -383,35 +368,7 @@ struct ChatStoriesFlight: View {
         return c * c * (3 - 2 * c)
     }
 
-    /// Ширина системного заголовка в шапке (17 pt, полужирный).
-    /// Ширина заголовка запоминается: раньше она считалась через UIKit на
-    /// каждом кадре полёта кружков (по два вызова на тело), и на быстром
-    /// скролле это давало заметный подхват кадра (владелец 05.12.2026).
-    private static var titleWidths: [String: CGFloat] = [:]
 
-    private static func titleWidth(_ title: String) -> CGFloat {
-        if let cached = titleWidths[title] { return cached }
-        let font = UIFont.systemFont(ofSize: 17, weight: .semibold)
-        let width = ceil((title as NSString).size(withAttributes: [.font: font]).width)
-        titleWidths[title] = width
-        return width
-    }
-
-    /// Высота строки состояния: шапка начинается под ней. Считается один
-    /// раз на процесс: обход сцен и окон на каждом кадре скролла — лишняя
-    /// работа в главном потоке, а высота за жизнь окна не меняется.
-    private static var cachedWindowTopInset: CGFloat?
-    private static var windowTopInset: CGFloat {
-        if let cached = cachedWindowTopInset { return cached }
-        let value = UIApplication.shared.connectedScenes
-            .compactMap { $0 as? UIWindowScene }
-            .flatMap(\.windows)
-            .first(where: \.isKeyWindow)?
-            .safeAreaInsets.top ?? 0
-        // Ноль не запоминаем: окна могло ещё не быть в момент первого кадра.
-        if value > 0 { cachedWindowTopInset = value }
-        return value
-    }
 }
 
 /// На вложенных экранах остаётся штатный поиск навигационной панели.
