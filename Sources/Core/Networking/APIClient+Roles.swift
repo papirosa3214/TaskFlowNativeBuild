@@ -52,7 +52,31 @@ public struct RoleModels: Decodable {
     public let hermesNative: Bool?
 }
 
+public enum RoleInstructionFile: String, CaseIterable, Identifiable, Sendable {
+    case role = "ROLE.md"
+    case agents = "AGENTS.md"
+    case system = "SYSTEM.md"
+
+    public var id: String { rawValue }
+}
+
+public struct RoleInstructionDocument: Decodable, Sendable {
+    public let name: RoleInstructionFile
+    public let text: String
+    public let revision: String
+}
+
 public extension APIClient {
+
+    func roleInstructionFile(role: String, file: RoleInstructionFile) async throws -> RoleInstructionDocument {
+        try await request(.get, "/roles/\(role)/instruction-files/\(file.rawValue)", caching: false)
+    }
+
+    func saveRoleInstructionFile(role: String, file: RoleInstructionFile, text: String, revision: String) async throws -> RoleInstructionDocument {
+        struct Body: Encodable { let text: String; let revision: String }
+        return try await request(.put, "/roles/\(role)/instruction-files/\(file.rawValue)",
+                                 body: Body(text: text, revision: revision), caching: false)
+    }
 
     /// `GET /api/roles` — только включённые роли.
     func roles() async throws -> [RoleProfile] {

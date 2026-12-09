@@ -19,8 +19,7 @@ struct AgentProfileScreen: View {
     @Environment(\.openRoute) private var openRoute
     @State private var viewModel = AgentsViewModel()
     @State private var sheetTaskID: String?
-    /// Развёрнута ли инструкция роли (тап по строке «Инструкции»).
-    @State private var isInstructionsExpanded = false
+    @State private var editingInstruction: RoleInstructionFile?
     @State private var expandedNativeDocument: String?
     @State private var showsNativeToolsets = false
     @State private var nativeSkillSearch = ""
@@ -66,6 +65,11 @@ struct AgentProfileScreen: View {
             await viewModel.load()
             await viewModel.loadModelsIfNeeded()
             integrations = try? await APIClient().roleIntegrations(id: roleID)
+        }
+        .tfSheet(item: $editingInstruction) { file in
+            RoleInstructionFileSheet(roleID: roleID, file: file)
+                .presentationDetents([.large])
+                .presentationDragIndicator(.hidden)
         }
         .taskCardSheet(taskID: $sheetTaskID)
         .tfSheet(isPresented: $showsHermesModels) {
@@ -168,8 +172,8 @@ struct AgentProfileScreen: View {
                 } else {
                     modelRow(profile)
                 }
-                rowDivider
                 if profile.role == "hermes", let documents = profile.nativeDocuments, !documents.isEmpty {
+                    rowDivider
                     ForEach(documents) { document in
                         if document.id != documents.first?.id { rowDivider }
                         infoRow(icon: "doc.text", title: document.name, subtitle: "Профиль Гермеса · только чтение") {
@@ -179,10 +183,16 @@ struct AgentProfileScreen: View {
                             instructionsBlock(document.text)
                         }
                     }
-                } else {
-                    instructionsRow(profile)
-                    if isInstructionsExpanded && !(profile.prompt ?? "").isEmpty {
-                        instructionsBlock(profile.prompt ?? "")
+                }
+            }
+
+            if canEdit && !profile.isExternalAgent && profile.role != "hermes" {
+                section(title: "Инструкции") {
+                    ForEach(RoleInstructionFile.allCases) { file in
+                        if file != .role { rowDivider }
+                        infoRow(icon: "doc.text", title: file.rawValue, subtitle: file.subtitle,
+                                action: { editingInstruction = file })
+                            .accessibilityIdentifier("role.instruction-file.\(file.rawValue)")
                     }
                 }
             }
@@ -387,24 +397,6 @@ struct AgentProfileScreen: View {
         } else {
             infoRow(icon: "cpu", title: "Модель", subtitle: subtitle, value: value)
         }
-    }
-
-    /// Строка «Инструкции». Тап раскрывает ПОЛНЫЙ текст промпта роли — владелец
-    /// 20.09.2026: «у агента просто символы и всё, а что там за символы —
-    /// непонятно». Счётчик символов не показываем: в эталоне его нет, там сам
-    /// текст. Текст read-only: источник правды — файл на сервере.
-    @ViewBuilder
-    private func instructionsRow(_ profile: RoleProfile) -> some View {
-        infoRow(
-            icon: "text.alignleft",
-            title: "Инструкции",
-            subtitle: (profile.prompt ?? "").isEmpty ? "не заданы" : "Системный промпт роли",
-            action: (profile.prompt ?? "").isEmpty ? nil : {
-                withAnimation(.easeInOut(duration: TFDuration.fast)) {
-                    isInstructionsExpanded.toggle()
-                }
-            }
-        )
     }
 
     @ViewBuilder
@@ -614,4 +606,125 @@ private struct ModelGroup: Identifiable {
     let provider: String
     let models: [RuntimeModel]
     var id: String { provider }
+}
+
+private extension RoleInstructionFile {
+    var subtitle: String {
+        switch self {
+        case .role: "Назначение роли"
+        case .agents: "Порядок работы"
+        case .system: "Системные правила роли"
+        }
+    }
+}
+
+private struct RoleInstructionFileSheet: View {
+    let roleID: String
+    let file: RoleInstructionFile
+    @Environment(\.dismiss) private var dismiss
+    @State private var saved: RoleInstructionDocument?
+    @State private var draft = ""
+    @State private var errorText: String?
+    @State private var busy = true
+    @State private var conflict = false
+    @State private var confirmDiscard = false
+    @State private var confirmReload = false
+
+    private var dirty: Bool { saved.map { !$0.text.utf8.elementsEqual(draft.utf8) } ?? false }
+
+    var body: some View {
+        NavigationStack {
+            VStack(alignment: .leading, spacing: TFSpacing.md) {
+                Text("Изменения вступят в силу со следующего хода.")
+                    .tfText(.meta)
+                    .foregroundStyle(Color.tfSub)
+                if let errorText {
+                    TFErrorBanner(errorText)
+                }
+                if saved != nil {
+                    TextEditor(text: $draft)
+                        .tfText(.body)
+                        .foregroundStyle(Color.tfText)
+                        .scrollContentBackground(.hidden)
+                        .padding(TFSpacing.sm)
+                        .background(Color.tfCard, in: RoundedRectangle(cornerRadius: TFRadius.md))
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .disabled(busy)
+                        .accessibilityLabel("Содержимое \(file.rawValue)")
+                        .accessibilityIdentifier("role.instruction-file.editor")
+                    if conflict {
+                        Button("Загрузить версию с сервера") { confirmReload = true }
+                            .buttonStyle(TFTapFadeStyle())
+                    }
+                } else if busy {
+                    TFLoading(.block)
+                } else {
+                    Button("Повторить") { Task { await load() } }
+                        .buttonStyle(TFTapFadeStyle())
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(TFSpacing.lg)
+            .tfScreenBackground()
+            .navigationTitle(file.rawValue)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Закрыть") {
+                        if dirty { confirmDiscard = true } else { dismiss() }
+                    }
+                    .disabled(busy && saved != nil)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Сохранить") { Task { await save() } }
+                        .disabled(!dirty || busy || conflict)
+                        .accessibilityIdentifier("role.instruction-file.save")
+                }
+            }
+        }
+        .interactiveDismissDisabled(dirty || (busy && saved != nil))
+        .task(id: file) { await load() }
+        .confirmationDialog("Закрыть без сохранения?", isPresented: $confirmDiscard, titleVisibility: .visible) {
+            Button("Закрыть без сохранения", role: .destructive) { dismiss() }
+            Button("Отмена", role: .cancel) {}
+        }
+        .confirmationDialog("Заменить черновик версией с сервера?", isPresented: $confirmReload, titleVisibility: .visible) {
+            Button("Загрузить версию с сервера", role: .destructive) { Task { await load() } }
+            Button("Отмена", role: .cancel) {}
+        }
+    }
+
+    private func load() async {
+        busy = true
+        defer { busy = false }
+        do {
+            let response = try await APIClient().roleInstructionFile(role: roleID, file: file)
+            saved = response
+            draft = response.text
+            conflict = false
+            errorText = nil
+        } catch {
+            if !Task.isCancelled { errorText = error.localizedDescription }
+        }
+    }
+
+    private func save() async {
+        guard let saved, dirty, !busy, !conflict else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            let response = try await APIClient().saveRoleInstructionFile(role: roleID, file: file,
+                                                                       text: draft, revision: saved.revision)
+            self.saved = response
+            draft = response.text
+            await APIClient.invalidateRoles()
+            dismiss()
+        } catch APIError.conflict(let message) {
+            conflict = true
+            errorText = message + " Черновик остался здесь."
+        } catch {
+            errorText = error.localizedDescription
+        }
+    }
 }

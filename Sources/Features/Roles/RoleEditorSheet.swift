@@ -2,17 +2,7 @@ import SwiftUI
 
 /// Лист создания / правки роли в экране «Команда» — LOCK-205.
 ///
-/// Правила (зеркальные с сервером, `server/src/routes/roles.ts:289-323` и
-/// `343-381`):
-/// - Ключ — латиница в нижнем регистре, цифры и `_`, 2-32 знака, начинается
-///   с буквы. Сервер отвечает 422 на любое другое.
-/// - Название — непустая строка после `trim`. Сервер тоже валирует.
-/// - `summary` и `prompt` опциональны; пустой `prompt` сбрасывает инструкцию
-///   на файл `scripts/role-prompts/<роль>.md`.
-///
-/// Кнопка «Сбросить» у инструкции отправляет `PromptChange.reset` — клиент
-/// не должен сам стирать поле «вслепую», иначе пользователь не отличит
-/// «правка инструкции» от «вернуть прежнюю».
+/// Постоянные инструкции редактируются только из профиля роли.
 struct RoleEditorSheet: View {
     enum Mode: Identifiable {
         case create
@@ -44,14 +34,9 @@ struct RoleEditorSheet: View {
     @State private var key: String = ""
     @State private var title: String = ""
     @State private var summary: String = ""
-    @State private var prompt: String = ""
-    @State private var promptBaseline: String = ""
-    @State private var promptConflict = false
     @State private var isSaving = false
     @State private var isTogglingEnabled = false
     @State private var errorText: String?
-    @State private var showsRuntimeContext = false
-    @State private var showsPersonalInstructions = false
     /// Владельцу карточка профили была недостижима: тап по строке роли
     /// открывает только этот лист правки (LOCK-183 отдал `agentProfile`
     /// только тем, кто не владелец), а именно в профиле живёт раздел
@@ -66,8 +51,6 @@ struct RoleEditorSheet: View {
             // этого они живут в `@State`, и любая правка идёт через них.
             _title = State(initialValue: profile.title)
             _summary = State(initialValue: profile.summary ?? "")
-            _prompt = State(initialValue: profile.prompt ?? "")
-            _promptBaseline = State(initialValue: profile.prompt ?? "")
         }
     }
 
@@ -90,50 +73,13 @@ struct RoleEditorSheet: View {
                         .foregroundStyle(Color.tfRed)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                if promptConflict, let profile = mode.profile {
-                    Button("Принять новую версию, оставить мою правку") {
-                        Task {
-                            if let fresh = try? await APIClient().role(id: profile.role) {
-                                promptBaseline = fresh.prompt ?? ""
-                                promptConflict = false
-                                errorText = nil
-                            }
-                        }
-                    }
-                    .buttonStyle(TFTapFadeStyle())
-                }
-            }
+              }
             .padding(.horizontal, TFSpacing.lg)
             .padding(.vertical, TFSpacing.lg)
             .frame(maxWidth: .infinity, alignment: .leading)
               }
         }
         .safeAreaInset(edge: .bottom) { actions }
-        .tfSheet(isPresented: $showsRuntimeContext, onDismiss: {
-            if let profile = mode.profile {
-                Task {
-                    if let fresh = try? await APIClient().role(id: profile.role) {
-                        if prompt == promptBaseline {
-                            prompt = fresh.prompt ?? ""
-                            promptBaseline = fresh.prompt ?? ""
-                            promptConflict = false
-                        } else if fresh.prompt != promptBaseline {
-                            promptConflict = true
-                            errorText = "Инструкция роли изменилась. Ваша правка сохранена в поле; сравните её с текущей версией на сервере."
-                        }
-                    }
-                }
-            }
-        }) {
-            if usesTaskFlowLaunchSettings, let profile = mode.profile {
-                RoleRuntimeContextSheet(role: profile)
-            }
-        }
-        .tfSheet(isPresented: $showsPersonalInstructions) {
-            if usesTaskFlowLaunchSettings, let profile = mode.profile {
-                RolePromptSettingsSheet(role: profile, blockID: "role.prompt", title: "Личные инструкции")
-            }
-        }
         .tfSheet(isPresented: $showsProfile) {
             if let profile = mode.profile {
                 NavigationStack {
@@ -176,24 +122,6 @@ struct RoleEditorSheet: View {
                     .foregroundStyle(Color.tfSub)
                 TFTextField("коротко, одна строка", text: $summary, icon: "text.alignleft")
             }
-            if !mode.isEdit {
-                VStack(alignment: .leading, spacing: TFSpacing.xs) {
-                    Text("Личные инструкции")
-                        .tfText(.meta)
-                        .foregroundStyle(Color.tfSub)
-                    Text("Правила работы агента. Пустое поле возвращает исходную инструкцию.")
-                        .tfText(.caption)
-                        .foregroundStyle(Color.tfDim)
-                    multiline(text: $prompt, placeholder: "Правила работы агента…")
-                    if !prompt.isEmpty {
-                        Button("Вернуть исходную инструкцию", action: { prompt = "" })
-                            .buttonStyle(.plain)
-                            .tfText(.action).fontWeight(.medium)
-                            .foregroundStyle(Color.tfText)
-                            .frame(maxWidth: .infinity, alignment: .trailing)
-                    }
-                }
-            }
         }
     }
 
@@ -202,24 +130,12 @@ struct RoleEditorSheet: View {
         if mode.isEdit, let profile = mode.profile {
             TFCard(padding: 0, surface: .grouped) {
                 VStack(spacing: 0) {
-                    if usesTaskFlowLaunchSettings {
-                        TFListRow(icon: "text.alignleft", iconStyle: .plain,
-                                  title: "Личные инструкции", action: { showsPersonalInstructions = true })
-                            .accessibilityIdentifier("role.personal-instructions")
-                        TFDivider(inset: TFSpacing.lg)
-                    }
                     TFListRow(icon: "person.text.rectangle", iconStyle: .plain,
-                              title: usesTaskFlowLaunchSettings ? "Профиль и инструменты" : "Профиль Гермеса",
+                              title: profile.role == "hermes" ? "Профиль Гермеса" : "Профиль и инструкции",
                               action: { showsProfile = true })
                         .accessibilityHint("Открывает карточку роли: модель, навыки и полный список инструментов с описаниями")
                         .accessibilityIdentifier("role.openProfile")
                     TFDivider(inset: TFSpacing.lg)
-                    if usesTaskFlowLaunchSettings {
-                        TFListRow(icon: "text.alignleft", iconStyle: .plain,
-                                  title: "Дополнительные настройки запуска", action: { showsRuntimeContext = true })
-                            .accessibilityHint("Открывает постоянные правила и источники запуска \(profile.title)")
-                        TFDivider(inset: TFSpacing.lg)
-                    }
                     TFListRow(icon: profile.isEnabled ? "archivebox" : "tray.and.arrow.up", iconStyle: .plain,
                               title: profile.isEnabled ? "Отключить роль" : "Включить роль",
                               action: { Task { await toggleEnabled(profile: profile) } })
@@ -254,14 +170,7 @@ struct RoleEditorSheet: View {
         if !mode.isEdit {
             return keyError == nil && !key.isEmpty
         }
-        return keyChanged || titleChanged || summaryChanged || promptChanged
-    }
-
-    private var keyChanged: Bool {
-        // Ключ в режиме правки не меняется, поле скрыто — для API это всегда
-        // `false`. Оставлено на случай, если сервер когда-нибудь разрешит
-        // переименование ключа.
-        false
+        return titleChanged || summaryChanged
     }
 
     private var titleChanged: Bool {
@@ -273,13 +182,6 @@ struct RoleEditorSheet: View {
         guard let profile = mode.profile else { return false }
         let original = profile.summary ?? ""
         return summary != original
-    }
-
-    /// Гермес ведёт собственный профиль; TaskFlow не редактирует инструкции его запуска.
-    private var usesTaskFlowLaunchSettings: Bool { mode.profile?.role != "hermes" }
-
-    private var promptChanged: Bool {
-        usesTaskFlowLaunchSettings && prompt != promptBaseline
     }
 
     private var keyError: String? {
@@ -308,27 +210,12 @@ struct RoleEditorSheet: View {
     // MARK: - Действия
 
     private func save() async {
-        if promptConflict { return }
-        if promptChanged, let profile = mode.profile {
-            do {
-                let fresh = try await APIClient().role(id: profile.role)
-                if fresh.prompt != promptBaseline {
-                    promptConflict = true
-                    errorText = "Инструкция роли изменилась. Ваша правка сохранена в поле; сравните её с текущей версией на сервере."
-                    return
-                }
-            } catch {
-                errorText = error.localizedDescription
-                return
-            }
-        }
         isSaving = true
         errorText = nil
         defer { isSaving = false }
         let trimmedKey = key.trimmingCharacters(in: .whitespaces)
         let trimmedTitle = title.trimmingCharacters(in: .whitespaces)
         let trimmedSummary = summary.trimmingCharacters(in: .whitespaces)
-        let trimmedPrompt = prompt
         let success: Bool
         switch mode {
         case .create:
@@ -336,20 +223,14 @@ struct RoleEditorSheet: View {
                 key: trimmedKey,
                 title: trimmedTitle,
                 summary: trimmedSummary.isEmpty ? nil : trimmedSummary,
-                prompt: trimmedPrompt.isEmpty ? nil : trimmedPrompt
+                prompt: nil
             )
         case .edit(let profile):
-            // Поля, которые не менялись, в PATCH не отправляем — сервер
-            // требует, чтобы хотя бы одно было, и меняем только реально
-            // тронутое (см. `APIClient.patchRole(...prompt: .keep)`).
-            let promptChange: APIClient.PromptChange = promptChanged
-                ? (trimmedPrompt.isEmpty ? .reset : .set(trimmedPrompt))
-                : .keep
             success = await viewModel.patchRole(
                 role: profile.role,
                 title: titleChanged ? trimmedTitle : nil,
                 summary: summaryChanged ? trimmedSummary : nil,
-                prompt: promptChange
+                prompt: .keep
             )
         }
         if success {
@@ -375,40 +256,4 @@ struct RoleEditorSheet: View {
         }
     }
 
-    // MARK: - Многострочное поле
-
-    /// Многострочное поле без отдельного дизайн-компонента: на листе
-    /// промпт — это одна-две строки, и оборачивать его в
-    /// `VoiceModelsScreen.promptEditor` ради пары абзацев избыточно. Шрифт
-    /// моноширинный, как у промптов в «Настройках»: код, а не текст.
-    @ViewBuilder
-    private func multiline(text: Binding<String>, placeholder: String) -> some View {
-        TFCard(padding: 0, surface: .card2, radius: TFRadius.md) {
-            ZStack(alignment: .topLeading) {
-                if text.wrappedValue.isEmpty {
-                    Text(placeholder)
-                        .tfText(.input)
-                        .foregroundStyle(Color.tfDim)
-                        .padding(.horizontal, TFSpacing.sm)
-                        .padding(.vertical, TFSpacing.sm)
-                        .allowsHitTesting(false)
-                }
-                TextEditor(text: text)
-                    .scrollContentBackground(.hidden)
-                    .background(Color.clear)
-                    // Поле ввода — `.input` 16: до этого кегль был системный 17,
-                    // а плейсхолдер тут же (см. выше) — 16 (LOCK-TYPOGRAPHY-SPEC, дефект В).
-                    .tfText(.input)
-                    .foregroundStyle(Color.tfText)
-                    .frame(minHeight: 96, maxHeight: 200)
-                    .padding(.horizontal, TFSpacing.xs)
-                    .padding(.vertical, TFSpacing.xs)
-                    .onChange(of: text.wrappedValue) { _, _ in errorText = nil }
-            }
-        }
-        .overlay(
-            RoundedRectangle(cornerRadius: TFRadius.md)
-                .strokeBorder(Color.tfStroke, lineWidth: 0.5)
-        )
-    }
 }
