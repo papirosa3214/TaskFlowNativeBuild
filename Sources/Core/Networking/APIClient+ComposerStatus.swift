@@ -53,23 +53,47 @@ struct ChatComposerStatus: Decodable, Sendable, Equatable {
         }
     }
 
+    struct BackgroundJob: Decodable, Sendable, Equatable, Identifiable {
+        let id: String
+        let command: String
+        let state: String
+        let role: String
+        let startedAt: Double
+        let durationMs: Double?
+        let exitCode: Int?
+
+        var title: String {
+            switch state {
+            case "running": "Работает"
+            case "queued": "В очереди"
+            case "done": "Завершено"
+            case "failed": "Ошибка"
+            case "timeout": "Время истекло"
+            case "stopped": "Остановлено"
+            default: "Связь потеряна"
+            }
+        }
+    }
+    var background: [BackgroundJob] = []
     var queued: [Queued] = []
     var running: [Running] = []
 
     static let empty = ChatComposerStatus()
 
-    init(queued: [Queued] = [], running: [Running] = []) {
+    init(queued: [Queued] = [], running: [Running] = [], background: [BackgroundJob] = []) {
+        self.background = background
         self.queued = queued
         self.running = running
     }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        background = try c.decodeIfPresent([BackgroundJob].self, forKey: .background) ?? []
         queued = try c.decodeIfPresent([Queued].self, forKey: .queued) ?? []
         running = try c.decodeIfPresent([Running].self, forKey: .running) ?? []
     }
 
-    enum CodingKeys: String, CodingKey { case queued, running }
+    enum CodingKeys: String, CodingKey { case queued, running, background }
 
     /// Роли, у которых сейчас идёт работа или которые ждут (готовые не показываем).
     var activeRunning: [Running] { running.filter { $0.state != .done } }

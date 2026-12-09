@@ -44,6 +44,7 @@ struct ChatComposerPill: View {
     private var expanded: Bool { openPart != nil }
     @Namespace private var glassNamespace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var showsBackground = false
     @State private var showsQueued = false
     /// Какое отложенное сообщение показано в окошке очереди: по одному.
     @State private var queuedIndex = 0
@@ -54,7 +55,7 @@ struct ChatComposerPill: View {
     /// Пилюля никогда не тянется: при появлении кружка «вниз» она держит
     /// свой размер, пара «пилюля + кружок» стоит по центру (владелец 11.11.2026).
     private var stretches: Bool { false }
-    private var isEmpty: Bool { !isWorking && plans.isEmpty && running.isEmpty && status.queued.isEmpty }
+    private var isEmpty: Bool { !isWorking && plans.isEmpty && running.isEmpty && status.queued.isEmpty && status.background.isEmpty }
     /// В панели есть что показать. Без этого раскрытая панель — пустая
     /// плашка с отступами, тонкая полоска на месте пилюли (владелец
     /// 20.11.2026: чек-лист выполнен и закрылся — осталась полоска).
@@ -159,6 +160,40 @@ struct ChatComposerPill: View {
             pillBody(compact: true, keepsWorkingText: true)
             pillBody(compact: true)
         }
+        .sheet(isPresented: $showsBackground) {
+            NavigationStack {
+                List {
+                    if status.background.isEmpty {
+                        Text("В этом чате нет фоновых операций")
+                    }
+                    ForEach(status.background) { job in
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack {
+                                Text(job.title).font(.subheadline.weight(.semibold))
+                                Spacer()
+                                Text(job.role).font(.caption).foregroundStyle(.secondary)
+                            }
+                            Text(job.command).font(.body).textSelection(.enabled)
+                            TimelineView(.periodic(from: .now, by: 1)) { context in
+                                let seconds = Int(max(0, job.durationMs ?? (context.date.timeIntervalSince1970 * 1000 - job.startedAt)) / 1000)
+                                Text("\(seconds) с" + (job.exitCode.map { " · код \($0)" } ?? ""))
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                        .padding(.vertical, 4)
+                    }
+                }
+                .navigationTitle("Фоновые операции")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Готово") { showsBackground = false }
+                    }
+                }
+            }
+            .presentationDetents([.medium])
+            .presentationDragIndicator(.visible)
+        }
     }
 
     private func pillBody(compact: Bool, keepsWorkingText: Bool = false) -> some View {
@@ -216,6 +251,23 @@ struct ChatComposerPill: View {
         }
         if !status.queued.isEmpty {
             views.append(AnyView(queuedSegment(compact: compact)))
+        }
+        if !status.background.isEmpty {
+            views.append(AnyView(
+                Button { showsBackground = true } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "terminal") // design-system-guard: ignore — фоновые команды
+                        Text(compact ? "\(status.background.count)" : "Фон · \(status.background.count)")
+                    }
+                    .padding(.horizontal, TFSpacing.md)
+                    .frame(height: Self.segmentHeight)
+                    .tfText(.meta)
+                    .foregroundStyle(Color.tfChatText)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Фоновые операции этого чата")
+                .accessibilityIdentifier("chat.composerPill.background")
+            ))
         }
         return views
     }
