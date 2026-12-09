@@ -13,6 +13,19 @@ struct ChatV1ContextSheet: View {
     /// Выбор модели живёт в этой же шторке (владелец 06.12.2026).
     var modelChoice: ChatModelChoice? = nil
     @State private var showsModelPicker = false
+    private enum QuotaTab: String, CaseIterable {
+        case go, codex
+        var title: String { self == .go ? "OpenCode Go" : "Work / Codex" }
+        var image: String { self == .go ? "QuotaOpenCode" : "QuotaOpenAI" }
+        var tint: Color { self == .go ? .tfGreen : .tfBlue }
+    }
+    private struct CodexQuotaSnapshot: Decodable { let windows: [QuotaWindowState] }
+    @State private var quotaTab = QuotaTab.go
+    @State private var codexWindows: [ChatComposerRateWindow]?
+    private var selectedWindows: [ChatComposerRateWindow] {
+        quotaTab == .go ? rateWindows : codexWindows ?? []
+    }
+
 
     init(chat: RoleChat, controls: ChatComposerControlStore,
          rateWindows: [ChatComposerRateWindow] = [], modelChoice: ChatModelChoice? = nil,
@@ -69,29 +82,7 @@ struct ChatV1ContextSheet: View {
                         ChatModelPickerSheet(choice: modelChoice)
                     }
                 }
-                if !rateWindows.isEmpty {
-                    Section("Лимиты подписки") {
-                        ForEach(rateWindows) { window in
-                            VStack(alignment: .leading, spacing: 6) {
-                                HStack {
-                                    Text(Self.windowTitle(window))
-                                    Spacer()
-                                    Text("\(window.percent)%")
-                                        .monospacedDigit()
-                                        .foregroundStyle(window.percent >= 100 ? Color.tfOrange : Color.tfSub)
-                                }
-                                ProgressView(value: window.usedFraction)
-                                    .tint(window.percent >= 100 ? Color.tfOrange : Color.tfGreen)
-                                if let reset = window.resetsAt, let date = RoleChatTime.date(reset) {
-                                    Text("сброс " + date.formatted(date: .omitted, time: .shortened))
-                                        .tfText(.meta).foregroundStyle(Color.tfSub)
-                                }
-                            }
-                            .accessibilityElement(children: .combine)
-                            .accessibilityIdentifier("context.limit.\(window.id)")
-                        }
-                    }
-                }
+                subscriptionQuotaSection
                 Section("Окно контекста") {
                     Text(snapshot?.summary ?? (selectedRoleID.isEmpty ? "Выберите роль" : "Нет замера"))
                         .monospacedDigit()
@@ -144,10 +135,82 @@ struct ChatV1ContextSheet: View {
             }
             .navigationTitle("Контекст").navigationBarTitleDisplayMode(.inline)
             .task { await controls.load(chat: chat) }
+            .task(id: quotaTab) {
+                guard quotaTab == .codex else { return }
+                await observeCodexQuota()
+            }
         }
         .presentationDetents([.medium, .large], selection: $detent)
         .presentationDragIndicator(.hidden)
     }
+    private var subscriptionQuotaSection: some View {
+        Section {
+            if selectedWindows.isEmpty {
+                let loading = quotaTab == .codex && codexWindows == nil
+                Text(loading ? "Загрузка…" : "Лимиты не получены")
+                    .tfText(.meta)
+                    .foregroundStyle(Color.tfSub)
+            }
+            ForEach(selectedWindows) { window in
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text(Self.windowTitle(window))
+                        Spacer()
+                        Text("\(window.percent)%")
+                            .monospacedDigit()
+                            .foregroundStyle(window.percent >= 100 ? Color.tfOrange : Color.tfSub)
+                    }
+                    ProgressView(value: window.usedFraction)
+                        .tint(window.percent >= 100 ? Color.tfOrange : quotaTab.tint)
+                    if let reset = window.resetsAt, let date = RoleChatTime.date(reset) {
+                        Text("сброс " + date.formatted(date: .omitted, time: .shortened))
+                            .tfText(.meta).foregroundStyle(Color.tfSub)
+                    }
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier(quotaTab == .go ? "context.limit.\(window.id)" : "context.limit.codex.\(window.id)")
+            }
+        } header: {
+            HStack(spacing: TFSpacing.xs) {
+                Text("Лимиты подписки")
+                Spacer(minLength: 0)
+                ForEach(QuotaTab.allCases, id: \.self) { tab in
+                    Button { quotaTab = tab } label: {
+                        Image(tab.image)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: 20, height: 20)
+                            .frame(width: 44, height: 44)
+                            .background {
+                                if tab == quotaTab {
+                                    RoundedRectangle(cornerRadius: 10).fill(Color.tfFixedNeutralRaised)
+                                }
+                            }
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(tab.title)
+                    .accessibilityAddTraits(tab == quotaTab ? .isSelected : [])
+                    .accessibilityIdentifier("context.limit.provider.\(tab.rawValue)")
+                }
+            }
+        }
+    }
+
+    private func observeCodexQuota() async {
+        let api = APIClient()
+        while !Task.isCancelled {
+            let snapshot: CodexQuotaSnapshot? = try? await api.request(
+                .get, "/runtime/subscription-quota/codex", timeout: 15, caching: false
+            )
+            guard !Task.isCancelled else { return }
+            codexWindows = snapshot?.windows.map {
+                ChatComposerRateWindow(id: $0.id, percent: $0.percent, resetsAt: $0.resetsAt)
+            } ?? []
+            do { try await Task.sleep(for: .seconds(60)) } catch { return }
+        }
+    }
+
     private func metric(_ title: String, _ value: Int) -> some View {
         HStack { Text(title); Spacer(); Text(ChatContextSnapshot.compact(value)).monospacedDigit().foregroundStyle(Color.tfSub) }
     }
