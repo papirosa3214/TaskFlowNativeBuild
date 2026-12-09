@@ -101,6 +101,34 @@ enum ChatStoriesHandoff {
     }
 }
 
+/// Последняя фаза пути из раскрытого ряда к аватаркам в нативной шапке.
+enum ChatStoriesDock {
+    private static let meet: CGFloat = 0.08
+
+    static func lift(progress: CGFloat) -> CGFloat { smooth((0.5 - progress) / (0.5 - meet)) }
+
+    // Пока координаты и масштаб не совпали, нативная стопка не проступает.
+    static func toolbarOpacity(progress: CGFloat) -> CGFloat { smooth((meet - progress) / meet) }
+
+    private static func smooth(_ value: CGFloat) -> CGFloat {
+        let t = min(1, max(0, value))
+        return t * t * (3 - 2 * t)
+    }
+}
+
+/// Геометрическая компенсация панели при потяге от свёрнутого ряда.
+enum ChatStoriesSearchSlack {
+    static func lag(pull: CGFloat) -> CGFloat {
+        let hold: CGFloat = 5
+        let caughtUp: CGFloat = 20
+        guard pull > 0, pull < caughtUp else { return 0 }
+        if pull <= hold { return pull }
+        let t = (pull - hold) / (caughtUp - hold)
+        let catchUp = t * t * (3 - 2 * t)
+        return pull * (1 - catchUp)
+    }
+}
+
 /// Геометрия поиска вынесена из SwiftUI, чтобы проверить упор без симулятора.
 struct ChatSearchCompression {
     let offset: CGFloat

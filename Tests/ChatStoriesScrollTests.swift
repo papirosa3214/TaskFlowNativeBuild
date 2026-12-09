@@ -13,6 +13,50 @@ final class ChatStoriesScrollTests: XCTestCase {
         ChatStoriesScrollPolicy(rowHeight: row, searchHeight: search, limit: limit)
     }
 
+    @objc func testSearchStaysAtTheEdgeDuringTheFirstFewPointsOfPull() {
+        for pull: CGFloat in [-8, 0] {
+            XCTAssertEqual(ChatStoriesSearchSlack.lag(pull: pull), 0)
+        }
+        for pull: CGFloat in [1, 3, 5] {
+            XCTAssertEqual(pull - ChatStoriesSearchSlack.lag(pull: pull), 0)
+        }
+    }
+
+    @objc func testSearchCatchesUpWithoutOvershootOrAJump() {
+        var previous: CGFloat = 0
+        for step in 0...120 {
+            let pull = CGFloat(step) / 4
+            let lag = ChatStoriesSearchSlack.lag(pull: pull)
+            let position = pull - lag
+            XCTAssertGreaterThanOrEqual(lag, 0)
+            XCTAssertLessThanOrEqual(lag, 11)
+            XCTAssertGreaterThanOrEqual(position, previous)
+            XCTAssertLessThan(position - previous, 0.6)
+            previous = position
+        }
+        XCTAssertEqual(ChatStoriesSearchSlack.lag(pull: 20), 0)
+        XCTAssertEqual(ChatStoriesSearchSlack.lag(pull: 30), 0)
+    }
+
+    @objc func testToolbarDoesNotAppearWhileAnAvatarIsStillInFlight() {
+        for step in 0...100 {
+            let progress = CGFloat(step) / 100
+            if ChatStoriesDock.toolbarOpacity(progress: progress) > 0 {
+                XCTAssertEqual(ChatStoriesDock.lift(progress: progress), 1, accuracy: 0.0001)
+            }
+        }
+        XCTAssertLessThan(ChatStoriesDock.lift(progress: 0.16), 1)
+        XCTAssertEqual(ChatStoriesDock.toolbarOpacity(progress: 0.16), 0)
+    }
+
+    @objc func testDockHandoffBlendsOnlyAtTheLandedPoseAndIsReversible() {
+        XCTAssertEqual(ChatStoriesDock.lift(progress: 0.08), 1, accuracy: 0.0001)
+        XCTAssertEqual(ChatStoriesDock.toolbarOpacity(progress: 0.08), 0, accuracy: 0.0001)
+        XCTAssertEqual(ChatStoriesDock.toolbarOpacity(progress: 0.04), 0.5, accuracy: 0.0001)
+        XCTAssertEqual(ChatStoriesDock.toolbarOpacity(progress: 0), 1)
+        XCTAssertEqual(ChatStoriesDock.toolbarOpacity(progress: 1), 0)
+    }
+
     @objc func testInitialPlacementWaitsForRoomAndIssuesOnlyOneRequest() {
         var placement = ChatStoriesInitialPlacement()
         XCTAssertFalse(placement.shouldPlace(offset: 0, spare: row - 4, rowHeight: row))

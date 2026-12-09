@@ -75,11 +75,6 @@ enum ChatStoriesLayout {
         stackSize + CGFloat(max(count - 1, 0)) * stackStep
     }
 
-    /// Обмен кадрами со стопкой в тулбаре, когда полёт подходит к шапке.
-    static func dockOpacity(progress: CGFloat) -> CGFloat {
-        let t = min(1, max(0, (0.32 - progress) / 0.22))
-        return t * t * (3 - 2 * t)
-    }
     /// Ширина места одной роли в ряду.
     static let cell: CGFloat = 80
     static let topPadding: CGFloat = TFSpacing.xs
@@ -289,7 +284,7 @@ struct ChatStoriesTitle: View {
     private var stack: some View {
         let visible = Array(stories.prefix(ChatStoriesLayout.stackCount))
         let p = reduceMotion ? (motion.progress >= 0.5 ? CGFloat(1) : 0) : motion.progress
-        let opacity = ChatStoriesLayout.dockOpacity(progress: p)
+        let opacity = ChatStoriesDock.toolbarOpacity(progress: p)
         return Button(action: onTapStack) {
             ZStack(alignment: .topLeading) {
                 ForEach(Array(visible.enumerated()), id: \.element.id) { index, story in
@@ -339,7 +334,7 @@ struct ChatStoriesFlight: View {
                         dock: CGPoint(x: dock.midX - frame.minX, y: dock.midY - frame.minY))
             }
         }
-        .opacity(Double((1 - rowOpacity) * (1 - ChatStoriesLayout.dockOpacity(progress: p))))
+        .opacity(Double((1 - rowOpacity) * (1 - ChatStoriesDock.toolbarOpacity(progress: p))))
         .ignoresSafeArea()
         .allowsHitTesting(false)
         .accessibilityHidden(true)
@@ -373,7 +368,7 @@ struct ChatStoriesFlight: View {
         // Сбор в две фазы: кружки сходятся к месту стыка, затем едут в стопку.
         // Раскрытие идёт тем же путём обратно.
         let slide = Self.smooth((1 - p) / 0.5)
-        let lift = Self.smooth((0.5 - p) / 0.5)
+        let lift = ChatStoriesDock.lift(progress: p)
         let clusterStep = ChatStoriesLayout.stackStep + TFSpacing.sm
         let clusterFirst = dock.x - CGFloat(max(stackCount - 1, 0)) * clusterStep / 2
 
@@ -416,6 +411,18 @@ struct ChatStoriesFlight: View {
     }
 
 
+}
+
+/// Сдвигается только рисунок пилюли; высота секции, скролл и фокус не меняются.
+struct ChatStoriesSearchFollow: ViewModifier {
+    let motion: ChatStoriesMotion?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        let pull = motion.map { ChatStoriesLayout.rowHeight - $0.offset } ?? 0
+        let lag = reduceMotion ? 0 : ChatStoriesSearchSlack.lag(pull: pull)
+        content.offset(y: -lag)
+    }
 }
 
 /// На вложенных экранах остаётся штатный поиск навигационной панели.

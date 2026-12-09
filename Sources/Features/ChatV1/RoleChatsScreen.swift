@@ -447,6 +447,7 @@ struct RoleChatsScreen: View {
                                     selected: $selectedChatSection, query: $query,
                                     edit: canManageSections ? { editSection($0) } : nil,
                                     create: canManageSections ? { editSection(nil) } : nil)
+                        .modifier(ChatStoriesSearchFollow(motion: storiesActive ? storiesMotion : nil))
                 }
               }
             }
