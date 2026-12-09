@@ -54,7 +54,7 @@ public struct NotesScreen: View {
             ScrollViewReader { _ in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
-                    NavigationLink { NotebookResearchView() } label: {
+                    NavigationLink { NotebookResearchView().ignoresSafeArea(.container, edges: .bottom).toolbarBackground(.hidden, for: .navigationBar).toolbar(.hidden, for: .tabBar).navigationBarTitleDisplayMode(.inline) } label: {
                         Text("Исследования").tfText(.action).padding()
                     }
                     TFErrorBanner(viewModel.foldersErrorMessage)
@@ -601,6 +601,9 @@ private struct NotebookResearchView: UIViewRepresentable {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
         let view = WKWebView(frame: .zero, configuration: configuration)
+        view.scrollView.contentInsetAdjustmentBehavior = .never
+        view.isOpaque = false
+        view.backgroundColor = .clear
         guard let token = KeychainService.shared.token,
               let host = APIClient.baseURL.host,
               let url = URL(string: "/research/", relativeTo: APIClient.baseURL)?.absoluteURL,
