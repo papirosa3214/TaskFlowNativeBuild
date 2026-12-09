@@ -5,6 +5,11 @@ extension ApiChatAttachment {
     var isVoiceRecording: Bool {
         mime?.hasPrefix("audio/") == true || fileName.lowercased().hasSuffix(".m4a")
     }
+
+    /// Фото ли это: решается только типом файла, как и у голоса.
+    var isImage: Bool {
+        mime?.hasPrefix("image/") == true
+    }
 }
 
 /// Отдельный чат с ролями; старые каналы owner/agents имеют другой контракт.
