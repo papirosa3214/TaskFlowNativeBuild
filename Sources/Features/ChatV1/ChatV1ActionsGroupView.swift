@@ -56,18 +56,23 @@ struct ChatV1ActionsGroupView: View {
     let rows: [ChatMessageV1RenderRow]
     /// Ход ещё идёт и эта группа — последняя в сообщении.
     let isLive: Bool
+    var workStartedAt: Date? = nil
+    var precedingStepCount = 0
 
     @Environment(\.chatV1FeedExpansion) private var shared
     @StateObject private var own = RoleFeedExpansion()
 
     var body: some View {
-        ChatV1ActionsGroupBody(rows: rows, isLive: isLive, store: shared ?? own)
+        ChatV1ActionsGroupBody(rows: rows, isLive: isLive, workStartedAt: workStartedAt,
+                               precedingStepCount: precedingStepCount, store: shared ?? own)
     }
 }
 
 private struct ChatV1ActionsGroupBody: View {
     let rows: [ChatMessageV1RenderRow]
     let isLive: Bool
+    let workStartedAt: Date?
+    let precedingStepCount: Int
     @ObservedObject var store: RoleFeedExpansion
     /// Сколько работы показывать — одна настройка на все чаты (шторка «Чат»,
     /// владелец 14.10.2026): «Минимум» — только ответ, «Стандарт» — полоса,
@@ -112,7 +117,13 @@ private struct ChatV1ActionsGroupBody: View {
                         : AnyView(EmptyView()),
                     tightPreview: true,
                     expandedRowLimit: 5,
-                    usesCompactHeader: true
+                    usesCompactHeader: true,
+                    liveHeader: isLive ? AnyView(ChatV1ActionWorkTitle(
+                        stepCount: items.count(where: \.isStep),
+                        precedingStepCount: precedingStepCount,
+                        startedAt: workStartedAt
+                    )) : nil,
+                    showsDisclosure: !items.isEmpty
                 ) { item in
                     itemView(item)
                 }
@@ -202,6 +213,36 @@ private struct ChatV1ActionsGroupBody: View {
         default:
             return nil
         }
+    }
+}
+
+/// Одна маска блика на слове, числе шагов и таймере; красный индикатор
+/// и шеврон остаются отдельными элементами заголовка.
+private struct ChatV1ActionWorkTitle: View {
+    let stepCount: Int
+    let precedingStepCount: Int
+    let startedAt: Date?
+
+    private var title: String {
+        let words = TFActivityWords.all
+        let index = (precedingStepCount + stepCount) % words.count
+        return "\(words[index])… · \(stepCount) \(RoleActionGroup<EmptyView>.plural(stepCount))"
+    }
+
+    var body: some View {
+        Group {
+            if let startedAt {
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    let clock = ChatComposerWorkStatus.clock(from: startedAt, to: context.date)
+                    RoleShimmerText(text: "\(title) · \(clock)")
+                }
+            } else {
+                RoleShimmerText(text: title)
+            }
+        }
+        .lineLimit(1)
+        .monospacedDigit()
+        .accessibilityIdentifier("chat.actions.working")
     }
 }
 

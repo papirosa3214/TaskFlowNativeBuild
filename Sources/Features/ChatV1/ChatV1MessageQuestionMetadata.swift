@@ -58,3 +58,23 @@ struct ChatV1MessageQuestionMetadata: Equatable, Sendable {
         let question: ChatQuestion?
     }
 }
+
+
+/// Единственная интерактивная форма в комнате, без поиска по живому тексту.
+struct ChatV1ComposerQuestion: Equatable, Sendable {
+    let messageID: String
+    let question: ChatQuestion
+
+    static func open(in snapshot: [Self]) -> [Self] {
+        var seen = Set<String>()
+        return snapshot.filter {
+            ChatV1MessageQuestionMetadata(question: $0.question).isOpenAnswerable
+                && seen.insert($0.question.id).inserted
+        }
+    }
+
+    static func next(in open: [Self], excluding submitted: Set<String>, canAnswer: Bool) -> Self? {
+        guard canAnswer else { return nil }
+        return open.first { !submitted.contains($0.question.id) }
+    }
+}

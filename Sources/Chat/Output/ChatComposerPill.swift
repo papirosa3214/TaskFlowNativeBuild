@@ -41,6 +41,8 @@ struct ChatComposerPill: View {
     var showsPlanTrailingDivider = true
     var goal: ChatGoal? = nil
     var onPrepareGoalReplacement: ((String) -> Void)? = nil
+    /// В ChatV1 словечко и таймер переехали в группу действий.
+    var showsWorkingSegment = true
 
     /// Какая часть панели открыта. Каждый сегмент открывает своё (владелец
     /// 20.11.2026): план — планы, «роли» — работающих, «Работает» — всё, как раньше.
@@ -60,7 +62,11 @@ struct ChatComposerPill: View {
     /// Пилюля никогда не тянется: при появлении кружка «вниз» она держит
     /// свой размер, пара «пилюля + кружок» стоит по центру (владелец 11.11.2026).
     private var stretches: Bool { false }
-    private var isEmpty: Bool { goal == nil && !isWorking && !showsSent && plans.isEmpty && running.isEmpty && status.queued.isEmpty && status.background.isEmpty }
+    private var hasWorkingSegment: Bool { isWorking && showsWorkingSegment }
+    private var isEmpty: Bool {
+        goal == nil && !hasWorkingSegment && !(showsSent && !isWorking) && onStop == nil
+            && plans.isEmpty && running.isEmpty && status.queued.isEmpty && status.background.isEmpty
+    }
     /// В панели есть что показать. Без этого раскрытая панель — пустая
     /// плашка с отступами, тонкая полоска на месте пилюли (владелец
     /// 20.11.2026: чек-лист выполнен и закрылся — осталась полоска).
@@ -229,7 +235,7 @@ struct ChatComposerPill: View {
 
     /// Состав сегментов: при его смене пилюля плавно меняет ширину.
     private var segmentKey: [Bool] {
-        [showsSent, isWorking, !running.isEmpty, onStop != nil, !plans.isEmpty, !status.queued.isEmpty, goal != nil]
+        [showsSent && !isWorking, hasWorkingSegment, !running.isEmpty, onStop != nil, !plans.isEmpty, !status.queued.isEmpty, goal != nil]
     }
 
     private func segmentViews(compact: Bool, keepsWorkingText: Bool = false) -> [AnyView] {
@@ -242,7 +248,7 @@ struct ChatComposerPill: View {
                                          part: .all,
                                          label: "Отправлено")))
         }
-        if isWorking { views.append(AnyView(workingSegment(compact: compact && !keepsWorkingText))) }
+        if hasWorkingSegment { views.append(AnyView(workingSegment(compact: compact && !keepsWorkingText))) }
         if !running.isEmpty {
             views.append(AnyView(segment(symbol: "person.2",
                                          text: compact ? "\(running.count)" : Self.runningText(running.count),

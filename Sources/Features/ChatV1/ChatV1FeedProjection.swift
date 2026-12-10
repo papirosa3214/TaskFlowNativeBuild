@@ -75,6 +75,9 @@ final class ChatV1FeedProjection {
     /// членства streaming или переход streaming→terminal.
     private(set) var isWorking = false
 
+    /// Только изменения открытых вопросов будят нижнюю панель.
+    private(set) var openQuestions: [ChatV1ComposerQuestion] = []
+
     private let decoding: ChatV1FeedDecoding
 
     /// Отпечатки и индекс объектов — не Observation-зависимость родителя.
@@ -240,6 +243,11 @@ final class ChatV1FeedProjection {
         if next.map(\.messageID) != rows.map(\.messageID) {
             rows = next
         }
+        let questions = ChatV1ComposerQuestion.open(in: next.compactMap { row in
+            guard row.outgoing == nil, let question = row.question else { return nil }
+            return ChatV1ComposerQuestion(messageID: row.messageID, question: question)
+        })
+        if openQuestions != questions { openQuestions = questions }
         refreshWorking(from: next)
         snapshotGeneration &+= 1
         // END APPLY

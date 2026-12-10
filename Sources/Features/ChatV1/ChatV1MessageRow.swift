@@ -20,13 +20,8 @@ struct ChatV1ProjectedMessageRow: View {
     var onReply: (ChatOwnerReply.Target) -> Void
     var onQuickReply: (String) -> Void
     var onRetry: (ChatV1Outgoing) -> Void
-    /// Владелец может ответить на вопрос роли: роль берётся с экрана
-    /// (`SessionStore.currentUser?.role == .owner`). Строка решает только,
-    /// есть ли у неё открытый вопрос и не read-only ли это.
-    var canAnswerQuestions = false
-    /// Перечитка истории после ответа. Своего сетевого вызова карточка не
-    /// держит: она использует существующий `APIClient` (§4.9).
-    var onQuestionAnswered: () async -> Void = {}
+    var hidesQuestionText = false
+    var workStartedAt: Date? = nil
     /// Остановка обращения через `APIClient.stopRoleCoordination`.
     /// Сеть держит экран.
     var onStopCoordination: (String) async throws -> Void = { _ in }
@@ -67,7 +62,6 @@ struct ChatV1ProjectedMessageRow: View {
         let saved = row.saved
         let author = row.author
         let outgoing = row.outgoing
-        let question = visibleQuestion
         if let saved, saved.kind == .coordination, let coordination = saved.coordination {
             // Обращение рисует общий `RoleCoordinationCard`.
             RoleCoordinationCard(
@@ -89,7 +83,7 @@ struct ChatV1ProjectedMessageRow: View {
         } else if let saved, saved.kind == .serviceTurn, let service = saved.serviceTurn {
             serviceTurnRow(service)
         } else {
-            messageRow(saved: saved, author: author, outgoing: outgoing, question: question)
+            messageRow(saved: saved, author: author, outgoing: outgoing)
         }
     }
 
@@ -100,8 +94,7 @@ struct ChatV1ProjectedMessageRow: View {
     private func messageRow(
         saved: ChatV1MessageSavedDetails?,
         author: ChatV1MessageAuthor?,
-        outgoing: ChatV1Outgoing?,
-        question: ChatQuestion?
+        outgoing: ChatV1Outgoing?
     ) -> some View {
         let isOwn = author?.isOwn(currentUserID: currentUserID) ?? false
         VStack(alignment: .leading, spacing: TFSpacing.xs) {
@@ -113,8 +106,9 @@ struct ChatV1ProjectedMessageRow: View {
                 transcript: row.composerMessage?.text ?? "",
                 // Открытый вопрос сервер пишет ещё и текстом — запасной
                 // путь для Telegram и старых клиентов. Пока карточка
-                // действительно показана, этот дубль не рисуется (§4.9).
-                hidesQuestionText: question != nil,
+                // показана у композера, этот дубль не рисуется (§4.9).
+                hidesQuestionText: hidesQuestionText,
+                workStartedAt: row.message.status == .streaming ? workStartedAt : nil,
                 checklist: checklist,
                 isOwnMessage: isOwn,
                 authorName: author?.name,
@@ -124,16 +118,6 @@ struct ChatV1ProjectedMessageRow: View {
             )
             .equatable()
             .opacity(outgoing.map { $0.failed ? 1 : 0.6 } ?? 1)
-            if let question {
-                // Карточка доступна только
-                // владельцу, только сохранённой строке и только открытому
-                // вопросу — у остальных остаётся имеющийся текст.
-                ChatV1QuestionCardView(
-                    chatID: row.message.conversationID,
-                    question: question,
-                    onAnswered: onQuestionAnswered
-                )
-            }
             if let outgoing, outgoing.failed {
                 HStack(spacing: TFSpacing.sm) {
                     Label("Не отправлено", systemImage: "exclamationmark.circle")
@@ -320,19 +304,6 @@ struct ChatV1ProjectedMessageRow: View {
         .accessibilityIdentifier("chat.serviceTurn")
     }
 
-    /// Вопрос, который рисуется карточкой. Только доступному владельцу
-    /// (`canAnswerQuestions`), не в read-only, не у исходящей строки
-    /// (`outgoing == nil`) и только у открытого вопроса с пригодной
-    /// структурой (есть `id` и вопросы). У всех остальных — обычный текст.
-    private var visibleQuestion: ChatQuestion? {
-        guard canAnswerQuestions, !isReadOnly, row.outgoing == nil,
-              let question = row.question,
-              ChatV1MessageQuestionMetadata(question: question).isOpenAnswerable else {
-            return nil
-        }
-        return question
-    }
-
     /// Строка метки «Новая сессия»: только серверный флаг
     /// (`is_session_marker` в `ChatV1ComposerMessage.isSessionMarker`), текст не
     /// разбирается (`ARCHITECTURE-v1.md` §4.8). У черновика серверного флага
@@ -399,6 +370,7 @@ struct ChatV1MessageRow: View, Equatable {
             && lhs.attachments == rhs.attachments
             && lhs.transcript == rhs.transcript
             && lhs.hidesQuestionText == rhs.hidesQuestionText
+            && lhs.workStartedAt == rhs.workStartedAt
             && lhs.isOwnMessage == rhs.isOwnMessage
             && lhs.allowsCommands == rhs.allowsCommands
             && lhs.authorName == rhs.authorName
@@ -416,12 +388,13 @@ struct ChatV1MessageRow: View, Equatable {
     /// Пусто у строки без сохранённых метаданных. В сравнение строки входит:
     /// приход текста к голосовому обновляет только свой пузырь.
     var transcript: String = ""
-    /// Карточка вопроса действительно показана под этой строкой (§4.9):
+    /// Карточка вопроса действительно показана в нижней пилюле (§4.9):
     /// серверный текст вопроса — запасной дубль и не рисуется. Скроются
     /// только `.text` блоки; виджет, таблица, HTML, голос и шаг остаются.
     /// В сравнение входит: появление/исчезновение карточки перерисовывает
     /// свою строку.
     var hidesQuestionText: Bool = false
+    var workStartedAt: Date? = nil
     /// Отметки чек-листа этого сообщения. `nil` — строка их не получала
     /// (нет чата или сообщение без чек-листа).
     var checklist: ChecklistSyncContext? = nil
@@ -486,6 +459,14 @@ struct ChatV1MessageRow: View, Equatable {
             // Подряд идущие шаги и размышления — одной полосой «Действия»
             // (владелец 20.11.2026, как в удалённых сессиях).
             let segments = ChatV1ActionSegment.split(renderRows)
+            let lastActionsIndex = segments.lastIndex {
+                if case .actions = $0 { return true }
+                return false
+            }
+            let isStreaming = message.status == .streaming
+            if isStreaming, lastActionsIndex == nil {
+                ChatV1ActionsGroupView(rows: [], isLive: true, workStartedAt: workStartedAt)
+            }
             ForEach(Array(segments.enumerated()), id: \.offset) { index, segment in
                 switch segment {
                 case let .row(row):
@@ -498,7 +479,10 @@ struct ChatV1MessageRow: View, Equatable {
                 case let .actions(group):
                     ChatV1ActionsGroupView(
                         rows: group,
-                        isLive: message.status == .streaming && index == segments.count - 1
+                        isLive: isStreaming && index == lastActionsIndex,
+                        workStartedAt: workStartedAt,
+                        precedingStepCount: index == lastActionsIndex && isStreaming
+                            ? Self.stepCount(before: index, in: segments) : 0
                     )
                 }
             }
@@ -530,10 +514,18 @@ struct ChatV1MessageRow: View, Equatable {
         attachments.contains { $0.isVoiceRecording }
     }
 
-    /// Блоки строки без повторения расшифровки и без дубля вопроса: у
-    /// голосового текст уже стоит внутри пузыря, у открытого вопроса — в
-    /// карточке под строкой. Остальные блоки (виджет, таблица, HTML, шаг и
-    /// размышление) остаются в обоих случаях.
+    private static func stepCount(before index: Int, in segments: [ChatV1ActionSegment]) -> Int {
+        segments.prefix(index).reduce(0) { count, segment in
+            guard case .actions(let rows) = segment else { return count }
+            return rows.reduce(count) { count, row in
+                if case .step = row.payload { return count + 1 }
+                return count
+            }
+        }
+    }
+
+    /// Текст вопроса уже показан у композера, расшифровка — в голосовом
+    /// пузыре. Остальные блоки этих сообщений остаются в ленте.
     private var renderRows: [ChatMessageV1RenderRow] {
         let rows = ChatMessageV1RenderBridge.rows(for: message)
         guard hasAudio || hidesQuestionText else { return rows }

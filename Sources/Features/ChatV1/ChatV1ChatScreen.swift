@@ -146,6 +146,7 @@ struct ChatV1ChatScreen: View {
     /// Оба приходят с сервера (`live-activity`): местное мгновение сбрасывало
     /// время при каждом входе в чат и оставляло «работает» после ответа роли
     /// (владелец 30.11.2026).
+    @State private var submittedQuestionIDs: Set<String> = []
     @State private var workStartedAt: Date?
     @State private var workTurnID: String?
     /// Сообщение принято, `message.start` ещё не пришёл: пилюля «Отправлено».
@@ -188,7 +189,7 @@ struct ChatV1ChatScreen: View {
             .chatComposerBar { composerChrome }
             .hideComposerScrollEdgeEffect()
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { chatAvailableHeight = $0 }
-            // Секундомер пилюли: ход начался — спрашиваем сервер, когда он
+            // Секундомер строки действий: ход начался — спрашиваем сервер, когда он
             // начался на самом деле; кончился — счётчик снимаем сразу.
             .onChange(of: feedProjection.isWorking) { _, working in
                 if working { awaitingServerStart = false }
@@ -346,13 +347,8 @@ struct ChatV1ChatScreen: View {
                             isSending = true
                             Task { await deliver(pending) }
                         },
-                        // Вопрос роли отвечает только владелец; перечитка
-                        // истории идёт через `reloadHistory` (§4.9).
-                        canAnswerQuestions: session.currentUser?.role == .owner,
-                        onQuestionAnswered: {
-                            awaitingServerStart = true
-                            await refreshAnsweredQuestion(messageID: row.messageID)
-                        },
+                        hidesQuestionText: composerQuestion?.messageID == row.messageID,
+                        workStartedAt: workStartedAt,
                         // Запрос остановки обращения выполняет экран.
                         onStopCoordination: { messageID in
                             try await api.stopRoleCoordination(
@@ -503,49 +499,68 @@ struct ChatV1ChatScreen: View {
         .padding(.bottom, composerFocused ? TFSpacing.xs : 0)
     }
 
+    private var composerQuestion: ChatV1ComposerQuestion? {
+        ChatV1ComposerQuestion.next(
+            in: feedProjection.openQuestions,
+            excluding: submittedQuestionIDs,
+            canAnswer: !isReadOnlyDirectRoom && session.currentUser?.role == .owner
+        )
+    }
+
     private var composerAccessories: some View {
         VStack(spacing: 0) {
-            ChatWorkPlanStrip(
-                chatID: chat.id,
-                members: chat.members,
-                revision: workPlanRevision,
-                event: workPlanEvent
-            ) { plans, deletePlan in
-                ChatComposerPill(
-                    plans: ownRolePlans(plans),
-                    members: chat.members,
-                    status: composerStatus,
-                    onDeletePlan: deletePlan,
-                    onOpenChat: { openRoute?(.roleChat(id: $0)) },
-                    onSendNow: { item in
-                        Task { await reloadComposerStatus { try await api.sendQueuedNow(chatID: chat.id, messageID: item.messageID) } }
-                    },
-                    onRemove: { item in
-                        Task { await reloadComposerStatus { try await api.removeQueued(chatID: chat.id, messageID: item.messageID) } }
-                    },
-                    onStop: feedProjection.isWorking ? { Task { await stopTurn() } } : nil,
-                    showsScrollDown: !isNearBottom,
-                    onScrollDown: { scrollDownTick += 1 },
-                    showsSent: ChatV1ComposerPolicy.turnChrome(
-                        isWorking: feedProjection.isWorking,
-                        queued: !composerStatus.queued.isEmpty,
-                        awaitingServerStart: awaitingServerStart) == .sent,
-                    isWorking: feedProjection.isWorking,
-                    // Секундомер и словечки хода — как в новых сессиях
-                    // (владелец 13.11.2026): время идёт от местного начала
-                    // хода, у каждого хода своё первое слово.
-                    workStartedAt: workStartedAt,
-                    workingWordSeed: workStartedAt.map(ChatComposerWorkStatus.seed(for:)),
-                    // Владелец 04.12.2026: зазор до поля уменьшен вдвое.
-                    bottomGap: (TFSpacing.xs - 1) / 2,
-                    showsPlanTrailingDivider: false,
-                    goal: chatGoal,
-                    onPrepareGoalReplacement: isReadOnlyDirectRoom ? nil : prepareGoalReplacement
-                )
-                // Пилюля стояла слишком высоко у поля ввода: небольшой отступ
-                // сверху (владелец 19.11.2026).
+            if let pending = composerQuestion {
+                ChatV1QuestionCardView(
+                    chatID: chat.id,
+                    question: pending.question,
+                    maxHeight: min(320, max(110, chatAvailableHeight * 0.44))
+                ) {
+                    submittedQuestionIDs.insert(pending.question.id)
+                    awaitingServerStart = true
+                    Task { await refreshAnsweredQuestion(messageID: pending.messageID) }
+                }
+                .id(pending.question.id)
                 .padding(.top, TFSpacing.xs)
-                .hintAnchor(HintAnchorID.chatLiveActivity)
+                .transition(reduceMotion ? .identity : .move(edge: .bottom).combined(with: .opacity))
+            } else {
+                ChatWorkPlanStrip(
+                    chatID: chat.id,
+                    members: chat.members,
+                    revision: workPlanRevision,
+                    event: workPlanEvent
+                ) { plans, deletePlan in
+                    ChatComposerPill(
+                        plans: ownRolePlans(plans),
+                        members: chat.members,
+                        status: composerStatus,
+                        onDeletePlan: deletePlan,
+                        onOpenChat: { openRoute?(.roleChat(id: $0)) },
+                        onSendNow: { item in
+                            Task { await reloadComposerStatus { try await api.sendQueuedNow(chatID: chat.id, messageID: item.messageID) } }
+                        },
+                        onRemove: { item in
+                            Task { await reloadComposerStatus { try await api.removeQueued(chatID: chat.id, messageID: item.messageID) } }
+                        },
+                        onStop: feedProjection.isWorking ? { Task { await stopTurn() } } : nil,
+                        showsScrollDown: !isNearBottom,
+                        onScrollDown: { scrollDownTick += 1 },
+                        showsSent: ChatV1ComposerPolicy.turnChrome(
+                            isWorking: feedProjection.isWorking,
+                            queued: !composerStatus.queued.isEmpty,
+                            awaitingServerStart: awaitingServerStart) == .sent,
+                        isWorking: feedProjection.isWorking,
+                        // Владелец 04.12.2026: зазор до поля уменьшен вдвое.
+                        bottomGap: (TFSpacing.xs - 1) / 2,
+                        showsPlanTrailingDivider: false,
+                        goal: chatGoal,
+                        onPrepareGoalReplacement: isReadOnlyDirectRoom ? nil : prepareGoalReplacement,
+                        showsWorkingSegment: false
+                    )
+                    // Пилюля стояла слишком высоко у поля ввода: небольшой отступ
+                    // сверху (владелец 19.11.2026).
+                    .padding(.top, TFSpacing.xs)
+                    .hintAnchor(HintAnchorID.chatLiveActivity)
+                }
             }
             if !isReadOnlyDirectRoom, !typedMentionCandidates.isEmpty {
                 mentionSuggestions
@@ -573,6 +588,8 @@ struct ChatV1ChatScreen: View {
                 .accessibilityIdentifier("chat.replyDraft")
             }
         }
+        .animation(TFMotion.animation(TFMotion.standard, reduceMotion: reduceMotion),
+                   value: composerQuestion?.question.id)
     }
 
     private var composerAvailableHeight: CGFloat {
@@ -1057,8 +1074,8 @@ struct ChatV1ChatScreen: View {
         }
     }
 
-    /// Подписка на поток. Старые `chats:live:*` не разбираются: у нового
-    /// контракта свой конверт, а совместимость форматов владельцем отменена.
+    /// Подписка на новый поток. Сигнал возобновления нужен только для
+    /// освежения сохранённого вопроса; текст хода идёт по контракту v1.
     private func subscribe() {
         guard observer == nil else { return }
         observer = realtime.addChatObserver(chatID: chat.id, includeGlobal: true) { event in
@@ -1080,10 +1097,16 @@ struct ChatV1ChatScreen: View {
                     // (`chromeSignal` → `.workPlan`), а не на каждое сообщение:
                     // было `workPlanRevision += 1` на строку, и каждое
                     // сообщение тянуло GET work-plans (аудит 19.11.2026).
-                    if chat.hasOwnSettings { await composerSession.controls.load(chat: chat) }
-                    // Пришедшая строка несёт серверный номер — единственное,
-                    // что ставит ответ роли на место в ленте.
                     if chatID == chat.id, let message { await adoptArrivedRow(message) }
+                    if chat.hasOwnSettings { await composerSession.controls.load(chat: chat) }
+                case let .roleChatLiveInterrupt(interrupt):
+                    // Ответ со «Входящих» не меняет курсор старой строки.
+                    // Освежаем именно её; пауза может закончиться и без ответа.
+                    if interrupt.chatID == chat.id, interrupt.kind == .resume,
+                       !submittedQuestionIDs.contains(interrupt.questionID),
+                       let pending = feedProjection.openQuestions.first(where: { $0.question.id == interrupt.questionID }) {
+                        await refreshAnsweredQuestion(messageID: pending.messageID)
+                    }
                 case .unknown(let type, let raw):
                     let payloadChatID: String?
                     if case .object(let fields) = raw {
@@ -1225,7 +1248,7 @@ struct ChatV1ChatScreen: View {
         // номером ответа на отправку, чужие строки пишет история и SyncEngine.
         // Обновлять базу нужно и для строк, которые сервер переписывает в той
         // же строке: обращение роли к роли и чип памяти.
-        let rewritesInPlace = message.coordination != nil || message.memoryUpdate != nil
+        let rewritesInPlace = message.coordination != nil || message.memoryUpdate != nil || message.question != nil
         guard isDraft || rewritesInPlace else { return }
         do {
             guard let row = try await ChatV1HistoryLoading.savedTailRow(

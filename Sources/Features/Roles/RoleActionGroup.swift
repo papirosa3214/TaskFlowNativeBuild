@@ -85,6 +85,10 @@ struct RoleActionGroup<Row: View>: View {
     var expandedRowLimit: Int? = nil
     /// В новом чате свёрнутая группа показывает только заголовок и число шагов.
     var usesCompactHeader = false
+    /// Опциональная живая подпись нового чата; иконка и шеврон не заменяются.
+    var liveHeader: AnyView? = nil
+    /// До первого реального действия виден статус, но раскрывать нечего.
+    var showsDisclosure = true
     @ViewBuilder let row: (RoleChatLiveItem) -> Row
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -93,18 +97,22 @@ struct RoleActionGroup<Row: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: tightPreview && !isExpanded ? 0 : TFSpacing.sm) {
-            Button {
-                withAnimation(TFMotion.animation(TFMotion.standard, reduceMotion: reduceMotion)) { onToggle() }
-            } label: {
-                header
-                    .frame(maxWidth: .infinity, minHeight: TFHitTarget.min, alignment: .leading)
-                    .contentShape(Rectangle())
+            if showsDisclosure {
+                Button {
+                    withAnimation(TFMotion.animation(TFMotion.standard, reduceMotion: reduceMotion)) { onToggle() }
+                } label: {
+                    header
+                        .frame(maxWidth: .infinity, minHeight: TFHitTarget.min, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Действия роли: \(summary)")
+                .accessibilityHint(isExpanded ? "Свернуть действия" : "Показать все действия")
+            } else {
+                header.frame(maxWidth: .infinity, minHeight: TFHitTarget.min, alignment: .leading)
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Действия роли: \(summary)")
-            .accessibilityHint(isExpanded ? "Свернуть действия" : "Показать все действия")
 
-            if isExpanded {
+            if isExpanded && showsDisclosure {
                 // Своя прокрутка: длинный
                 // перечень не растягивает ленту чата (владелец 11.11.2026).
                 expandedList
@@ -193,17 +201,22 @@ struct RoleActionGroup<Row: View>: View {
                     .foregroundStyle(Color.tfDim)
                     .frame(width: 16)
             }
-            // «Работает» — только в пилюле над полем ввода; здесь пачка
-            // подписана «Действия», пока ход идёт — с бликом (владелец 11.11.2026).
-            if isLive {
-                RoleShimmerText(text: "Действия")
+            if isLive, let liveHeader {
+                liveHeader
             } else {
-                Text("Действия").tfText(.meta).foregroundStyle(Color.tfSub)
+                if isLive {
+                    RoleShimmerText(text: "Действия")
+                } else {
+                    Text("Действия").tfText(.meta).foregroundStyle(Color.tfSub)
+                }
+                Text(summary).tfText(.caption).foregroundStyle(Color.tfDim)
             }
-            Text(summary).tfText(.caption).foregroundStyle(Color.tfDim)
-            Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
-                .tfTypeFont(size: 10, weight: .semibold)
-                .foregroundStyle(Color.tfDim)
+            if showsDisclosure {
+                Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
+                    .tfTypeFont(size: 10, weight: .semibold)
+                    .foregroundStyle(Color.tfDim)
+                    .layoutPriority(liveHeader == nil ? 0 : 1)
+            }
         }
     }
 

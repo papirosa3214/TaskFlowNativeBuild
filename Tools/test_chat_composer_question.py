@@ -1,0 +1,32 @@
+#!/usr/bin/env python3
+"""Check pending composer questions on the host without an app build."""
+from pathlib import Path
+import subprocess
+import tempfile
+
+root = Path(__file__).resolve().parents[1]
+with tempfile.TemporaryDirectory(prefix="tf-composer-question-") as directory:
+    main = Path(directory) / "main.swift"
+    main.write_text("""
+import Foundation
+func item(_ row: String, _ id: String, _ status: String = "open", empty: Bool = false) -> ChatV1ComposerQuestion {
+    .init(messageID: row, question: .init(id: id, status: status,
+          questions: empty ? [] : [.init(question: "What next?", options: [])]))
+}
+let first = item("a", "1")
+let second = item("b", "2")
+let snapshot = [item("bad-id", ""), item("bad-payload", "z", empty: true),
+                item("answered", "x", "answered"), first, item("duplicate", "1"), second]
+let queue = ChatV1ComposerQuestion.open(in: snapshot)
+precondition(queue == [first, second])
+precondition(ChatV1ComposerQuestion.next(in: queue, excluding: [], canAnswer: true) == first)
+precondition(ChatV1ComposerQuestion.next(in: queue, excluding: ["1"], canAnswer: true) == second)
+precondition(ChatV1ComposerQuestion.next(in: queue, excluding: ["1", "2"], canAnswer: true) == nil)
+precondition(ChatV1ComposerQuestion.next(in: queue, excluding: [], canAnswer: false) == nil)
+print("5 composer question checks passed")
+""")
+    binary = main.with_name("test")
+    subprocess.run(["swiftc", str(root / "Sources/Core/Models/ChatQuestion.swift"),
+                    str(root / "Sources/Features/ChatV1/ChatV1MessageQuestionMetadata.swift"),
+                    str(main), "-o", str(binary)], check=True)
+    subprocess.run([str(binary)], check=True)
