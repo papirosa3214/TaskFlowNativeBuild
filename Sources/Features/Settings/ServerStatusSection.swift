@@ -275,7 +275,7 @@ private struct ServerPingMatrix: View {
     }
 
     private var color: Color { history.signal == .unreachable ? .tfCoral : .tfTeal }
-    private var moves: Bool { isVisible && !reduceMotion && history.hasRecentBeat }
+    private var moves: Bool { isVisible && !reduceMotion && history.signal == .responding }
 
     var body: some View {
         ZStack {
@@ -304,51 +304,59 @@ private struct ServerPingMatrix: View {
             let rows = grid.rows
             let baseline = rows * 2 / 3
             let amplitude = Double(baseline - 2) * 0.88
-            var previous: Int?
-            var line = Set<Pixel>()
-            for (column, level) in history.trace(columns: columns, now: now).enumerated() {
-                let row = min(rows - 1, max(0, baseline - Int((level * amplitude).rounded())))
-                if let before = previous, abs(row - before) > 1 {
-                    // Fill the vertical gap at a steep upstroke without blurring the matrix.
-                    let bridge = (before + row) / 2
-                    for y in min(before, bridge)...max(before, bridge) {
-                        line.insert(Pixel(column: column - 1, row: y))
+            let samples = history.trace(columns: columns, now: now)
+            var previous: (row: Int, intensity: Double)?
+            var core: [Pixel: Double] = [:]
+            for (column, sample) in samples.enumerated() {
+                guard sample.intensity > 0 else {
+                    previous = nil
+                    continue
+                }
+                let row = min(rows - 1, max(0, baseline - Int((sample.level * amplitude).rounded())))
+                if let before = previous,
+                   abs(before.row - row) > 1,
+                   abs(before.intensity - sample.intensity) < 0.45 {
+                    let bridge = (before.row + row) / 2
+                    for y in min(before.row, bridge)...max(before.row, bridge) {
+                        core[Pixel(column: column - 1, row: y)] = before.intensity
                     }
                     for y in min(bridge, row)...max(bridge, row) {
-                        line.insert(Pixel(column: column, row: y))
+                        core[Pixel(column: column, row: y)] = sample.intensity
                     }
                 }
-                line.insert(Pixel(column: column, row: row))
-                previous = row
+                core[Pixel(column: column, row: row)] = sample.intensity
+                previous = (row, sample.intensity)
             }
 
-            func adjacent(to pixels: Set<Pixel>) -> Set<Pixel> {
-                let offsets = [(-1, 0), (1, 0), (0, -1), (0, 1)]
-                var result = Set<Pixel>()
-                for pixel in pixels {
-                    for (dx, dy) in offsets {
-                        let x = pixel.column + dx, y = pixel.row + dy
-                        if x >= 0, x < columns, y >= 0, y < rows {
-                            result.insert(Pixel(column: x, row: y))
-                        }
+            let opacity: [Double] = [0.0125, 0.025, 0.0375, 0.05, 0.075, 0.12, 0.18,
+                                      0.26, 0.36, 0.48, 0.62, 0.76, 0.89, 1]
+            var dots = Array(repeating: Path(), count: opacity.count)
+            var edge: [Pixel: Double] = [:]
+            let offsets = [(-1, 0), (1, 0), (0, -1), (0, 1)]
+            for (pixel, intensity) in core where intensity > 0.075 {
+                for (dx, dy) in offsets {
+                    let x = pixel.column + dx, y = pixel.row + dy
+                    guard x >= 0, x < columns, y >= 0, y < rows else { continue }
+                    let neighbor = Pixel(column: x, row: y)
+                    // No glow on the unlit side of the cursor.
+                    if core[neighbor] == nil, samples[x].intensity > 0.075 {
+                        edge[neighbor] = max(edge[neighbor] ?? 0, intensity * 0.27)
                     }
                 }
-                return result.subtracting(pixels)
             }
 
-            func path(_ pixels: Set<Pixel>, radius: CGFloat) -> Path {
-                var result = Path()
-                for pixel in pixels {
-                    result.addEllipse(in: grid.dot(pixel.column, pixel.row, radius: radius))
-                }
-                return result
+            func add(_ pixel: Pixel, intensity: Double, radius: CGFloat) {
+                let index = opacity.firstIndex { $0 >= intensity - 1e-8 } ?? opacity.count - 1
+                dots[index].addEllipse(in: grid.dot(pixel.column, pixel.row, radius: radius))
             }
 
-            let near = adjacent(to: line)
-            let far = adjacent(to: near).subtracting(line)
-            context.fill(path(far, radius: 1.05), with: .color(color.opacity(0.13)))
-            context.fill(path(near, radius: 1.18), with: .color(color.opacity(0.36)))
-            context.fill(path(line, radius: 1.45), with: .color(color))
+            for (pixel, intensity) in edge { add(pixel, intensity: intensity, radius: 1.13) }
+            for (pixel, intensity) in core {
+                add(pixel, intensity: intensity, radius: 1.02 + CGFloat(intensity) * 0.43)
+            }
+            for (index, path) in dots.enumerated() where !path.isEmpty {
+                context.fill(path, with: .color(color.opacity(opacity[index])))
+            }
         }
     }
 }
