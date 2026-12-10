@@ -31,6 +31,9 @@ public enum AgentComponentKind: String, CaseIterable, Sendable {
     case progress, chart
     // Карта и маршрут для визуального плана поездки (05.12.2026).
     case map, route
+    // Одноразовый секретный ввод (10.12.2026): блок-конверт, значение живёт
+    // вне сообщения и уходит на отдельный маршрут сервера.
+    case secretForm = "secret_form"
     // ```tf-json
     case text, heading, list, table, status, diagram, report, handoff, command, link, widget, html
 }
@@ -55,5 +58,6 @@ public enum AgentComponentRegistry {
         .statusBoard, .barsList, .chain, .ladder, .timeline,
         .calendarGrid, .heatmap, .compare, .table,
         .map, .route,
+        .secretForm,
     ]
 }

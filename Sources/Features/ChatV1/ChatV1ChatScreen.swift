@@ -172,6 +172,9 @@ struct ChatV1ChatScreen: View {
             // процессор. В открытом чате портреты ролей статичны.
             .environment(\.tfAvatarAnimationAllowed, false)
             .environment(\.chatV1FeedExpansion, feedExpansion)
+            // Одноразовый секретный ввод: адрес маршрута знает только экран,
+            // виджет секрета получает отправку отсюда (10.12.2026).
+            .environment(\.tfSecretInputEndpoint, secretInputEndpoint)
             .keyboardDismissShield(isActive: composerFocused || keyboardUp) {
                 dismissComposerKeyboard()
             }
@@ -866,6 +869,15 @@ struct ChatV1ChatScreen: View {
     }
 
     // MARK: - Действия
+
+    /// Отправка значения одноразового секретного ввода: только этот чат.
+    private var secretInputEndpoint: SecretInputEndpoint? {
+        let chatID = chat.id
+        guard !chatID.isEmpty else { return nil }
+        return SecretInputEndpoint(chatID: chatID) { requestID, value in
+            try await api.submitSecretInput(chatID: chatID, requestID: requestID, value: value)
+        }
+    }
 
     /// Контекст отметок одного сообщения: семя из истории и прежний вызов
     /// отметки (`APIClient.setRoleChatChecklistItem`) как отправка. Ничего

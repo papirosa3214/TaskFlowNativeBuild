@@ -108,6 +108,22 @@ public extension APIClient {
         try await request(.post, "/chats/\(id)/purge", body: [String: String]())
     }
 
+    /// Отправка значения одноразового секретного ввода. Значение уходит
+    /// только на отдельный маршрут `/secret-inputs` и не попадает в текст
+    /// сообщения; сервер отдаёт короткий итог без значения.
+    func submitSecretInput(chatID: String, requestID: String, value: String) async throws -> SecretInputResult {
+        struct Body: Encodable { let value: String }
+        struct Result: Decodable { let ok: Bool; let summary: String? }
+        let result: Result = try await request(
+            .post,
+            "/chats/\(chatID)/secret-inputs/\(requestID)/submit",
+            body: Body(value: value),
+            timeout: APIClient.defaultTimeout,
+            caching: false
+        )
+        return SecretInputResult(message: result.summary ?? "Значение принято защищённо.")
+    }
+
     func createRoleChat(title: String?, memberIDs: [String], taskID: String? = nil) async throws -> RoleChat {
         let body = CreateRoleChatBody(
             title: title,
