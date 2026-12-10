@@ -5,11 +5,13 @@ struct ServerPingHistory {
     struct Sample {
         let at: TimeInterval
         let ms: Int
+        let startsBeat: Bool
     }
 
     private struct Probe {
         let at: TimeInterval
         let ms: Int?
+        let startsBeat: Bool
     }
 
     static let window: TimeInterval = 90
@@ -25,13 +27,13 @@ struct ServerPingHistory {
     }
 
     /// Pulse geometry is a connection indicator, not a millisecond scale.
-    /// Only actual successful probes can place a beat. Failed probes show a
-    /// flat line until the next successful reply.
+    /// A beat marks a changed reading, not every successful probe. Failed
+    /// probes show a flat line until the next successful reply.
     func trace(columns: Int) -> [Double] {
         guard columns > 1, signal != .waiting, let end = latestTime else { return [] }
         guard signal == .responding else { return Array(repeating: 0, count: columns) }
 
-        let beats = runs.last ?? []
+        let beats = (runs.last ?? []).filter(\.startsBeat)
         let shape: [Double] = [0, 0, 0.13, 0.14, 0, -0.15, 1, -0.52, 0, 0.08, 0.36, 0.32, 0.15, 0, 0]
         let viewport: TimeInterval = 9
         let pulseWidth: TimeInterval = 1.65
@@ -47,9 +49,11 @@ struct ServerPingHistory {
     }
 
     mutating func record(ms: Int?, at: TimeInterval) {
+        // Compare the same rounded number shown next to the graph.
+        let startsBeat = ms != nil && ms != probes.last?.ms
         probes.removeAll { $0.at < at - Self.window }
         if probes.count >= 48 { probes.removeFirst() }
-        probes.append(Probe(at: at, ms: ms))
+        probes.append(Probe(at: at, ms: ms, startsBeat: startsBeat))
     }
 
     var runs: [[Sample]] {
@@ -61,7 +65,7 @@ struct ServerPingHistory {
                 current = []
             }
             if let ms = probe.ms {
-                current.append(Sample(at: probe.at, ms: ms))
+                current.append(Sample(at: probe.at, ms: ms, startsBeat: probe.startsBeat))
             } else if !current.isEmpty {
                 result.append(current)
                 current = []

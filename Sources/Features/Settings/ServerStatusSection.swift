@@ -242,7 +242,7 @@ struct ServerStatusSection: View {
 }
 
 
-/// One Canvas; draws a new heartbeat only when a probe completes.
+/// One Canvas; only a new latency value creates a beat.
 private struct ServerPingMatrix: View {
     let history: ServerPingHistory
 

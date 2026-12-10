@@ -53,4 +53,17 @@ final class ServerPingHistoryTests: XCTestCase {
         XCTAssertEqual(fast.trace(columns: 100), slow.trace(columns: 100))
     }
 
+
+    func testRepeatedValueDoesNotCreateAnotherPulse() {
+        var history = ServerPingHistory()
+        history.record(ms: 72, at: 1)
+        for time in [4.0, 7, 10, 13, 16] {
+            history.record(ms: 72, at: time)
+        }
+        XCTAssertEqual(history.signal, .responding)
+        XCTAssertTrue(history.trace(columns: 100).allSatisfy { $0 == 0 })
+        history.record(ms: 73, at: 19)
+        XCTAssertTrue(history.trace(columns: 100).contains { $0 > 0 })
+    }
+
 }
