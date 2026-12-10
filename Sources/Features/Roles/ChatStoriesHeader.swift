@@ -9,7 +9,7 @@ import UIKit
 // ленте есть место под ряд, но лента стоит прокрученной ровно на его высоту —
 // ряд спрятан под шапкой. Потяг вниз прокручивает к ряду, и кружки по ходу
 // пальца вылетают из стопки на свои места; прокрутка вверх уводит их обратно.
-// Отпустил на середине — лента доводит до ближайшего края (`ChatStoriesSnap`).
+// Отпустил — лента доводит ряд с учётом расстояния и скорости жеста (`ChatStoriesSnap`).
 //
 // Полёт рисует слой поверх экрана (`ChatStoriesFlight`): из ленты кружок в
 // шапку не попадёт — его срежет затухание верхнего края. Когда ряд раскрыт
@@ -124,10 +124,9 @@ final class ChatStoriesMotion {
     var toolbarStackFrame: CGRect = .zero
     /// Наибольшая виденная высота ленты: из неё считается нижний отступ.
     @ObservationIgnored var fullHeight: CGFloat = 0
-    /// Ряд был виден больше чем наполовину в момент отпускания пальца.
-    /// Флик тогда не утаскивает ряд — он отбивается назад (владелец 13.11.2026).
-    /// Не наблюдается: пишется на каждом жесте, перерисовка вида не нужна.
-    @ObservationIgnored var releasedExpanded = false
+    /// Фиксируем начало касания и конечную точку пальца, не кадры инерции.
+    @ObservationIgnored var dragStart: CGFloat?
+    @ObservationIgnored var dragRelease: CGFloat?
 
     /// 0 — кружки в стопке, 1 — в ряду. Первые точки движения ленты их не трогают.
     var progress: CGFloat {
@@ -135,29 +134,28 @@ final class ChatStoriesMotion {
     }
 }
 
-/// Отпустил ленту, когда ряд виден наполовину, — она доезжает до ближайшего
-/// края: ряд либо раскрыт целиком, либо спрятан. Дальше ряда не вмешивается.
+/// Нативная доводка у края ряда использует фактический жест, не один прогноз инерции.
 struct ChatStoriesSnap: ScrollTargetBehavior {
     var rowHeight: CGFloat
     /// Для короткого списка ограничиваем ход высотой ряда; длинный свободен.
     /// Строки не прячутся под панелью: список возвращается к панели
     /// (владелец 12.11.2026: «не должен заезжать за эту панельку»).
     var limit: CGFloat? = nil
-    /// Где сейчас лента: из неё берётся, был ли ряд раскрыт в момент
-    /// отпускания пальца. Тогда флик ряд не утаскивает.
     var motion: ChatStoriesMotion? = nil
+    var wasExpanded = false
 
     func updateTarget(_ target: inout ScrollTarget, context: TargetContext) {
+        guard rowHeight > 0 else { return }
         let y = target.rect.minY
-        let startY = context.originalTarget.rect.minY
-        // Флаг с фазы жеста + запас: если `updateTarget` пришёл раньше
-        // `.decelerating`, смотрим исходную точку — ряд у верха считаем
-        // раскрытым (владелец 19.11.2026).
-        let wasExpanded = (motion?.releasedExpanded ?? false)
-            || (rowHeight > 0 && startY < rowHeight * 0.5)
-        let policy = ChatStoriesScrollPolicy(rowHeight: rowHeight, searchHeight: 0, limit: limit)
-        target.rect.origin.y = policy.target(offset: y, wasExpanded: wasExpanded,
-                                             searchRelease: motion?.offset)
+        let policy = ChatStoriesScrollPolicy(rowHeight: rowHeight, limit: limit)
+        guard let motion, let start = motion.dragStart else {
+            // Восстановление позиции и тап по стопке уже указывают точный край.
+            if let limit { target.rect.origin.y = min(y, limit) }
+            return
+        }
+        target.rect.origin.y = policy.gestureTarget(
+            projected: y, start: start, release: motion.dragRelease ?? motion.offset,
+            speed: context.velocity.dy, wasExpanded: wasExpanded)
     }
 }
 

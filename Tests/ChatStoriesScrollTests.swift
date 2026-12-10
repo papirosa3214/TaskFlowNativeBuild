@@ -7,10 +7,40 @@ import XCTest
 /// протянувший ряд за порог.
 final class ChatStoriesScrollTests: XCTestCase {
     private let row: CGFloat = ChatStoriesTestMetrics.rowHeight
-    private let search: CGFloat = ChatStoriesTestMetrics.searchHeight
 
     private func policy(limit: CGFloat? = nil) -> ChatStoriesScrollPolicy {
-        ChatStoriesScrollPolicy(rowHeight: row, searchHeight: search, limit: limit)
+        ChatStoriesScrollPolicy(rowHeight: row, limit: limit)
+    }
+
+    @objc func testShortFlickDoesNotPullAnExpandedRowIntoTheHeader() {
+        XCTAssertEqual(policy().gestureTarget(projected: row * 4, start: 0, release: row * 0.26,
+                                              speed: 1600, wasExpanded: true), 0)
+    }
+
+    @objc func testAlmostDockedRowStaysDockedEvenAfterAFlick() {
+        for speed: CGFloat in [0, 170, 1700] {
+            XCTAssertEqual(policy().gestureTarget(projected: 0, start: 0, release: row * 0.82,
+                                                  speed: speed, wasExpanded: true), row)
+        }
+    }
+
+    @objc func testShortPullAndDeepListMomentumCannotRevealDockedAvatars() {
+        XCTAssertEqual(policy().gestureTarget(projected: 0, start: row, release: row * 0.81,
+                                              speed: 1400, wasExpanded: false), row)
+        XCTAssertEqual(policy().gestureTarget(projected: 0, start: row * 4, release: row * 2,
+                                              speed: 1600, wasExpanded: false), row)
+    }
+
+    @objc func testDeliberatePullDownRevealsAndListKeepsNormalMomentumOutsideHeader() {
+        XCTAssertEqual(policy().gestureTarget(projected: row, start: row, release: row * 0.34,
+                                              speed: 150, wasExpanded: false), 0)
+        XCTAssertEqual(policy().gestureTarget(projected: row * 5, start: row * 2, release: row * 3,
+                                              speed: 1400, wasExpanded: false), row * 5)
+    }
+
+    @objc func testFastBorderlinePullDocksWhileDeliberatePullReveals() {
+        XCTAssertEqual(policy().gestureTarget(projected: 0, start: row, release: row * 0.34,
+                                              speed: 1400, wasExpanded: false), row)
     }
 
     @objc func testExpandedModeRestoresTheRowEvenBeforeTheListGainsScrollRange() {
@@ -62,25 +92,25 @@ final class ChatStoriesScrollTests: XCTestCase {
         for pull: CGFloat in [-8, 0] {
             XCTAssertEqual(ChatStoriesSearchSlack.lag(pull: pull), 0)
         }
-        for pull: CGFloat in [1, 3, 5] {
+        for pull: CGFloat in [1, 5, 9] {
             XCTAssertEqual(pull - ChatStoriesSearchSlack.lag(pull: pull), 0)
         }
     }
 
     @objc func testSearchCatchesUpWithoutOvershootOrAJump() {
         var previous: CGFloat = 0
-        for step in 0...120 {
+        for step in 0...240 {
             let pull = CGFloat(step) / 4
             let lag = ChatStoriesSearchSlack.lag(pull: pull)
             let position = pull - lag
             XCTAssertGreaterThanOrEqual(lag, 0)
-            XCTAssertLessThanOrEqual(lag, 11)
+            XCTAssertLessThanOrEqual(lag, 18)
             XCTAssertGreaterThanOrEqual(position, previous)
             XCTAssertLessThan(position - previous, 0.6)
             previous = position
         }
-        XCTAssertEqual(ChatStoriesSearchSlack.lag(pull: 20), 0)
-        XCTAssertEqual(ChatStoriesSearchSlack.lag(pull: 30), 0)
+        XCTAssertGreaterThan(ChatStoriesSearchSlack.lag(pull: 20), 8)
+        XCTAssertEqual(ChatStoriesSearchSlack.lag(pull: 52), 0)
     }
 
     @objc func testToolbarDoesNotAppearWhileAnAvatarIsStillInFlight() {
@@ -126,33 +156,17 @@ final class ChatStoriesScrollTests: XCTestCase {
         XCTAssertEqual(ChatStoriesHandoff.rowOpacity(offset: 9, progress: 0.50, reduceMotion: true), 1)
     }
 
-    @objc func testPullingStoriesFromVisibleSearchKeepsThemExpanded() {
-        XCTAssertEqual(policy().target(offset: 0, wasExpanded: true,
-                                        searchStart: row, searchRelease: 0), 0)
+    @objc func testShortListStillStopsAtItsAvailableEnd() {
+        XCTAssertEqual(policy(limit: row).gestureTarget(projected: row * 4, start: row,
+                                                        release: row, speed: 1700, wasExpanded: false), row)
     }
 
-    @objc func testPullingStoriesFromHiddenSearchKeepsThemExpanded() {
-        XCTAssertEqual(policy().target(offset: 0, wasExpanded: false,
-                                        searchStart: row + search, searchRelease: row * 0.2), 0)
+    @objc func testSlowPushDocksBeforeTheOldNearEndThreshold() {
+        XCTAssertEqual(policy().gestureTarget(projected: row * 3, start: 0, release: row * 0.72,
+                                              speed: 250, wasExpanded: true), row)
     }
 
-    @objc func testActualStoryReleaseWinsOverPredictedMomentum() {
-        for start in [row, row + search] {
-            for projected in [-30.0, row, row + search * 3] {
-                XCTAssertEqual(policy().target(offset: projected, wasExpanded: false,
-                                                searchStart: start, searchRelease: row * 0.3), 0)
-            }
-        }
-    }
-
-    @objc func testSmallPullDoesNotRevealStoriesOnMomentumAlone() {
-        XCTAssertEqual(policy().target(offset: 0, wasExpanded: false,
-                                        searchStart: row, searchRelease: row * 0.8), row)
-    }
-
-    /// Осознанная протяжка (владелец 07.12.2026): ряд задвигается только
-    /// за порогом 0.85; 0.8 — ещё «почти», оно отбивается назад.
-    /// Верёвочка: пока лента не ушла от «спрятано» на slack, кружки стоят.
+    /// Пока лента не ушла от «спрятано» на slack, кружки стоят.
     @objc func testAvatarsHangOnSlackBeforeMoving() {
         let row: CGFloat = 76, slack: CGFloat = 26
         // Спрятано — 0.
@@ -167,92 +181,6 @@ final class ChatStoriesScrollTests: XCTestCase {
         XCTAssertTrue(mid > 0.4 && mid < 0.6, "середина верёвки: \(mid)")
     }
 
-
-    @objc func testExpandedStoriesStillCollapseAfterDeliberatePush() {
-        XCTAssertEqual(policy().target(offset: 0, wasExpanded: true,
-                                        searchStart: 0, searchRelease: row * 0.9), row)
-        XCTAssertEqual(policy().target(offset: 0, wasExpanded: true,
-                                        searchStart: 0, searchRelease: row * 0.8), 0)
-    }
-
-    @objc func testSearchFlingCannotHideVisibleField() {
-        XCTAssertEqual(policy().target(offset: row + search * 3, wasExpanded: false,
-                                        searchStart: row, searchRelease: row + search * 0.2), row)
-    }
-
-    @objc func testSearchDeliberateDragHidesField() {
-        XCTAssertEqual(policy().target(offset: row + search * 3, wasExpanded: false,
-                                        searchStart: row, searchRelease: row + search * 0.94), row + search)
-    }
-
-    @objc func testSearchReverseFlingCannotRevealHiddenField() {
-        XCTAssertEqual(policy().target(offset: row, wasExpanded: false,
-                                        searchStart: row + search, searchRelease: row + search * 0.8), row + search)
-    }
-
-    @objc func testSearchDeliberatePullRevealsField() {
-        XCTAssertEqual(policy().target(offset: row, wasExpanded: false,
-                                        searchStart: row + search, searchRelease: row + search * 0.06), row)
-    }
-
-    @objc func testHiddenSearchAllowsNormalListScrolling() {
-        XCTAssertEqual(policy().target(offset: row + search + 200, wasExpanded: false,
-                                        searchStart: row + search + 100, searchRelease: row + search + 150), row + search + 200)
-    }
-
-    /// Ряд раскрыт, ленту не двигали — остаётся раскрытым.
-    @objc func testExpandedStaysExpanded() {
-        XCTAssertEqual(policy().target(offset: 0, wasExpanded: true), 0)
-    }
-
-    /// Флик из раскрытого: ряд почти не сдвинулся — отбивается назад.
-    @objc func testFlingFromExpandedBouncesBack() {
-        XCTAssertEqual(policy().target(offset: row * 0.35, wasExpanded: true), 0)
-    }
-
-    /// Палец протянул ряд за порог — ряд задвигается.
-    @objc func testFingerDragPastThresholdCollapses() {
-        XCTAssertEqual(policy().target(offset: row * 0.9, wasExpanded: true), row)
-    }
-
-    /// Протянули почти весь ряд, но не дотянули до порога — отбивается назад
-    /// (владелец 07.12.2026: «задвигается с сопротивлением, а не легко»).
-    @objc func testAlmostCollapsedBouncesBack() {
-        XCTAssertEqual(policy().target(offset: row * 0.75, wasExpanded: true), 0)
-        XCTAssertEqual(policy().target(offset: row * 0.84, wasExpanded: true), 0)
-    }
-
-    /// Лента уже спрятана, идёт инерция списка — ряд не раскрывается.
-    @objc func testMomentumFromCollapsedDoesNotReopen() {
-        XCTAssertEqual(policy().target(offset: row, wasExpanded: false), row)
-    }
-
-    /// Поле поиска схлопывается и раскрывается по ближайшему краю.
-    @objc func testSearchFieldSnapsBothWays() {
-        XCTAssertEqual(policy().target(offset: row + search * 0.3, wasExpanded: false), row)
-        XCTAssertEqual(policy().target(offset: row + search * 0.7, wasExpanded: false), row + search)
-    }
-
-    /// Потянул ленту вниз — она возвращается на верх.
-    @objc func testPulledDownReturnsToTop() {
-        XCTAssertEqual(policy().target(offset: -30, wasExpanded: true), 0)
-    }
-
-    /// Короткий список дальше схлопнутого поиска не уезжает (правило 12.11.2026).
-    @objc func testShortListLimitWins() {
-        XCTAssertEqual(policy(limit: row + search).target(offset: row + search + 40, wasExpanded: false),
-                       row + search)
-    }
-
-    /// Без протяжки палец до половины — по ближайшему краю.
-    @objc func testNearestEdgeWithoutDrag() {
-        XCTAssertEqual(policy().target(offset: row * 0.3, wasExpanded: false), 0)
-        XCTAssertEqual(policy().target(offset: row * 0.6, wasExpanded: false), row)
-    }
-    @objc func testSearchNeedsMoreThanEightyPercentDragToCollapse() {
-        XCTAssertEqual(policy().target(offset: row + search * 3, wasExpanded: false,
-                                        searchStart: row, searchRelease: row + search * 0.8), row)
-    }
 
     @objc func testSearchStopsBelowHeaderBeforeCompression() {
         for travel: CGFloat in [1, 20, 40, 60] {
@@ -297,5 +225,4 @@ final class ChatStoriesScrollTests: XCTestCase {
 /// SwiftUI — файл политики обязан собираться отдельно.
 enum ChatStoriesTestMetrics {
     static let rowHeight: CGFloat = 76
-    static let searchHeight: CGFloat = 56
 }

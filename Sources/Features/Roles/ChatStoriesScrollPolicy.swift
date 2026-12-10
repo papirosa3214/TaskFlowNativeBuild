@@ -1,75 +1,33 @@
 import CoreGraphics
 
-/// Куда довести ленту чатов после отпускания пальца (владелец 13.11.2026:
-/// «должна быть упругость… аватарки отбивали поле поиска… а то сопротивление
-/// вообще нету и оно улетает всё резко»).
-///
-/// Ряд ролей и липкая полоска проектов не уезжают от одного флика: пока
-/// палец не протянул ряд за `expandedReturnFraction`, лента возвращается в
-/// раскрытое состояние, и ряд отбивается обратно к поиску. Задвигает его
-/// только осознанная протяжка пальцем — дальше обычное прежнее поведение по
-/// ближайшему краю.
-///
-/// Чистая логика без SwiftUI: считается и проверяется отдельно
-/// (`python3 Tools/test_chats_scroll.py`).
+/// Доводчик только для верхнего ряда ролей. Поиск остаётся закреплённым,
+/// а обычная прокрутка списка за пределами ряда не меняется.
 struct ChatStoriesScrollPolicy {
-    /// Высота раскрытого ряда ролей.
     var rowHeight: CGFloat
-    /// Высота поля поиска: оно тоже доводится — либо видно целиком, либо
-    /// сжато в ноль (как в Telegram, владелец 12.11.2026).
-    var searchHeight: CGFloat
-    /// Короткий список (добран пустым местом): дальше схлопнутого поиска он не
-    /// уезжает — строки не прячутся под полоску проектов (владелец 12.11.2026).
-    /// `nil` — список длинный, прокручивается как обычно.
     var limit: CGFloat? = nil
-    /// Какая доля ряда должна уйти за верх, чтобы отпущенная лента его
-    /// задвинула. Меньше — ряд отбивается назад.
-    ///
-    /// Харнесс 07.12.2026: одна ветка решала по этой доле, другая — по
-    /// ближайшему краю; в полосе 0.5…0.7 они спорили, и отпущенный ряд
-    /// дёргался. Теперь доля — единственное правило для раскрытого ряда.
-    var expandedReturnFraction: CGFloat = 0.85
-    var searchCommitFraction: CGFloat = 0.88
 
-    /// Куда встанет лента, если её отпустить на смещении `y`.
-    /// - Parameter wasExpanded: в момент отпускания ряд был виден больше чем
-    ///   наполовину, то есть его ещё не задвинули пальцем.
-    func target(offset y: CGFloat, wasExpanded: Bool, searchStart: CGFloat? = nil, searchRelease: CGFloat? = nil) -> CGFloat {
-        // Когда палец уже вытянул ряд из-под шапки, решает положение
-        // отпускания. Доводчик поиска не должен снова прятать аватарки,
-        // даже если жест начался у полностью схлопнутого поиска.
-        if rowHeight > 0, let release = searchRelease, release < rowHeight {
-            let threshold = wasExpanded ? expandedReturnFraction : 0.5
-            return release < rowHeight * threshold ? 0 : rowHeight
-        }
-        // Состояние поиска определяет пройденное пальцем расстояние,
-        // а не рассчитанный системой инерционный конец прокрутки.
-        if let start = searchStart, let release = searchRelease, searchHeight > 0,
-           start >= rowHeight - 1 {
-            let end = rowHeight + searchHeight
-            if start < rowHeight + searchHeight / 2 {
-                return release >= rowHeight + searchHeight * searchCommitFraction ? end : rowHeight
+    /// Верхняя секция слушает расстояние под пальцем, а не конец инерции.
+    /// Скорость лишь плавно сдвигает порог: короткий бросок не открывает
+    /// стопку, а почти задвинутый ряд уже не отскакивает обратно.
+    func gestureTarget(projected: CGFloat, start: CGFloat, release: CGFloat,
+                       speed: CGFloat, wasExpanded: Bool) -> CGFloat {
+        guard rowHeight > 0 else { return projected }
+        let bounded = min(max(0, projected), limit ?? .greatestFiniteMagnitude)
+        if release >= rowHeight {
+            // Обычная инерция списка выше по ленте сохраняется, но вниз
+            // сама не может вытащить аватарки из шапки.
+            if start >= rowHeight || release >= rowHeight + 20 {
+                return max(rowHeight, bounded)
             }
-            if release < rowHeight + searchHeight * (1 - searchCommitFraction) { return rowHeight }
-            if release < end || y < end { return end }
+            return rowHeight
         }
-        if let limit, y > limit { return limit }
-        if y <= 0 { return 0 }
-        guard rowHeight > 0 else { return y }
-        if y < rowHeight {
-            // Флик не прячет ряд: его задвигает только палец, прошедший порог.
-            // Раскрытый ряд возвращается при любом смещении меньше порога —
-            // без второго правила «по половине», которое спорило с первым.
-            if wasExpanded { return y < rowHeight * expandedReturnFraction ? 0 : rowHeight }
-            return y < rowHeight / 2 ? 0 : rowHeight
-        }
-        if y < rowHeight + searchHeight {
-            return y < rowHeight + searchHeight / 2 ? rowHeight : rowHeight + searchHeight
-        }
-        return y
+        let fraction = max(release, 0) / rowHeight
+        let flick = min(1, max(0, (abs(speed) - 300) / 800))
+        let threshold = wasExpanded ? 0.66 + 0.14 * flick : 0.43 - 0.12 * flick
+        return fraction < threshold ? 0 : rowHeight
     }
-}
 
+}
 
 enum ChatStoriesMode {
     case compact, expanded
@@ -151,8 +109,8 @@ struct ChatStoriesAvatarLayers {
 /// Геометрическая компенсация панели при потяге от свёрнутого ряда.
 enum ChatStoriesSearchSlack {
     static func lag(pull: CGFloat) -> CGFloat {
-        let hold: CGFloat = 5
-        let caughtUp: CGFloat = 20
+        let hold: CGFloat = 9
+        let caughtUp: CGFloat = 52
         guard pull > 0, pull < caughtUp else { return 0 }
         if pull <= hold { return pull }
         let t = (pull - hold) / (caughtUp - hold)
@@ -193,7 +151,12 @@ struct StoryAvatarProgress {
         // Лента у «спрятано» — кружки стоят: сначала выбирается верёвка.
         let travel = max(0, rowHeight - offset - slack)
         let span = max(1, rowHeight - slack)
-        return min(1, max(0, travel / span))
+        let linear = min(1, max(0, travel / span))
+        // Мягкое начало после выбора слабины, без отдельной анимации.
+        let ramp: CGFloat = 0.25
+        guard linear < ramp else { return linear }
+        let t = linear / ramp
+        return ramp * t * t * (2 - t)
     }
 }
 

@@ -337,7 +337,10 @@ struct RoleChatsScreen: View {
                 }
             }
             .onDisappear {
+                storiesMotion.isTracking = false
                 storiesMotion.remembersCurrentDrag = false
+                storiesMotion.dragStart = nil
+                storiesMotion.dragRelease = nil
                 ChatSectionState.shared.release(Self.tabBarHoldKey)
             }
             // Возврат из комнаты: бейдж непрочитанных считается на сервере от
@@ -470,41 +473,30 @@ struct RoleChatsScreen: View {
         .scrollTargetBehavior(ChatStoriesSnap(rowHeight: storiesActive ? ChatStoriesLayout.rowHeight : 0,
                                               limit: storiesActive && storiesFiller > 0
                                                   ? ChatStoriesLayout.rowHeight : nil,
-                                              motion: storiesMotion))
-        // Упругость (владелец 13.11.2026): флик не утаскивает ряд ролей и
-        // полоску проектов.
-        // Отметку «был раскрыт» берём на СТАРТЕ жеста и усиливаем, если
-        // палец дотянул ряд. Раньше в .interacting писали false, а true
-        // ставили только в .decelerating — `updateTarget` часто успевал
-        // раньше и схлопывал ряд (владелец 19.11.2026).
+                                              motion: storiesMotion, wasExpanded: storiesExpanded))
         .onScrollPhaseChange { _, phase, context in
             let wasTracking = storiesMotion.isTracking
-            storiesMotion.isTracking = phase == .interacting
-            if phase == .tracking || phase == .interacting {
-                storiesMotion.initialPlacement.yieldToUser()
-            }
+            let geometry = context.geometry
+            let offset = geometry.contentOffset.y + geometry.contentInsets.top
+            storiesMotion.isTracking = phase == .tracking || phase == .interacting
+            if storiesMotion.isTracking { storiesMotion.initialPlacement.yieldToUser() }
+            if wasTracking && !storiesMotion.isTracking { storiesMotion.dragRelease = offset }
             switch phase {
+            case .tracking:
+                storiesMotion.dragStart = storiesActive ? offset : nil
+                storiesMotion.dragRelease = nil
             case .interacting:
-                if storiesActive { storiesMotion.remembersCurrentDrag = true }
-                // «Был раскрыт» берётся ОДИН раз, в начале жеста: пересчёт
-                // на каждом кадре переключал порог закрытия посреди жеста
-                // (0.85 → 0.5), доводчик получал противоречивые цели и
-                // лента тряслась вместо закрытия (владелец 07.12.2026).
-                if !wasTracking {
-                    storiesMotion.releasedExpanded = storiesMotion.progress >= 0.5
-                }
-            case .decelerating:
-                // Инерция начинается в точке отпускания — здесь и фиксируем.
-                if !wasTracking {
-                    storiesMotion.releasedExpanded = storiesMotion.progress >= 0.5
+                if storiesActive {
+                    storiesMotion.remembersCurrentDrag = true
+                    if storiesMotion.dragStart == nil { storiesMotion.dragStart = offset }
                 }
             case .idle:
                 let changedByUser = storiesMotion.remembersCurrentDrag
                 storiesMotion.remembersCurrentDrag = false
-                let geometry = context.geometry
+                storiesMotion.dragStart = nil
+                storiesMotion.dragRelease = nil
                 if storiesActive, changedByUser,
-                   let mode = ChatStoriesMode.settled(offset: geometry.contentOffset.y + geometry.contentInsets.top,
-                                                     rowHeight: ChatStoriesLayout.rowHeight) {
+                   let mode = ChatStoriesMode.settled(offset: offset, rowHeight: ChatStoriesLayout.rowHeight) {
                     let expanded = mode == .expanded
                     if storiesExpanded != expanded { storiesExpanded = expanded }
                 }
