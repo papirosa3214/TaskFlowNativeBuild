@@ -89,7 +89,7 @@ final class ServerPingHistoryTests: XCTestCase {
     func testOldTraceDoesNotFlashDarkWhenHeadWraps() {
         var history = ServerPingHistory()
         history.record(ms: 80, at: 10)
-        history.record(ms: 84, at: 14.18)
+        history.record(ms: 84, at: 14.24)
         let before = history.trace(columns: 120, now: 14.99)
         let after = history.trace(columns: 120, now: 15)
 
@@ -109,11 +109,11 @@ final class ServerPingHistoryTests: XCTestCase {
         let b = history.trace(columns: 120, now: 12)
         let c = history.trace(columns: 120, now: 15.05)
         let d = history.trace(columns: 120, now: 15.8)
-        XCTAssertGreaterThan(a[10].level, 0)
-        XCTAssertEqual(a[10].level, b[10].level, accuracy: 1e-8)
-        XCTAssertEqual(a[10].level, c[10].level, accuracy: 1e-8)
-        XCTAssertLessThan(c[10].intensity, a[10].intensity)
-        XCTAssertEqual(d[10].level, 0)
+        XCTAssertGreaterThan(a[12].level, 0)
+        XCTAssertEqual(a[12].level, b[12].level, accuracy: 1e-8)
+        XCTAssertEqual(a[12].level, c[12].level, accuracy: 1e-8)
+        XCTAssertLessThan(c[12].intensity, a[12].intensity)
+        XCTAssertEqual(d[12].level, 0)
     }
 
     func testFourDimDotsSeparateTheFreshLineFromThePreviousPass() {
@@ -134,6 +134,18 @@ final class ServerPingHistoryTests: XCTestCase {
         XCTAssertEqual(light[118], 1)
         XCTAssertTrue([119, 0, 1, 2].allSatisfy { light[$0] > 0 && light[$0] < 0.06 })
         XCTAssertGreaterThan(light[3], 0.06)
+    }
+
+    func testTwoConsecutivePeaksGetTwoThenThreeDotsOfRightwardOffset() {
+        var history = ServerPingHistory()
+        history.record(ms: 80, at: 10)
+        history.record(ms: 81, at: 12.5)
+        let trace = history.trace(columns: 120, now: 14)
+        let first = (0..<30).max { trace[$0].level < trace[$1].level }
+        let second = (60..<90).max { trace[$0].level < trace[$1].level }
+        // Unshifted crests would land at dot 10 and dot 70.
+        XCTAssertEqual(first, 12)
+        XCTAssertEqual(second, 73)
     }
 
     func testSuccessiveChangesUseDifferentFixedWaveShapes() {

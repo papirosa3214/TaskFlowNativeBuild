@@ -303,7 +303,8 @@ private struct ServerPingMatrix: View {
             let columns = grid.columns
             let rows = grid.rows
             let baseline = rows * 2 / 3
-            let amplitude = Double(baseline - 2) * 0.88
+            let rise = Double(baseline) * 1.08
+            let dip = Double(baseline - 2) * 0.88
             let samples = history.trace(columns: columns, now: now)
             var previous: (row: Int, intensity: Double)?
             var core: [Pixel: Double] = [:]
@@ -312,6 +313,7 @@ private struct ServerPingMatrix: View {
                     previous = nil
                     continue
                 }
+                let amplitude = sample.level >= 0 ? rise : dip
                 let row = min(rows - 1, max(0, baseline - Int((sample.level * amplitude).rounded())))
                 if let before = previous,
                    abs(before.row - row) > 1,

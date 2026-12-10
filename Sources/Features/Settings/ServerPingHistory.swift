@@ -40,6 +40,7 @@ struct ServerPingHistory {
         [0, 0.12, 0, -0.15, 1, -0.47, 0, 0.27, 0.11, 0],
         [0, 0.08, 0, -0.20, 0.88, -0.59, 0, 0.35, 0.09, 0],
         [0, 0.17, 0.04, -0.10, 0.96, -0.36, 0.04, 0.19, 0.05, 0],
+        [0, 0.10, 0, -0.13, 0.92, -0.43, 0.02, 0.28, 0.13, 0],
     ]
 
     /// Each LED keeps its most recently written sample until the next sweep.
@@ -55,8 +56,13 @@ struct ServerPingHistory {
         let secondsPerDot = Self.sweepDuration / Double(columns)
         let tick = Int(((time - origin) / secondsPerDot + 1e-8).rounded(.down))
         let head = tick % columns
-        let recent = probes.reversed().prefix { $0.at >= max(origin, time - Self.waveDuration - Self.sweepDuration) }
-            .compactMap { probe in probe.waveIndex.map { (at: probe.at, index: $0) } }
+        let cutoff = max(origin, time - Self.waveDuration - Self.sweepDuration - 3 * secondsPerDot)
+        let recent = probes.reversed().prefix { $0.at >= cutoff }
+            .compactMap { probe in
+                probe.waveIndex.map { index in
+                    (at: probe.at + Double(2 + index % 2) * secondsPerDot, index: index)
+                }
+            }
 
         return (0..<columns).map { column in
             let age = (head - column + columns) % columns
