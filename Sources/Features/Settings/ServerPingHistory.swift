@@ -33,8 +33,8 @@ struct ServerPingHistory {
         let intensity: Double
     }
 
-    private static let sweepDuration: TimeInterval = 6
-    private static let waveDuration: TimeInterval = 1.15
+    private static let sweepDuration: TimeInterval = 5
+    private static let waveDuration: TimeInterval = 0.96
     // Visual variations, not a millisecond scale. A shape stays fixed once triggered.
     private static let waves: [[Double]] = [
         [0, 0.12, 0, -0.15, 1, -0.47, 0, 0.27, 0.11, 0],
@@ -43,7 +43,7 @@ struct ServerPingHistory {
     ]
 
     /// Each LED keeps its most recently written sample until the next sweep.
-    /// The new sweep is bright on the left; the old trace stays dim on the right.
+    /// Brightness decays with time since the write, without a change at the seam.
     func trace(columns: Int, now: TimeInterval? = nil) -> [TraceDot] {
         guard columns > 1, let latest = latestTime else { return [] }
         guard signal == .responding, let origin = sweepOrigin else {
@@ -51,7 +51,7 @@ struct ServerPingHistory {
         }
 
         // Without an animation clock, show a stable frame rather than a moving cursor.
-        let time = max(latest, now ?? (latest + 0.56))
+        let time = max(latest, now ?? (latest + 0.47))
         let secondsPerDot = Self.sweepDuration / Double(columns)
         let tick = Int(((time - origin) / secondsPerDot + 1e-8).rounded(.down))
         let head = tick % columns
@@ -70,10 +70,10 @@ struct ServerPingHistory {
             } else if ahead <= 4 {
                 // The gap keeps its width even when it straddles the edges.
                 strength = Double(ahead) * 0.0125
-            } else if column < head {
-                strength = 0.76 + 0.19 * (1 - Double(age) / Double(columns))
             } else {
-                strength = 0.10 + 0.32 * Double(ahead - 5) / Double(columns)
+                // Screen position and sweep number don't change a dot's age.
+                let progress = Double(age) / Double(columns - 4)
+                strength = 0.05 + 0.95 * (1 - pow(progress, 2.4))
             }
 
             // Leave geometry at its original x coordinate until the cursor
