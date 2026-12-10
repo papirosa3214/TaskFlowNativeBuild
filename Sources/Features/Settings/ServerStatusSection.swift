@@ -338,7 +338,7 @@ private struct ServerPingMatrix: View {
                     let x = pixel.column + dx, y = pixel.row + dy
                     guard x >= 0, x < columns, y >= 0, y < rows else { continue }
                     let neighbor = Pixel(column: x, row: y)
-                    // No glow on the unlit side of the cursor.
+                    // Keep the near-dark gap between the fresh and older trace.
                     if core[neighbor] == nil, samples[x].intensity > 0.075 {
                         edge[neighbor] = max(edge[neighbor] ?? 0, intensity * 0.27)
                     }

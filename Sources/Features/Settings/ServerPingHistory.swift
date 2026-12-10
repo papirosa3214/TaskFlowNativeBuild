@@ -42,8 +42,8 @@ struct ServerPingHistory {
         [0, 0.17, 0.04, -0.10, 0.96, -0.36, 0.04, 0.19, 0.05, 0],
     ]
 
-    /// Scan a stationary LED grid from left to right, treating its edges as
-    /// adjacent. The glow extends *ahead* of the head, not behind it.
+    /// Each LED keeps its most recently written sample until the next sweep.
+    /// The new sweep is bright on the left; the old trace stays dim on the right.
     func trace(columns: Int, now: TimeInterval? = nil) -> [TraceDot] {
         guard columns > 1, let latest = latestTime else { return [] }
         guard signal == .responding, let origin = sweepOrigin else {
@@ -52,27 +52,33 @@ struct ServerPingHistory {
 
         // Without an animation clock, show a stable frame rather than a moving cursor.
         let time = max(latest, now ?? (latest + 0.56))
-        let phase = (time - origin).truncatingRemainder(dividingBy: Self.sweepDuration)
-        let head = Int((phase / Self.sweepDuration * Double(columns) + 1e-8).rounded(.down)) % columns
-        let tail = min(columns, max(9, Int(Double(columns) * 0.34)))
-        let nearCount = max(1, tail - 4)
         let secondsPerDot = Self.sweepDuration / Double(columns)
-        let recent = probes.reversed().prefix { $0.at >= max(origin, time - Self.waveDuration - Double(tail) * secondsPerDot) }
+        let tick = Int(((time - origin) / secondsPerDot + 1e-8).rounded(.down))
+        let head = tick % columns
+        let recent = probes.reversed().prefix { $0.at >= max(origin, time - Self.waveDuration - Self.sweepDuration) }
             .compactMap { probe in probe.waveIndex.map { (at: probe.at, index: $0) } }
 
         return (0..<columns).map { column in
+            let age = (head - column + columns) % columns
+            let lastWritten = tick - age
+            guard lastWritten >= 0 else { return TraceDot(level: 0, intensity: 0) }
+
             let ahead = (column - head + columns) % columns
-            guard ahead < tail else { return TraceDot(level: 0, intensity: 0) }
             let strength: Double
-            if ahead >= nearCount {
-                strength = 0.05 * Double(tail - ahead) / 4
+            if ahead == 0 {
+                strength = 1
+            } else if ahead <= 4 {
+                // The gap keeps its width even when it straddles the edges.
+                strength = Double(ahead) * 0.0125
+            } else if column < head {
+                strength = 0.76 + 0.19 * (1 - Double(age) / Double(columns))
             } else {
-                strength = 0.06 + 0.94 * pow(1 - Double(ahead) / Double(nearCount), 1.30)
+                strength = 0.10 + 0.32 * Double(ahead - 5) / Double(columns)
             }
 
-            // Place the sampled contours in front of the cursor and never
-            // pre-animate a change that hasn't yet been measured.
-            let sampledAt = time - Double(ahead) * secondsPerDot
+            // Leave geometry at its original x coordinate until the cursor
+            // writes this LED again; no tooth is moved or stretched on wrap.
+            let sampledAt = origin + Double(lastWritten) * secondsPerDot
             guard let beat = recent.first(where: { $0.at <= sampledAt }),
                   sampledAt - beat.at < Self.waveDuration else {
                 return TraceDot(level: 0, intensity: strength)

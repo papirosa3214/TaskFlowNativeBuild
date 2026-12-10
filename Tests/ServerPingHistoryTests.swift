@@ -67,7 +67,7 @@ final class ServerPingHistoryTests: XCTestCase {
     }
 
 
-    func testHeadSweepsRightWrapsAndLeavesNoBrightTrailBehind() {
+    func testHeadSweepsRightAndOverwritesThePreviousPassOnWrap() {
         var history = ServerPingHistory()
         history.record(ms: 80, at: 10)
         func head(_ time: Double) -> Int? {
@@ -77,23 +77,47 @@ final class ServerPingHistoryTests: XCTestCase {
         XCTAssertEqual(head(11), 20)
         XCTAssertEqual(head(15.5), 110)
         XCTAssertEqual(head(16), 0)
-        let atWrap = history.trace(columns: 120, now: 15.5)
-        XCTAssertGreaterThan(atWrap[111].intensity, atWrap[119].intensity)
-        XCTAssertGreaterThan(atWrap[0].intensity, 0)
-        XCTAssertEqual(atWrap[109].intensity, 0)
+
+        let beforeWrap = history.trace(columns: 120, now: 15.5)
+        let afterWrap = history.trace(columns: 120, now: 16.25)
+        XCTAssertEqual(beforeWrap[119].intensity, 0)
+        XCTAssertGreaterThan(afterWrap[119].intensity, 0)
+        XCTAssertGreaterThan(afterWrap[4].intensity, afterWrap[20].intensity)
         XCTAssertEqual(history.latestTime, 10)
     }
 
-    func testForwardTailFadesToFourAlmostDarkDots() {
+    func testStationaryWaveIsOverwrittenRatherThanDraggedAcrossTheGrid() {
         var history = ServerPingHistory()
         history.record(ms: 80, at: 10)
-        let light = history.trace(columns: 120, now: 11).map(\.intensity)
-        let forward = Array(light.dropFirst(20).prefix { $0 > 0 })
-        XCTAssertGreaterThan(forward.count, 8)
-        XCTAssertEqual(forward.first, 1)
-        XCTAssertTrue(zip(forward, forward.dropFirst()).allSatisfy { $0 > $1 })
-        XCTAssertEqual(forward.suffix(4).count, 4)
-        XCTAssertTrue(forward.suffix(4).allSatisfy { $0 > 0 && $0 < 0.06 })
+        let a = history.trace(columns: 120, now: 11)
+        let b = history.trace(columns: 120, now: 12)
+        let c = history.trace(columns: 120, now: 16.05)
+        let d = history.trace(columns: 120, now: 16.8)
+        XCTAssertGreaterThan(a[10].level, 0)
+        XCTAssertEqual(a[10].level, b[10].level, accuracy: 1e-8)
+        XCTAssertEqual(a[10].level, c[10].level, accuracy: 1e-8)
+        XCTAssertLessThan(c[10].intensity, a[10].intensity)
+        XCTAssertEqual(d[10].level, 0)
+    }
+
+    func testFourDimDotsSeparateTheFreshLineFromThePreviousPass() {
+        var history = ServerPingHistory()
+        history.record(ms: 80, at: 10)
+        let light = history.trace(columns: 120, now: 17).map(\.intensity)
+        XCTAssertGreaterThan(light[19], 0.7)
+        XCTAssertEqual(light[20], 1)
+        XCTAssertTrue(light[21...24].allSatisfy { $0 > 0 && $0 < 0.06 })
+        XCTAssertGreaterThan(light[28], light[24])
+        XCTAssertLessThan(light[119], light[0])
+    }
+
+    func testDarkGapKeepsItsWidthAcrossTheGridEdge() {
+        var history = ServerPingHistory()
+        history.record(ms: 80, at: 10)
+        let light = history.trace(columns: 120, now: 21.9).map(\.intensity)
+        XCTAssertEqual(light[118], 1)
+        XCTAssertTrue([119, 0, 1, 2].allSatisfy { light[$0] > 0 && light[$0] < 0.06 })
+        XCTAssertGreaterThan(light[3], 0.7)
     }
 
     func testSuccessiveChangesUseDifferentFixedWaveShapes() {
