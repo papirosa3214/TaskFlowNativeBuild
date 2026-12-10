@@ -628,6 +628,7 @@ private struct NotebookResearchView: UIViewRepresentable {
         configuration.applicationNameForUserAgent = "TaskFlowNotebook"
         let view = WKWebView(frame: .zero, configuration: configuration)
         view.scrollView.contentInsetAdjustmentBehavior = .never
+        view.scrollView.bounces = false
         view.isOpaque = false
         view.backgroundColor = .clear
         guard let token = KeychainService.shared.token,
