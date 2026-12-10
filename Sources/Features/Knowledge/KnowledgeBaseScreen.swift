@@ -34,7 +34,6 @@ struct KnowledgeLibraryBranches: View {
             }
         }
         .padding(.horizontal, TFSpacing.screenHorizontal)
-        .hintAnchor(HintAnchorID.knowledgeShelves)
         .tfSheet(item: $sectionEditor) { state in
             KnowledgeSectionEditorSheet(state: state) { title in
                 guard let title else { return }

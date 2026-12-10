@@ -22,7 +22,12 @@ public struct NotesScreen: View {
     @State private var sectionEditor: SectionEditorState?
     @Environment(RealtimeClient.self) private var realtime
     @State private var knowledgeQuery = ""
-    @State private var showsTaskMaterials = false
+    @State private var area: KnowledgeArea?
+    @State private var questionSeed = ""
+
+    private enum KnowledgeArea: Hashable {
+        case notes, materials, collections
+    }
     private var knowledgeChunks: [ApiKnowledgeChunk] { library.results(for: trimmedKnowledgeQuery) }
     private var isSearchingKnowledge: Bool { library.isSearching }
     private var knowledgeSearchError: String? { library.errorMessage }
@@ -50,82 +55,143 @@ public struct NotesScreen: View {
     }
 
     public var body: some View {
-        ZStack {
-            TFScreenFill()
-
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: TFSpacing.lg) {
-                    if !viewModel.isSelecting && !isKnowledgeSearchActive {
-                        knowledgeActions
-                    }
-                    if isKnowledgeSearchActive {
-                        knowledgeSearchContent
-                    } else {
-                        if !viewModel.isSelecting {
-                            VStack(alignment: .leading, spacing: TFSpacing.sm) {
-                                knowledgeSectionTitle("Коллекции документов", icon: "books.vertical")
-                                KnowledgeLibraryBranches(viewModel: library, revision: libraryRevision, open: open)
-                            }
-                        }
-                        documentsSection
-                    }
-                }
-                .padding(.vertical, TFSpacing.sm)
+        knowledgePage {
+            TFCard(padding: 0, surface: .grouped) {
+                TFListRow(icon: "text.magnifyingglass", iconStyle: .plain,
+                          title: "Спросить базу", subtitle: "Ответ с источниками",
+                          subtitleStyle: .caption) { askBase(question: "") }
+                    .hintAnchor(HintAnchorID.knowledgeAsk)
             }
-            .task {
-                async let notes: Void = viewModel.load()
-                async let datasets: Void = library.load()
-                _ = await (notes, datasets)
-                if startsNewNote && !hasStartedNewNote {
-                    hasStartedNewNote = true
-                    await createNoteAndNavigate()
+            .padding(.horizontal, TFSpacing.screenHorizontal)
+
+            directoryGroup("Мои материалы", icon: "folder") {
+                TFListRow(icon: "folder", iconStyle: .plain, title: "Заметки и папки") { area = .notes }
+                TFDivider(inset: TFSpacing.lg)
+                TFListRow(icon: "tray.full", iconStyle: .plain, title: "Материалы задач") { area = .materials }
+                    .accessibilityIdentifier("knowledge.taskMaterials")
+            }
+            directoryGroup("Работа с источниками", icon: "books.vertical") {
+                HStack(spacing: 0) {
+                    TFListRow(icon: "books.vertical", iconStyle: .plain,
+                              content: AnyView(
+                                Text("Коллекции документов")
+                                    .tfText(.body)
+                                    .foregroundStyle(Color.tfText)
+                                    .fixedSize(horizontal: false, vertical: true)
+                              )) { area = .collections }
+                    TFInfoHint("Это документы в AgentMemory. Векторный поиск помогает найти фрагменты по смыслу, а не только по совпадению слов.")
+                        .padding(.trailing, TFSpacing.md)
                 }
+                .hintAnchor(HintAnchorID.knowledgeShelves)
+                TFDivider(inset: TFSpacing.lg)
+                TFListRow(icon: "book.closed", iconStyle: .plain, title: "Блокноты исследований") {
+                    isNotebookOpen = true
+                }
+                .accessibilityIdentifier("knowledge.openResearch")
             }
         }
-        .fullScreenCover(isPresented: $isNotebookOpen) { NotebookResearchScreen() }
+        .task {
+            await reload()
+            if startsNewNote && !hasStartedNewNote {
+                hasStartedNewNote = true
+                await createNoteAndNavigate()
+            }
+        }
         .tfNativeHeader("База знаний", caps: true)
-        .searchable(
-            text: $knowledgeQuery,
-            placement: .navigationBarDrawer(displayMode: .always),
-            prompt: "Поиск по базе знаний"
-        )
         .toolbar {
-            if viewModel.isSelecting {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button("Отмена") { viewModel.exitSelecting() }
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    Task { await createNoteAndNavigate() }
+                } label: {
+                    Label("Новый документ", systemImage: "plus")
                 }
-                ToolbarItem(placement: .topBarTrailing) {
-                    selectionMenu
-                }
-            } else {
-                ToolbarItemGroup(placement: .topBarTrailing) {
-                    if isKnowledgeSearchActive {
-                        Button("Спросить базу", systemImage: "text.magnifyingglass") { isAskOpen = true }
-                    }
-                    kebabMenu
-                }
+                .hintAnchor(HintAnchorID.knowledgeCreate)
+            }
+        }
+        .navigationDestination(item: $area) { area in
+            switch area {
+            case .notes: notesPage
+            case .materials: materialsPage
+            case .collections: collectionsPage
             }
         }
         .navigationDestination(item: $pendingNoteID) { id in
             routeDestination(.noteEditor(noteID: id))
         }
-        .refreshable {
-            await reload()
+        .fullScreenCover(isPresented: $isNotebookOpen) { NotebookResearchScreen() }
+        .onChange(of: area) { _, current in
+            if current != .collections { knowledgeQuery = "" }
+            if current != .notes {
+                viewModel.exitSelecting()
+                viewModel.isCreatingFolder = false
+                viewModel.newFolderName = ""
+            }
         }
-        // Заметка изменилась на сервере (событие `note:changed`,
-        // 01.11.2026): раньше списочный экран не узнавал о правке из веба
-        // или с другого устройства.
         .onChange(of: realtime.entityRevision) { _, _ in
-            Task {
-                await reload()
+            Task { await reload() }
+        }
+        .tfSheet(isPresented: $isAskOpen) {
+            KnowledgeAskSheet(datasets: library.datasets.filter(\.isEnabled), preselecting: nil,
+                              initialQuestion: questionSeed)
+        }
+    }
+
+    private func askBase(question: String) {
+        questionSeed = question
+        isAskOpen = true
+    }
+
+    private func knowledgePage<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        ZStack {
+            TFScreenFill()
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: TFSpacing.lg, content: content)
+                    .padding(.vertical, TFSpacing.sm)
+            }
+            .refreshable { await reload() }
+        }
+    }
+
+    private func directoryGroup<Content: View>(
+        _ title: String, icon: String, @ViewBuilder _ content: () -> Content
+    ) -> some View {
+        VStack(alignment: .leading, spacing: TFSpacing.sm) {
+            knowledgeSectionTitle(title, icon: icon)
+            TFCard(padding: 0, surface: .grouped) { VStack(spacing: 0, content: content) }
+                .padding(.horizontal, TFSpacing.screenHorizontal)
+        }
+    }
+
+    private var collectionsPage: some View {
+        knowledgePage {
+            if isKnowledgeSearchActive {
+                knowledgeSearchContent
+            } else {
+                KnowledgeLibraryBranches(viewModel: library, revision: libraryRevision, open: open)
+                    .padding(.top, TFSpacing.sm)
+            }
+        }
+        .tfNativeHeader("Коллекции документов")
+        .searchable(
+            text: $knowledgeQuery,
+            placement: .navigationBarDrawer(displayMode: .always),
+            prompt: "Поиск по коллекциям"
+        )
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                if isKnowledgeSearchActive {
+                    Button("Спросить базу", systemImage: "text.magnifyingglass") {
+                        askBase(question: trimmedKnowledgeQuery)
+                    }
+                } else {
+                    collectionsMenu
+                }
             }
         }
         .tfSheet(item: $openedDocument, onDismiss: {
             Task {
                 await reload()
-                if isKnowledgeSearchActive {
-                    await library.search(trimmedKnowledgeQuery)
-                }
+                if isKnowledgeSearchActive { await library.search(trimmedKnowledgeQuery) }
             }
         }) { KnowledgeDocumentReader(ref: $0) }
         .alert("Новая коллекция", isPresented: $isDatasetCreationOpen) {
@@ -138,10 +204,6 @@ public struct NotesScreen: View {
                 if let title { await library.createSection(title) }
             }
         }
-        .tfSheet(isPresented: $isAskOpen) {
-            KnowledgeAskSheet(datasets: library.datasets.filter(\.isEnabled), preselecting: nil,
-                              initialQuestion: trimmedKnowledgeQuery)
-        }
         // Поиск использует серверный индекс; результат открывает исходник.
         // Дебаунс бережёт серверный retrieval.
         .task(id: trimmedKnowledgeQuery) {
@@ -150,6 +212,42 @@ public struct NotesScreen: View {
                 guard !Task.isCancelled else { return }
             }
             await library.search(trimmedKnowledgeQuery)
+        }
+    }
+
+    private var notesPage: some View {
+        knowledgePage {
+            VStack(alignment: .leading, spacing: TFSpacing.sm) {
+                notesErrors
+                if viewModel.isCreatingFolder { createFolderRow }
+
+                let rows = NotesTreeRow.groupRootFolders(viewModel.rows).regular
+                if viewModel.isLoading && !viewModel.hasAnyContent {
+                    TFLoading(.block).frame(maxWidth: .infinity)
+                } else if rows.isEmpty && !viewModel.isCreatingFolder {
+                    TFEmptyState(
+                        icon: "doc.text",
+                        text: "Заметок и папок пока нет",
+                        description: "Создайте документ или папку, чтобы начать собирать материалы.",
+                        actionTitle: "Создать документ"
+                    ) { Task { await createNoteAndNavigate() } }
+                    .padding(.horizontal, TFSpacing.screenHorizontal)
+                } else if !rows.isEmpty {
+                    TFCard(padding: 0, surface: .grouped) { knowledgeRows(rows) }
+                        .padding(.horizontal, TFSpacing.screenHorizontal)
+                }
+            }
+        }
+        .tfNativeHeader("Заметки и папки")
+        .toolbar {
+            if viewModel.isSelecting {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Отмена") { viewModel.exitSelecting() }
+                }
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                if viewModel.isSelecting { selectionMenu } else { notesMenu }
+            }
         }
         .tfSheet(isPresented: $showMovePicker) {
             FolderPickerSheet(folders: viewModel.folders, title: "Переместить в папку") { folderID in
@@ -169,97 +267,30 @@ public struct NotesScreen: View {
         }
     }
 
-    // MARK: - Главный экран базы
-
-    private var knowledgeActions: some View {
-        TFCard(padding: 0, surface: .grouped) {
-            VStack(spacing: 0) {
-                TFListRow(icon: "book.closed", iconStyle: .plain, content: AnyView(
-                    knowledgeActionLabel("Исследования", detail: "Блокноты, источники и заметки")
-                ), action: { isNotebookOpen = true })
-                .accessibilityIdentifier("knowledge.openResearch")
-
-                TFDivider(inset: TFSpacing.lg)
-
-                TFListRow(icon: "text.magnifyingglass", iconStyle: .plain, content: AnyView(
-                    knowledgeActionLabel("Спросить базу", detail: "Ответ с указанием источников")
-                ), action: { isAskOpen = true })
-                .hintAnchor(HintAnchorID.knowledgeAsk)
+    private var materialsPage: some View {
+        knowledgePage {
+            notesErrors
+            let rows = NotesTreeRow.groupRootFolders(viewModel.rows).artifacts
+            if viewModel.isLoading && !viewModel.hasAnyContent {
+                TFLoading(.block).frame(maxWidth: .infinity)
+            } else if rows.isEmpty {
+                TFEmptyState(icon: "tray.full", text: "Материалов задач пока нет")
+                    .padding(.horizontal, TFSpacing.screenHorizontal)
+            } else {
+                TFCard(padding: 0, surface: .grouped) { knowledgeRows(rows) }
+                    .padding(.horizontal, TFSpacing.screenHorizontal)
             }
+        }
+        .tfNativeHeader("Материалы задач")
+    }
+
+    private var notesErrors: some View {
+        VStack(spacing: TFSpacing.xs) {
+            TFErrorBanner(viewModel.foldersErrorMessage)
+            TFErrorBanner(viewModel.notesErrorMessage)
+            TFErrorBanner(viewModel.actionErrorMessage)
         }
         .padding(.horizontal, TFSpacing.screenHorizontal)
-    }
-
-    private func knowledgeActionLabel(_ title: String, detail: String) -> some View {
-        VStack(alignment: .leading, spacing: TFSpacing.xs) {
-            Text(title).tfText(.body).foregroundStyle(Color.tfText)
-            Text(detail).tfText(.caption).foregroundStyle(Color.tfSub)
-        }
-        .fixedSize(horizontal: false, vertical: true)
-    }
-
-    private var documentsSection: some View {
-        VStack(alignment: .leading, spacing: TFSpacing.sm) {
-            knowledgeSectionTitle("Заметки и папки", icon: "folder")
-
-            VStack(spacing: TFSpacing.xs) {
-                TFErrorBanner(viewModel.foldersErrorMessage)
-                TFErrorBanner(viewModel.notesErrorMessage)
-                TFErrorBanner(viewModel.actionErrorMessage)
-            }
-            .padding(.horizontal, TFSpacing.screenHorizontal)
-
-            if viewModel.isCreatingFolder {
-                createFolderRow
-            }
-
-            if viewModel.isLoading && !viewModel.hasAnyContent {
-                TFLoading(.block)
-                    .frame(maxWidth: .infinity)
-            } else if !viewModel.hasAnyContent && !viewModel.isCreatingFolder {
-                TFEmptyState(
-                    icon: "doc.text",
-                    text: "Документов пока нет",
-                    description: "Создайте документ или папку, чтобы начать собирать материалы.",
-                    actionTitle: "Создать документ"
-                ) { Task { await createNoteAndNavigate() } }
-                .padding(.horizontal, TFSpacing.screenHorizontal)
-            } else {
-                let groups = NotesTreeRow.groupRootFolders(viewModel.rows)
-                if !groups.regular.isEmpty {
-                    TFCard(padding: 0, surface: .grouped) { knowledgeRows(groups.regular) }
-                        .padding(.horizontal, TFSpacing.screenHorizontal)
-                }
-                if groups.artifactFolderCount > 0 {
-                    TFCard(padding: 0, surface: .grouped) {
-                        VStack(spacing: 0) {
-                            Button { showsTaskMaterials.toggle() } label: {
-                                HStack(spacing: TFSpacing.sm) {
-                                    Label("Материалы задач", systemImage: "tray.full")
-                                        .foregroundStyle(Color.tfText)
-                                    Spacer(minLength: TFSpacing.xs)
-                                    Text("\(groups.artifactFolderCount)").foregroundStyle(Color.tfSub)
-                                    Image(systemName: showsTaskMaterials ? "chevron.down" : "chevron.right")
-                                        .foregroundStyle(Color.tfSub)
-                                }
-                                .tfText(.body)
-                                .padding(.horizontal, TFSpacing.lg)
-                                .frame(minHeight: TFHitTarget.min)
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityHint(showsTaskMaterials ? "Свернуть папки" : "Показать папки")
-                            .accessibilityIdentifier("knowledge.taskMaterials")
-                            if showsTaskMaterials {
-                                TFDivider(inset: TFSpacing.lg)
-                                knowledgeRows(groups.artifacts)
-                            }
-                        }
-                    }
-                    .padding(.horizontal, TFSpacing.screenHorizontal)
-                }
-            }
-        }
     }
 
     private func knowledgeSectionTitle(_ title: String, icon: String) -> some View {
@@ -285,52 +316,56 @@ public struct NotesScreen: View {
 
     // MARK: - Меню «…» (нативные, см. комментарий в начале файла)
 
-    private var kebabMenu: some View {
+    private var collectionsMenu: some View {
         Menu {
-            Button { Task { await createNoteAndNavigate() } } label: {
-                Label("Создать документ", systemImage: "doc.text")
-            }
-            Button { viewModel.isCreatingFolder = true } label: {
-                Label("Создать папку", systemImage: "folder")
-            }
             Button("Новая коллекция", systemImage: "square.stack.badge.plus") {
                 newDatasetName = ""
                 isDatasetCreationOpen = true
             }
             .disabled(library.isSaving)
-            Button("Новый раздел коллекций", systemImage: "folder.badge.plus") {
+            Button("Новый раздел", systemImage: "folder.badge.plus") {
                 sectionEditor = SectionEditorState(section: nil, title: "")
             }
             .disabled(library.isSaving)
+        } label: {
+            Image(systemName: "ellipsis")
+        }
+        .accessibilityLabel("Действия с коллекциями")
+    }
+
+    private var notesMenu: some View {
+        @Bindable var notes = viewModel
+        return Menu {
+            Button { Task { await createNoteAndNavigate() } } label: {
+                Label("Новый документ", systemImage: "doc.text")
+            }
+            Button { viewModel.isCreatingFolder = true } label: {
+                Label("Создать папку", systemImage: "folder")
+            }
             Button { viewModel.enterSelecting() } label: {
                 Label("Выбрать элементы", systemImage: "checklist")
             }
+            Menu("Сортировка", systemImage: "arrow.up.arrow.down") {
+                Picker("Порядок заметок", selection: $notes.noteDateOrder) {
+                    ForEach(NotesDateOrder.allCases) { order in
+                        Text(order.title).tag(order)
+                    }
+                }
+            }
+            Divider()
             Button {
                 Task {
                     shareURLs = await viewModel.exportAllToMarkdownFiles()
                     if !shareURLs.isEmpty { presentShareSheet(urls: shareURLs) }
                 }
             } label: {
-                Label("Выгрузить всё в Markdown", systemImage: "square.and.arrow.up")
+                Label("Экспорт заметок в Markdown", systemImage: "square.and.arrow.up")
             }
-
-            Divider()
-
-            Button { viewModel.noteDateOrder = alternateDateOrder } label: {
-                Label(alternateDateOrder.title, systemImage: alternateDateOrder.systemImage)
-            }
+            .disabled(viewModel.isExporting)
         } label: {
             Image(systemName: "ellipsis")
         }
-        .accessibilityLabel("Действия")
-        .hintAnchor(HintAnchorID.knowledgeCreate)
-    }
-
-    private var alternateDateOrder: NotesDateOrder {
-        switch viewModel.noteDateOrder {
-        case .newestFirst: .oldestFirst
-        case .oldestFirst: .newestFirst
-        }
+        .accessibilityLabel("Действия с заметками")
     }
 
     private var selectionMenu: some View {
@@ -587,7 +622,7 @@ public struct NotesScreen: View {
             } else if knowledgeChunks.isEmpty && knowledgeSearchError == nil {
                 TFEmptyState(
                     icon: "magnifyingglass",
-                    text: "Ничего похожего — в базе знаний про это пока не писали"
+                    text: "В коллекциях не найдено похожих фрагментов"
                 )
             } else {
                 ForEach(knowledgeChunks) { chunk in
