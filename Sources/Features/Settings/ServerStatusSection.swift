@@ -30,13 +30,6 @@ struct ServerStatusResponse: Decodable, Sendable {
     }
 }
 
-/// Ответ `GET/POST /api/agent-service` — `server/src/routes/agent-service.ts`,
-/// прочитан целиком (read-only), тело реально `{ active, enabled }`.
-struct AgentServiceResponse: Decodable, Sendable {
-    let active: Bool
-    let enabled: Bool
-}
-
 /// Вью-модель блока «Сервер» — spec/SCREENS-2.md §6 п.5, состояния строго по
 /// факту запроса (не отвечает / грузится / успех). Отдельный `APIClient()` —
 /// тот же приём, что у `TodayViewModel` (клиент `Sendable`, второй экземпляр
@@ -49,25 +42,16 @@ final class ServerStatusViewModel {
     enum Phase: Equatable { case loading, failed, loaded }
     var phase: Phase = .loading
     var status: ServerStatusResponse?
-    var agentService: AgentServiceResponse?
     var pingResult: String?
     var isPinging = false
-    var agentServiceError: String?
-    /// Переключение будильника — реальный `POST /agent-service`, включающий/
-    /// выключающий systemd-юнит НА СЕРВЕРЕ. Задача прямо запрещает трогать
-    /// настройки живого сервера — проводка написана (штатная функция экрана
-    /// для владельца), но сама я её ни разу не вызвала за время работы.
-
     func load() async {
-        async let statusTask: ServerStatusResponse? = try? apiClient.request(.get, "/server-status")
-        async let serviceTask: AgentServiceResponse? = try? apiClient.request(.get, "/agent-service")
-        let (loadedStatus, loadedService) = await (statusTask, serviceTask)
-        status = loadedStatus
-        agentService = loadedService
-        phase = loadedStatus == nil ? .failed : .loaded
+        let loaded: ServerStatusResponse? = try? await apiClient.request(.get, "/server-status")
+        status = loaded
+        phase = loaded == nil ? .failed : .loaded
     }
 
     func ping() async {
+        guard !isPinging else { return }
         isPinging = true
         pingResult = nil
         let start = Date()
@@ -75,9 +59,9 @@ final class ServerStatusViewModel {
         do {
             let health: HealthResponse = try await apiClient.request(.get, "/health")
             let elapsedMs = Int(Date().timeIntervalSince(start) * 1000)
-            pingResult = health.ok ? "⚡ \(elapsedMs) мс · 192.168.1.110 в сети" : "❌ Ошибка ответа"
+            pingResult = health.ok ? "\(elapsedMs) мс" : "Ошибка ответа"
         } catch {
-            pingResult = "❌ Сервер недоступен"
+            pingResult = "Сервер недоступен"
         }
         isPinging = false
         await load()
@@ -127,30 +111,22 @@ enum ServerStatusFormat {
 /// (шеврон дорисован вручную внутри `trailing`, раз он нужен ОДНОВРЕМЕННО
 /// со значением — `TFListRow` в остальных местах их не смешивает).
 struct ServerStatusSection: View {
-    @State private var viewModel = ServerStatusViewModel()
+    let viewModel: ServerStatusViewModel
 
     var body: some View {
         VStack(spacing: 0) {
                 switch viewModel.phase {
                 case .failed:
-                    TFListRow(icon: "xmark.circle", iconStyle: .plain, title: "Сервер 192.168.1.110", trailing: AnyView(valueText("не отвечает", color: .tfCoral)), titleStyle: .body, verticalPadding: TFSpacing.xs)
+                    TFListRow(icon: "xmark.circle", iconStyle: .plain, title: "TaskFlow API", trailing: AnyView(valueText("не отвечает", color: .tfCoral)), titleStyle: .body, verticalPadding: TFSpacing.xs)
                     TFDivider(inset: rowDividerInset)
                     TFListRow(icon: "arrow.clockwise", iconStyle: .plain, title: "Сервер", trailing: AnyView(Image(systemName: "arrow.clockwise")), titleStyle: .body, verticalPadding: TFSpacing.xs, action: { Task { await viewModel.load() } })
                 case .loading:
-                    TFListRow(icon: "server.rack", iconStyle: .plain, title: "Сервер 192.168.1.110", trailing: AnyView(valueText("проверяю связь…")), titleStyle: .body, verticalPadding: TFSpacing.xs)
+                    TFListRow(icon: "server.rack", iconStyle: .plain, title: "TaskFlow API", trailing: AnyView(valueText("проверяю связь…")), titleStyle: .body, verticalPadding: TFSpacing.xs)
                 case .loaded:
                     loadedRows
                 }
         }
         .task { await viewModel.load() }
-        .alert("Будильник", isPresented: Binding(
-            get: { viewModel.agentServiceError != nil },
-            set: { if !$0 { viewModel.agentServiceError = nil } }
-        )) {
-            Button("Понятно", role: .cancel) { viewModel.agentServiceError = nil }
-        } message: {
-            Text(viewModel.agentServiceError ?? "")
-        }
     }
 
     @ViewBuilder
@@ -165,7 +141,7 @@ struct ServerStatusSection: View {
                 // отвечает»), так что аптайм на экране сам по себе уже
                 // значит «онлайн» — отдельный сигнал был лишним.
                 icon: "server.rack", iconStyle: .plain,
-                title: "Сервер (192.168.1.110)",
+                title: "Время работы",
                 trailing: AnyView(valueText(ServerStatusFormat.uptime(status.uptimeSec))),
                 titleStyle: .body,
                 verticalPadding: TFSpacing.xs
@@ -190,19 +166,20 @@ struct ServerStatusSection: View {
                 verticalPadding: TFSpacing.xs,
                 action: { Task { await viewModel.ping() } }
             )
-            // Строка «Будильник (служба)» переехала в «Настройки → Сервер»
-            // к остальным ручкам системы (20.09.2026, см. LOCK-187): отдельным
-            // входом её больше нет — два переключателя одного рубильника
-            // расходились бы в показаниях.
             TFDivider(inset: rowDividerInset)
             TFListRow(
                 icon: "list.bullet", iconStyle: .plain,
                 title: "Задачи",
-                trailing: AnyView(valueText(status.dbBytes.map { "\(status.tasksActive) из \(status.tasksTotal) · \(ServerStatusFormat.bytes($0))" }
-                    ?? "\(status.tasksActive) из \(status.tasksTotal)")),
+                trailing: AnyView(valueText("\(status.tasksActive) из \(status.tasksTotal)")),
                 titleStyle: .body,
                 verticalPadding: TFSpacing.xs
             )
+            if let bytes = status.dbBytes {
+                TFDivider(inset: rowDividerInset)
+                TFListRow(icon: "internaldrive", iconStyle: .plain, title: "Размер базы",
+                          trailing: AnyView(valueText(ServerStatusFormat.bytes(bytes))),
+                          titleStyle: .body, verticalPadding: TFSpacing.xs)
+            }
         }
     }
 

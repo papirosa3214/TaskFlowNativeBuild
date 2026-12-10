@@ -24,6 +24,8 @@ struct NotificationsScreen: View {
     @State private var systemStateError: String?
     @State private var isLoadingSystemState = false
     @State private var incidentFilter: IncidentFilter?
+    @State private var showsIncidentHistory = false
+    @State private var serverStatus = ServerStatusViewModel()
 
     /// Какие поломки показать по тапу на счётчик (владелец 14.10.2026:
     /// цифры были некликабельные, провалиться было некуда).
@@ -43,16 +45,49 @@ struct NotificationsScreen: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: TFSpacing.sm) {
-                TFErrorBanner(systemStateError, variant: .inline)
-                TFErrorBanner(openTaskError, variant: .inline)
+                TFSectionHeader("Сервер TaskFlow", style: .inbox)
+                TFCard(padding: 0, surface: .grouped) {
+                    ServerStatusSection(viewModel: serverStatus)
+                }
+                .hintAnchor(HintAnchorID.systemSummary)
 
                 TFCard(padding: 0, surface: .grouped) {
-                    SystemSummaryRows(items: summaryItems) { taskId in
-                        Task { await openTaskFromTicket(taskId) }
+                    TFListRow(icon: "clock.arrow.circlepath", iconStyle: .plain, title: "Сбои TaskFlow за сегодня") {
+                        showsIncidentHistory = true
                     }
                 }
-                .accessibilityIdentifier("system-state.summary")
-                .hintAnchor(HintAnchorID.systemSummary)
+            }
+            .padding(.horizontal, TFSpacing.screenHorizontal)
+            .padding(.top, TFSpacing.md)
+            .padding(.bottom, TFSpacing.xl)
+        }
+        .refreshable { await serverStatus.load() }
+        .tfScreenBackground()
+        .tfNativeHeader("Состояние системы", caps: true)
+        .taskCardNavigation(route: $route)
+        .navigationDestination(isPresented: $showsIncidentHistory) { incidentHistory }
+        .navigationDestination(item: $incidentFilter) { incidentsPage($0) }
+        .onChange(of: taskStore.archivedRevision) { _, _ in
+            guard showsIncidentHistory else { return }
+            Task { await loadSystemState(); await notificationStore.load() }
+        }
+    }
+
+    private var incidentHistory: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: TFSpacing.sm) {
+                TFErrorBanner(systemStateError, variant: .inline)
+                TFErrorBanner(openTaskError, variant: .inline)
+                if isLoadingSystemState && systemState == nil {
+                    TFLoading(.block).frame(maxWidth: .infinity)
+                } else if systemState != nil {
+                    TFCard(padding: 0, surface: .grouped) {
+                        SystemSummaryRows(items: summaryItems) { taskId in
+                            Task { await openTaskFromTicket(taskId) }
+                        }
+                    }
+                    .accessibilityIdentifier("system-state.summary")
+                }
             }
             .padding(.horizontal, TFSpacing.screenHorizontal)
             .padding(.top, TFSpacing.md)
@@ -60,21 +95,8 @@ struct NotificationsScreen: View {
         }
         .refreshable { await loadSystemState() }
         .tfScreenBackground()
-        // Владелец 12.10.2026: «это уже не уведомление, а состояние системы».
-        // Первый экран — сводка за сегодня, поток уведомлений — внутри.
-        .tfNativeHeader("Состояние системы", caps: true)
-        // Карточек работ здесь больше нет: владелец 08.11.2026 — это обычные
-        // задачи, их место в «Все задачи» под подзаголовком «Карточки работ»,
-        // «а искать их в каких-то других отделах» не надо.
-        .taskCardNavigation(route: $route)
-        .navigationDestination(item: $incidentFilter) { incidentsPage($0) }
+        .tfNativeHeader("Сбои TaskFlow")
         .task { await loadSystemState() }
-        // Карточка починки ушла в архив — поломка закрыта. Сводку и ленту
-        // уведомлений перечитываем сразу, иначе запись поломки осталась бы
-        // висеть до ручного обновления (владелец 20.10.2026).
-        .onChange(of: taskStore.archivedRevision) { _, _ in
-            Task { await loadSystemState(); await notificationStore.load() }
-        }
     }
 
     private var summaryItems: [SystemSummaryItem] {
@@ -324,7 +346,7 @@ struct NotificationsScreen: View {
         do {
             systemState = try await apiClient.systemState(from: Calendar.current.startOfDay(for: Date()))
         } catch {
-            systemStateError = "Не удалось загрузить состояние системы"
+            systemStateError = "Не удалось загрузить сводку сбоев"
         }
     }
 

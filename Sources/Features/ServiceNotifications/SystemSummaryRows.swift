@@ -1,8 +1,7 @@
 import SwiftUI
 
-/// Одна строка на поломку TaskFlow. Источник один — `GET /api/system-state`:
-/// проверки инфра-сервиса `.110:5198` в сводку больше не входят (владелец
-/// 19.11.2026: «Состояние системы» показывает только поломки самого TaskFlow).
+/// Строка истории сбоев TaskFlow. Источник — `GET /api/system-state`.
+/// Не является показателем доступности машины или свежести её телеметрии.
 struct SystemSummaryItem: Identifiable {
     enum Kind: Int, CaseIterable {
         case broken, warning, repaired, normal
