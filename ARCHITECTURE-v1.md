@@ -993,9 +993,10 @@ production-файлах.
   как есть, `nativePresentation: false`. Общий компонент не меняется.
 - **Ответ — существующий API.**
   `APIClient.answerChatQuestion(chatID:questionID:answers:note:)`; ответ
-  сервера **не** превращается в строку базы. После успеха экран перечитывает
-  сырую историю существующим `reloadHistory` (`ChatV1HistoryLoading.loadAndSave`).
-  `chatID` — канонический `row.message.conversationID`, без поиска по тексту.
+  сервера **не** превращается в строку базы. После успеха экран обновляет
+  эту строку из хвоста истории (`savedTailRow`, 20 сообщений), а не полным
+  `reloadHistory`. Живой ход (`message.start`, шаги, размышление) не ждёт
+  окно в 200 строк. `chatID` — канонический `row.message.conversationID`.
 - **Кому и когда.** Карточка только доступному владельцу
   (`canAnswerQuestions`: `SessionStore.currentUser?.role == .owner`), не в
   read-only личном чате, не у исходящей строки (`outgoing == nil`) и только

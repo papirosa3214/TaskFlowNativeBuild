@@ -309,6 +309,24 @@ final class ChatV1HistoryLoadingTests: XCTestCase {
         XCTAssertEqual(owner.origin.kind, .owner)
     }
 
+    /// Живой ход не читает окно в 200 строк: это не размер запроса к модели.
+    func testLiveRecoveryUsesTailInsteadOfFullWindow() {
+        XCTAssertEqual(ChatV1HistoryLoading.pageSize, 200)
+        XCTAssertEqual(ChatV1HistoryLoading.savedTailSize, 20)
+        XCTAssertEqual(
+            ChatV1HistoryLoading.recoveryPageLimit(needsSnapshot: true, isStreaming: true),
+            ChatV1HistoryLoading.savedTailSize
+        )
+        XCTAssertEqual(
+            ChatV1HistoryLoading.recoveryPageLimit(needsSnapshot: false, isStreaming: false),
+            ChatV1HistoryLoading.savedTailSize
+        )
+        XCTAssertEqual(
+            ChatV1HistoryLoading.recoveryPageLimit(needsSnapshot: true, isStreaming: false),
+            ChatV1HistoryLoading.pageSize
+        )
+    }
+
     // MARK: - Снимок одного сообщения
 
     /// Снимок ищется в той же истории: нашли — сообщение, нет — `nil`,

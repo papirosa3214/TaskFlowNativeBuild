@@ -228,6 +228,38 @@ final class ChatV1LiveStoreTests: XCTestCase {
     }
 
 
+    /// Начало хода и размышление пишутся сразу, без окна 150 мс и без текста.
+    func testStartAndThinkingCommitWithoutBatchWindow() throws {
+        let store = ChatV1LiveStore(
+            conversationID: conversation,
+            drafts: drafts,
+            writeDelay: .seconds(30)
+        )
+        store.apply(start())
+        XCTAssertEqual(feed().count, 1)
+        XCTAssertEqual(feed().first?.status, .streaming)
+        XCTAssertTrue(ChatV1LiveStore.commitsStreamingImmediately(feed()[0]))
+
+        let thinking = MessageBlockV1(
+            blockID: "think-1",
+            type: "thinking",
+            revision: 1,
+            status: .streaming,
+            kind: .thinking(MessageThinkingV1(content: "", collapsed: true))
+        )
+        store.apply(event(seq: 2, revision: 2, type: .blockStart, payload: .blockStart(thinking)))
+        XCTAssertEqual(feed().first?.blocks.map(\.type), ["thinking"])
+        XCTAssertTrue(ChatV1LiveStore.commitsStreamingImmediately(feed()[0]))
+
+        store.apply(blockStart(seq: 3, revision: 3))
+        store.apply(delta(seq: 4, revision: 4, blockRevision: 2, text: "Привет"))
+        let live = try XCTUnwrap(store.message(id: messageID))
+        XCTAssertFalse(ChatV1LiveStore.commitsStreamingImmediately(live))
+        XCTAssertNotEqual(feed().first?.blocks.last?.content, "Привет")
+        store.flushDrafts()
+        XCTAssertEqual(feed().first?.blocks.last?.content, "Привет")
+    }
+
     func testStreamThroughReducerBuildsOneMessage() {
         let store = makeStore()
 
@@ -357,18 +389,19 @@ final class ChatV1LiveStoreTests: XCTestCase {
 
     // MARK: - Окно записи черновика
 
-    /// Дельты одного ответа не пишутся по одной: тело уходит на диск окном,
-    /// и в нём оказывается последняя дельта, а не первая.
+    /// Дельты текста не пишутся по одной: в окне оказывается последняя.
+    /// Начало хода при этом уже в базе — шаги не ждут первую букву.
     func testDeltasAreBatchedAndLastDeltaWins() {
         let store = makeStore()
         store.apply(start())
         store.apply(blockStart(seq: 2, revision: 2))
+        XCTAssertEqual(feed().count, 1)
+        XCTAssertEqual(feed().first?.blocks.first?.content, "")
+
         store.apply(delta(seq: 3, revision: 3, blockRevision: 2, text: "раз "))
         store.apply(delta(seq: 4, revision: 4, blockRevision: 3, text: "два "))
         store.apply(delta(seq: 5, revision: 5, blockRevision: 4, text: "три"))
-
-        // Окно ещё открыто: в базу не ушло ни одного тела.
-        XCTAssertTrue(drafts.drafts.isEmpty)
+        XCTAssertEqual(feed().first?.blocks.first?.content, "")
 
         store.flushDrafts()
         XCTAssertEqual(feed().count, 1)

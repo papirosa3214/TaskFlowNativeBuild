@@ -103,7 +103,13 @@ public final class ChatV1LiveStore {
 
         guard let message = state.message else { return }
         if message.status == .streaming {
-            scheduleWrite(message)
+            // Начало хода, шаг и размышление пишутся сразу: окно 150 мс
+            // держало пустой пузырь до первого текста.
+            if Self.commitsStreamingImmediately(message) {
+                writeNow(message)
+            } else {
+                scheduleWrite(message)
+            }
         } else {
             // Любое закрытое состояние снимает плашку сбоя снимка: сервер
             // закрыл сообщение сам — восстанавливать нечего.
@@ -178,6 +184,14 @@ public final class ChatV1LiveStore {
     }
 
     // MARK: - Запись черновика
+
+    /// Пока в ходе нет текста, батч не нужен: иначе пилюля и шаги ждут дельту.
+    static func commitsStreamingImmediately(_ message: ChatMessageV1) -> Bool {
+        !message.blocks.contains { block in
+            if case .text(_, let content) = block.kind { return !content.isEmpty }
+            return false
+        }
+    }
 
     /// Поставить тело в окно записи. Дельты одного ответа склеиваются: на диск
     /// уйдёт последнее тело, а не каждое.

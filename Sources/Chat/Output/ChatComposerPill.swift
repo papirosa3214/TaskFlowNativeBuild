@@ -24,6 +24,9 @@ struct ChatComposerPill: View {
     var showsScrollDown = false
     var onScrollDown: () -> Void = {}
 
+    /// Сообщение принято, сервер ещё не прислал начало хода: «Отправлено»,
+    /// не «Работает».
+    var showsSent = false
     /// Идёт ход роли: пилюля есть всегда, с сегментом «Работает · 0:42».
     var isWorking = false
     var workStartedAt: Date? = nil
@@ -55,7 +58,7 @@ struct ChatComposerPill: View {
     /// Пилюля никогда не тянется: при появлении кружка «вниз» она держит
     /// свой размер, пара «пилюля + кружок» стоит по центру (владелец 11.11.2026).
     private var stretches: Bool { false }
-    private var isEmpty: Bool { !isWorking && plans.isEmpty && running.isEmpty && status.queued.isEmpty && status.background.isEmpty }
+    private var isEmpty: Bool { !isWorking && !showsSent && plans.isEmpty && running.isEmpty && status.queued.isEmpty && status.background.isEmpty }
     /// В панели есть что показать. Без этого раскрытая панель — пустая
     /// плашка с отступами, тонкая полоска на месте пилюли (владелец
     /// 20.11.2026: чек-лист выполнен и закрылся — осталась полоска).
@@ -220,11 +223,18 @@ struct ChatComposerPill: View {
 
     /// Состав сегментов: при его смене пилюля плавно меняет ширину.
     private var segmentKey: [Bool] {
-        [isWorking, !running.isEmpty, onStop != nil, !plans.isEmpty, !status.queued.isEmpty]
+        [showsSent, isWorking, !running.isEmpty, onStop != nil, !plans.isEmpty, !status.queued.isEmpty]
     }
 
     private func segmentViews(compact: Bool, keepsWorkingText: Bool = false) -> [AnyView] {
         var views: [AnyView] = []
+        if showsSent, !isWorking {
+            views.append(AnyView(segment(symbol: "paperplane",
+                                         text: "Отправлено",
+                                         id: "sent",
+                                         part: .all,
+                                         label: "Отправлено")))
+        }
         if isWorking { views.append(AnyView(workingSegment(compact: compact && !keepsWorkingText))) }
         if !running.isEmpty {
             views.append(AnyView(segment(symbol: "person.2",

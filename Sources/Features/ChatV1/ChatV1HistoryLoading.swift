@@ -23,6 +23,13 @@ enum ChatV1HistoryLoading {
     /// значит греть телефон на каждом ответе.
     static let savedTailSize = 20
 
+    /// Сколько истории просить, чтобы закрыть снимок или отвеченный вопрос.
+    /// Живой ход в базе ещё нет: полное окно (200 строк с `blocks_v1`) —
+    /// не размер запроса к модели и не должно блокировать показ шагов.
+    static func recoveryPageLimit(needsSnapshot: Bool, isStreaming: Bool) -> Int {
+        needsSnapshot && !isStreaming ? pageSize : savedTailSize
+    }
+
     /// Загрузить историю чата.
     /// - Parameters:
     ///   - chatID: чат, чью историю читаем.

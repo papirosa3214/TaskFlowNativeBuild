@@ -167,4 +167,23 @@ final class ChatV1ComposerPolicyTests: XCTestCase {
         XCTAssertFalse(ChatV1ComposerPolicy.acceptedSendIsQueued(false))
         XCTAssertFalse(ChatV1ComposerPolicy.acceptedSendIsQueued(nil))
     }
+
+    func testTurnChromeIsSentUntilServerStarts() {
+        XCTAssertEqual(
+            ChatV1ComposerPolicy.turnChrome(isWorking: false, queued: false, awaitingServerStart: true),
+            .sent
+        )
+        XCTAssertEqual(
+            ChatV1ComposerPolicy.turnChrome(isWorking: false, queued: true, awaitingServerStart: true),
+            .queued
+        )
+        XCTAssertEqual(
+            ChatV1ComposerPolicy.turnChrome(isWorking: true, queued: false, awaitingServerStart: true),
+            .working
+        )
+        XCTAssertEqual(
+            ChatV1ComposerPolicy.turnChrome(isWorking: false, queued: false, awaitingServerStart: false),
+            .none
+        )
+    }
 }

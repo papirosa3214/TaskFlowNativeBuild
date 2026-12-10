@@ -144,6 +144,8 @@ struct ChatV1ChatScreen: View {
     /// (владелец 30.11.2026).
     @State private var workStartedAt: Date?
     @State private var workTurnID: String?
+    /// Сообщение принято, `message.start` ещё не пришёл: пилюля «Отправлено».
+    @State private var awaitingServerStart = false
     private let api = APIClient()
 
     init(chat: RoleChat) {
@@ -182,6 +184,7 @@ struct ChatV1ChatScreen: View {
             // Секундомер пилюли: ход начался — спрашиваем сервер, когда он
             // начался на самом деле; кончился — счётчик снимаем сразу.
             .onChange(of: feedProjection.isWorking) { _, working in
+                if working { awaitingServerStart = false }
                 if working {
                     Task { await syncWorkStart() }
                 } else {
@@ -338,7 +341,10 @@ struct ChatV1ChatScreen: View {
                         // Вопрос роли отвечает только владелец; перечитка
                         // истории идёт через `reloadHistory` (§4.9).
                         canAnswerQuestions: session.currentUser?.role == .owner,
-                        onQuestionAnswered: { _ = await reloadHistory() },
+                        onQuestionAnswered: {
+                            awaitingServerStart = true
+                            await refreshAnsweredQuestion(messageID: row.messageID)
+                        },
                         // Запрос остановки обращения выполняет экран.
                         onStopCoordination: { messageID in
                             try await api.stopRoleCoordination(
@@ -512,6 +518,10 @@ struct ChatV1ChatScreen: View {
                     onStop: feedProjection.isWorking ? { Task { await stopTurn() } } : nil,
                     showsScrollDown: !isNearBottom,
                     onScrollDown: { scrollDownTick += 1 },
+                    showsSent: ChatV1ComposerPolicy.turnChrome(
+                        isWorking: feedProjection.isWorking,
+                        queued: !composerStatus.queued.isEmpty,
+                        awaitingServerStart: awaitingServerStart) == .sent,
                     isWorking: feedProjection.isWorking,
                     // Секундомер и словечки хода — как в новых сессиях
                     // (владелец 13.11.2026): время идёт от местного начала
@@ -1023,9 +1033,12 @@ struct ChatV1ChatScreen: View {
                     // Событие уходит в хранилище и в базу; экран увидит текст
                     // из наблюдения базы, а не из памяти.
                     store.apply(event)
-                    // Требование снимка не оставляем без ответа: живой ответ
-                    // не должен замереть недописанным.
-                    if !store.recoveryMessageIDs.isEmpty { await recoverSnapshots() }
+                    if event.type == .messageStart { awaitingServerStart = false }
+                    // Снимок не держит очередь живых событий: иначе шаги ждут
+                    // страницу истории, пока ход уже идёт.
+                    if !store.recoveryMessageIDs.isEmpty {
+                        Task { await recoverSnapshots() }
+                    }
                 case let .roleChatMessage(chatID, message):
                     // Сохранение строки обслуживает SyncEngine; здесь обновляем
                     // замер контекста. План перечитывается по своему событию
@@ -1129,12 +1142,13 @@ struct ChatV1ChatScreen: View {
         // отказ у них разный: без строки снимок показать нечего, а закрывшемуся
         // ходу строку ещё пришлют.
         let needsSnapshot = store.requiresSnapshot(messageID)
+        let isStreaming = store.message(id: messageID)?.status == .streaming
         do {
-            let row = needsSnapshot
-                ? try await ChatV1HistoryLoading.savedRow(
-                    messageID: messageID, chatID: chat.id, api: api)
-                : try await ChatV1HistoryLoading.savedTailRow(
-                    messageID: messageID, chatID: chat.id, api: api)
+            let limit = ChatV1HistoryLoading.recoveryPageLimit(
+                needsSnapshot: needsSnapshot, isStreaming: isStreaming)
+            let row = try await ChatV1HistoryLoading.savedRow(
+                messageID: messageID, chatID: chat.id, api: api,
+                pageData: { try await api.roleChatMessagesPage(id: chat.id, limit: limit).data })
             if let row {
                 // Восстановленная строка обязана попасть в базу: иначе
                 // перезапуск вернул бы обрывок черновика.
@@ -1182,6 +1196,25 @@ struct ChatV1ChatScreen: View {
             try store.commitSaved(row, messageID: messageID)
         } catch {
             // Порядок догонит обычный путь: страница истории и SyncEngine.
+        }
+    }
+
+    /// Карточка вопроса после ответа: только эта строка из хвоста, не окно
+    /// в 200 сообщений. Живой ход из-за перечитки не ждёт.
+    private func refreshAnsweredQuestion(messageID: String) async {
+        do {
+            if let row = try await ChatV1HistoryLoading.savedTailRow(
+                messageID: messageID, chatID: chat.id, api: api)
+            {
+                try store.commitSaved(row, messageID: messageID)
+                return
+            }
+        } catch {}
+        Task {
+            guard let row = try? await ChatV1HistoryLoading.savedRow(
+                messageID: messageID, chatID: chat.id, api: api)
+            else { return }
+            try? store.commitSaved(row, messageID: messageID)
         }
     }
 
@@ -1311,6 +1344,7 @@ struct ChatV1ChatScreen: View {
                     receiveSaved: { raw = $0 })
                 pending.acceptedPayload = raw
                 pending.queued = message.queued == true
+                awaitingServerStart = !pending.queued && !feedProjection.isWorking
                 if outgoingScrollID == pending.id {
                     outgoingScrollID = pending.queued ? nil : message.id
                     if feedProjection.rows.contains(where: { $0.messageID == message.id }) {
@@ -1329,6 +1363,7 @@ struct ChatV1ChatScreen: View {
                 chatID: chat.id, localID: pending.id, payload: payload, queued: pending.queued)
             if pending.queued { await reloadComposerStatus() }
         } catch {
+            awaitingServerStart = false
             // Строка уже пришла сокетом: сетевой timeout не превращает
             // подтверждённую доставку обратно в ошибку с повторным POST.
             if let drafts = try? LocalStore.shared.v1Drafts(chatID: chat.id),

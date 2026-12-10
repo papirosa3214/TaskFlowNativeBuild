@@ -89,6 +89,22 @@ enum ChatV1ComposerPolicy {
     static func acceptedSendIsQueued(_ queued: Bool?) -> Bool {
         queued == true
     }
+
+    /// Что показать в пилюле, пока сервер ещё не прислал начало хода.
+    /// «Работает» — только живой ход; до него — «Отправлено» или очередь.
+    enum TurnChrome: Equatable {
+        case none
+        case sent
+        case queued
+        case working
+    }
+
+    static func turnChrome(isWorking: Bool, queued: Bool, awaitingServerStart: Bool) -> TurnChrome {
+        if isWorking { return .working }
+        if queued { return .queued }
+        if awaitingServerStart { return .sent }
+        return .none
+    }
     /// Прежнее правило mentionQuery: @ в начале или после пробела,
     /// затем только непробельный хвост (адрес почты не упоминание).
     static func mentionQuery(in draft: String) -> String? {
