@@ -47,7 +47,10 @@ struct NotificationsScreen: View {
             LazyVStack(alignment: .leading, spacing: TFSpacing.sm) {
                 TFSectionHeader("Сервер TaskFlow", style: .inbox)
                 TFCard(padding: 0, surface: .grouped) {
-                    ServerStatusSection(viewModel: serverStatus)
+                    ServerStatusSection(
+                        viewModel: serverStatus,
+                        monitorsPing: !showsIncidentHistory && incidentFilter == nil && route == nil
+                    )
                 }
                 .hintAnchor(HintAnchorID.systemSummary)
 

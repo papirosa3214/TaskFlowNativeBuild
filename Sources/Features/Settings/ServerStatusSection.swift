@@ -44,27 +44,49 @@ final class ServerStatusViewModel {
     var status: ServerStatusResponse?
     var pingResult: String?
     var isPinging = false
+    private(set) var pingHistory = ServerPingHistory()
+
     func load() async {
         let loaded: ServerStatusResponse? = try? await apiClient.request(.get, "/server-status")
+        guard !Task.isCancelled else { return }
         status = loaded
         phase = loaded == nil ? .failed : .loaded
     }
 
     func ping() async {
-        guard !isPinging else { return }
+        await measurePing()
+        await load()
+    }
+
+    func pollPing() async {
+        while !Task.isCancelled {
+            await measurePing()
+            do {
+                try await Task.sleep(for: .seconds(3))
+            } catch {
+                return
+            }
+        }
+    }
+
+    private func measurePing() async {
+        guard !isPinging, !Task.isCancelled else { return }
         isPinging = true
-        pingResult = nil
-        let start = Date()
+        defer { isPinging = false }
+        let start = ProcessInfo.processInfo.systemUptime
         struct HealthResponse: Decodable { let ok: Bool }
-        do {
-            let health: HealthResponse = try await apiClient.request(.get, "/health")
-            let elapsedMs = Int(Date().timeIntervalSince(start) * 1000)
+        let health: HealthResponse? = try? await apiClient.request(
+            .get, "/health", timeout: 5, headers: ["Cache-Control": "no-cache"], caching: false
+        )
+        guard !Task.isCancelled else { return }
+        let end = ProcessInfo.processInfo.systemUptime
+        let elapsedMs = Int(((end - start) * 1_000).rounded())
+        pingHistory.record(ms: health?.ok == true ? elapsedMs : nil, at: end)
+        if let health {
             pingResult = health.ok ? "\(elapsedMs) мс" : "Ошибка ответа"
-        } catch {
+        } else {
             pingResult = "Сервер недоступен"
         }
-        isPinging = false
-        await load()
     }
 
 }
@@ -111,15 +133,23 @@ enum ServerStatusFormat {
 /// (шеврон дорисован вручную внутри `trailing`, раз он нужен ОДНОВРЕМЕННО
 /// со значением — `TFListRow` в остальных местах их не смешивает).
 struct ServerStatusSection: View {
+    @Environment(\.scenePhase) private var scenePhase
     let viewModel: ServerStatusViewModel
+    let monitorsPing: Bool
+
+    private var isMonitoring: Bool { monitorsPing && scenePhase == .active }
 
     var body: some View {
         VStack(spacing: 0) {
+                ServerPingMatrix(history: viewModel.pingHistory)
+                    .padding(.horizontal, TFSpacing.sm)
+                    .padding(.top, TFSpacing.sm)
+                    .padding(.bottom, TFSpacing.xs)
                 switch viewModel.phase {
                 case .failed:
                     TFListRow(icon: "xmark.circle", iconStyle: .plain, title: "TaskFlow API", trailing: AnyView(valueText("не отвечает", color: .tfCoral)), titleStyle: .body, verticalPadding: TFSpacing.xs)
                     TFDivider(inset: rowDividerInset)
-                    TFListRow(icon: "arrow.clockwise", iconStyle: .plain, title: "Сервер", trailing: AnyView(Image(systemName: "arrow.clockwise")), titleStyle: .body, verticalPadding: TFSpacing.xs, action: { Task { await viewModel.load() } })
+                    pingRow
                 case .loading:
                     TFListRow(icon: "server.rack", iconStyle: .plain, title: "TaskFlow API", trailing: AnyView(valueText("проверяю связь…")), titleStyle: .body, verticalPadding: TFSpacing.xs)
                 case .loaded:
@@ -127,6 +157,10 @@ struct ServerStatusSection: View {
                 }
         }
         .task { await viewModel.load() }
+        .task(id: isMonitoring) {
+            guard isMonitoring else { return }
+            await viewModel.pollPing()
+        }
     }
 
     @ViewBuilder
@@ -158,14 +192,7 @@ struct ServerStatusSection: View {
             // что сервер отвечает, уже видно строкой выше (аптайм приходит
             // с того же ответа), а здесь владелец меряет только отклик.
             // Просьба владельца 20.09.2026: «надо написать просто пинг».
-            TFListRow(
-                icon: "bolt.fill", iconStyle: .plain,
-                title: "Пинг",
-                trailing: AnyView(pingAccessory),
-                titleStyle: .body,
-                verticalPadding: TFSpacing.xs,
-                action: { Task { await viewModel.ping() } }
-            )
+            pingRow
             TFDivider(inset: rowDividerInset)
             TFListRow(
                 icon: "list.bullet", iconStyle: .plain,
@@ -185,6 +212,16 @@ struct ServerStatusSection: View {
 
     private var rowDividerInset: CGFloat { TFSpacing.lg + 40 + TFSpacing.md }
 
+    private var pingRow: some View {
+        TFListRow(
+            icon: "bolt.fill", iconStyle: .plain, title: "Пинг",
+            trailing: AnyView(pingAccessory),
+            titleStyle: .body, verticalPadding: TFSpacing.xs,
+            action: { Task { await viewModel.ping() } }
+        )
+        .accessibilityHint("Проверить время ответа сервера TaskFlow")
+    }
+
     @ViewBuilder
     private var pingAccessory: some View {
         if let pingResult = viewModel.pingResult {
@@ -201,5 +238,71 @@ struct ServerStatusSection: View {
     // длинным заголовком (жалоба владельца 03.09.2026: «буквы в разнобой»).
     private func valueText(_ text: String, color: Color = .tfSub) -> some View {
         Text(text).tfText(.action).foregroundStyle(color).lineLimit(1).fixedSize()
+    }
+}
+
+
+/// One Canvas, not a hierarchy of dots or a constantly animating heartbeat.
+private struct ServerPingMatrix: View {
+    let history: ServerPingHistory
+
+    var body: some View {
+        Canvas { context, size in
+            let pitch: CGFloat = 3.5
+            let radius: CGFloat = 1.05
+            let columns = max(2, Int((size.width - 16) / pitch))
+            let rows = max(5, Int((size.height - 16) / pitch))
+            let left = (size.width - CGFloat(columns - 1) * pitch) / 2
+            let top = (size.height - CGFloat(rows - 1) * pitch) / 2
+
+            func dot(_ col: Int, _ row: Int, radius: CGFloat) -> CGRect {
+                CGRect(x: left + CGFloat(col) * pitch - radius,
+                       y: top + CGFloat(row) * pitch - radius,
+                       width: radius * 2, height: radius * 2)
+            }
+
+            var grid = Path()
+            for column in 0..<columns {
+                for row in 0..<rows { grid.addEllipse(in: dot(column, row, radius: radius)) }
+            }
+            context.fill(grid, with: .color(Color.tfTeal.opacity(0.10)))
+
+            let runs = history.runs
+            guard let end = history.latestTime, !runs.isEmpty else { return }
+            let peak = runs.flatMap { $0 }.map(\.ms).max() ?? 0
+            let ceiling = max(60.0, Double(peak) * 1.18)
+
+            func cell(_ sample: ServerPingHistory.Sample) -> (column: Int, row: Int) {
+                let fraction = 1 - (end - sample.at) / ServerPingHistory.window
+                let column = max(0, min(columns - 1, Int((Double(columns - 1) * fraction).rounded())))
+                let row = rows - 3 - Int((Double(rows - 5) * Double(sample.ms) / ceiling).rounded())
+                return (column, max(0, min(rows - 1, row)))
+            }
+
+            var trace = Path()
+            for run in runs {
+                var previous: (column: Int, row: Int)?
+                for sample in run {
+                    let point = cell(sample)
+                    if let start = previous {
+                        let dx = point.column - start.column, dy = point.row - start.row
+                        let steps = max(1, abs(dx), abs(dy))
+                        for step in 1...steps {
+                            let t = Double(step) / Double(steps)
+                            let col = start.column + Int((Double(dx) * t).rounded())
+                            let row = start.row + Int((Double(dy) * t).rounded())
+                            trace.addEllipse(in: dot(col, row, radius: 1.45))
+                        }
+                    } else {
+                        trace.addEllipse(in: dot(point.column, point.row, radius: 1.45))
+                    }
+                    previous = point
+                }
+            }
+            context.fill(trace, with: .color(Color.tfTeal))
+        }
+        .frame(height: 76)
+        .background(Color.tfCardDeep, in: RoundedRectangle(cornerRadius: 16))
+        .accessibilityHidden(true)
     }
 }
