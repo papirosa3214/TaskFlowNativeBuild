@@ -43,6 +43,9 @@ struct ChatComposerPill: View {
     var onPrepareGoalReplacement: ((String) -> Void)? = nil
     /// В ChatV1 словечко и таймер переехали в группу действий.
     var showsWorkingSegment = true
+    var onResumeGoal: ((String) -> Void)? = nil
+    var isResumingGoal = false
+    var goalResumeError: String? = nil
 
     /// Какая часть панели открыта. Каждый сегмент открывает своё (владелец
     /// 20.11.2026): план — планы, «роли» — работающих, «Работает» — всё, как раньше.
@@ -553,6 +556,18 @@ struct ChatComposerPill: View {
             .scrollBounceBehavior(.basedOnSize)
             .frame(maxHeight: 128)
             .fixedSize(horizontal: false, vertical: true)
+            if goal.status.canResume, let onResumeGoal {
+                TFButton(isResumingGoal ? "Запускаю…" : "Продолжить", icon: "play.fill") {
+                    onResumeGoal(goal.id)
+                }
+                .disabled(isResumingGoal)
+                .accessibilityIdentifier("chat.composerPill.goal.resume")
+                if let goalResumeError {
+                    Text(goalResumeError)
+                        .tfText(.meta)
+                        .foregroundStyle(Color.tfSub)
+                }
+            }
             if let onPrepareGoalReplacement, goal.status != .completed {
                 Button("Подготовить замену цели") {
                     collapse()

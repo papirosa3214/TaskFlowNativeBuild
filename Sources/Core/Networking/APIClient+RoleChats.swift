@@ -244,6 +244,16 @@ public extension APIClient {
         return response.checklist_state
     }
 
+    internal func resumeRoleChatGoal(chatID: String, goalID: String) async throws -> ChatGoal? {
+        struct Body: Encodable {
+            let text = "Продолжи текущую цель по сохранённому чек-листу с первого незавершённого шага. Сверь уже выполненное и не повторяй его."
+            let work_mode = RoleChatWorkMode.work
+            let resume_goal_id: String
+        }
+        let receipt: ChatGoalEnvelope = try await request(.post, "/chats/\(chatID)/messages", body: Body(resume_goal_id: goalID))
+        return receipt.goal
+    }
+
     internal func roleChatGoal(id: String) async throws -> ChatGoal? {
         let response: ChatGoalEnvelope = try await request(.get, "/chats/\(id)/goal")
         return response.goal

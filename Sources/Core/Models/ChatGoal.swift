@@ -5,6 +5,8 @@ struct ChatGoal: Decodable, Equatable, Sendable {
     enum Status: String, CaseIterable, Decodable, Sendable {
         case active, waiting, completed, blocked, paused
 
+        var canResume: Bool { self == .paused || self == .blocked }
+
         var title: String {
             switch self {
             case .active: "В работе"

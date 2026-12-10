@@ -67,6 +67,8 @@ struct ChatV1ChatScreen: View {
     @State private var workPlanEvent: JSONValue?
     @State private var chatGoal: ChatGoal?
     @State private var goalReloadID: UUID?
+    @State private var resumingGoalID: String?
+    @State private var goalResumeError: (id: String, message: String)?
     @State private var replacementGoalID: String?
     @State private var confirmsGoalReplacement = false
     /// Видимый маркер конца надёжнее оценки высоты LazyVStack.
@@ -557,7 +559,10 @@ struct ChatV1ChatScreen: View {
                         showsPlanTrailingDivider: false,
                         goal: chatGoal,
                         onPrepareGoalReplacement: isReadOnlyDirectRoom ? nil : prepareGoalReplacement,
-                        showsWorkingSegment: false
+                        showsWorkingSegment: false,
+                        onResumeGoal: !isReadOnlyDirectRoom && session.currentUser?.role == .owner ? resumeGoal : nil,
+                        isResumingGoal: resumingGoalID != nil,
+                        goalResumeError: goalResumeError?.id == chatGoal?.id ? goalResumeError?.message : nil
                     )
                     // Пилюля стояла слишком высоко у поля ввода: небольшой отступ
                     // сверху (владелец 19.11.2026).
@@ -1391,6 +1396,34 @@ struct ChatV1ChatScreen: View {
                   goal.confirmsSend(messageID: messageID, queued: false),
                   workMode == .goal {
             workMode = .work
+        }
+    }
+
+    private func resumeGoal(_ id: String) {
+        guard resumingGoalID == nil, !isSending, chatGoal?.id == id,
+              chatGoal?.status.canResume == true else { return }
+        resumingGoalID = id
+        goalResumeError = nil
+        Task {
+            defer { resumingGoalID = nil }
+            do {
+                let receipt = try await api.resumeRoleChatGoal(chatID: chat.id, goalID: id)
+                if receipt?.id == id, receipt?.status == .active {
+                    // Подтверждение относится к тому же ID. Сокет или GET могут
+                    // уже показать более свежий статус; не откатываем их.
+                    if await reloadChatGoal() == nil, chatGoal?.id == id,
+                       chatGoal?.status.canResume == true {
+                        goalReloadID = nil
+                        chatGoal = receipt
+                    }
+                } else {
+                    _ = await reloadChatGoal()
+                    goalResumeError = (id, "Сервер не подтвердил продолжение этой цели.")
+                }
+            } catch {
+                _ = await reloadChatGoal()
+                goalResumeError = (id, error.localizedDescription)
+            }
         }
     }
 

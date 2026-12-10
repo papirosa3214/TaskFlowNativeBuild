@@ -27,6 +27,7 @@ for status in ChatGoal.Status.allCases {
     let json = "{\"goal\":{\"id\":\"m-1\",\"text\":\"Текст\",\"status\":\"\(status.rawValue)\",\"updated_at\":\"2026-12-10T00:00:00Z\"}}"
     let goal = try read(json)
     precondition(goal?.status == status)
+    precondition(goal?.status.canResume == (status == .paused || status == .blocked))
     precondition(goal?.confirmsSend(messageID: "m-1", queued: false) == (status == .active))
 }
 
