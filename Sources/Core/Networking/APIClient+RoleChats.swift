@@ -117,13 +117,20 @@ public extension APIClient {
         return result.requests
     }
 
-    internal func submitSecretInput(chatID: String, requestID: String, values: [String: String]) async throws -> SecretInputResult {
-        struct Body: Encodable { let value: String?; let values: [String: String]? }
+    internal func secretInputStatus(chatID: String, requestID: String) async throws -> SecretInputStatus {
+        try await request(.get, "/chats/\(chatID)/secret-inputs/\(requestID)", caching: false)
+    }
+    internal func retrySecretInput(chatID: String, requestID: String) async throws -> SecretInputStatus {
+        try await request(.post, "/chats/\(chatID)/secret-inputs/\(requestID)/retry", caching: false)
+    }
+
+    internal func submitSecretInput(chatID: String, requestID: String, values: [String: String], confirmed: Bool) async throws -> SecretInputResult {
+        struct Body: Encodable { let value: String?; let values: [String: String]?; let confirm_save: Bool }
         struct Result: Decodable { let ok: Bool; let summary: String? }
         let result: Result = try await request(
             .post,
             "/chats/\(chatID)/secret-inputs/\(requestID)/submit",
-            body: Body(value: values.count == 1 ? values["value"] : nil, values: values),
+            body: Body(value: values.count == 1 ? values["value"] : nil, values: values, confirm_save: confirmed),
             timeout: APIClient.defaultTimeout,
             caching: false
         )
@@ -526,4 +533,11 @@ struct PendingSecretInput: Decodable, Identifiable {
     let title: String
     let purpose: String
     let fields: [Field]
+}
+
+struct SecretInputStatus: Decodable, Sendable {
+    let id: String
+    let state: String
+    let can_retry: Bool
+    let requires_save_confirmation: Bool
 }

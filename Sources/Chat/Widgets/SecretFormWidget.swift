@@ -21,7 +21,13 @@ struct SecretFormWidget: View {
     @State private var done: String?
     @State private var failure: String?
 
-    private var requestID: String { data.string("secret_request_id") ?? "" }
+    @State private var replacementID: String?
+    @State private var canRetry = false
+    @State private var blocked = false
+    @State private var confirmed = false
+    @State private var requiresConfirmation = false
+    @State private var metadataReady = false
+    private var requestID: String { replacementID ?? data.string("secret_request_id") ?? "" }
     private var title: String { data.string("title") ?? "Секрет" }
     private var fieldLabel: String { data.string("field_label") ?? "Значение" }
     private var purpose: String? { data.string("purpose") }
@@ -53,9 +59,13 @@ struct SecretFormWidget: View {
                     .textContentType(.password)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
-                    .disabled(busy || endpoint == nil)
+                    .disabled(busy || endpoint == nil || blocked || !metadataReady)
                     .padding(TFSpacing.md)
                     .background(Color.tfTile, in: RoundedRectangle(cornerRadius: TFRadius.lg))
+                }
+                if requiresConfirmation {
+                    Toggle("Сохранить в хранилище постоянно, заменив прежние значения при совпадении имён", isOn: $confirmed)
+                        .disabled(busy || blocked)
                 }
                 Button {
                     Task { await submit() }
@@ -64,7 +74,7 @@ struct SecretFormWidget: View {
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(busy || endpoint == nil || !ready)
+                .disabled(busy || endpoint == nil || !ready || blocked || !metadataReady || (requiresConfirmation && !confirmed))
                 Text("Значение не попадает в сообщения, модель и журналы. Ввод одноразовый и действует только в этом чате.")
                     .tfText(.caption)
                     .foregroundStyle(Color.tfSub)
@@ -74,6 +84,11 @@ struct SecretFormWidget: View {
                         .tfText(.caption)
                         .foregroundStyle(Color.tfRed)
                 }
+                if blocked {
+                    Button(canRetry ? "Ввести заново" : "Проверить исход операции") {
+                        Task { await recover(startFresh: canRetry) }
+                    }.disabled(busy)
+                }
                 if let failure {
                     Text(failure)
                         .tfText(.caption)
@@ -81,7 +96,34 @@ struct SecretFormWidget: View {
                 }
             }
         }
-        .onDisappear { values.removeAll() }
+        .onDisappear { values.removeAll(); confirmed = false }
+        .task(id: requestID) { await recover(startFresh: false) }
+    }
+
+    @MainActor private func recover(startFresh: Bool) async {
+        guard let endpoint else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            let status: SecretInputStatus
+            if startFresh { status = try await endpoint.retry(requestID) }
+            else { status = try await endpoint.status(requestID) }
+            requiresConfirmation = status.requires_save_confirmation
+            metadataReady = true
+            canRetry = status.can_retry
+            if startFresh {
+                values.removeAll(); confirmed = false; failure = nil
+                blocked = false; replacementID = status.id
+            } else if status.state == "used" {
+                values.removeAll(); done = "Действие подтверждено сервером."
+            } else {
+                blocked = status.state != "pending"
+                if blocked { failure = canRetry ? "Ввод отклонён. Можно создать новый пустой запрос." : "Исход не подтверждён: повторная передача запрещена." }
+            }
+        } catch {
+            metadataReady = false; blocked = true; canRetry = false
+            failure = "Не удалось проверить состояние. Значения повторно не отправлены."
+        }
     }
 
     private func submit() async {
@@ -90,12 +132,15 @@ struct SecretFormWidget: View {
         failure = nil
         defer { busy = false }
         do {
-            let result = try await endpoint.submit(requestID, values)
+            let result = try await endpoint.submit(requestID, values, confirmed)
             values.removeAll()
             done = result.message
         } catch {
             values.removeAll()
-            failure = error.localizedDescription
+            confirmed = false
+            blocked = true
+            failure = "Передача не подтверждена. Проверяю состояние без повторной отправки."
+            await recover(startFresh: false)
         }
     }
 }
@@ -103,7 +148,9 @@ struct SecretFormWidget: View {
 /// Что виджету нужно от экрана чата: куда отправлять и как.
 struct SecretInputEndpoint: Sendable {
     let chatID: String
-    let submit: @Sendable (String, [String: String]) async throws -> SecretInputResult
+    let status: @Sendable (String) async throws -> SecretInputStatus
+    let retry: @Sendable (String) async throws -> SecretInputStatus
+    let submit: @Sendable (String, [String: String], Bool) async throws -> SecretInputResult
 }
 
 struct SecretInputResult: Sendable, Equatable {
@@ -143,8 +190,11 @@ struct SecretInputPill: View {
                 "fields": request.fields.map { ["id": $0.id, "label": $0.label] }
             ]))
             .padding()
-            .environment(\.tfSecretInputEndpoint, SecretInputEndpoint(chatID: chatID) { id, values in
-                try await api.submitSecretInput(chatID: chatID, requestID: id, values: values)
+            .environment(\.tfSecretInputEndpoint, SecretInputEndpoint(chatID: chatID,
+                status: { try await api.secretInputStatus(chatID: chatID, requestID: $0) },
+                retry: { try await api.retrySecretInput(chatID: chatID, requestID: $0) }
+            ) { id, values, confirmed in
+                try await api.submitSecretInput(chatID: chatID, requestID: id, values: values, confirmed: confirmed)
             })
         }
         .task(id: chatID) {

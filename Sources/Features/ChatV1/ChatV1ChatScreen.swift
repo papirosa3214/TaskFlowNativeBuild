@@ -917,8 +917,11 @@ struct ChatV1ChatScreen: View {
     private var secretInputEndpoint: SecretInputEndpoint? {
         let chatID = chat.id
         guard !chatID.isEmpty else { return nil }
-        return SecretInputEndpoint(chatID: chatID) { requestID, value in
-            try await api.submitSecretInput(chatID: chatID, requestID: requestID, values: value)
+        return SecretInputEndpoint(chatID: chatID,
+            status: { try await api.secretInputStatus(chatID: chatID, requestID: $0) },
+            retry: { try await api.retrySecretInput(chatID: chatID, requestID: $0) }
+        ) { requestID, value, confirmed in
+            try await api.submitSecretInput(chatID: chatID, requestID: requestID, values: value, confirmed: confirmed)
         }
     }
 
