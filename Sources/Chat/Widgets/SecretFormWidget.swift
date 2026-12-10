@@ -64,8 +64,16 @@ struct SecretFormWidget: View {
                     .background(Color.tfTile, in: RoundedRectangle(cornerRadius: TFRadius.lg))
                 }
                 if requiresConfirmation {
-                    Toggle("Сохранить в хранилище постоянно, заменив прежние значения при совпадении имён", isOn: $confirmed)
-                        .disabled(busy || blocked)
+                    let consentLabel = "Сохранить в хранилище постоянно, заменив прежние значения при совпадении имён"
+                    HStack(spacing: TFSpacing.md) {
+                        Text(consentLabel)
+                            .tfText(.body)
+                            .accessibilityHidden(true)
+                        Spacer(minLength: 0)
+                        TFToggle(isOn: $confirmed)
+                            .accessibilityLabel(consentLabel)
+                    }
+                    .disabled(busy || blocked)
                 }
                 Button {
                     Task { await submit() }
