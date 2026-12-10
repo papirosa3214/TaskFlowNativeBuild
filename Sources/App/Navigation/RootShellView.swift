@@ -342,7 +342,7 @@ struct RootShellView: View {
             // Экран диагностики — тоже маршрут: без него снять кадр этого
             // экрана на устройстве нечем (тапы по нему руками).
             case "diagnostics": paths[selectedTab, default: NavigationPath()].append(AppRoute.diagnostics)
-            // Экран «Задачи по расписанию» — тоже маршрут (06.12.2026):
+            // Экран «Рутины» — тоже маршрут (06.12.2026):
             // иначе его кадр в симуляторе не снять, а из «Обзора» его
             // открывает свайп.
             case "routines": paths[selectedTab, default: NavigationPath()].append(AppRoute.routines)

@@ -47,3 +47,19 @@ enum ProjectTaskFilter: String, CaseIterable, Identifiable {
         }
     }
 }
+
+
+/// Представление каталога, не правило выполнения расписания. Разовый запуск
+/// остаётся задачей: только повторяющиеся шаблоны отделены в «Рутины».
+enum TaskDirectoryScope {
+    case adHoc, routines, project
+
+    func includes(routineRuleKind: String?) -> Bool {
+        let isRepeating = routineRuleKind.map { !$0.isEmpty && $0 != "once" } ?? false
+        switch self {
+        case .adHoc: return !isRepeating
+        case .routines: return isRepeating
+        case .project: return true
+        }
+    }
+}

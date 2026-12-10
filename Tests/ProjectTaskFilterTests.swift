@@ -8,6 +8,17 @@ final class ProjectTaskFilterTests: XCTestCase {
         json["assignee_id"] = assigned ? "role_qa" : nil
         return try JSONDecoder().decode(ApiTask.self, from: JSONSerialization.data(withJSONObject: json))
     }
+    func testTaskAndRoutineListsDoNotOverlapAndKeepOneTimeStartWithTasks() {
+        for kind in [nil, "", "once"] as [String?] {
+            XCTAssertTrue(TaskDirectoryScope.adHoc.includes(routineRuleKind: kind))
+            XCTAssertFalse(TaskDirectoryScope.routines.includes(routineRuleKind: kind))
+        }
+        for kind in ["daily", "weekly", "monthly", "cron"] {
+            XCTAssertFalse(TaskDirectoryScope.adHoc.includes(routineRuleKind: kind))
+            XCTAssertTrue(TaskDirectoryScope.routines.includes(routineRuleKind: kind))
+        }
+    }
+
     func testWaitingIncludesUnassignedAndQueuedButNotWorkingOrBlockedOrReview() throws {
         let waiting = ProjectTaskFilter(rawValue: "waiting") ?? .open
         XCTAssertTrue(waiting.matches(try task()))

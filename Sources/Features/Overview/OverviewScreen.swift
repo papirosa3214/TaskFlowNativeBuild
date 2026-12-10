@@ -118,9 +118,9 @@ struct OverviewScreen: View {
             TFDivider()
             navigationRow(route: .activity, title: "Статистика")
             TFDivider()
-            // «Задачи по расписанию» (владелец 05.12.2026): прежние «Мои
-            // рутины» — тот же экран, но расписание теперь живёт в карточке.
-            navigationRow(route: .routines, title: "Задачи по расписанию")
+            navigationRow(route: .allTasks, title: "Задачи")
+            TFDivider()
+            navigationRow(route: .routines, title: "Рутины")
             TFDivider()
             navigationRow(route: .settings, title: "Настройки")
         }
