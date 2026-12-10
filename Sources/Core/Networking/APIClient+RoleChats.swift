@@ -111,7 +111,7 @@ public extension APIClient {
     /// Отправка значения одноразового секретного ввода. Значение уходит
     /// только на отдельный маршрут `/secret-inputs` и не попадает в текст
     /// сообщения; сервер отдаёт короткий итог без значения.
-    func submitSecretInput(chatID: String, requestID: String, value: String) async throws -> SecretInputResult {
+    internal func submitSecretInput(chatID: String, requestID: String, value: String) async throws -> SecretInputResult {
         struct Body: Encodable { let value: String }
         struct Result: Decodable { let ok: Bool; let summary: String? }
         let result: Result = try await request(
