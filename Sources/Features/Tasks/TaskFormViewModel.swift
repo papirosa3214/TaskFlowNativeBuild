@@ -22,6 +22,7 @@ enum TaskAIStructureStatus: Equatable {
 final class TaskFormViewModel {
     let collaborationPlanState: CollaborationPlanState
     var taskID: String?
+    private var sourceSystemAlertID: String?
     private let apiClient: APIClient
     @ObservationIgnored private var activityLoad: Task<Void, Never>?
     @ObservationIgnored private var activityRequestedRevision: Int?
@@ -329,6 +330,16 @@ final class TaskFormViewModel {
             // Срок — полночь дня в зоне задачи (Москва), иначе на телефонах
             // восточнее Москвы дата уезжала на сутки назад.
             dueDate = TaskDay.startOfDay(Date())
+        }
+    }
+
+    convenience init(incident: SystemState.Incident) {
+        self.init(taskID: nil)
+        sourceSystemAlertID = incident.id
+        title = incident.title
+        taskDescription = incident.description ?? ""
+        if let value = incident.priority, let priority = TaskPriority(rawValue: value) {
+            self.priority = priority
         }
     }
 
@@ -1169,10 +1180,11 @@ final class TaskFormViewModel {
             repeatUntil: repeatUntil.map { Self.dayFormatter.string(from: $0) },
             // Флаг не шлём: маршрут новой карточки решает общая настройка
             // владельца «Сначала проверка Reviewer» (Обзор → Система).
-            requiresReviewerReview: nil
+            requiresReviewerReview: nil,
+            systemAlertId: sourceSystemAlertID
         )
         guard let created = await taskStore.create(payload) else {
-            throw APIError.server(status: 0, message: "Не удалось сохранить задачу")
+            throw APIError.server(status: 0, message: taskStore.errorMessage ?? "Не удалось сохранить задачу")
         }
         taskID = created.id
         originalTask = created

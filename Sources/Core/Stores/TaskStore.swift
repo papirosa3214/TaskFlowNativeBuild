@@ -187,7 +187,7 @@ public final class TaskStore {
     public func create(_ payload: APIClient.NewTaskRequest) async -> ApiTask? {
         do {
             let created = try await apiClient.createTask(payload)
-            tasks.append(created)
+            upsert(created)
             return created
         } catch {
             errorMessage = Self.message(for: error)

@@ -13,18 +13,24 @@ import SwiftUI
 struct NotificationsScreen: View {
     @Environment(NotificationStore.self) private var notificationStore
     @Environment(TaskStore.self) private var taskStore
+    @Environment(SessionStore.self) private var session
 
     @State private var route: AppRoute?
     @State private var isMarkingAllRead = false
     @State private var markAllErrorMessage: String?
     @State private var rowErrors: [String: String] = [:]
 
-    @State private var openTaskError: String?
     @State private var systemState: SystemState?
     @State private var systemStateError: String?
     @State private var isLoadingSystemState = false
     @State private var incidentFilter: IncidentFilter?
     @State private var showsIncidentHistory = false
+    @State private var incidentDraft: IncidentDraft?
+
+    private struct IncidentDraft: Identifiable {
+        let id: String
+        let viewModel: TaskFormViewModel
+    }
     @State private var serverStatus = ServerStatusViewModel()
 
     /// Какие поломки показать по тапу на счётчик (владелец 14.10.2026:
@@ -51,6 +57,10 @@ struct NotificationsScreen: View {
                         viewModel: serverStatus,
                         monitorsPing: !showsIncidentHistory && incidentFilter == nil && route == nil
                     )
+                    if session.currentUser?.role == .owner {
+                        TFDivider()
+                        ServerRestartRow()
+                    }
                 }
                 .hintAnchor(HintAnchorID.systemSummary)
 
@@ -70,6 +80,10 @@ struct NotificationsScreen: View {
         .taskCardNavigation(route: $route)
         .navigationDestination(isPresented: $showsIncidentHistory) { incidentHistory }
         .navigationDestination(item: $incidentFilter) { incidentsPage($0) }
+        .onChange(of: route) { old, new in
+            guard old != nil, new == nil, showsIncidentHistory else { return }
+            Task { await loadSystemState() }
+        }
         .onChange(of: taskStore.archivedRevision) { _, _ in
             guard showsIncidentHistory else { return }
             Task { await loadSystemState(); await notificationStore.load() }
@@ -80,13 +94,13 @@ struct NotificationsScreen: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: TFSpacing.sm) {
                 TFErrorBanner(systemStateError, variant: .inline)
-                TFErrorBanner(openTaskError, variant: .inline)
                 if isLoadingSystemState && systemState == nil {
                     TFLoading(.block).frame(maxWidth: .infinity)
                 } else if systemState != nil {
                     TFCard(padding: 0, surface: .grouped) {
-                        SystemSummaryRows(items: summaryItems) { taskId in
-                            Task { await openTaskFromTicket(taskId) }
+                        SystemSummaryRows(items: summaryItems) { id in
+                            guard let incident = systemState?.incidents.first(where: { $0.id == id }) else { return }
+                            openIncident(incident)
                         }
                     }
                     .accessibilityIdentifier("system-state.summary")
@@ -99,6 +113,12 @@ struct NotificationsScreen: View {
         .refreshable { await loadSystemState() }
         .tfScreenBackground()
         .tfNativeHeader("Сбои TaskFlow")
+        .tfSheet(item: $incidentDraft, onDismiss: { Task { await loadSystemState() } }) { draft in
+            NavigationStack {
+                TaskFormScreen(expandingFrom: draft.viewModel)
+            }
+            .taskCardSheetPresentation()
+        }
         .task { await loadSystemState() }
     }
 
@@ -164,7 +184,7 @@ struct NotificationsScreen: View {
 
     private func incidentRow(_ incident: SystemState.Incident) -> some View {
         Button {
-            Task { await openTaskFromTicket(incident.id) }
+            openIncident(incident)
         } label: {
             VStack(alignment: .leading, spacing: 2) {
                 Text(incident.title).tfText(.row).foregroundStyle(Color.tfText)
@@ -181,6 +201,7 @@ struct NotificationsScreen: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(TFTapRowStyle())
+        .disabled(!incident.opensCard)
     }
 
     private func phaseColor(_ phase: SystemState.Incident.Phase) -> Color {
@@ -317,17 +338,11 @@ struct NotificationsScreen: View {
         }
     }
 
-    /// Переход по ссылке на карточку починки из сводки поломок. Та же проверка
-    /// существования, что и в `open(_:)` для обычного уведомления
-    /// (владелец 27.09.2026): не создана — остаёмся на странице и говорим
-    /// об этом баннером, вместо перехода в карточку, которой нет.
-    private func openTaskFromTicket(_ taskId: String) async {
-        openTaskError = nil
-        do {
-            _ = try await apiClient.task(id: taskId)
-            route = .taskDetail(taskID: taskId)
-        } catch {
-            openTaskError = "Задача удалена или не создана"
+    private func openIncident(_ incident: SystemState.Incident) {
+        if let taskID = incident.repairTaskID {
+            route = .taskDetail(taskID: taskID)
+        } else if incident.canCreateRepairTask {
+            incidentDraft = IncidentDraft(id: incident.id, viewModel: TaskFormViewModel(incident: incident))
         }
     }
 

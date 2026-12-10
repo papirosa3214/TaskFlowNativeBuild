@@ -166,6 +166,7 @@ public extension APIClient {
         public var runRepeat: String?
         public var repeatUntil: String?
         public var requiresReviewerReview: Bool?
+        public var systemAlertId: String?
 
         enum CodingKeys: String, CodingKey {
             case title, description
@@ -181,6 +182,7 @@ public extension APIClient {
             case runRepeat = "run_repeat"
             case repeatUntil = "repeat_until"
             case requiresReviewerReview = "requires_reviewer_review"
+            case systemAlertId = "system_alert_id"
         }
 
         public init(
@@ -189,7 +191,7 @@ public extension APIClient {
             assigneeId: String? = nil, priority: Int? = nil, parentId: String? = nil,
             labelIds: [String]? = nil, subtasks: [String]? = nil,
             runRepeat: String? = nil, repeatUntil: String? = nil,
-            requiresReviewerReview: Bool? = nil
+            requiresReviewerReview: Bool? = nil, systemAlertId: String? = nil
         ) {
             self.title = title; self.description = description; self.dueDate = dueDate
             self.startTime = startTime; self.durationMin = durationMin; self.projectId = projectId
@@ -197,6 +199,7 @@ public extension APIClient {
             self.labelIds = labelIds; self.subtasks = subtasks
             self.runRepeat = runRepeat; self.repeatUntil = repeatUntil
             self.requiresReviewerReview = requiresReviewerReview
+            self.systemAlertId = systemAlertId
         }
 
         public func encode(to encoder: Encoder) throws {
@@ -215,6 +218,7 @@ public extension APIClient {
             if let v = runRepeat { try c.encode(v, forKey: .runRepeat) }
             if let v = repeatUntil { try c.encode(v, forKey: .repeatUntil) }
             if let v = requiresReviewerReview { try c.encode(v, forKey: .requiresReviewerReview) }
+            try c.encodeIfPresent(systemAlertId, forKey: .systemAlertId)
         }
     }
 

@@ -145,6 +145,14 @@ struct ServerStatusSection: View {
                     .padding(.horizontal, TFSpacing.sm)
                     .padding(.top, TFSpacing.sm)
                     .padding(.bottom, TFSpacing.xs)
+                TFListRow(
+                    icon: "network", iconStyle: .plain, title: "Адрес сервера",
+                    trailing: AnyView(valueText(APIClient.baseURL.host.map { host in
+                        APIClient.baseURL.port.map { "\(host):\($0)" } ?? host
+                    } ?? APIClient.baseURL.absoluteString)),
+                    titleStyle: .body, verticalPadding: TFSpacing.xs
+                )
+                TFDivider(inset: rowDividerInset)
                 switch viewModel.phase {
                 case .failed:
                     TFListRow(icon: "xmark.circle", iconStyle: .plain, title: "TaskFlow API", trailing: AnyView(valueText("не отвечает", color: .tfCoral)), titleStyle: .body, verticalPadding: TFSpacing.xs)
@@ -193,14 +201,6 @@ struct ServerStatusSection: View {
             // с того же ответа), а здесь владелец меряет только отклик.
             // Просьба владельца 20.09.2026: «надо написать просто пинг».
             pingRow
-            TFDivider(inset: rowDividerInset)
-            TFListRow(
-                icon: "list.bullet", iconStyle: .plain,
-                title: "Задачи",
-                trailing: AnyView(valueText("\(status.tasksActive) из \(status.tasksTotal)")),
-                titleStyle: .body,
-                verticalPadding: TFSpacing.xs
-            )
             if let bytes = status.dbBytes {
                 TFDivider(inset: rowDividerInset)
                 TFListRow(icon: "internaldrive", iconStyle: .plain, title: "Размер базы",

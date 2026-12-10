@@ -356,9 +356,9 @@ enum HintScenarios {
     static let systemSummary = HintScenario(
         id: "system-summary", title: "Состояние системы", start: "summary",
         steps: ["summary": HintStep(anchor: HintAnchorID.systemSummary, title: "Общая сводка",
-                                    text: "На главном экране показаны текущие показатели сервера TaskFlow. Нажмите «Пинг», чтобы измерить время ответа сервера.", next: "reading"),
+                                    text: "Здесь адрес сервера, время работы и пинг. Нажмите «Пинг» для ручной проверки. Перезапуск доступен владельцу и требует подтверждения.", next: "reading"),
                 "reading": HintStep(anchor: HintAnchorID.systemSummary, title: "Как читать сводку",
-                                    text: "Отчёты и карточки ремонта находятся отдельно: откройте «Сбои TaskFlow за сегодня» и нажмите на нужную строку.", next: nil)]
+                                    text: "Нажмите на сбой, чтобы открыть его задачу. Если задачи пока нет, откроется заполненный черновик, который можно сохранить или закрыть.", next: nil)]
     )
 
     static let contextObservability = HintScenario(

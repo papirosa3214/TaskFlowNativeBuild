@@ -37,7 +37,7 @@ struct SystemSummaryItem: Identifiable {
     let area: String?
     let message: String
     let kind: Kind
-    let taskID: String?
+    let opensCard: Bool
 
     /// Поломки TaskFlow из `GET /api/system-state`. Закрытые архивом карточки
     /// починки сервер в `incidents` не отдаёт, поэтому отдельный список
@@ -48,7 +48,7 @@ struct SystemSummaryItem: Identifiable {
                  area: "Работа по устранению неисправности",
                  message: [incident.statusLine, incident.workLine].compactMap { $0 }
                     .joined(separator: "\n"),
-                 kind: incident.fixed ? .repaired : .broken, taskID: incident.id)
+                 kind: incident.fixed ? .repaired : .broken, opensCard: incident.opensCard)
         }
     }
 }
@@ -72,10 +72,10 @@ struct SystemSummaryRows: View {
                     let matching = items.filter { $0.kind == kind }
                     if matching.isEmpty { Text("Нет").tfText(.row).foregroundStyle(Color.tfDim) }
                     ForEach(matching) { item in
-                        if let taskID = item.taskID {
-                            Button { openTask(taskID) } label: { SystemSummaryInformationRow(item: item, showsLink: true) }
+                        if item.opensCard {
+                            Button { openTask(item.id) } label: { SystemSummaryInformationRow(item: item, showsLink: true) }
                                 .buttonStyle(TFTapRowStyle())
-                                .accessibilityIdentifier("system-summary-task-\(taskID)")
+                                .accessibilityIdentifier("system-summary-task-\(item.id)")
                         } else { SystemSummaryInformationRow(item: item, showsLink: false) }
                     }
                 }

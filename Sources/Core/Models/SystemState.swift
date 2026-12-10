@@ -52,6 +52,15 @@ struct SystemState: Decodable, Sendable {
         let assignee_name: String?
         let work_seconds: Int
         let workers: [Worker]
+        let kind: String?
+        let task_id: String?
+        let can_create_task: Bool?
+        let description: String?
+        let priority: Int?
+
+        var repairTaskID: String? { kind == "alert" ? task_id : id }
+        var canCreateRepairTask: Bool { kind == "alert" && !fixed && task_id == nil && can_create_task == true }
+        var opensCard: Bool { repairTaskID != nil || canCreateRepairTask }
 
         /// Состояние починки; цвет строки задаёт экран (владелец 12.10.2026):
         /// никого нет — красный, работают — зелёный, сдано и ждёт — синий,
@@ -72,7 +81,10 @@ struct SystemState: Decodable, Sendable {
             case .blocked: "Исполнитель не справился · заблокировано"
             case .waiting: "Исполнитель сдал починку · ждёт приёмки"
             case .working: "Не починено · в работе" + (assignee_name.map { ": \($0)" } ?? "")
-            case .idle: "Не починено · ждёт исполнителя"
+            case .idle:
+                kind == "alert" && repairTaskID == nil
+                    ? "Не починено · задача не создана"
+                    : "Не починено · ждёт исполнителя"
             }
         }
 

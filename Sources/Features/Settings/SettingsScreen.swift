@@ -276,8 +276,6 @@ struct SettingsScreen: View {
                 TFDivider(inset: rowDividerInset)
                 SystemControlSection()
                 TFDivider(inset: rowDividerInset)
-                ServerRestartRow()
-                TFDivider(inset: rowDividerInset)
             }
             RuntimeStatusRow()
             TFDivider(inset: rowDividerInset)
