@@ -26,16 +26,24 @@ struct ServerPingHistory {
         return last.ms == nil ? .unreachable : .responding
     }
 
+    private static let traceSpan: TimeInterval = 6
+
+    var hasRecentBeat: Bool {
+        guard signal == .responding, let end = latestTime else { return false }
+        return runs.last?.contains { $0.startsBeat && end - $0.at < Self.traceSpan } ?? false
+    }
+
     /// Pulse geometry is a connection indicator, not a millisecond scale.
     /// A beat marks a changed reading, not every successful probe. Failed
     /// probes show a flat line until the next successful reply.
-    func trace(columns: Int) -> [Double] {
-        guard columns > 1, signal != .waiting, let end = latestTime else { return [] }
+    func trace(columns: Int, now: TimeInterval? = nil) -> [Double] {
+        guard columns > 1, signal != .waiting, let latest = latestTime else { return [] }
+        let end = max(latest, now ?? latest)
         guard signal == .responding else { return Array(repeating: 0, count: columns) }
 
         let beats = (runs.last ?? []).filter(\.startsBeat)
         let shape: [Double] = [0, 0, 0.13, 0.14, 0, -0.15, 1, -0.52, 0, 0.08, 0.36, 0.32, 0.15, 0, 0]
-        let viewport: TimeInterval = 9
+        let viewport = Self.traceSpan
         let pulseWidth: TimeInterval = 1.65
         return (0..<columns).map { column in
             let time = end - viewport * (1 - Double(column) / Double(columns - 1))

@@ -141,7 +141,7 @@ struct ServerStatusSection: View {
 
     var body: some View {
         VStack(spacing: 0) {
-                ServerPingMatrix(history: viewModel.pingHistory)
+                ServerPingMatrix(history: viewModel.pingHistory, isVisible: isMonitoring)
                     .padding(.horizontal, TFSpacing.sm)
                     .padding(.top, TFSpacing.sm)
                     .padding(.bottom, TFSpacing.xs)
@@ -242,43 +242,71 @@ struct ServerStatusSection: View {
 }
 
 
-/// One Canvas; only a new latency value creates a beat.
+/// The dot grid stays still; only the trace advances between network probes.
 private struct ServerPingMatrix: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let history: ServerPingHistory
+    let isVisible: Bool
 
     private struct Pixel: Hashable {
         let column: Int
         let row: Int
     }
 
+    private struct Grid {
+        static let pitch: CGFloat = 3.5
+        let columns: Int
+        let rows: Int
+        let left: CGFloat
+        let top: CGFloat
+
+        init(_ size: CGSize) {
+            columns = max(2, Int((size.width - 16) / Self.pitch))
+            rows = max(5, Int((size.height - 16) / Self.pitch))
+            left = (size.width - CGFloat(columns - 1) * Self.pitch) / 2
+            top = (size.height - CGFloat(rows - 1) * Self.pitch) / 2
+        }
+
+        func dot(_ col: Int, _ row: Int, radius: CGFloat) -> CGRect {
+            CGRect(x: left + CGFloat(col) * Self.pitch - radius,
+                   y: top + CGFloat(row) * Self.pitch - radius,
+                   width: radius * 2, height: radius * 2)
+        }
+    }
+
+    private var color: Color { history.signal == .unreachable ? .tfCoral : .tfTeal }
+    private var moves: Bool { isVisible && !reduceMotion && history.hasRecentBeat }
+
     var body: some View {
+        ZStack {
+            Canvas { context, size in
+                let grid = Grid(size)
+                var dots = Path()
+                for column in 0..<grid.columns {
+                    for row in 0..<grid.rows { dots.addEllipse(in: grid.dot(column, row, radius: 1.05)) }
+                }
+                let gridColor: Color = history.signal == .waiting ? .tfSub : color
+                context.fill(dots, with: .color(gridColor.opacity(0.10)))
+            }
+            TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !moves)) { _ in
+                trace(now: moves ? ProcessInfo.processInfo.systemUptime : nil)
+            }
+        }
+        .frame(height: 76)
+        .background(Color.tfCardDeep, in: RoundedRectangle(cornerRadius: 16))
+        .accessibilityHidden(true)
+    }
+
+    private func trace(now: TimeInterval?) -> some View {
         Canvas { context, size in
-            let pitch: CGFloat = 3.5
-            let radius: CGFloat = 1.05
-            let columns = max(2, Int((size.width - 16) / pitch))
-            let rows = max(5, Int((size.height - 16) / pitch))
-            let left = (size.width - CGFloat(columns - 1) * pitch) / 2
-            let top = (size.height - CGFloat(rows - 1) * pitch) / 2
-            let color: Color = history.signal == .unreachable ? .tfCoral : .tfTeal
-
-            func dot(_ col: Int, _ row: Int, radius: CGFloat) -> CGRect {
-                CGRect(x: left + CGFloat(col) * pitch - radius,
-                       y: top + CGFloat(row) * pitch - radius,
-                       width: radius * 2, height: radius * 2)
-            }
-
-            var grid = Path()
-            for column in 0..<columns {
-                for row in 0..<rows { grid.addEllipse(in: dot(column, row, radius: radius)) }
-            }
-            let gridColor: Color = history.signal == .waiting ? .tfSub : color
-            context.fill(grid, with: .color(gridColor.opacity(0.10)))
-
+            let grid = Grid(size)
+            let columns = grid.columns
+            let rows = grid.rows
             let baseline = rows * 2 / 3
             let amplitude = Double(baseline - 2) * 0.88
             var previous: Int?
             var line = Set<Pixel>()
-            for (column, level) in history.trace(columns: columns).enumerated() {
+            for (column, level) in history.trace(columns: columns, now: now).enumerated() {
                 let row = min(rows - 1, max(0, baseline - Int((level * amplitude).rounded())))
                 if let before = previous, abs(row - before) > 1 {
                     // Fill the vertical gap at a steep upstroke without blurring the matrix.
@@ -311,19 +339,16 @@ private struct ServerPingMatrix: View {
             func path(_ pixels: Set<Pixel>, radius: CGFloat) -> Path {
                 var result = Path()
                 for pixel in pixels {
-                    result.addEllipse(in: dot(pixel.column, pixel.row, radius: radius))
+                    result.addEllipse(in: grid.dot(pixel.column, pixel.row, radius: radius))
                 }
                 return result
             }
 
             let near = adjacent(to: line)
             let far = adjacent(to: near).subtracting(line)
-            context.fill(path(far, radius: radius), with: .color(color.opacity(0.13)))
+            context.fill(path(far, radius: 1.05), with: .color(color.opacity(0.13)))
             context.fill(path(near, radius: 1.18), with: .color(color.opacity(0.36)))
             context.fill(path(line, radius: 1.45), with: .color(color))
         }
-        .frame(height: 76)
-        .background(Color.tfCardDeep, in: RoundedRectangle(cornerRadius: 16))
-        .accessibilityHidden(true)
     }
 }

@@ -66,4 +66,19 @@ final class ServerPingHistoryTests: XCTestCase {
         XCTAssertTrue(history.trace(columns: 100).contains { $0 > 0 })
     }
 
+
+    func testTraceScrollsLeftWithoutAnotherNetworkProbe() {
+        var history = ServerPingHistory()
+        history.record(ms: 80, at: 10)
+        let initial = history.trace(columns: 121, now: 10)
+        let later = history.trace(columns: 121, now: 10.5)
+        let first = initial.lastIndex { $0 != 0 }
+        let moved = later.lastIndex { $0 != 0 }
+        XCTAssertNotNil(first)
+        XCTAssertNotNil(moved)
+        XCTAssertLessThan(moved ?? 121, first ?? 0)
+        XCTAssertTrue(history.trace(columns: 121, now: 17).allSatisfy { $0 == 0 })
+        XCTAssertEqual(history.latestTime, 10)
+    }
+
 }
