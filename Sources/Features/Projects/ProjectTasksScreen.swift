@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import os
 
 // «Задачи проекта» — spec/SCREENS-2.md §8, `/projects/:id`. Сверено построчно
@@ -336,8 +337,13 @@ struct ProjectTasksScreen: View {
                         }
                         .scrollTargetLayout()
                         .padding(.horizontal, TFSpacing.sm)
-                        .background(KanbanScrollBounds())
+                        .background(alignment: .topLeading) {
+                            KanbanScrollBounds(axis: .horizontal)
+                                .frame(width: 0, height: 0)
+                        }
                     }
+                    .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+                    .kanbanCustomTopEdge()
                     .scrollTargetBehavior(.viewAligned(limitBehavior: .alwaysByOne))
                     .accessibilityIdentifier("tasks.kanban")
                 }
@@ -347,22 +353,9 @@ struct ProjectTasksScreen: View {
 
     private func kanbanColumn(_ column: ProjectTaskFilter, width: CGFloat, height: CGFloat) -> some View {
         let contents = boardTasks(in: column)
-        return VStack(alignment: .leading, spacing: 0) {
-            TFSectionHeader(column.title, style: .inbox, leading: AnyView(
-                Image(systemName: column.icon)
-                    .imageScale(.large)
-                    .foregroundStyle(column == .agentLost ? Color.tfCoral : Color.tfSub)
-                    .accessibilityHidden(true)
-            ), trailing: {
-                AnyView(Text("\(contents.count)")
-                    .tfText(.meta)
-                    .foregroundStyle(Color.tfSub))
-            })
-            .padding(.horizontal, TFSpacing.lg)
-            .accessibilityElement(children: .combine)
-
-            ScrollView(.vertical) {
-                LazyVStack(alignment: .leading, spacing: TFSpacing.xs) {
+        return ScrollView(.vertical) {
+            LazyVStack(alignment: .leading, spacing: TFSpacing.xs, pinnedViews: [.sectionHeaders]) {
+                Section {
                     if contents.isEmpty {
                         Text("Нет задач")
                             .tfText(.meta)
@@ -377,13 +370,35 @@ struct ProjectTasksScreen: View {
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("tasks.kanban.card.\(task.id)")
                     }
+                } header: {
+                    kanbanColumnHeader(column, count: contents.count)
                 }
-                .frame(maxWidth: .infinity, alignment: .topLeading)
-                .background(KanbanScrollBounds())
             }
-            .frame(maxHeight: .infinity)
+            .frame(maxWidth: .infinity, alignment: .topLeading)
+            .background(alignment: .topLeading) {
+                KanbanScrollBounds(axis: .vertical)
+                    .frame(width: 0, height: 0)
+            }
         }
+        .scrollBounceBehavior(.basedOnSize, axes: .vertical)
+        .kanbanCustomTopEdge()
         .frame(width: width, height: height, alignment: .topLeading)
+    }
+
+    private func kanbanColumnHeader(_ column: ProjectTaskFilter, count: Int) -> some View {
+        TFSectionHeader(column.title, style: .inbox, leading: AnyView(
+            Image(systemName: column.icon)
+                .imageScale(.large)
+                .foregroundStyle(column == .agentLost ? Color.tfCoral : Color.tfSub)
+                .accessibilityHidden(true)
+        ), fillsBackground: false, trailing: {
+            AnyView(Text("\(count)")
+                .tfText(.meta)
+                .foregroundStyle(Color.tfSub))
+        })
+        .padding(.horizontal, TFSpacing.lg)
+        .background { KanbanColumnHeaderBackdrop() }
+        .accessibilityElement(children: .combine)
     }
 
     /// Обычные задачи и карточки работ (задачи под инцидент) одним списком,
@@ -584,27 +599,102 @@ private enum TaskDirectoryPresentation: String, Hashable {
 }
 
 
-/// Обе оси канбана имеют твёрдые края, включая списки длиннее окна.
-/// Маркер вложен в контент и настраивает только ближайший UIScrollView.
+private extension View {
+    @ViewBuilder func kanbanCustomTopEdge() -> some View {
+        if #available(iOS 26.0, *) {
+            scrollEdgeEffectHidden(true, for: .top)
+        } else {
+            self
+        }
+    }
+}
+
+/// Переход ограничен самой шапкой. Текст и счётчик остаются резкими.
+private struct KanbanColumnHeaderBackdrop: View {
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    var body: some View {
+        ZStack {
+            if reduceTransparency {
+                Color.tfBackground
+            } else {
+                Rectangle()
+                    .fill(.ultraThinMaterial)
+                    .mask {
+                        LinearGradient(
+                            stops: [.init(color: .white, location: 0.48),
+                                    .init(color: .clear, location: 1)],
+                            startPoint: .top, endPoint: .bottom
+                        )
+                    }
+                LinearGradient(
+                    stops: [.init(color: .tfBackground, location: 0.48),
+                            .init(color: .tfBackground.opacity(0.65), location: 0.72),
+                            .init(color: .clear, location: 1)],
+                    startPoint: .top, endPoint: .bottom
+                )
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Маркер живёт в контейнере прокрутки, а не в одной из ленивых строк.
 private struct KanbanScrollBounds: UIViewRepresentable {
-    func makeUIView(context: Context) -> UIView {
-        let view = UIView(frame: .zero)
-        view.isUserInteractionEnabled = false
-        return view
+    let axis: Axis
+
+    func makeUIView(context: Context) -> Marker {
+        let marker = Marker()
+        marker.isUserInteractionEnabled = false
+        marker.axis = axis
+        return marker
     }
 
-    func updateUIView(_ view: UIView, context: Context) {
-        DispatchQueue.main.async { [weak view] in
-            var candidate = view?.superview
-            while let current = candidate {
-                if let scroll = current as? UIScrollView {
-                    scroll.bounces = false
-                    scroll.alwaysBounceVertical = false
-                    scroll.alwaysBounceHorizontal = false
+    func updateUIView(_ marker: Marker, context: Context) {
+        marker.axis = axis
+        marker.applyBounds()
+    }
+
+    final class Marker: UIView {
+        var axis: Axis = .vertical
+
+        override func didMoveToSuperview() {
+            super.didMoveToSuperview()
+            applyBounds()
+        }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            guard window != nil else { return }
+            applyBounds()
+            // SwiftUI может проставить свою конфигурацию в конце подключения.
+            DispatchQueue.main.async { [weak self] in self?.applyBounds() }
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            applyBounds()
+        }
+
+        func applyBounds() {
+            var parent = superview
+            while let view = parent {
+                if let scroll = view as? UIScrollView {
+                    switch axis {
+                    case .horizontal:
+                        scroll.bouncesHorizontally = false
+                        scroll.alwaysBounceHorizontal = false
+                        scroll.transfersHorizontalScrollingToParent = false
+                    case .vertical:
+                        scroll.bouncesVertically = false
+                        scroll.alwaysBounceVertical = false
+                        scroll.transfersVerticalScrollingToParent = false
+                    }
                     scroll.isDirectionalLockEnabled = true
                     return
                 }
-                candidate = current.superview
+                parent = view.superview
             }
         }
     }

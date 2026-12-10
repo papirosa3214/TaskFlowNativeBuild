@@ -198,6 +198,7 @@ public struct TFSectionHeader: View {
     let title: String
     let style: Style
     let leading: AnyView?
+    let fillsBackground: Bool
     /// Необязательный правый слот заголовка (кнопка «+ Добавить» в шаблонах).
     let trailing: (() -> AnyView)?
 
@@ -205,11 +206,13 @@ public struct TFSectionHeader: View {
         _ title: String,
         style: Style = .standard,
         leading: AnyView? = nil,
+        fillsBackground: Bool = true,
         trailing: (() -> AnyView)? = nil
     ) {
         self.title = title
         self.style = style
         self.leading = leading
+        self.fillsBackground = fillsBackground
         self.trailing = trailing
     }
 
@@ -233,7 +236,7 @@ public struct TFSectionHeader: View {
             .tfText(.taskTitle)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.vertical, TFSpacing.md)
-            .tfScreenBackground()
+            .tfScreenBackground(fillsBackground ? .tfBackground : .clear)
             .accessibilityAddTraits(.isHeader)
         case .caps:
             HStack {
