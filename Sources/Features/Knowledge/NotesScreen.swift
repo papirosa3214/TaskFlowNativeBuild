@@ -52,51 +52,22 @@ public struct NotesScreen: View {
         ZStack {
             TFScreenFill()
 
-            ScrollViewReader { _ in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 0) {
-                    Button { isNotebookOpen = true } label: {
-                        Text("Исследования").tfText(.action).padding()
-                    }
-                    TFErrorBanner(viewModel.foldersErrorMessage)
-                        .padding(.horizontal, TFSpacing.screenHorizontal)
-                    TFErrorBanner(viewModel.notesErrorMessage)
-                        .padding(.horizontal, TFSpacing.screenHorizontal)
-                    TFErrorBanner(viewModel.actionErrorMessage)
-                        .padding(.horizontal, TFSpacing.screenHorizontal)
-
-                    if !viewModel.isSelecting {
-                        Button("Спросить базу", systemImage: "text.magnifyingglass") { isAskOpen = true }
-                            .hintAnchor(HintAnchorID.knowledgeAsk)
-                            .padding(.horizontal, TFSpacing.screenHorizontal)
-                            .padding(.bottom, TFSpacing.sm)
+                LazyVStack(alignment: .leading, spacing: TFSpacing.lg) {
+                    if !viewModel.isSelecting && !isKnowledgeSearchActive {
+                        knowledgeActions
                     }
                     if isKnowledgeSearchActive {
                         knowledgeSearchContent
                     } else {
-                        if viewModel.isCreatingFolder {
-                            createFolderRow
-                        }
+                        documentsSection
 
-                        if viewModel.isLoading && !viewModel.hasAnyContent {
-                            TFLoading(.block)
-                                .frame(maxWidth: .infinity)
-                        } else if !viewModel.hasAnyContent && library.datasets.isEmpty && !viewModel.isCreatingFolder {
-                            TFEmptyState(
-                                icon: "book",
-                                text: "Документов пока нет\nДокументы складываются в папки — перетаскиванием или сразу при создании.",
-                                actionTitle: "Создать документ"
-                            ) { Task { await createNoteAndNavigate() } }
-                            .padding(.top, TFSpacing.xl)
-                        } else {
-                            ForEach(viewModel.rows) { row in
-                                rowView(row)
+                        if !viewModel.isSelecting {
+                            VStack(alignment: .leading, spacing: TFSpacing.sm) {
+                                TFSectionHeader("Датасеты").accessibilityAddTraits(.isHeader)
+                                KnowledgeLibraryBranches(viewModel: library, revision: libraryRevision, open: open)
                             }
                         }
-                    }
-                    if !viewModel.isSelecting && !isKnowledgeSearchActive {
-                        KnowledgeLibraryBranches(viewModel: library, revision: libraryRevision, open: open)
-                            .padding(.top, TFSpacing.sm)
                     }
                 }
                 .padding(.vertical, TFSpacing.sm)
@@ -109,7 +80,6 @@ public struct NotesScreen: View {
                     hasStartedNewNote = true
                     await createNoteAndNavigate()
                 }
-            }
             }
         }
         .fullScreenCover(isPresented: $isNotebookOpen) { NotebookResearchScreen() }
@@ -128,7 +98,10 @@ public struct NotesScreen: View {
                     selectionMenu
                 }
             } else {
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    if isKnowledgeSearchActive {
+                        Button("Спросить базу", systemImage: "text.magnifyingglass") { isAskOpen = true }
+                    }
                     kebabMenu
                 }
             }
@@ -193,6 +166,69 @@ public struct NotesScreen: View {
             Button("Удалить", role: .destructive) { Task { await viewModel.deleteSelected() } }
         } message: {
             Text(viewModel.deleteConfirmDescription)
+        }
+    }
+
+    // MARK: - Главный экран базы
+
+    private var knowledgeActions: some View {
+        TFCard(padding: 0, surface: .grouped) {
+            VStack(spacing: 0) {
+                TFListRow(icon: "book.closed", iconStyle: .plain, content: AnyView(
+                    knowledgeActionLabel("Исследования", detail: "Блокноты, источники и заметки")
+                ), action: { isNotebookOpen = true })
+                .accessibilityIdentifier("knowledge.openResearch")
+
+                TFDivider(inset: TFSpacing.lg)
+
+                TFListRow(icon: "text.magnifyingglass", iconStyle: .plain, content: AnyView(
+                    knowledgeActionLabel("Спросить базу", detail: "Ответ с указанием источников")
+                ), action: { isAskOpen = true })
+                .hintAnchor(HintAnchorID.knowledgeAsk)
+            }
+        }
+        .padding(.horizontal, TFSpacing.screenHorizontal)
+    }
+
+    private func knowledgeActionLabel(_ title: String, detail: String) -> some View {
+        VStack(alignment: .leading, spacing: TFSpacing.xs) {
+            Text(title).tfText(.body).foregroundStyle(Color.tfText)
+            Text(detail).tfText(.caption).foregroundStyle(Color.tfSub)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var documentsSection: some View {
+        VStack(alignment: .leading, spacing: TFSpacing.sm) {
+            TFSectionHeader("Документы").accessibilityAddTraits(.isHeader)
+
+            VStack(spacing: TFSpacing.xs) {
+                TFErrorBanner(viewModel.foldersErrorMessage)
+                TFErrorBanner(viewModel.notesErrorMessage)
+                TFErrorBanner(viewModel.actionErrorMessage)
+            }
+            .padding(.horizontal, TFSpacing.screenHorizontal)
+
+            if viewModel.isCreatingFolder {
+                createFolderRow
+            }
+
+            if viewModel.isLoading && !viewModel.hasAnyContent {
+                TFLoading(.block)
+                    .frame(maxWidth: .infinity)
+            } else if !viewModel.hasAnyContent && !viewModel.isCreatingFolder {
+                TFEmptyState(
+                    icon: "doc.text",
+                    text: "Документов пока нет",
+                    description: "Создайте документ или папку, чтобы начать собирать материалы.",
+                    actionTitle: "Создать документ"
+                ) { Task { await createNoteAndNavigate() } }
+                .padding(.horizontal, TFSpacing.screenHorizontal)
+            } else {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    ForEach(viewModel.rows) { row in rowView(row) }
+                }
+            }
         }
     }
 
@@ -578,15 +614,21 @@ public struct NotesScreen: View {
 /// `.sheet`: вложенный в шторку `UIActivityViewController` рисовался серой
 /// пустой панелью без действий (жалоба владельца 20.09.2026) — он рассчитан
 /// на собственное модальное представление.
-private func presentShareSheet(urls: [URL]) {
+private func presentShareSheet(urls: [URL], completion: (() -> Void)? = nil) {
     guard let scene = UIApplication.shared.connectedScenes
         .compactMap({ $0 as? UIWindowScene })
         .first(where: { $0.activationState == .foregroundActive }),
         let root = scene.keyWindow?.rootViewController
-    else { return }
+    else {
+        completion?()
+        return
+    }
     var top = root
     while let presented = top.presentedViewController { top = presented }
     let controller = UIActivityViewController(activityItems: urls, applicationActivities: nil)
+    if let completion {
+        controller.completionWithItemsHandler = { _, _, _, _ in completion() }
+    }
     if let popover = controller.popoverPresentationController {
         popover.sourceView = top.view
         popover.sourceRect = CGRect(
@@ -600,6 +642,7 @@ private func presentShareSheet(urls: [URL]) {
 
 private struct NotebookResearchScreen: View {
     @Environment(\.dismiss) private var dismiss
+    @State private var showsExportError = false
 
     // Match Notebook’s canvas in both system appearances. Only the background
     // extends under the status and home indicators; controls stay in bounds.
@@ -611,22 +654,34 @@ private struct NotebookResearchScreen: View {
     }
 
     var body: some View {
-        NotebookResearchView()
+        NotebookResearchView(onExportFailure: { showsExportError = true })
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background { Color(uiColor: Self.canvas).ignoresSafeArea() }
             .overlay(alignment: .topLeading) {
                 TFIconButton("chevron.left", label: "Назад в базу знаний") { dismiss() }
                     .padding(.leading, TFSpacing.xs)
             }
+            .alert("Не удалось сохранить Markdown", isPresented: $showsExportError) {
+                Button("Закрыть", role: .cancel) {}
+            } message: {
+                Text("Проверьте соединение и попробуйте ещё раз.")
+            }
     }
 }
 
 private struct NotebookResearchView: UIViewRepresentable {
+    let onExportFailure: () -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(origin: APIClient.baseURL, onExportFailure: onExportFailure)
+    }
+
     func makeUIView(context: Context) -> WKWebView {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
         configuration.applicationNameForUserAgent = "TaskFlowNotebook"
         let view = WKWebView(frame: .zero, configuration: configuration)
+        view.navigationDelegate = context.coordinator
         view.scrollView.contentInsetAdjustmentBehavior = .never
         view.scrollView.bounces = false
         view.isOpaque = false
@@ -645,5 +700,119 @@ private struct NotebookResearchView: UIViewRepresentable {
         }
         return view
     }
-    func updateUIView(_ uiView: WKWebView, context: Context) {}
+    func updateUIView(_ uiView: WKWebView, context: Context) {
+        context.coordinator.onExportFailure = onExportFailure
+    }
+
+    static func dismantleUIView(_ uiView: WKWebView, coordinator: Coordinator) {
+        uiView.navigationDelegate = nil
+        coordinator.cancelDownloads()
+    }
+
+    @MainActor
+    final class Coordinator: NSObject, WKNavigationDelegate, WKDownloadDelegate {
+        private let origin: URL
+        private var destinations: [ObjectIdentifier: URL] = [:]
+        private var downloads: [ObjectIdentifier: WKDownload] = [:]
+        var onExportFailure: () -> Void
+
+        init(origin: URL, onExportFailure: @escaping () -> Void) {
+            self.origin = origin
+            self.onExportFailure = onExportFailure
+        }
+
+        func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
+                     decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+            if isArtifactLink(action) {
+                decisionHandler(.download)
+            } else {
+                decisionHandler(action.shouldPerformDownload ? .cancel : .allow)
+            }
+        }
+
+        func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
+            guard isArtifactLink(navigationAction) else {
+                download.cancel { _ in }
+                return
+            }
+            downloads[ObjectIdentifier(download)] = download
+            download.delegate = self
+        }
+
+        func download(_ download: WKDownload, willPerformHTTPRedirection response: HTTPURLResponse,
+                      newRequest request: URLRequest, decisionHandler: @escaping (WKDownload.RedirectPolicy) -> Void) {
+            decisionHandler(allows(request) ? .allow : .cancel)
+        }
+
+        func download(_ download: WKDownload, decideDestinationUsing response: URLResponse,
+                      suggestedFilename: String, completionHandler: @escaping (URL?) -> Void) {
+            let id = ObjectIdentifier(download)
+            guard downloads[id] != nil,
+                  let http = response as? HTTPURLResponse, http.statusCode == 200,
+                  http.mimeType?.lowercased() == "text/markdown",
+                  let url = response.url, NotebookDownloadPolicy.allows(url, method: "GET", origin: origin)
+            else {
+                downloads.removeValue(forKey: id)
+                completionHandler(nil)
+                onExportFailure()
+                return
+            }
+
+            let directory = FileManager.default.temporaryDirectory
+                .appendingPathComponent("TaskFlow-Notebook-\(UUID().uuidString)", isDirectory: true)
+            do {
+                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+                let file = directory.appendingPathComponent(NotebookDownloadPolicy.markdownFilename(suggestedFilename))
+                destinations[id] = file
+                completionHandler(file)
+            } catch {
+                downloads.removeValue(forKey: id)
+                completionHandler(nil)
+                onExportFailure()
+            }
+        }
+
+        func downloadDidFinish(_ download: WKDownload) {
+            let id = ObjectIdentifier(download)
+            guard downloads.removeValue(forKey: id) != nil,
+                  let file = destinations.removeValue(forKey: id) else { return }
+            presentShareSheet(urls: [file]) {
+                try? FileManager.default.removeItem(at: file.deletingLastPathComponent())
+            }
+        }
+
+        func download(_ download: WKDownload, didFailWithError error: any Error, resumeData: Data?) {
+            let id = ObjectIdentifier(download)
+            guard downloads.removeValue(forKey: id) != nil else { return }
+            removeTemporaryFile(id)
+            onExportFailure()
+        }
+
+        func cancelDownloads() {
+            let pending = downloads
+            downloads.removeAll()
+            for (id, download) in pending {
+                download.cancel { _ in }
+                removeTemporaryFile(id)
+            }
+        }
+
+        private func isArtifactLink(_ action: WKNavigationAction) -> Bool {
+            guard action.navigationType == .linkActivated, action.sourceFrame.isMainFrame,
+                  action.targetFrame?.isMainFrame != false, let source = action.sourceFrame.request.url,
+                  NotebookDownloadPolicy.sameOrigin(source, as: origin) else { return false }
+            return allows(action.request)
+        }
+
+        private func allows(_ request: URLRequest) -> Bool {
+            guard let url = request.url, let method = request.httpMethod else { return false }
+            return NotebookDownloadPolicy.allows(url, method: method, origin: origin)
+        }
+
+        private func removeTemporaryFile(_ id: ObjectIdentifier) {
+            if let file = destinations.removeValue(forKey: id) {
+                try? FileManager.default.removeItem(at: file.deletingLastPathComponent())
+            }
+        }
+    }
 }
