@@ -370,6 +370,8 @@ public final class DictationEngine {
             guard !Task.isCancelled else { return }
             guard asrManager != nil else { return }
         }
+        // Пока ждали разрешение или локальную модель, другой тап мог начать запись.
+        guard recordingState == .idle else { return }
         do {
             currentLevel = 0
             recorder.onLevel = { [weak self] averageDecibels, peakDecibels in
@@ -734,6 +736,23 @@ public final class DictationEngine {
     }
 }
 
+// MARK: - Повтор аппаратного запуска
+
+enum DictationCaptureStart {
+    static func run<T>(_ start: (_ fallback: Bool) throws -> T) throws -> T {
+        do {
+            return try start(false)
+        } catch {
+            let failure = error as NSError
+            // kAudioUnitErr_FormatNotSupported. Остальные ошибки повторять не надо.
+            guard failure.code == -10868,
+                  failure.domain == "com.apple.coreaudio.avfaudio" || failure.domain == NSOSStatusErrorDomain
+            else { throw error }
+            return try start(true)
+        }
+    }
+}
+
 // MARK: - Захват микрофона в один накопительный буфер
 
 /// Не стриминговый — копит всю диктовку в предвыделенный `AVAudioPCMBuffer`
@@ -741,7 +760,7 @@ public final class DictationEngine {
 /// (_ audioBuffer: AVAudioPCMBuffer, ...)` сам ресемплит в 16кГц внутри —
 /// свой конвертер тут был бы дублированием чужой работы).
 private final class MicRecorder {
-    private let engine = AVAudioEngine()
+    private var engine: AVAudioEngine?
     private var buffer: AVAudioPCMBuffer?
     private var writeOffset: AVAudioFrameCount = 0
     /// (averageDecibels, peakDecibels) по последнему tap-колбэку — вызывается
@@ -756,33 +775,75 @@ private final class MicRecorder {
     var onLimitReached: (() -> Void)?
     private var limitReported = false
 
+    @MainActor
     func start() throws {
-        let session = AVAudioSession.sharedInstance()
-        try session.setCategory(.record, mode: .measurement, options: .duckOthers)
-        try session.setActive(true, options: .notifyOthersOnDeactivation)
-
-        let input = engine.inputNode
-        let format = input.outputFormat(forBus: 0)
-        guard format.sampleRate > 0, format.channelCount > 0 else {
-            throw NSError(domain: "DictationEngine", code: 1, userInfo: [NSLocalizedDescriptionKey: "Микрофон недоступен"])
+        engine = try DictationCaptureStart.run { fallback in
+            try startCapture(fallback: fallback)
         }
+    }
 
-        // Формат в tap НЕ передаём: если он разойдётся с форматом оборудования
-        // на момент старта (смена маршрута, недогруженная сессия), AVAudioEngine
-        // бросает исключение и приложение падает (SIGABRT). С nil движок сам
-        // отдаёт формат своей шины, а буфер накопления выделяем по первому куску.
-        engine.stop()
-        input.removeTap(onBus: 0)
+    @MainActor
+    private func startCapture(fallback: Bool) throws -> AVAudioEngine {
+        let session = AVAudioSession.sharedInstance()
+        let mode: AVAudioSession.Mode = fallback ? .default : .measurement
+        var stage = "category"
+        var activated = false
+        var capture: AVAudioEngine?
+        var tappedInput: AVAudioInputNode?
+        do {
+            try session.setCategory(.record, mode: mode, options: .duckOthers)
+            stage = "activate"
+            try session.setActive(true)
+            activated = true
+
+            // Новый граф после активации: прежний мог удержать формат старого входа.
+            stage = "input-format"
+            let freshEngine = AVAudioEngine()
+            capture = freshEngine
+            let input = freshEngine.inputNode
+            let format = input.outputFormat(forBus: 0)
+            guard format.sampleRate > 0, format.channelCount > 0 else {
+                throw NSError(domain: "DictationEngine", code: 1, userInfo: [NSLocalizedDescriptionKey: "Микрофон недоступен"])
+            }
+            clearCaptureBuffer()
+
+            // Не навязываем формат шине: при смене маршрута это может привести к SIGABRT.
+            stage = "tap"
+            input.installTap(onBus: 0, bufferSize: 4096, format: nil) { [weak self] tapBuffer, _ in
+                self?.append(tapBuffer)
+            }
+            tappedInput = input
+
+            stage = "engine-start"
+            freshEngine.prepare()
+            try freshEngine.start()
+            if fallback {
+                ClientLog.shared.add("dictation:capture-recovered mode=default")
+            }
+            return freshEngine
+        } catch {
+            let failure = error as NSError
+            let inputs = session.currentRoute.inputs.map { $0.portType.rawValue }.joined(separator: ",")
+            ClientLog.shared.add(
+                "dictation:capture-fail stage=\(stage) mode=\(mode.rawValue) " +
+                "code=\(failure.code) domain=\(failure.domain) rate=\(session.sampleRate) inputs=\(inputs)"
+            )
+            capture?.stop()
+            tappedInput?.removeTap(onBus: 0)
+            if activated {
+                try? session.setActive(false, options: .notifyOthersOnDeactivation)
+            }
+            clearCaptureBuffer()
+            throw error
+        }
+    }
+
+    private func clearCaptureBuffer() {
+        lock.lock()
+        defer { lock.unlock() }
         buffer = nil
         writeOffset = 0
         limitReported = false
-
-        input.installTap(onBus: 0, bufferSize: 4096, format: nil) { [weak self] tapBuffer, _ in
-            self?.append(tapBuffer)
-        }
-
-        engine.prepare()
-        try engine.start()
     }
 
     /// Вызывается на аудио-потоке движка (не главном) — обычный `NSLock`
@@ -844,8 +905,10 @@ private final class MicRecorder {
     }
 
     func stop() -> AVAudioPCMBuffer? {
-        engine.inputNode.removeTap(onBus: 0)
+        guard let engine else { return nil }
         engine.stop()
+        engine.inputNode.removeTap(onBus: 0)
+        self.engine = nil
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
 
         lock.lock()
