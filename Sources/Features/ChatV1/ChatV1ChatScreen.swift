@@ -71,6 +71,9 @@ struct ChatV1ChatScreen: View {
     @State private var goalResumeError: (id: String, message: String)?
     @State private var replacementGoalID: String?
     @State private var confirmsGoalReplacement = false
+    @State private var goalToDismiss: String?
+    @State private var confirmsGoalDismissal = false
+    @State private var dismissingGoalID: String?
     /// Видимый маркер конца надёжнее оценки высоты LazyVStack.
     @State private var isNearBottomByGeometry = true
     @State private var endMarkerVisible = false
@@ -538,7 +541,7 @@ struct ChatV1ChatScreen: View {
                         plans: ownRolePlans(plans),
                         members: chat.members,
                         status: composerStatus,
-                        onDeletePlan: deletePlan,
+                        onDeletePlan: !isReadOnlyDirectRoom && session.currentUser?.role == .owner ? deletePlan : nil,
                         onOpenChat: { openRoute?(.roleChat(id: $0)) },
                         onSendNow: { item in
                             Task { await reloadComposerStatus { try await api.sendQueuedNow(chatID: chat.id, messageID: item.messageID) } }
@@ -562,7 +565,9 @@ struct ChatV1ChatScreen: View {
                         showsWorkingSegment: false,
                         onResumeGoal: !isReadOnlyDirectRoom && session.currentUser?.role == .owner ? resumeGoal : nil,
                         isResumingGoal: resumingGoalID != nil,
-                        goalResumeError: goalResumeError?.id == chatGoal?.id ? goalResumeError?.message : nil
+                        goalResumeError: goalResumeError?.id == chatGoal?.id ? goalResumeError?.message : nil,
+                        onDismissGoal: !isReadOnlyDirectRoom && session.currentUser?.role == .owner ? requestGoalDismissal : nil,
+                        isDismissingGoal: dismissingGoalID != nil
                     )
                     // Пилюля стояла слишком высоко у поля ввода: небольшой отступ
                     // сверху (владелец 19.11.2026).
@@ -773,6 +778,16 @@ struct ChatV1ChatScreen: View {
             Button("Отмена", role: .cancel) { replacementGoalID = nil }
         } message: {
             Text("Новая цель будет отправлена вместо текущей.")
+        }
+        .confirmationDialog("Убрать цель из чата?", isPresented: $confirmsGoalDismissal, titleVisibility: .visible) {
+            Button("Убрать цель", role: .destructive) {
+                guard let id = goalToDismiss else { return }
+                goalToDismiss = nil
+                dismissGoal(id)
+            }
+            Button("Отмена", role: .cancel) { goalToDismiss = nil }
+        } message: {
+            Text("Исходное сообщение и результаты останутся. Связанный чек-лист закроется.")
         }
         .onChange(of: workMode) { _, mode in
             if mode != .goal { replacementGoalID = nil }
@@ -1400,7 +1415,7 @@ struct ChatV1ChatScreen: View {
     }
 
     private func resumeGoal(_ id: String) {
-        guard resumingGoalID == nil, !isSending, chatGoal?.id == id,
+        guard resumingGoalID == nil, dismissingGoalID == nil, !isSending, chatGoal?.id == id,
               chatGoal?.status.canResume == true else { return }
         resumingGoalID = id
         goalResumeError = nil
@@ -1423,6 +1438,37 @@ struct ChatV1ChatScreen: View {
             } catch {
                 _ = await reloadChatGoal()
                 goalResumeError = (id, error.localizedDescription)
+            }
+        }
+    }
+
+    private func requestGoalDismissal(_ id: String) {
+        guard chatGoal?.id == id, chatGoal?.status.canDismiss == true,
+              dismissingGoalID == nil, resumingGoalID == nil, !isSending else { return }
+        goalToDismiss = id
+        confirmsGoalDismissal = true
+    }
+
+    private func dismissGoal(_ id: String) {
+        guard chatGoal?.id == id, chatGoal?.status.canDismiss == true,
+              dismissingGoalID == nil, resumingGoalID == nil, !isSending else { return }
+        dismissingGoalID = id
+        goalResumeError = nil
+        Task {
+            defer { dismissingGoalID = nil }
+            do {
+                let remainingGoal = try await api.dismissRoleChatGoal(chatID: chat.id, goalID: id)
+                if chatGoal?.id == id {
+                    goalReloadID = nil
+                    chatGoal = remainingGoal
+                }
+                if replacementGoalID == id { replacementGoalID = nil }
+                workPlanRevision += 1
+                await reloadComposerStatus()
+                await syncWorkStart()
+            } catch {
+                _ = await reloadChatGoal()
+                sendError = error.localizedDescription
             }
         }
     }

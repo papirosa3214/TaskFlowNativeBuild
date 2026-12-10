@@ -6,6 +6,7 @@ struct ChatGoal: Decodable, Equatable, Sendable {
         case active, waiting, completed, blocked, paused
 
         var canResume: Bool { self == .paused || self == .blocked }
+        var canDismiss: Bool { canResume || self == .completed }
 
         var title: String {
             switch self {

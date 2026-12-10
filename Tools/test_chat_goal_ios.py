@@ -28,6 +28,7 @@ for status in ChatGoal.Status.allCases {
     let goal = try read(json)
     precondition(goal?.status == status)
     precondition(goal?.status.canResume == (status == .paused || status == .blocked))
+    precondition(goal?.status.canDismiss == ([.paused, .blocked, .completed].contains(status)))
     precondition(goal?.confirmsSend(messageID: "m-1", queued: false) == (status == .active))
 }
 

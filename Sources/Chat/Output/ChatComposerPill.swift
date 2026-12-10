@@ -46,6 +46,8 @@ struct ChatComposerPill: View {
     var onResumeGoal: ((String) -> Void)? = nil
     var isResumingGoal = false
     var goalResumeError: String? = nil
+    var onDismissGoal: ((String) -> Void)? = nil
+    var isDismissingGoal = false
 
     /// Какая часть панели открыта. Каждый сегмент открывает своё (владелец
     /// 20.11.2026): план — планы, «роли» — работающих, «Работает» — всё, как раньше.
@@ -60,6 +62,11 @@ struct ChatComposerPill: View {
     @State private var queuedIndex = 0
 
     private var running: [ChatComposerStatus.Running] { status.activeRunning }
+    private var allRunningAreWorking: Bool { running.allSatisfy { $0.state == .working } }
+    private var runningSectionTitle: String { allRunningAreWorking ? "Работают" : "Вызовы ролей" }
+    private var runningSummary: String {
+        allRunningAreWorking ? Self.runningText(running.count) : "Вызовы ролей: \(running.count)"
+    }
     private var planTotal: Int { plans.reduce(0) { $0 + $1.items.count } }
     private var planDone: Int { plans.reduce(0) { $0 + $1.doneCount } }
     /// Пилюля никогда не тянется: при появлении кружка «вниз» она держит
@@ -254,8 +261,8 @@ struct ChatComposerPill: View {
         if hasWorkingSegment { views.append(AnyView(workingSegment(compact: compact && !keepsWorkingText))) }
         if !running.isEmpty {
             views.append(AnyView(segment(symbol: "person.2",
-                                         text: compact ? "\(running.count)" : Self.runningText(running.count),
-                                         id: "running", part: .running, label: Self.runningText(running.count))))
+                                         text: compact ? "\(running.count)" : runningSummary,
+                                         id: "running", part: .running, label: runningSummary)))
         }
         if let onStop {
             views.append(AnyView(
@@ -272,8 +279,19 @@ struct ChatComposerPill: View {
             ))
         }
         if !plans.isEmpty {
-            views.append(AnyView(segment(symbol: planDone == planTotal ? "checkmark.square.fill" : "checklist",
-                                         text: "\(planDone)/\(planTotal)", id: "plan", part: .plans)))
+            views.append(AnyView(
+                segment(symbol: planDone == planTotal ? "checkmark.square.fill" : "checklist",
+                        text: "\(planDone)/\(planTotal)", id: "plan", part: .plans)
+                    .contextMenu {
+                        if let onDeletePlan {
+                            ForEach(plans, id: \.roleID) { plan in
+                                let title = planHeader?(plan) ?? members.first { $0.id == plan.roleID }?.name ?? plan.roleID
+                                Button(plans.count == 1 ? "Удалить чек-лист" : "Удалить: " + title,
+                                       systemImage: "trash", role: .destructive) { onDeletePlan(plan) }
+                            }
+                        }
+                    }
+            ))
         }
         if !status.queued.isEmpty {
             views.append(AnyView(queuedSegment(compact: compact)))
@@ -319,6 +337,16 @@ struct ChatComposerPill: View {
         .accessibilityLabel("Цель: \(goal.text). \(goal.status.title)")
         .accessibilityHint("Показать цель и чек-лист")
         .accessibilityIdentifier("chat.composerPill.goal")
+        .contextMenu { goalDismissAction(goal) }
+    }
+
+    @ViewBuilder private func goalDismissAction(_ goal: ChatGoal) -> some View {
+        if goal.status.canDismiss, let onDismissGoal {
+            Button("Убрать цель", systemImage: "trash", role: .destructive) {
+                onDismissGoal(goal.id)
+            }
+            .disabled(isDismissingGoal || isResumingGoal)
+        }
     }
 
     /// «Работает» или, когда ход идёт, словечко кубика на этот момент.
@@ -491,7 +519,7 @@ struct ChatComposerPill: View {
                 if !showsPlansPart && !showsGoalPart {
                     Button(action: collapse) {
                         HStack {
-                            section("Работают")
+                            section(runningSectionTitle)
                             Spacer(minLength: 0)
                             Image(systemName: "chevron.down")
                                 .tfText(.meta)
@@ -504,7 +532,7 @@ struct ChatComposerPill: View {
                     .buttonStyle(.plain)
                     .accessibilityLabel("Свернуть")
                 } else {
-                    section("Работают")
+                    section(runningSectionTitle)
                 }
                 ForEach(running) { item in
                     TFListRow(title: runningLine(item), titleStyle: .action,
@@ -534,6 +562,7 @@ struct ChatComposerPill: View {
             }
             .buttonStyle(.plain)
             .accessibilityHint("Свернуть цель")
+            .contextMenu { goalDismissAction(goal) }
             ScrollView {
                 VStack(alignment: .leading, spacing: TFSpacing.sm) {
                     Text(verbatim: goal.text)

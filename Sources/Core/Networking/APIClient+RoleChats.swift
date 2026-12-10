@@ -254,6 +254,11 @@ public extension APIClient {
         return receipt.goal
     }
 
+    internal func dismissRoleChatGoal(chatID: String, goalID: String) async throws -> ChatGoal? {
+        let response: ChatGoalEnvelope = try await request(.delete, "/chats/\(chatID)/goal/\(goalID)")
+        return response.goal
+    }
+
     internal func roleChatGoal(id: String) async throws -> ChatGoal? {
         let response: ChatGoalEnvelope = try await request(.get, "/chats/\(id)/goal")
         return response.goal
