@@ -39,10 +39,12 @@ struct ChatComposerPill: View {
     /// Линия под чек-листом в раскрытой панели. Новый чат её не рисует,
     /// когда под чек-листом нет секции «Работают» (владелец 20.11.2026).
     var showsPlanTrailingDivider = true
+    var goal: ChatGoal? = nil
+    var onPrepareGoalReplacement: ((String) -> Void)? = nil
 
     /// Какая часть панели открыта. Каждый сегмент открывает своё (владелец
     /// 20.11.2026): план — планы, «роли» — работающих, «Работает» — всё, как раньше.
-    private enum PanelPart { case all, plans, running }
+    private enum PanelPart { case all, plans, running, goal }
     @State private var openPart: PanelPart? = nil
     private var expanded: Bool { openPart != nil }
     @Namespace private var glassNamespace
@@ -58,13 +60,16 @@ struct ChatComposerPill: View {
     /// Пилюля никогда не тянется: при появлении кружка «вниз» она держит
     /// свой размер, пара «пилюля + кружок» стоит по центру (владелец 11.11.2026).
     private var stretches: Bool { false }
-    private var isEmpty: Bool { !isWorking && !showsSent && plans.isEmpty && running.isEmpty && status.queued.isEmpty && status.background.isEmpty }
+    private var isEmpty: Bool { goal == nil && !isWorking && !showsSent && plans.isEmpty && running.isEmpty && status.queued.isEmpty && status.background.isEmpty }
     /// В панели есть что показать. Без этого раскрытая панель — пустая
     /// плашка с отступами, тонкая полоска на месте пилюли (владелец
     /// 20.11.2026: чек-лист выполнен и закрылся — осталась полоска).
-    private var showsPlansPart: Bool { (openPart == .all || openPart == .plans) && !plans.isEmpty }
+    private var showsGoalPart: Bool { (openPart == .all || openPart == .goal) && goal != nil }
+    private var showsPlansPart: Bool {
+        (openPart == .all || openPart == .plans || openPart == .goal) && !plans.isEmpty
+    }
     private var showsRunningPart: Bool { (openPart == .all || openPart == .running) && !running.isEmpty }
-    private var openPartHasContent: Bool { showsPlansPart || showsRunningPart }
+    private var openPartHasContent: Bool { showsGoalPart || showsPlansPart || showsRunningPart }
 
     /// Нажатие на сегмент: открыть его часть панели или закрыть. Части без
     /// содержимого не открываются — иначе остаётся пустая плашка-полоска.
@@ -73,9 +78,10 @@ struct ChatComposerPill: View {
             if openPart == part { openPart = nil; return }
             let hasContent: Bool
             switch part {
-            case .all: hasContent = !plans.isEmpty || !running.isEmpty
+            case .all: hasContent = goal != nil || !plans.isEmpty || !running.isEmpty
             case .plans: hasContent = !plans.isEmpty
             case .running: hasContent = !running.isEmpty
+            case .goal: hasContent = goal != nil
             }
             openPart = hasContent ? part : nil
         }
@@ -223,11 +229,12 @@ struct ChatComposerPill: View {
 
     /// Состав сегментов: при его смене пилюля плавно меняет ширину.
     private var segmentKey: [Bool] {
-        [showsSent, isWorking, !running.isEmpty, onStop != nil, !plans.isEmpty, !status.queued.isEmpty]
+        [showsSent, isWorking, !running.isEmpty, onStop != nil, !plans.isEmpty, !status.queued.isEmpty, goal != nil]
     }
 
     private func segmentViews(compact: Bool, keepsWorkingText: Bool = false) -> [AnyView] {
         var views: [AnyView] = []
+        if let goal { views.append(AnyView(goalSegment(goal, compact: compact))) }
         if showsSent, !isWorking {
             views.append(AnyView(segment(symbol: "paperplane",
                                          text: "Отправлено",
@@ -280,6 +287,29 @@ struct ChatComposerPill: View {
             ))
         }
         return views
+    }
+
+    private func goalSegment(_ goal: ChatGoal, compact: Bool) -> some View {
+        Button { togglePart(.goal) } label: {
+            VStack(alignment: .leading, spacing: 0) {
+                Text(verbatim: goal.text)
+                    .tfText(.meta)
+                    .foregroundStyle(Color.tfChatText)
+                    .lineLimit(1)
+                Text(goal.status.title)
+                    .tfText(.caption)
+                    .foregroundStyle(Color.tfSub)
+                    .lineLimit(1)
+            }
+            .frame(maxWidth: compact ? 86 : 152, alignment: .leading)
+            .padding(.horizontal, compact ? TFSpacing.xs : TFSpacing.md)
+            .frame(height: Self.segmentHeight)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Цель: \(goal.text). \(goal.status.title)")
+        .accessibilityHint("Показать цель и чек-лист")
+        .accessibilityIdentifier("chat.composerPill.goal")
     }
 
     /// «Работает» или, когда ход идёт, словечко кубика на этот момент.
@@ -435,6 +465,9 @@ struct ChatComposerPill: View {
 
     private var panel: some View {
         VStack(alignment: .leading, spacing: 0) {
+            if showsGoalPart, let goal {
+                goalDetails(goal)
+            }
             if showsPlansPart {
                 // Чек-лист открыт сразу; нажатие на строку плана сворачивает
                 // всё обратно в пилюлю.
@@ -446,7 +479,7 @@ struct ChatComposerPill: View {
                                  trailingDivider: showsPlanTrailingDivider || showsRunningPart)
             }
             if showsRunningPart {
-                if !showsPlansPart {
+                if !showsPlansPart && !showsGoalPart {
                     Button(action: collapse) {
                         HStack {
                             section("Работают")
@@ -475,6 +508,57 @@ struct ChatComposerPill: View {
         .padding(.vertical, TFSpacing.xs)
         .frame(maxWidth: .infinity, alignment: .leading)
         .voiceRoundedSurface(cornerRadius: TFRadius.xl)
+    }
+
+    private func goalDetails(_ goal: ChatGoal) -> some View {
+        VStack(alignment: .leading, spacing: TFSpacing.xs) {
+            Button(action: collapse) {
+                HStack {
+                    Text("Цель · " + goal.status.title)
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.down") // design-system-guard: ignore — закрытие панели
+                }
+                .tfText(.meta)
+                .foregroundStyle(Color.tfSub)
+                .frame(minHeight: TFHitTarget.min)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Свернуть цель")
+            ScrollView {
+                VStack(alignment: .leading, spacing: TFSpacing.sm) {
+                    Text(verbatim: goal.text)
+                        .tfText(.body)
+                        .foregroundStyle(Color.tfText)
+                        .textSelection(.enabled)
+                    if let criterion = goal.criterion, !criterion.isEmpty {
+                        Text("Критерий: " + criterion)
+                            .tfText(.meta)
+                            .foregroundStyle(Color.tfSub)
+                    }
+                    if let detail = goal.detail, !detail.isEmpty {
+                        Text(verbatim: detail)
+                            .tfText(.meta)
+                            .foregroundStyle(Color.tfSub)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(maxHeight: 128)
+            .fixedSize(horizontal: false, vertical: true)
+            if let onPrepareGoalReplacement, goal.status != .completed {
+                Button("Подготовить замену цели") {
+                    collapse()
+                    onPrepareGoalReplacement(goal.id)
+                }
+                .tfText(.meta)
+                .foregroundStyle(Color.tfText)
+                .frame(minHeight: TFHitTarget.min, alignment: .leading)
+            }
+        }
+        .padding(.horizontal, TFSpacing.lg)
+        .padding(.bottom, TFSpacing.sm)
     }
 
     private func collapse() {

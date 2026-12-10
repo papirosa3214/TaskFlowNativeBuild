@@ -65,6 +65,10 @@ struct ChatV1ChatScreen: View {
     /// без повторного запроса.
     @State private var workPlanRevision = 0
     @State private var workPlanEvent: JSONValue?
+    @State private var chatGoal: ChatGoal?
+    @State private var goalReloadID: UUID?
+    @State private var replacementGoalID: String?
+    @State private var confirmsGoalReplacement = false
     /// Видимый маркер конца надёжнее оценки высоты LazyVStack.
     @State private var isNearBottomByGeometry = true
     @State private var endMarkerVisible = false
@@ -251,6 +255,7 @@ struct ChatV1ChatScreen: View {
                 try? await Task.sleep(for: .seconds(60))
             }
         }
+        .task(id: chat.id) { await reloadChatGoal() }
         // Настройки читаются с сервера при изменении участников.
         .task(id: chat.members.map(\.id)) {
             await composerSession.load(chat: chat)
@@ -533,7 +538,9 @@ struct ChatV1ChatScreen: View {
                     workingWordSeed: workStartedAt.map(ChatComposerWorkStatus.seed(for:)),
                     // Владелец 04.12.2026: зазор до поля уменьшен вдвое.
                     bottomGap: (TFSpacing.xs - 1) / 2,
-                    showsPlanTrailingDivider: false
+                    showsPlanTrailingDivider: false,
+                    goal: chatGoal,
+                    onPrepareGoalReplacement: isReadOnlyDirectRoom ? nil : prepareGoalReplacement
                 )
                 // Пилюля стояла слишком высоко у поля ввода: небольшой отступ
                 // сверху (владелец 19.11.2026).
@@ -594,6 +601,12 @@ struct ChatV1ChatScreen: View {
             if chat.isAssistantOnly, let error = composerSession.modelChoice.errorText {
                 Text(error).tfText(.meta)
                     .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if replacementGoalID != nil, workMode == .goal {
+                Text("Замена текущей цели: введи новый текст и подтверди отправку.")
+                    .tfText(.meta)
+                    .foregroundStyle(Color.tfSub)
+                    .padding(.horizontal, TFSpacing.screenHorizontal)
             }
             if let sendError {
                 Text(sendError)
@@ -727,7 +740,17 @@ struct ChatV1ChatScreen: View {
         .onChange(of: voice.errorMessage) { _, reason in
             if let reason { attachments.fail(reason) }
         }
+        .confirmationDialog("Заменить текущую цель?", isPresented: $confirmsGoalReplacement, titleVisibility: .visible) {
+            Button("Заменить цель", role: .destructive) {
+                guard workMode == .goal, let id = replacementGoalID else { return }
+                send(replacingGoalID: id)
+            }
+            Button("Отмена", role: .cancel) { replacementGoalID = nil }
+        } message: {
+            Text("Новая цель будет отправлена вместо текущей.")
+        }
         .onChange(of: workMode) { _, mode in
+            if mode != .goal { replacementGoalID = nil }
             UserDefaults.standard.set(
                 mode.rawValue,
                 forKey: ChatV1ComposerPolicy.modeStorageKey(createdBy: chat.createdBy, chatID: chat.id))
@@ -1073,6 +1096,8 @@ struct ChatV1ChatScreen: View {
                     ) {
                     case .reloadStatus:
                         await reloadComposerStatus()
+                    case .reloadGoal:
+                        await reloadChatGoal()
                     case .workPlan:
                         // Единственный случай, когда план перечитывается: сервер
                         // сам сказал, что план изменился.
@@ -1091,6 +1116,7 @@ struct ChatV1ChatScreen: View {
                         return
                     }
                     await reloadHistory()
+                    await reloadChatGoal()
                 default:
                     break
                 }
@@ -1306,7 +1332,56 @@ struct ChatV1ChatScreen: View {
             #selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
     }
 
+    @discardableResult
+    private func reloadChatGoal() async -> ChatGoal? {
+        let reloadID = UUID()
+        goalReloadID = reloadID
+        do {
+            let goal = try await api.roleChatGoal(id: chat.id)
+            guard !Task.isCancelled, goalReloadID == reloadID else { return chatGoal }
+            chatGoal = goal
+            return goal
+        } catch {
+            // Отсутствие связи не означает, что сохранённая цель исчезла.
+            return nil
+        }
+    }
+
+    private func applyGoalReceipt(messageID: String, raw: Data?) async {
+        let receipt = raw.flatMap { try? api.decode(ChatGoalEnvelope.self, from: $0).goal }
+        if let receipt, receipt.confirmsSend(messageID: messageID, queued: false) {
+            // Подтверждение новее запроса, начатого до POST. Если сокет уже
+            // показал последующий статус той же цели, не откатываем его.
+            goalReloadID = nil
+            if chatGoal?.id != receipt.id || chatGoal?.status == .active {
+                chatGoal = receipt
+            }
+            if workMode == .goal { workMode = .work }
+        } else if receipt == nil,
+                  let goal = await reloadChatGoal(),
+                  goal.confirmsSend(messageID: messageID, queued: false),
+                  workMode == .goal {
+            workMode = .work
+        }
+    }
+
+    private func prepareGoalReplacement(_ id: String) {
+        guard !isSending, chatGoal?.id == id else { return }
+        replacementGoalID = id
+        workMode = .goal
+        composerFocused = true
+    }
+
     private func send() {
+        if workMode == .goal, replacementGoalID != nil {
+            guard canSend, !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+            confirmsGoalReplacement = true
+        } else {
+            send(replacingGoalID: nil)
+        }
+    }
+
+    private func send(replacingGoalID: String?) {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !isReadOnlyDirectRoom, ChatV1ComposerPolicy.canSend(
             text: text, attachmentCount: attachments.count,
@@ -1321,7 +1396,8 @@ struct ChatV1ChatScreen: View {
             executionMode: chat.composerExecutionMode.rawValue,
             model: chat.isAssistantOnly ? nil : composerSession.modelChoice.selected,
             replyToMessageID: replyTarget?.messageID,
-            userID: session.currentUser?.id, userName: session.currentUser?.name)
+            userID: session.currentUser?.id, userName: session.currentUser?.name,
+            replaceGoalID: replacingGoalID)
         do {
             // До очистки поля и до первого await: только наблюдение базы
             // показывает собственную строку, включая ошибку и повтор.
@@ -1330,6 +1406,7 @@ struct ChatV1ChatScreen: View {
             sendError = "Не удалось сохранить сообщение для отправки. Текст остался в поле."
             return
         }
+        replacementGoalID = nil
         draft = ""
         replyTarget = nil
         attachments.removeSent(pending.attachmentIDs)
@@ -1342,6 +1419,7 @@ struct ChatV1ChatScreen: View {
 
     private func deliver(_ initial: ChatV1Outgoing) async {
         var pending = initial
+        var goalReceipt: (messageID: String, raw: Data?)?
         defer { isSending = false }
         pending.failed = false
         do {
@@ -1353,10 +1431,14 @@ struct ChatV1ChatScreen: View {
                     mode: RoleChatWorkMode(rawValue: pending.mode) ?? .work,
                     executionMode: pending.executionMode.flatMap(ChatExecutionMode.init(rawValue:)),
                     model: pending.model, replyToMessageID: pending.replyToMessageID,
+                    replaceGoalID: pending.replaceGoalID,
                     receiveSaved: { raw = $0 })
                 pending.acceptedPayload = raw
                 pending.queued = message.queued == true
                 awaitingServerStart = !pending.queued && !feedProjection.isWorking
+                if pending.mode == RoleChatWorkMode.goal.rawValue, !pending.queued {
+                    goalReceipt = (message.id, raw)
+                }
                 if outgoingScrollID == pending.id {
                     outgoingScrollID = pending.queued ? nil : message.id
                     if feedProjection.rows.contains(where: { $0.messageID == message.id }) {
@@ -1373,9 +1455,26 @@ struct ChatV1ChatScreen: View {
             guard let payload = pending.acceptedPayload else { throw LocalStoreError.unexpectedPayload }
             try LocalStore.shared.completeV1Outgoing(
                 chatID: chat.id, localID: pending.id, payload: payload, queued: pending.queued)
+            if let goalReceipt {
+                await applyGoalReceipt(messageID: goalReceipt.messageID, raw: goalReceipt.raw)
+            }
             if pending.queued { await reloadComposerStatus() }
         } catch {
             awaitingServerStart = false
+            if let goalReceipt {
+                // POST уже сохранён на сервере; ошибка локальной записи не
+                // отменяет цель и не должна возвращать композер в «Цель».
+                await applyGoalReceipt(messageID: goalReceipt.messageID, raw: goalReceipt.raw)
+            } else if pending.mode == RoleChatWorkMode.goal.rawValue {
+                if case APIError.conflict = error {
+                    sendError = pending.replaceGoalID == nil
+                        ? "В этом чате уже есть активная цель. Она не изменена."
+                        : "Текущая цель уже изменилась. Выбери её снова, чтобы заменить."
+                    await reloadChatGoal()
+                } else {
+                    sendError = error.localizedDescription
+                }
+            }
             // Строка уже пришла сокетом: сетевой timeout не превращает
             // подтверждённую доставку обратно в ошибку с повторным POST.
             if let drafts = try? LocalStore.shared.v1Drafts(chatID: chat.id),

@@ -13,6 +13,7 @@ struct ChatV1Outgoing: Codable, Equatable {
     let replyToMessageID: String?
     let userID: String?
     let userName: String?
+    var replaceGoalID: String? = nil
     var failed = false
     var acceptedPayload: Data? = nil
     var queued = false

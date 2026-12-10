@@ -67,6 +67,7 @@ enum ChatV1ComposerPolicy {
         case reloadStatus
         /// Отдать тело полосе плана (`ChatWorkPlan.applyingEvent`).
         case workPlan
+        case reloadGoal
     }
 
     /// `chat.composer_status` чужого чата пилюлю не трогает. `chat:work_plan`
@@ -77,6 +78,9 @@ enum ChatV1ComposerPolicy {
         case "chat.composer_status":
             guard payloadChatID == chatID else { return nil }
             return .reloadStatus
+        case "chat:goal":
+            guard payloadChatID == chatID else { return nil }
+            return .reloadGoal
         case "chat:work_plan":
             return .workPlan
         default:
