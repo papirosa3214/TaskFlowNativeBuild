@@ -492,6 +492,9 @@ struct ChatV1ChatScreen: View {
     /// Нижняя панель: план работы, статус ролей и композер.
     private var composerChrome: some View {
         VStack(spacing: 0) {
+            if session.currentUser?.role == .owner && !isReadOnlyDirectRoom {
+                SecretInputPill(chatID: chat.id, api: api)
+            }
             composerAccessories
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { composerAccessoriesHeight = $0 }
             composer
@@ -915,7 +918,7 @@ struct ChatV1ChatScreen: View {
         let chatID = chat.id
         guard !chatID.isEmpty else { return nil }
         return SecretInputEndpoint(chatID: chatID) { requestID, value in
-            try await api.submitSecretInput(chatID: chatID, requestID: requestID, value: value)
+            try await api.submitSecretInput(chatID: chatID, requestID: requestID, values: value)
         }
     }
 

@@ -111,13 +111,19 @@ public extension APIClient {
     /// Отправка значения одноразового секретного ввода. Значение уходит
     /// только на отдельный маршрут `/secret-inputs` и не попадает в текст
     /// сообщения; сервер отдаёт короткий итог без значения.
-    internal func submitSecretInput(chatID: String, requestID: String, value: String) async throws -> SecretInputResult {
-        struct Body: Encodable { let value: String }
+    internal func pendingSecretInputs(chatID: String) async throws -> [PendingSecretInput] {
+        struct Envelope: Decodable { let requests: [PendingSecretInput] }
+        let result: Envelope = try await request(.get, "/chats/\(chatID)/secret-inputs", caching: false)
+        return result.requests
+    }
+
+    internal func submitSecretInput(chatID: String, requestID: String, values: [String: String]) async throws -> SecretInputResult {
+        struct Body: Encodable { let value: String?; let values: [String: String]? }
         struct Result: Decodable { let ok: Bool; let summary: String? }
         let result: Result = try await request(
             .post,
             "/chats/\(chatID)/secret-inputs/\(requestID)/submit",
-            body: Body(value: value),
+            body: Body(value: values.count == 1 ? values["value"] : nil, values: values),
             timeout: APIClient.defaultTimeout,
             caching: false
         )
@@ -513,3 +519,11 @@ extension APIClient {
     }
 }
 private struct DeleteChatSectionResponse: Decodable { let ok: Bool }
+
+struct PendingSecretInput: Decodable, Identifiable {
+    struct Field: Decodable { let id: String; let label: String }
+    let id: String
+    let title: String
+    let purpose: String
+    let fields: [Field]
+}

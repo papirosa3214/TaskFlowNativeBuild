@@ -16,7 +16,7 @@ struct SecretFormWidget: View {
     let data: WidgetData
     @Environment(\.tfSecretInputEndpoint) private var endpoint
 
-    @State private var value = ""
+    @State private var values: [String: String] = [:]
     @State private var busy = false
     @State private var done: String?
     @State private var failure: String?
@@ -26,6 +26,16 @@ struct SecretFormWidget: View {
     private var fieldLabel: String { data.string("field_label") ?? "Значение" }
     private var purpose: String? { data.string("purpose") }
 
+    private var fields: [(id: String, label: String)] {
+        guard let rows = data.raw["fields"] as? [[String: Any]], !rows.isEmpty else {
+            return [("value", fieldLabel)]
+        }
+        return rows.compactMap { row in
+            guard let id = row["id"] as? String, let label = row["label"] as? String else { return nil }
+            return (id, label)
+        }
+    }
+    private var ready: Bool { !fields.isEmpty && fields.allSatisfy { !(values[$0.id] ?? "").isEmpty } }
     var body: some View {
         WidgetCard(title: title) {
             if let purpose, !purpose.isEmpty {
@@ -38,13 +48,15 @@ struct SecretFormWidget: View {
                     .tfText(.caption)
                     .foregroundStyle(Color.tfSub)
             } else {
-                SecureField(fieldLabel, text: $value, prompt: Text(fieldLabel).foregroundStyle(Color.tfDim))
+                ForEach(fields, id: \.id) { field in
+                SecureField(field.label, text: Binding(get: { values[field.id] ?? "" }, set: { values[field.id] = $0 }))
                     .textContentType(.password)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .disabled(busy || endpoint == nil)
                     .padding(TFSpacing.md)
                     .background(Color.tfTile, in: RoundedRectangle(cornerRadius: TFRadius.lg))
+                }
                 Button {
                     Task { await submit() }
                 } label: {
@@ -52,7 +64,7 @@ struct SecretFormWidget: View {
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(busy || endpoint == nil || value.isEmpty)
+                .disabled(busy || endpoint == nil || !ready)
                 Text("Значение не попадает в сообщения, модель и журналы. Ввод одноразовый и действует только в этом чате.")
                     .tfText(.caption)
                     .foregroundStyle(Color.tfSub)
@@ -69,6 +81,7 @@ struct SecretFormWidget: View {
                 }
             }
         }
+        .onDisappear { values.removeAll() }
     }
 
     private func submit() async {
@@ -77,11 +90,11 @@ struct SecretFormWidget: View {
         failure = nil
         defer { busy = false }
         do {
-            let result = try await endpoint.submit(requestID, value)
-            value = ""
+            let result = try await endpoint.submit(requestID, values)
+            values.removeAll()
             done = result.message
         } catch {
-            value = ""
+            values.removeAll()
             failure = error.localizedDescription
         }
     }
@@ -90,7 +103,7 @@ struct SecretFormWidget: View {
 /// Что виджету нужно от экрана чата: куда отправлять и как.
 struct SecretInputEndpoint: Sendable {
     let chatID: String
-    let submit: @Sendable (String, String) async throws -> SecretInputResult
+    let submit: @Sendable (String, [String: String]) async throws -> SecretInputResult
 }
 
 struct SecretInputResult: Sendable, Equatable {
@@ -106,5 +119,43 @@ extension EnvironmentValues {
     var tfSecretInputEndpoint: SecretInputEndpoint? {
         get { self[SecretInputEndpointKey.self] }
         set { self[SecretInputEndpointKey.self] = newValue }
+    }
+}
+
+/// Only request metadata is polled; entered values live inside the presented sheet.
+struct SecretInputPill: View {
+    let chatID: String
+    let api: APIClient
+    @State private var pending: [PendingSecretInput] = []
+    @State private var opened: PendingSecretInput?
+    var body: some View {
+        Group {
+            if let request = pending.first {
+                Button { opened = request } label: {
+                    Label("Защищённый ввод: " + request.title, systemImage: "lock.shield")
+                }
+                .buttonStyle(.bordered)
+            }
+        }
+        .sheet(item: $opened, onDismiss: { Task { await refresh() } }) { request in
+            SecretFormWidget(data: WidgetData(raw: [
+                "secret_request_id": request.id, "title": request.title, "purpose": request.purpose,
+                "fields": request.fields.map { ["id": $0.id, "label": $0.label] }
+            ]))
+            .padding()
+            .environment(\.tfSecretInputEndpoint, SecretInputEndpoint(chatID: chatID) { id, values in
+                try await api.submitSecretInput(chatID: chatID, requestID: id, values: values)
+            })
+        }
+        .task(id: chatID) {
+            while !Task.isCancelled {
+                await refresh()
+                do { try await Task.sleep(nanoseconds: 5_000_000_000) } catch { break }
+            }
+        }
+    }
+    @MainActor private func refresh() async {
+        do { pending = try await api.pendingSecretInputs(chatID: chatID) }
+        catch { pending = [] }
     }
 }
