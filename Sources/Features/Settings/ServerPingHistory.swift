@@ -17,6 +17,35 @@ struct ServerPingHistory {
 
     var latestTime: TimeInterval? { probes.last?.at }
 
+    enum Signal { case waiting, responding, unreachable }
+
+    var signal: Signal {
+        guard let last = probes.last else { return .waiting }
+        return last.ms == nil ? .unreachable : .responding
+    }
+
+    /// Pulse geometry is a connection indicator, not a millisecond scale.
+    /// Only actual successful probes can place a beat. Failed probes show a
+    /// flat line until the next successful reply.
+    func trace(columns: Int) -> [Double] {
+        guard columns > 1, signal != .waiting, let end = latestTime else { return [] }
+        guard signal == .responding else { return Array(repeating: 0, count: columns) }
+
+        let beats = runs.last ?? []
+        let shape: [Double] = [0, 0, 0.13, 0.14, 0, -0.15, 1, -0.52, 0, 0.08, 0.36, 0.32, 0.15, 0, 0]
+        let viewport: TimeInterval = 9
+        let pulseWidth: TimeInterval = 1.65
+        return (0..<columns).map { column in
+            let time = end - viewport * (1 - Double(column) / Double(columns - 1))
+            guard let beat = beats.first(where: { $0.at >= time }),
+                  beat.at - time < pulseWidth else { return 0 }
+            let index = (1 - (beat.at - time) / pulseWidth) * Double(shape.count - 1)
+            let left = min(shape.count - 2, Int(index))
+            let fraction = index - Double(left)
+            return shape[left] + fraction * (shape[left + 1] - shape[left])
+        }
+    }
+
     mutating func record(ms: Int?, at: TimeInterval) {
         probes.removeAll { $0.at < at - Self.window }
         if probes.count >= 48 { probes.removeFirst() }

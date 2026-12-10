@@ -27,4 +27,30 @@ final class ServerPingHistoryTests: XCTestCase {
         history.record(ms: 100, at: 24)
         XCTAssertEqual(history.runs.map { $0.map(\.ms) }, [[25, 27], [100]])
     }
+
+    func testSignalRemainsNeutralUntilFirstProbeThenShowsRedFlatlineAndRecovers() {
+        var history = ServerPingHistory()
+        XCTAssertEqual(history.signal, .waiting)
+        XCTAssertTrue(history.trace(columns: 110).isEmpty)
+        history.record(ms: 80, at: 1)
+        XCTAssertEqual(history.signal, .responding)
+        XCTAssertTrue(history.trace(columns: 110).contains { $0 > 0 })
+        history.record(ms: nil, at: 4)
+        XCTAssertEqual(history.signal, .unreachable)
+        XCTAssertTrue(history.trace(columns: 110).allSatisfy { $0 == 0 })
+        history.record(ms: 0, at: 7)
+        XCTAssertEqual(history.signal, .responding)
+        XCTAssertTrue(history.trace(columns: 110).contains { $0 < 0 })
+    }
+
+    func testHeartbeatShapeDoesNotPretendToMeasureLatency() {
+        var fast = ServerPingHistory()
+        var slow = ServerPingHistory()
+        fast.record(ms: 20, at: 1)
+        fast.record(ms: 21, at: 4)
+        slow.record(ms: 420, at: 1)
+        slow.record(ms: 800, at: 4)
+        XCTAssertEqual(fast.trace(columns: 100), slow.trace(columns: 100))
+    }
+
 }

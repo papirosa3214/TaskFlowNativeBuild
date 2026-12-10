@@ -242,9 +242,14 @@ struct ServerStatusSection: View {
 }
 
 
-/// One Canvas, not a hierarchy of dots or a constantly animating heartbeat.
+/// One Canvas; draws a new heartbeat only when a probe completes.
 private struct ServerPingMatrix: View {
     let history: ServerPingHistory
+
+    private struct Pixel: Hashable {
+        let column: Int
+        let row: Int
+    }
 
     var body: some View {
         Canvas { context, size in
@@ -254,6 +259,7 @@ private struct ServerPingMatrix: View {
             let rows = max(5, Int((size.height - 16) / pitch))
             let left = (size.width - CGFloat(columns - 1) * pitch) / 2
             let top = (size.height - CGFloat(rows - 1) * pitch) / 2
+            let color: Color = history.signal == .unreachable ? .tfCoral : .tfTeal
 
             func dot(_ col: Int, _ row: Int, radius: CGFloat) -> CGRect {
                 CGRect(x: left + CGFloat(col) * pitch - radius,
@@ -265,41 +271,56 @@ private struct ServerPingMatrix: View {
             for column in 0..<columns {
                 for row in 0..<rows { grid.addEllipse(in: dot(column, row, radius: radius)) }
             }
-            context.fill(grid, with: .color(Color.tfTeal.opacity(0.10)))
+            let gridColor: Color = history.signal == .waiting ? .tfSub : color
+            context.fill(grid, with: .color(gridColor.opacity(0.10)))
 
-            let runs = history.runs
-            guard let end = history.latestTime, !runs.isEmpty else { return }
-            let peak = runs.flatMap { $0 }.map(\.ms).max() ?? 0
-            let ceiling = max(60.0, Double(peak) * 1.18)
-
-            func cell(_ sample: ServerPingHistory.Sample) -> (column: Int, row: Int) {
-                let fraction = 1 - (end - sample.at) / ServerPingHistory.window
-                let column = max(0, min(columns - 1, Int((Double(columns - 1) * fraction).rounded())))
-                let row = rows - 3 - Int((Double(rows - 5) * Double(sample.ms) / ceiling).rounded())
-                return (column, max(0, min(rows - 1, row)))
-            }
-
-            var trace = Path()
-            for run in runs {
-                var previous: (column: Int, row: Int)?
-                for sample in run {
-                    let point = cell(sample)
-                    if let start = previous {
-                        let dx = point.column - start.column, dy = point.row - start.row
-                        let steps = max(1, abs(dx), abs(dy))
-                        for step in 1...steps {
-                            let t = Double(step) / Double(steps)
-                            let col = start.column + Int((Double(dx) * t).rounded())
-                            let row = start.row + Int((Double(dy) * t).rounded())
-                            trace.addEllipse(in: dot(col, row, radius: 1.45))
-                        }
-                    } else {
-                        trace.addEllipse(in: dot(point.column, point.row, radius: 1.45))
+            let baseline = rows * 2 / 3
+            let amplitude = Double(baseline - 2) * 0.88
+            var previous: Int?
+            var line = Set<Pixel>()
+            for (column, level) in history.trace(columns: columns).enumerated() {
+                let row = min(rows - 1, max(0, baseline - Int((level * amplitude).rounded())))
+                if let before = previous, abs(row - before) > 1 {
+                    // Fill the vertical gap at a steep upstroke without blurring the matrix.
+                    let bridge = (before + row) / 2
+                    for y in min(before, bridge)...max(before, bridge) {
+                        line.insert(Pixel(column: column - 1, row: y))
                     }
-                    previous = point
+                    for y in min(bridge, row)...max(bridge, row) {
+                        line.insert(Pixel(column: column, row: y))
+                    }
                 }
+                line.insert(Pixel(column: column, row: row))
+                previous = row
             }
-            context.fill(trace, with: .color(Color.tfTeal))
+
+            func adjacent(to pixels: Set<Pixel>) -> Set<Pixel> {
+                let offsets = [(-1, 0), (1, 0), (0, -1), (0, 1)]
+                var result = Set<Pixel>()
+                for pixel in pixels {
+                    for (dx, dy) in offsets {
+                        let x = pixel.column + dx, y = pixel.row + dy
+                        if x >= 0, x < columns, y >= 0, y < rows {
+                            result.insert(Pixel(column: x, row: y))
+                        }
+                    }
+                }
+                return result.subtracting(pixels)
+            }
+
+            func path(_ pixels: Set<Pixel>, radius: CGFloat) -> Path {
+                var result = Path()
+                for pixel in pixels {
+                    result.addEllipse(in: dot(pixel.column, pixel.row, radius: radius))
+                }
+                return result
+            }
+
+            let near = adjacent(to: line)
+            let far = adjacent(to: near).subtracting(line)
+            context.fill(path(far, radius: radius), with: .color(color.opacity(0.13)))
+            context.fill(path(near, radius: 1.18), with: .color(color.opacity(0.36)))
+            context.fill(path(line, radius: 1.45), with: .color(color))
         }
         .frame(height: 76)
         .background(Color.tfCardDeep, in: RoundedRectangle(cornerRadius: 16))
