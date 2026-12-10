@@ -7,24 +7,27 @@ final class RoutinePlanner {
     var error: String?
     private var generation = 0
 
-    func load(from: Date, until: Date) async {
+    func load(from: Date, until: Date, hermesOnly: Bool = false) async {
         generation += 1
         let requestGeneration = generation
         do {
             let formatter = ISO8601DateFormatter()
             struct Response: Decodable { let occurrences: [RoutineOccurrence] }
-            let response: Response = try await APIClient().request(.get, "/schedules/occurrences", query: [
+            let query = [
                 URLQueryItem(name: "from", value: formatter.string(from: from)),
                 URLQueryItem(name: "until", value: formatter.string(from: until))
-            ])
-            // Рутины Гермеса живут на его стороне и приходят отдельным
-            // запросом; в календаре они рисуются теми же вхождениями.
-            let hermes: Response? = try? await APIClient().request(.get, "/hermes/occurrences", query: [
-                URLQueryItem(name: "from", value: formatter.string(from: from)),
-                URLQueryItem(name: "until", value: formatter.string(from: until))
-            ])
+            ]
+            let rows: [RoutineOccurrence]
+            if hermesOnly {
+                let response: Response = try await APIClient().request(.get, "/hermes/occurrences", query: query)
+                rows = response.occurrences
+            } else {
+                let response: Response = try await APIClient().request(.get, "/schedules/occurrences", query: query)
+                let hermes: Response? = try? await APIClient().request(.get, "/hermes/occurrences", query: query)
+                rows = response.occurrences + (hermes?.occurrences ?? [])
+            }
             guard requestGeneration == generation else { return }
-            occurrences = (response.occurrences + (hermes?.occurrences ?? []))
+            occurrences = rows
                 .sorted { ($0.date ?? .distantFuture) < ($1.date ?? .distantFuture) }
             error = nil
         } catch is CancellationError { return }

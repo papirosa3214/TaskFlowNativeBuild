@@ -20,24 +20,10 @@ import os
 struct ProjectTasksScreen: View {
     /// `nil` — общий список всех задач, включая задачи без проекта.
     let projectID: String?
-    /// Рутины — только повторяющиеся шаблоны; разовый старт — в «Задачах».
-    var showsRoutines: Bool = false
-    private var directoryScope: TaskDirectoryScope {
-        if showsRoutines { return .routines }
-        return projectID == nil ? .adHoc : .project
-    }
-    private func belongsInDirectory(_ task: ApiTask) -> Bool {
-        directoryScope.includes(routineRuleKind: task.routineRuleKind)
-    }
     @Environment(ProjectStore.self) private var projectStore
     @Environment(TaskStore.self) private var taskStore
     @Environment(SessionStore.self) private var session
     @State private var relationshipTasks: [ApiTask] = []
-    /// Рутины Гермеса на экране «Рутины»: загрузка живёт здесь,
-    /// потому что сама секция может не отрисоваться и её `.task` не сработает.
-    @State private var hermesRoutines = HermesRoutinesStore()
-    /// Открытая рутина Гермеса: лист вешается на список, а не на секцию.
-    @State private var hermesSelected: ApiHermesRoutine?
     @State private var showFiles = false
     /// Карточки плана по id карточки: один пакет `GET /api/coordination/executors?ids=…`
     /// на экран, не по запросу на строку (спецификация
@@ -55,7 +41,7 @@ struct ProjectTasksScreen: View {
     @State private var expandedIDs: Set<String> = []
     /// Фильтр списка; помнится по проекту.
     @State private var filter: ProjectTaskFilter = .open
-    private var showsAllProjects: Bool { projectID == nil && !showsRoutines }
+    private var showsAllProjects: Bool { projectID == nil }
     private var isStatusFilter: Bool { showsAllProjects && [.working, .review, .blocked, .waiting].contains(filter) }
     private var availableFilters: [ProjectTaskFilter] {
         // Пункта «Выполненные» и «Все, включая выполненные» больше нет:
@@ -94,14 +80,13 @@ struct ProjectTasksScreen: View {
     /// трогаем (два `filter`, НЕ `sorted(by:)` — `Array.sort` в Swift не
     /// гарантированно стабилен, а спека и веб-код требуют стабильность).
     private var tasks: [ApiTask] {
-        let source = (relationshipTasks.isEmpty ? taskStore.tasks : relationshipTasks)
-            .filter(belongsInDirectory)
+        let source = relationshipTasks.isEmpty ? taskStore.tasks : relationshipTasks
         // Корни дерева: задача без родителя — и задача, чьего родителя нет в
         // этом наборе. Иначе её негде раскрыть и она пропадает из списка
         // целиком (владелец 08.11.2026: «я вижу только четыре задачи»).
         let rootIDs = TaskTreeVisibility.visibleRootIDs(source.map { ($0.id, $0.parentId) })
         // Самостоятельные списки не зависят от проектной привязки карточки.
-        let inScope: (ApiTask) -> Bool = { showsAllProjects || showsRoutines || $0.projectId == projectID }
+        let inScope: (ApiTask) -> Bool = { showsAllProjects || $0.projectId == projectID }
         if isStatusFilter {
             // Каждая карточка попадает ровно в один статус. Родителя с другим
             // состоянием не добавляем как контекст: это нарушило бы исключительность.
@@ -148,13 +133,11 @@ struct ProjectTasksScreen: View {
     /// Заголовок шапки. «Задачи» — режим обхода проектов, там названия
     /// проекта нет по определению.
     private var screenTitle: String {
-        if showsRoutines { return "Рутины" }
         if showsAllProjects { return "Задачи" }
         return project?.name ?? "Проект"
     }
 
     private var emptyText: String {
-        if showsRoutines { return filter == .open ? "Рутин пока нет" : "Нет задач с выбранным статусом" }
         if filter != .open && filter != .all { return "Нет задач с выбранным статусом" }
         if showsAllProjects { return "Задач нет" }
         return "В проекте пока нет задач"
@@ -216,31 +199,13 @@ struct ProjectTasksScreen: View {
             }
             .listRowInsets(EdgeInsets())
 
-            // Рутины Гермеса не являются задачами TaskFlow и остаются
-            // только на экране «Рутины».
-            if showsRoutines {
-                HermesRoutinesSection(store: hermesRoutines, selection: $hermesSelected)
-            }
         }
         .listStyle(.plain)
         .tfScreenBackground()
-        .tfSheet(item: $hermesSelected) { routine in
-            HermesRoutineSheet(routine: routine, store: hermesRoutines)
+        .refreshable {
+            await taskStore.load(silent: true)
+            await refreshRelationshipTasks()
         }
-        .task {
-            if showsRoutines {
-                await hermesRoutines.load()
-            }
-        }
-        // В «Рутинах» потягивания вниз нет: там статичный
-        // список, обновлять нечего, и его индикатор — лишняя механика
-        // (владелец 08.12.2026).
-        .modifier(
-            TaskListRefresh(enabled: !showsRoutines) {
-                await taskStore.load(silent: true)
-                await refreshRelationshipTasks()
-            }
-        )
         // Штатная шапка (просьба владельца 03.09.2026 — «нативные кнопки
         // везде одним элементом»). Была `DirectoryCompactHeader` (свой
         // ZStack) ради цветного кружка проекта перед заголовком —
@@ -262,7 +227,7 @@ struct ProjectTasksScreen: View {
                         .lineLimit(1)
                 }
             }
-            if project != nil || showsAllProjects || showsRoutines {
+            if project != nil || showsAllProjects {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         ForEach(availableFilters) { f in
@@ -339,7 +304,7 @@ struct ProjectTasksScreen: View {
     /// Прямые потомки задачи; незакрытые впереди, порядок внутри групп стабильный.
     private func children(of task: ApiTask) -> [ApiTask] {
         if isStatusFilter { return [] }
-        let byParent = Dictionary(grouping: relationshipTasks.filter(belongsInDirectory), by: \.parentId)
+        let byParent = Dictionary(grouping: relationshipTasks, by: \.parentId)
         func hit(_ t: ApiTask) -> Bool {
             filter.matches(t) || (byParent[t.id] ?? []).contains(where: hit)
         }
@@ -434,12 +399,11 @@ struct ProjectTasksScreen: View {
     private func refreshRelationshipTasks() async {
         // В «Все задачи» — и служебные задачи под поломку: они встают под
         // подзаголовок «Состояние системы» (владелец 13.11.2026).
-        // Серверная выборка service включает шаблоны; каждый экран
-        // применяет свой каталог к полученным карточкам, не меняя расписание.
+        // Выборка service включает и повторяющиеся карточки TaskFlow.
+        // Они остаются здесь вместе с обычными и отложенными задачами.
         let fresh = try? await apiClient.tasks(
             includeChildren: true,
-            service: showsAllProjects,
-            routineOnly: showsRoutines
+            service: showsAllProjects
         )
         guard !Task.isCancelled else { return }
         relationshipTasks = fresh ?? []
@@ -514,21 +478,5 @@ struct ProjectTasksScreen: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, TFSpacing.xl)
-    }
-}
-
-
-/// `refreshable` только там, где он нужен. На экране рутин его нет совсем:
-/// иначе любое оттягивание показывает системный индикатор обновления.
-private struct TaskListRefresh: ViewModifier {
-    let enabled: Bool
-    let refresh: () async -> Void
-
-    @ViewBuilder func body(content: Content) -> some View {
-        if enabled {
-            content.refreshable { await refresh() }
-        } else {
-            content
-        }
     }
 }

@@ -50,7 +50,11 @@ public struct UpcomingScreen: View {
         }
     }
 
-    public init() {}
+    private let hermesOnly: Bool
+
+    public init(hermesOnly: Bool = false) {
+        self.hermesOnly = hermesOnly
+    }
 
     // 15.09.2026: см. карточку задачи — тип экрана стирается на границе,
     // чтобы цепочка обёрток не копила неразворачиваемый обобщённый тип.
@@ -94,9 +98,9 @@ public struct UpcomingScreen: View {
 
     @ViewBuilder
     private var content: some View {
-        if taskStore.isLoading {
+        if !hermesOnly && taskStore.isLoading {
             TFLoading(.block)
-        } else if let error = taskStore.errorMessage {
+        } else if !hermesOnly, let error = taskStore.errorMessage {
             TFErrorBanner(error, variant: .block).padding(.horizontal, TFSpacing.screenHorizontal)
         } else {
             if let error = routinePlanner.error {
@@ -127,8 +131,10 @@ public struct UpcomingScreen: View {
     }
 
     private func refreshPlanner() async {
-        await taskStore.load(silent: true)
-        await projectStore.load()
+        if !hermesOnly {
+            await taskStore.load(silent: true)
+            await projectStore.load()
+        }
         await loadRoutineCalendar()
     }
 
@@ -231,7 +237,7 @@ public struct UpcomingScreen: View {
         guard let anchor = formatter.date(from: routineRangeAnchor),
               let from = Calendar.current.date(byAdding: .day, value: -7, to: anchor),
               let until = Calendar.current.date(byAdding: .day, value: 63, to: anchor) else { return }
-        await routinePlanner.load(from: from, until: until)
+        await routinePlanner.load(from: from, until: until, hermesOnly: hermesOnly)
     }
 }
 
