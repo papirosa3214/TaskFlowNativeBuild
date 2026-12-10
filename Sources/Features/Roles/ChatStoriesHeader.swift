@@ -455,6 +455,13 @@ private struct FolderLens: View {
     }
 }
 
+/// Уменьшаем только силуэт стекла, не прямоугольник взаимодействия.
+private struct ChatSectionsGlassShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        Capsule().path(in: rect.insetBy(dx: 0, dy: 2))
+    }
+}
+
 /// Линза выбранного проекта — прозрачное стекло с бликом, отзывается на касание.
 private extension View {
     /// Полоска целиком — прозрачное стекло `.clear`: на чёрном фоне почти не
@@ -462,9 +469,9 @@ private extension View {
     @ViewBuilder
     func folderBarSurface() -> some View {
         if #available(iOS 26.0, *) {
-            glassEffect(.clear, in: Capsule())
+            glassEffect(.clear, in: ChatSectionsGlassShape())
         } else {
-            background(Color(uiColor: .tertiarySystemFill), in: Capsule()).clipShape(Capsule())
+            background(Color(uiColor: .tertiarySystemFill), in: ChatSectionsGlassShape()).clipShape(Capsule())
         }
     }
 }
@@ -480,6 +487,7 @@ private struct FolderSystemLens: UIViewRepresentable {
     let selectedIndex: Int
     let onSelect: (Int) -> Void
     let menu: (Int) -> UIMenu?
+    let onLensFrame: (CGRect) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -493,19 +501,35 @@ private struct FolderSystemLens: UIViewRepresentable {
         control.addTarget(context.coordinator, action: #selector(Coordinator.changed(_:)), for: .valueChanged)
         control.addInteraction(UIContextMenuInteraction(delegate: context.coordinator))
         context.coordinator.control = control
+        control.onLensFrame = { [weak coordinator = context.coordinator] frame in
+            coordinator?.parent?.onLensFrame(frame)
+        }
         return control
     }
 
     func updateUIView(_ control: TracklessSegmentedControl, context: Context) {
         context.coordinator.parent = self
         if control.numberOfSegments != widths.count {
+            context.coordinator.appliedWidths = []
+            context.coordinator.appliedSelection = nil
             control.removeAllSegments()
             for index in widths.indices { control.insertSegment(withTitle: "", at: index, animated: false) }
         }
-        for (index, width) in widths.enumerated() where width > 0 {
-            control.setWidth(width, forSegmentAt: index)
+        if context.coordinator.appliedWidths != widths {
+            for (index, width) in widths.enumerated() where width > 0 {
+                control.setWidth(width, forSegmentAt: index)
+            }
+            context.coordinator.appliedWidths = widths
+            control.sampleLensDuringMovement()
         }
-        if control.selectedSegmentIndex != selectedIndex { control.selectedSegmentIndex = selectedIndex }
+        // Обновления видимого кадра не переустанавливают выбор во время жеста.
+        if context.coordinator.appliedSelection != selectedIndex {
+            context.coordinator.appliedSelection = selectedIndex
+            if control.selectedSegmentIndex != selectedIndex {
+                control.selectedSegmentIndex = selectedIndex
+                control.sampleLensDuringMovement()
+            }
+        }
     }
 
     /// Переключатель занимает весь отведённый прямоугольник: своя высота
@@ -516,10 +540,13 @@ private struct FolderSystemLens: UIViewRepresentable {
 
     final class Coordinator: NSObject, UIContextMenuInteractionDelegate {
         var parent: FolderSystemLens?
+        var appliedWidths: [CGFloat] = []
+        var appliedSelection: Int?
         weak var control: UISegmentedControl?
 
         @objc func changed(_ control: UISegmentedControl) {
             parent?.onSelect(control.selectedSegmentIndex)
+            (control as? TracklessSegmentedControl)?.sampleLensDuringMovement()
         }
 
         private func frame(of index: Int) -> CGRect? {
@@ -556,11 +583,78 @@ private struct FolderSystemLens: UIViewRepresentable {
 
 /// Сегментный переключатель без дорожки: видна только системная линза.
 private final class TracklessSegmentedControl: UISegmentedControl {
+    var onLensFrame: ((CGRect) -> Void)?
+    private var displayLink: CADisplayLink?
+    private var sampleUntil: CFTimeInterval = 0
+    private var lastLensFrame: CGRect?
+    private var lastBounds: CGRect = .zero
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window == nil {
+            displayLink?.invalidate()
+            displayLink = nil
+        } else {
+            lastLensFrame = nil
+            sampleLensDuringMovement()
+        }
+    }
+
+    override func beginTracking(_ touch: UITouch, with event: UIEvent?) -> Bool {
+        let began = super.beginTracking(touch, with: event)
+        sampleLensDuringMovement()
+        return began
+    }
+
+    override func continueTracking(_ touch: UITouch, with event: UIEvent?) -> Bool {
+        let tracking = super.continueTracking(touch, with: event)
+        sampleLensDuringMovement()
+        return tracking
+    }
+
+    override func endTracking(_ touch: UITouch?, with event: UIEvent?) {
+        super.endTracking(touch, with: event)
+        sampleLensDuringMovement()
+    }
+
+    override func cancelTracking(with event: UIEvent?) {
+        super.cancelTracking(with: event)
+        sampleLensDuringMovement()
+    }
+
+    func sampleLensDuringMovement() {
+        guard window != nil else { return }
+        sampleUntil = CACurrentMediaTime() + 0.65
+        guard displayLink == nil else { return }
+        let link = CADisplayLink(target: self, selector: #selector(sampleLens))
+        link.add(to: .main, forMode: .common)
+        displayLink = link
+    }
+
+    @objc private func sampleLens() {
+        // Та же UIKit-линза, которую оставляет layoutSubviews. Presentation
+        // даёт нарисованный кадр, не конечную позицию после отпускания.
+        if let layer = subviews.last?.layer {
+            let frame = layer.presentation()?.frame ?? layer.frame
+            if !frame.isEmpty, frame != lastLensFrame {
+                lastLensFrame = frame
+                onLensFrame?(frame)
+            }
+        }
+        guard CACurrentMediaTime() >= sampleUntil, !isTracking else { return }
+        displayLink?.invalidate()
+        displayLink = nil
+    }
+
     override func layoutSubviews() {
         super.layoutSubviews()
         let lens = subviews.last
         for subview in subviews where subview is UIImageView && subview !== lens {
             subview.alpha = 0
+        }
+        if bounds != lastBounds {
+            lastBounds = bounds
+            sampleLensDuringMovement()
         }
     }
 }
@@ -573,7 +667,10 @@ struct ChatSectionsBar: View {
     @Binding var query: String
     let edit: ((ChatSection) -> Void)?
     let create: (() -> Void)?
-    @State private var widths: [String: CGFloat] = [:]
+    @Namespace private var tabsSpace
+    @State private var tabFrames: [String: CGRect] = [:]
+    @State private var lensFrame: CGRect?
+    private let lensBleed: CGFloat = 3
     @State private var searching = false
     @FocusState private var searchFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -677,7 +774,7 @@ struct ChatSectionsBar: View {
                 }
                 .background {
                     FolderSystemLens(widths: ids.enumerated().map { index, id in
-                        (widths[id] ?? 0) + (index < ids.count - 1 ? 2 : 0) + (index == 0 ? 3 : 0) + (index == ids.count - 1 ? 3 : 0)
+                        (tabFrames[id]?.width ?? 0) + (index < ids.count - 1 ? 2 : 0) + (index == 0 ? lensBleed : 0) + (index == ids.count - 1 ? lensBleed : 0)
                     }, selectedIndex: ids.firstIndex(of: selected) ?? 0, onSelect: { index in
                         guard ids.indices.contains(index) else { return }
                         withAnimation(reduceMotion ? nil : TFMotion.standard) { selected = ids[index] }
@@ -691,9 +788,16 @@ struct ChatSectionsBar: View {
                             actions.append(UIAction(title: "Новый раздел", image: UIImage(systemName: "folder.badge.plus")) { _ in create() })
                         }
                         return UIMenu(children: actions)
+                    }, onLensFrame: { frame in
+                        var transaction = Transaction()
+                        transaction.disablesAnimations = true
+                        withTransaction(transaction) {
+                            lensFrame = frame.offsetBy(dx: -lensBleed, dy: -lensBleed)
+                        }
                     })
-                    .padding(-3)
+                    .padding(-lensBleed)
                 }
+                .coordinateSpace(name: tabsSpace)
                 .padding(.vertical, 2)
                 .padding(.horizontal, 4)
             }
@@ -716,19 +820,36 @@ struct ChatSectionsBar: View {
     }
 
     private func chip(_ title: String, id: String) -> some View {
+        chipLabel(title)
+            .foregroundStyle(lensFrame == nil && selected == id ? Color.white : Color.tfSub)
+            .overlay {
+                if let tab = tabFrames[id], let lens = lensFrame {
+                    chipLabel(title)
+                        .foregroundStyle(Color.white)
+                        .mask(alignment: .topLeading) {
+                            Capsule()
+                                .frame(width: lens.width, height: lens.height)
+                                .position(x: lens.midX - tab.minX, y: lens.midY - tab.minY)
+                        }
+                        .accessibilityHidden(true)
+                        .allowsHitTesting(false)
+                }
+            }
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(tabsSpace)) } action: { tabFrames[id] = $0 }
+            .id(id)
+            .allowsHitTesting(false)
+            .accessibilityAddTraits(selected == id ? .isSelected : [])
+    }
+
+    private func chipLabel(_ title: String) -> some View {
         let group = TFTypeGroup.projects
         return Text(title)
             .font(TFTypeFace.saved(for: .app, group: group.rawValue).font(size: group.size, weight: .semibold))
-            .foregroundStyle(selected == id ? Color.tfRed : Color.tfText)
             .lineLimit(1)
             .padding(.horizontal, TFSpacing.md)
             // Харнесс 07.12.2026: полоска подразделов была толстовата — ниже
             // на 4 pt; касание добирается contentShape до тех же 44.
             .frame(minHeight: 30)
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { widths[id] = $0 }
-            .id(id)
-            .allowsHitTesting(false)
-            .accessibilityAddTraits(selected == id ? .isSelected : [])
     }
 }
 
