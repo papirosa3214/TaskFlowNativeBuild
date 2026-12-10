@@ -136,8 +136,8 @@ public enum RoleSessionList {
 
     /// Сколько комнат откроется внутри пункта панели. Тем же отбором, что и у
     /// списка: счётчик строки роли не считает групповые комнаты задач и топики.
-    public static func count(_ candidates: [RoleSessionCandidate], scope: RoleSessionScope) -> Int {
-        scopedCandidates(candidates, scope: scope).count
+    public static func count(_ candidates: [RoleSessionCandidate], scope: RoleSessionScope, excluding: Set<String> = []) -> Int {
+        scopedCandidates(candidates, scope: scope).filter { !excluding.contains($0.id) }.count
     }
 
     private static func scopedCandidates(_ candidates: [RoleSessionCandidate], scope: RoleSessionScope) -> [RoleSessionCandidate] {
@@ -167,10 +167,10 @@ public enum RoleSessionList {
         return id
     }
 
-    public static func rows(_ candidates: [RoleSessionCandidate], scope: RoleSessionScope?) -> [RoleSessionRow] {
+    public static func rows(_ candidates: [RoleSessionCandidate], scope: RoleSessionScope?, excluding: Set<String> = []) -> [RoleSessionRow] {
         let visible = sorted(scope.map { scopedCandidates(candidates, scope: $0) } ?? candidates.filter {
             $0.roomKind != "dm" && ($0.parentChatID == nil || $0.subagentRoleID != nil)
-        })
+        }).filter { !excluding.contains($0.id) }
         let ids = Set(visible.map(\.id))
         let parent: (RoleSessionCandidate) -> String? = { chat in
             guard let id = branchParentID(of: chat), ids.contains(id) else { return nil }

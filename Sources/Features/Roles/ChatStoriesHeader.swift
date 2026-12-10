@@ -666,6 +666,7 @@ struct ChatSectionsBar: View {
     @Binding var selected: String
     @Binding var query: String
     let edit: ((ChatSection) -> Void)?
+    let hide: ((ChatSection) -> Void)?
     let create: (() -> Void)?
     @Namespace private var tabsSpace
     @State private var tabFrames: [String: CGRect] = [:]
@@ -780,9 +781,14 @@ struct ChatSectionsBar: View {
                         withAnimation(reduceMotion ? nil : TFMotion.standard) { selected = ids[index] }
                     }, menu: { index in
                         var actions: [UIMenuElement] = []
-                        if let edit, index > 0, sections.indices.contains(index - 1) {
+                        if index > 0, sections.indices.contains(index - 1) {
                             let section = sections[index - 1]
-                            actions.append(UIAction(title: "Изменить раздел", image: UIImage(systemName: "pencil")) { _ in edit(section) })
+                            if let edit {
+                                actions.append(UIAction(title: "Изменить раздел", image: UIImage(systemName: "pencil")) { _ in edit(section) })
+                            }
+                            if let hide {
+                                actions.append(UIAction(title: "Скрыть с панели", image: UIImage(systemName: "eye.slash")) { _ in hide(section) })
+                            }
                         }
                         if let create {
                             actions.append(UIAction(title: "Новый раздел", image: UIImage(systemName: "folder.badge.plus")) { _ in create() })
@@ -812,6 +818,7 @@ struct ChatSectionsBar: View {
                     ForEach(sections) { section in
                         Button(section.name) { selected = section.id }
                             .accessibilityAddTraits(selected == section.id ? .isSelected : [])
+                            .accessibilityAction(named: Text("Скрыть с панели")) { hide?(section) }
                     }
                 }
             }

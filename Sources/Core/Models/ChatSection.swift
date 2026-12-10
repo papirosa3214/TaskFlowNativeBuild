@@ -19,3 +19,26 @@ struct ChatSectionUpdate: Encodable {
     let name: String
     let chat_ids: [String]
 }
+
+/// Per-device presentation only; never edits server memberships.
+struct ChatSectionVisibility {
+    var hiddenTabs: Set<String>
+    var rolesHidingSectionChats: Set<String>
+
+    func visibleTabs(_ sections: [ChatSection]) -> [ChatSection] {
+        sections.filter { !hiddenTabs.contains($0.id) }
+    }
+
+    func excludedChatIDs(forRole id: String?, sections: [ChatSection]) -> Set<String> {
+        guard let id, rolesHidingSectionChats.contains(id) else { return [] }
+        return Set(sections.flatMap(\.chatIDs))
+    }
+
+    static func decodeIDs(_ raw: String) -> Set<String> {
+        Set(raw.split(separator: ",").map(String.init))
+    }
+
+    static func encodeIDs(_ ids: Set<String>) -> String {
+        ids.sorted().joined(separator: ",")
+    }
+}

@@ -81,6 +81,8 @@ struct RoleChatsScreen: View {
     @State private var storiesFiller: CGFloat = 0
     @State private var chatSections: [ChatSection] = []
     @AppStorage("chats.section") private var selectedChatSection = ""
+    @AppStorage("chats.hiddenSections") private var hiddenChatSectionsRaw = ""
+    @AppStorage("chats.rolesHidingSectionChats") private var rolesHidingSectionChatsRaw = ""
     @State private var editingChatSection: ChatSection?
     @State private var showingChatSectionEditor = false
     /// Чат, у которого меняют название.
@@ -109,12 +111,40 @@ struct RoleChatsScreen: View {
         showsClosed ? chats : chats.filter { !$0.isFinishedTransientCall }
     }
 
+    private var sectionVisibility: ChatSectionVisibility {
+        ChatSectionVisibility(
+            hiddenTabs: ChatSectionVisibility.decodeIDs(hiddenChatSectionsRaw),
+            rolesHidingSectionChats: ChatSectionVisibility.decodeIDs(rolesHidingSectionChatsRaw)
+        )
+    }
+
+    private var roleFilterID: String? {
+        guard !isHome, case .role(let id) = selectedScope else { return nil }
+        return id
+    }
+
+    private func excludedChatIDs(for scope: RoleSessionScope) -> Set<String> {
+        guard case .role(let id) = scope, id != Self.ChatHomeScopeKey else { return [] }
+        return sectionVisibility.excludedChatIDs(forRole: id, sections: chatSections)
+    }
+
+    private func setSectionHidden(_ section: ChatSection, hidden: Bool) {
+        var ids = sectionVisibility.hiddenTabs
+        if hidden {
+            ids.insert(section.id)
+            if selectedChatSection == section.id { selectedChatSection = "" }
+        } else {
+            ids.remove(section.id)
+        }
+        hiddenChatSectionsRaw = ChatSectionVisibility.encodeIDs(ids)
+    }
+
     private func sessionRows(for scope: RoleSessionScope) -> [(row: RoleSessionRow, chat: RoleChat)] {
         guard isOwner else {
             return listChats.filter { !$0.isPermanentRoom }.map { (RoleSessionRow(id: $0.id, lines: []), $0) }
         }
         let byID = Dictionary(listChats.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        return RoleSessionList.rows(candidates, scope: scope).compactMap { row in
+        return RoleSessionList.rows(candidates, scope: scope, excluding: excludedChatIDs(for: scope)).compactMap { row in
             byID[row.id].map { (row, $0) }
         }
     }
@@ -129,12 +159,14 @@ struct RoleChatsScreen: View {
     private var rolePage: some View {
         if let personalID = rolePersonalChatID {
             // Тред роли: одна сессия на тред, переключать нечего (владелец 06.12.2026).
-            homeHeader("Тред")
-            if let personal = chats.first(where: { $0.id == personalID }) {
-                sessionLink(personal, isBranch: false)
-            } else {
-                NavigationLink("Открыть тред", value: AppRoute.roleChat(id: personalID))
-                    .padding(TFSpacing.screenHorizontal)
+            if !excludedChatIDs(for: selectedScope).contains(personalID) {
+                homeHeader("Тред")
+                if let personal = chats.first(where: { $0.id == personalID }) {
+                    sessionLink(personal, isBranch: false)
+                } else {
+                    NavigationLink("Открыть тред", value: AppRoute.roleChat(id: personalID))
+                        .padding(TFSpacing.screenHorizontal)
+                }
             }
             // По уточнению владельца: задачи не являются каталогом чата.
             // Работа в слоте и обсуждение результата остаются в карточке.
@@ -202,7 +234,8 @@ struct RoleChatsScreen: View {
     /// Переписка выбранной роли с коллегами: открывается только на чтение.
     private var selectedRoleDMs: [ChatRoomsSnapshot.DirectRoom] {
         guard isOwner, case .role(let id) = selectedScope else { return [] }
-        return rooms?.role(id)?.dms ?? []
+        let excluded = excludedChatIDs(for: selectedScope)
+        return (rooms?.role(id)?.dms ?? []).filter { !excluded.contains($0.chatID) }
     }
     private var headerTitle: String {
         guard isOwner else { return "Чаты" }
@@ -271,10 +304,30 @@ struct RoleChatsScreen: View {
                         }
                         .accessibilityIdentifier("chats.menu.archive")
                         if isOwner {
+                            if let roleID = roleFilterID {
+                                let hidesSectionChats = sectionVisibility.rolesHidingSectionChats.contains(roleID)
+                                Button {
+                                    var hidden = sectionVisibility.rolesHidingSectionChats
+                                    if hidesSectionChats { hidden.remove(roleID) } else { hidden.insert(roleID) }
+                                    rolesHidingSectionChatsRaw = ChatSectionVisibility.encodeIDs(hidden)
+                                } label: {
+                                    Label(hidesSectionChats ? "Показать чаты из разделов" : "Скрыть чаты из разделов",
+                                          systemImage: hidesSectionChats ? "eye" : "eye.slash")
+                                }
+                                .accessibilityIdentifier("chats.role.sectionVisibility")
+                            }
                             Menu {
                                 Button { editSection(nil) } label: { Label("Новый раздел", systemImage: "folder.badge.plus") }
                                 ForEach(chatSections) { section in
                                     Button(section.name) { editSection(section) }
+                                }
+                                let hidden = chatSections.filter { sectionVisibility.hiddenTabs.contains($0.id) }
+                                if !hidden.isEmpty {
+                                    Menu {
+                                        ForEach(hidden) { section in
+                                            Button(section.name) { setSectionHidden(section, hidden: false) }
+                                        }
+                                    } label: { Label("Показать скрытый раздел", systemImage: "eye") }
                                 }
                             } label: { Label("Разделы чата", systemImage: "folder") }
                         }
@@ -456,9 +509,10 @@ struct RoleChatsScreen: View {
               } header: {
                 if openedScope == nil {
                     let canManageSections = isOwner && isHome
-                    ChatSectionsBar(sections: canManageSections ? chatSections : [],
+                    ChatSectionsBar(sections: canManageSections ? sectionVisibility.visibleTabs(chatSections) : [],
                                     selected: $selectedChatSection, query: $query,
                                     edit: canManageSections ? { editSection($0) } : nil,
+                                    hide: canManageSections ? { setSectionHidden($0, hidden: true) } : nil,
                                     create: canManageSections ? { editSection(nil) } : nil)
                         .modifier(ChatStoriesSearchFollow(motion: storiesActive ? storiesMotion : nil))
                 }
@@ -658,7 +712,7 @@ struct RoleChatsScreen: View {
     /// внешние агенты и каталог групповых чатов.
     @ViewBuilder
     private var chatsHome: some View {
-        if let section = chatSections.first(where: { $0.id == selectedChatSection }) {
+        if let section = sectionVisibility.visibleTabs(chatSections).first(where: { $0.id == selectedChatSection }) {
             sectionSessions(section)
         } else {
             rolesHome
@@ -705,7 +759,7 @@ struct RoleChatsScreen: View {
         // Считаем те же комнаты, что откроются внутри роли: не все чаты, где
         // роль участник (владелец 11.11.2026: «написано 19 комнат,
         // проваливаюсь — две»).
-        let roomCount = RoleSessionList.roomsCount(RoleSessionList.count(candidates, scope: .role(role.id)))
+        let roomCount = RoleSessionList.roomsCount(RoleSessionList.count(candidates, scope: .role(role.id), excluding: excludedChatIDs(for: .role(role.id))))
         let preview = dmPreview(role.lastMessage)
         let line = preview.isEmpty ? roomCount : "\(roomCount) · \(preview)"
         // Переход, а не переключение состояния: нижняя панель прячется сама,
@@ -1009,7 +1063,7 @@ struct RoleChatsScreen: View {
             chatSections.append(saved)
             chatSections.sort { $0.position < $1.position }
             if let fresh = try? await api.chatSections() { chatSections = fresh }
-            selectedChatSection = saved.id
+            if !sectionVisibility.hiddenTabs.contains(saved.id) { selectedChatSection = saved.id }
         }, remove: editingChatSection == nil ? nil : {
             guard let id = editingChatSection?.id else { return }
             try await api.deleteChatSection(id: id)
