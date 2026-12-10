@@ -269,6 +269,7 @@ struct ChatStoriesTitle: View {
     let stories: [ChatStory]
     let motion: ChatStoriesMotion
     let onTapStack: () -> Void
+    var caps = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage(TFTypeScale.revisionKey) private var typeRevision = 0
 
@@ -276,7 +277,7 @@ struct ChatStoriesTitle: View {
         let _ = typeRevision
         HStack(spacing: TFSpacing.sm) {
             if !stories.isEmpty { stack }
-            TFNavBarTitleFont.title(title, caps: false, multiplier: TFTypeGroup.heading.multiplier, face: TFTypeFace.saved)
+            TFNavBarTitleFont.title(title, caps: caps, multiplier: TFTypeGroup.heading.multiplier, face: TFTypeFace.saved)
                 .lineLimit(1)
                 .accessibilityAddTraits(.isHeader)
         }

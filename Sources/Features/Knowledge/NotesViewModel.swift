@@ -460,3 +460,27 @@ struct NotesTreeRow: Identifiable, Equatable {
 
     var id: String { rowID }
 }
+
+
+extension NotesTreeRow {
+    /// Разделяем только корневые ветки, не меняя принадлежность их строк.
+    static func groupRootFolders(_ rows: [Self]) -> (regular: [Self], artifacts: [Self], artifactFolderCount: Int) {
+        var regular: [Self] = []
+        var artifacts: [Self] = []
+        var inArtifactTree = false
+        var rootCount = 0
+        for row in rows {
+            if row.depth == 0 {
+                if case .folder(let folder, _, _) = row.kind {
+                    inArtifactTree = folder.isTaskArtifact == true
+                } else {
+                    inArtifactTree = false
+                }
+                if inArtifactTree { rootCount += 1 }
+            }
+            if inArtifactTree { artifacts.append(row) }
+            else { regular.append(row) }
+        }
+        return (regular, artifacts, rootCount)
+    }
+}

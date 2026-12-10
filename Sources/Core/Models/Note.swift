@@ -37,9 +37,18 @@ public struct ApiJournalFolder: Codable, Identifiable, Sendable, Hashable {
     public let id: Int
     public let name: String
     public let parentId: Int?
+    public let isTaskArtifact: Bool?
+
+    public init(id: Int, name: String, parentId: Int?, isTaskArtifact: Bool? = nil) {
+        self.id = id
+        self.name = name
+        self.parentId = parentId
+        self.isTaskArtifact = isTaskArtifact
+    }
 
     enum CodingKeys: String, CodingKey {
         case id, name
         case parentId = "parent_id"
+        case isTaskArtifact = "is_task_artifact"
     }
 }

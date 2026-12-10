@@ -22,6 +22,7 @@ public struct NotesScreen: View {
     @State private var sectionEditor: SectionEditorState?
     @Environment(RealtimeClient.self) private var realtime
     @State private var knowledgeQuery = ""
+    @State private var showsTaskMaterials = false
     private var knowledgeChunks: [ApiKnowledgeChunk] { library.results(for: trimmedKnowledgeQuery) }
     private var isSearchingKnowledge: Bool { library.isSearching }
     private var knowledgeSearchError: String? { library.errorMessage }
@@ -62,7 +63,7 @@ public struct NotesScreen: View {
                     } else {
                         if !viewModel.isSelecting {
                             VStack(alignment: .leading, spacing: TFSpacing.sm) {
-                                TFSectionHeader("Коллекции документов").accessibilityAddTraits(.isHeader)
+                                knowledgeSectionTitle("Коллекции документов", icon: "books.vertical")
                                 KnowledgeLibraryBranches(viewModel: library, revision: libraryRevision, open: open)
                             }
                         }
@@ -82,7 +83,7 @@ public struct NotesScreen: View {
             }
         }
         .fullScreenCover(isPresented: $isNotebookOpen) { NotebookResearchScreen() }
-        .tfNativeHeader("База знаний", displayMode: .inline)
+        .tfNativeHeader("База знаний", caps: true)
         .searchable(
             text: $knowledgeQuery,
             placement: .navigationBarDrawer(displayMode: .always),
@@ -199,7 +200,7 @@ public struct NotesScreen: View {
 
     private var documentsSection: some View {
         VStack(alignment: .leading, spacing: TFSpacing.sm) {
-            TFSectionHeader("Заметки и папки").accessibilityAddTraits(.isHeader)
+            knowledgeSectionTitle("Заметки и папки", icon: "folder")
 
             VStack(spacing: TFSpacing.xs) {
                 TFErrorBanner(viewModel.foldersErrorMessage)
@@ -224,17 +225,60 @@ public struct NotesScreen: View {
                 ) { Task { await createNoteAndNavigate() } }
                 .padding(.horizontal, TFSpacing.screenHorizontal)
             } else {
-                TFCard(padding: 0, surface: .grouped) {
-                    LazyVStack(alignment: .leading, spacing: 0) {
-                        ForEach(viewModel.rows) { row in
-                            if row.id != viewModel.rows.first?.id {
-                                TFDivider(inset: TFSpacing.lg)
+                let groups = NotesTreeRow.groupRootFolders(viewModel.rows)
+                if !groups.regular.isEmpty {
+                    TFCard(padding: 0, surface: .grouped) { knowledgeRows(groups.regular) }
+                        .padding(.horizontal, TFSpacing.screenHorizontal)
+                }
+                if groups.artifactFolderCount > 0 {
+                    TFCard(padding: 0, surface: .grouped) {
+                        VStack(spacing: 0) {
+                            Button { showsTaskMaterials.toggle() } label: {
+                                HStack(spacing: TFSpacing.sm) {
+                                    Label("Материалы задач", systemImage: "tray.full")
+                                        .foregroundStyle(Color.tfText)
+                                    Spacer(minLength: TFSpacing.xs)
+                                    Text("\(groups.artifactFolderCount)").foregroundStyle(Color.tfSub)
+                                    Image(systemName: showsTaskMaterials ? "chevron.down" : "chevron.right")
+                                        .foregroundStyle(Color.tfSub)
+                                }
+                                .tfText(.body)
+                                .padding(.horizontal, TFSpacing.lg)
+                                .frame(minHeight: TFHitTarget.min)
+                                .contentShape(Rectangle())
                             }
-                            rowView(row)
+                            .buttonStyle(.plain)
+                            .accessibilityHint(showsTaskMaterials ? "Свернуть папки" : "Показать папки")
+                            .accessibilityIdentifier("knowledge.taskMaterials")
+                            if showsTaskMaterials {
+                                TFDivider(inset: TFSpacing.lg)
+                                knowledgeRows(groups.artifacts)
+                            }
                         }
                     }
+                    .padding(.horizontal, TFSpacing.screenHorizontal)
                 }
-                .padding(.horizontal, TFSpacing.screenHorizontal)
+            }
+        }
+    }
+
+    private func knowledgeSectionTitle(_ title: String, icon: String) -> some View {
+        TFSectionHeader(title, style: .inbox, leading: AnyView(
+            Image(systemName: icon)
+                .imageScale(.large)
+                .foregroundStyle(Color.tfTeal)
+                .accessibilityHidden(true)
+        ))
+        .padding(.horizontal, TFSpacing.screenHorizontal)
+    }
+
+    private func knowledgeRows(_ rows: [NotesTreeRow]) -> some View {
+        LazyVStack(alignment: .leading, spacing: 0) {
+            ForEach(rows) { row in
+                if row.id != rows.first?.id {
+                    TFDivider(inset: TFSpacing.lg)
+                }
+                rowView(row)
             }
         }
     }

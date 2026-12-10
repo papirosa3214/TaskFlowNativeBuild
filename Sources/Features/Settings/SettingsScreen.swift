@@ -68,7 +68,7 @@ struct SettingsScreen: View {
             DevicePairingSheet().presentationDetents([.large])
             .presentationDragIndicator(.hidden)
         }
-        .tfNativeHeader("Настройки")
+        .tfNativeHeader("Настройки", caps: true)
         .tfScreenBackground()
         .environment(viewModel)
         // Выбран холм — поток частичных слов должен быть включён и после

@@ -233,17 +233,19 @@ struct ProjectTasksScreen: View {
         // содержимое заголовка на произвольное вью, сам разруливая место с
         // соседним «+» (тот самый наезд текста на кнопку, LOCK-060/061,
         // здесь в принципе невозможен на системном toolbar).
-        .tfNativeHeader(screenTitle, displayMode: .inline)
+        .tfNativeHeader(screenTitle, caps: showsAllProjects)
         .toolbar {
-            ToolbarItem(placement: .principal) {
-                HStack(spacing: 6) {
-                    if let project {
-                        Circle().fill(Color(hex: project.color ?? TFHexDefault.unassigned)).frame(width: 10, height: 10)
+            if !showsAllProjects {
+                ToolbarItem(placement: .principal) {
+                    HStack(spacing: 6) {
+                        if let project {
+                            Circle().fill(Color(hex: project.color ?? TFHexDefault.unassigned)).frame(width: 10, height: 10)
+                        }
+                        Text(screenTitle)
+                            .tfText(.title)
+                            .foregroundStyle(Color.tfText)
+                            .lineLimit(1)
                     }
-                    Text(screenTitle)
-                        .tfText(.title)
-                        .foregroundStyle(Color.tfText)
-                        .lineLimit(1)
                 }
             }
             if project != nil || showsAllProjects {

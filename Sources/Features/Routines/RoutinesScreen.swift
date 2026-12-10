@@ -21,7 +21,7 @@ struct RoutinesScreen: View {
         }
         .listStyle(.plain)
         .tfScreenBackground()
-        .tfNativeHeader("Рутины", displayMode: .inline)
+        .tfNativeHeader("Рутины", caps: true)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button { showCalendar = true } label: {

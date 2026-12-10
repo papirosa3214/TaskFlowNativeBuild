@@ -223,7 +223,7 @@ struct RoleChatsScreen: View {
             .toolbar {
                 ToolbarItem(placement: .principal) {
                     ChatStoriesTitle(title: headerTitle, stories: storiesActive ? stories : [],
-                                     motion: storiesMotion, onTapStack: revealStories)
+                                     motion: storiesMotion, onTapStack: revealStories, caps: isHome || !isOwner)
                 }
                 // Корень раздела больше не рисует свою кнопку «Обзор»
                 // (владелец 07.12.2026: она задвоилась с системной стрелкой

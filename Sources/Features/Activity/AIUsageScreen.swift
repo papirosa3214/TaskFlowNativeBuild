@@ -53,7 +53,7 @@ struct AIUsageScreen: View {
             .padding(.vertical, TFSpacing.md)
         }
         .tfScreenBackground()
-        .tfNativeHeader("Статистика", displayMode: .inline)
+        .tfNativeHeader("Статистика", caps: true)
         .accessibilityIdentifier("ai-usage.screen")
         .hintAnchor(HintAnchorID.aiUsage)
         .task(id: window) { await load() }

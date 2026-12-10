@@ -40,7 +40,7 @@ struct RoleLoadScreen: View {
         }
         .tfScreenBackground()
         .tint(Color.tfText)
-        .tfNativeHeader("Загрузка ролей", displayMode: .inline)
+        .tfNativeHeader("Загрузка ролей", caps: true)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
