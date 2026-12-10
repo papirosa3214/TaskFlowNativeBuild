@@ -60,14 +60,13 @@ public struct NotesScreen: View {
                     if isKnowledgeSearchActive {
                         knowledgeSearchContent
                     } else {
-                        documentsSection
-
                         if !viewModel.isSelecting {
                             VStack(alignment: .leading, spacing: TFSpacing.sm) {
-                                TFSectionHeader("Датасеты").accessibilityAddTraits(.isHeader)
+                                TFSectionHeader("Коллекции документов").accessibilityAddTraits(.isHeader)
                                 KnowledgeLibraryBranches(viewModel: library, revision: libraryRevision, open: open)
                             }
                         }
+                        documentsSection
                     }
                 }
                 .padding(.vertical, TFSpacing.sm)
@@ -128,7 +127,7 @@ public struct NotesScreen: View {
                 }
             }
         }) { KnowledgeDocumentReader(ref: $0) }
-        .alert("Новый датасет", isPresented: $isDatasetCreationOpen) {
+        .alert("Новая коллекция", isPresented: $isDatasetCreationOpen) {
             TextField("Название", text: $newDatasetName)
             Button("Создать") { Task { await library.createDataset(newDatasetName) } }
             Button("Отмена", role: .cancel) {}
@@ -200,7 +199,7 @@ public struct NotesScreen: View {
 
     private var documentsSection: some View {
         VStack(alignment: .leading, spacing: TFSpacing.sm) {
-            TFSectionHeader("Документы").accessibilityAddTraits(.isHeader)
+            TFSectionHeader("Заметки и папки").accessibilityAddTraits(.isHeader)
 
             VStack(spacing: TFSpacing.xs) {
                 TFErrorBanner(viewModel.foldersErrorMessage)
@@ -225,9 +224,17 @@ public struct NotesScreen: View {
                 ) { Task { await createNoteAndNavigate() } }
                 .padding(.horizontal, TFSpacing.screenHorizontal)
             } else {
-                LazyVStack(alignment: .leading, spacing: 0) {
-                    ForEach(viewModel.rows) { row in rowView(row) }
+                TFCard(padding: 0, surface: .grouped) {
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        ForEach(viewModel.rows) { row in
+                            if row.id != viewModel.rows.first?.id {
+                                TFDivider(inset: TFSpacing.lg)
+                            }
+                            rowView(row)
+                        }
+                    }
                 }
+                .padding(.horizontal, TFSpacing.screenHorizontal)
             }
         }
     }
@@ -242,12 +249,12 @@ public struct NotesScreen: View {
             Button { viewModel.isCreatingFolder = true } label: {
                 Label("Создать папку", systemImage: "folder")
             }
-            Button("Новый датасет", systemImage: "square.stack.badge.plus") {
+            Button("Новая коллекция", systemImage: "square.stack.badge.plus") {
                 newDatasetName = ""
                 isDatasetCreationOpen = true
             }
             .disabled(library.isSaving)
-            Button("Новый раздел датасетов", systemImage: "folder.badge.plus") {
+            Button("Новый раздел коллекций", systemImage: "folder.badge.plus") {
                 sectionEditor = SectionEditorState(section: nil, title: "")
             }
             .disabled(library.isSaving)

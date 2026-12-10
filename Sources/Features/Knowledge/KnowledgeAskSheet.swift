@@ -168,7 +168,7 @@ public struct KnowledgeAskSheet: View {
         switch KnowledgeDocumentDestination.resolve(noteId: chunk.docId, documentId: chunk.ragflowId, datasetId: chunk.datasetId) {
         case .note(let id): openedNoteID = id
         case .indexed(let id, let datasetId):
-            openedDocument = KnowledgeDocumentRef(id: id, title: chunk.title ?? chunk.documentName, datasetId: datasetId)
+            openedDocument = KnowledgeDocumentRef(id: id, title: chunk.title ?? chunk.documentName, datasetId: datasetId, filename: chunk.documentName)
         case nil: break
         }
     }

@@ -13,31 +13,25 @@ struct KnowledgeLibraryBranches: View {
     var body: some View {
         VStack(alignment: .leading, spacing: TFSpacing.sm) {
             TFErrorBanner(viewModel.errorMessage, variant: .block)
-            if viewModel.isLoading && viewModel.datasets.isEmpty { TFLoading(.inline) }
+            if viewModel.isLoading && viewModel.datasets.isEmpty {
+                TFLoading(.inline)
+            } else if viewModel.shelves.isEmpty && viewModel.disabledDatasets.isEmpty && viewModel.errorMessage == nil {
+                TFCard(surface: .grouped) {
+                    Text("Коллекций пока нет")
+                        .tfText(.body)
+                        .foregroundStyle(Color.tfSub)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
             ForEach(viewModel.shelves) { shelf in
-                VStack(alignment: .leading, spacing: TFSpacing.xs) {
-                    if shelf.sectionId != nil {
-                        Text(shelf.title)
-                            .tfText(.action)
-                            .foregroundStyle(Color.tfSub)
-                            .contextMenu { sectionMenu(shelf) }
-                    }
-                    ForEach(viewModel.datasets(on: shelf)) { dataset in
-                        KnowledgeDatasetBranch(dataset: dataset, revision: revision, open: open)
-                            .contextMenu { datasetMenu(dataset) }
-                    }
-                }
+                collectionShelf(shelf)
             }
-            ForEach(viewModel.disabledDatasets) { dataset in
-                HStack {
-                    Label(dataset.name, systemImage: "folder")
-                    Spacer()
-                    Button("Вернуть в поиск") { Task { await viewModel.setEnabled(dataset, true) } }
-                }
-                .tfText(.action)
-                .foregroundStyle(Color.tfSub)
+            if !viewModel.disabledDatasets.isEmpty {
+                disabledCollections
             }
-            KnowledgeEmbedStatusRow(label: viewModel.embedLabel, state: viewModel.embedState)
+            if viewModel.embedState == "busy" || viewModel.embedState == "down" {
+                KnowledgeEmbedStatusRow(state: viewModel.embedState)
+            }
         }
         .padding(.horizontal, TFSpacing.screenHorizontal)
         .hintAnchor(HintAnchorID.knowledgeShelves)
@@ -62,12 +56,84 @@ struct KnowledgeLibraryBranches: View {
                 pendingSectionDeletion = nil
                 Task { await viewModel.deleteSection(section) }
             }
-        } message: { Text("Датасеты и документы останутся без раздела.") }
+        } message: { Text("Коллекции и документы останутся без раздела.") }
+    }
+
+    private func collectionShelf(_ shelf: KnowledgeShelf) -> some View {
+        let collections = viewModel.datasets(on: shelf)
+        // Один и тот же заголовок не повторяем; действия раздела остаются
+        // доступны из контекстного меню единственной строки.
+        let combinesMenus = shelf.sectionId != nil && collections.count == 1
+            && collections.first?.name.trimmingCharacters(in: .whitespacesAndNewlines)
+                .localizedCaseInsensitiveCompare(shelf.title.trimmingCharacters(in: .whitespacesAndNewlines)) == .orderedSame
+
+        return VStack(alignment: .leading, spacing: TFSpacing.xs) {
+            if shelf.sectionId != nil && !combinesMenus {
+                Text(shelf.title)
+                    .tfText(.action)
+                    .foregroundStyle(Color.tfSub)
+                    .accessibilityAddTraits(.isHeader)
+                    .contextMenu { sectionMenu(shelf) }
+            }
+            if collections.isEmpty {
+                Text("Коллекций пока нет")
+                    .tfText(.caption)
+                    .foregroundStyle(Color.tfDim)
+            } else {
+                TFCard(padding: 0, surface: .grouped) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(collections) { dataset in
+                            if dataset.id != collections.first?.id {
+                                TFDivider(inset: TFSpacing.lg)
+                            }
+                            KnowledgeDatasetBranch(dataset: dataset, revision: revision, open: open)
+                                .frame(minHeight: 44)
+                                .padding(.horizontal, TFSpacing.md)
+                                .padding(.vertical, TFSpacing.xs)
+                                .contextMenu {
+                                    datasetMenu(dataset)
+                                    if combinesMenus {
+                                        Divider()
+                                        sectionMenu(shelf)
+                                    }
+                                }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private var disabledCollections: some View {
+        VStack(alignment: .leading, spacing: TFSpacing.xs) {
+            Text("Исключены из поиска")
+                .tfText(.action)
+                .foregroundStyle(Color.tfSub)
+                .accessibilityAddTraits(.isHeader)
+            TFCard(padding: 0, surface: .grouped) {
+                VStack(spacing: 0) {
+                    ForEach(viewModel.disabledDatasets) { dataset in
+                        if dataset.id != viewModel.disabledDatasets.first?.id {
+                            TFDivider(inset: TFSpacing.lg)
+                        }
+                        HStack(spacing: TFSpacing.sm) {
+                            Label(dataset.name, systemImage: "folder")
+                                .foregroundStyle(Color.tfText)
+                            Spacer()
+                            Button("Вернуть в поиск") { Task { await viewModel.setEnabled(dataset, true) } }
+                        }
+                        .tfText(.action)
+                        .padding(.horizontal, TFSpacing.md)
+                        .frame(minHeight: 44)
+                    }
+                }
+            }
+        }
     }
 
     @ViewBuilder private func sectionMenu(_ shelf: KnowledgeShelf) -> some View {
         if let section = viewModel.sections.first(where: { $0.id == shelf.sectionId }) {
-            Button("Переименовать", systemImage: "pencil") {
+            Button("Переименовать раздел", systemImage: "pencil") {
                 sectionEditor = SectionEditorState(section: section, title: section.title)
             }
             Button("Удалить раздел", systemImage: "trash", role: .destructive) {
@@ -94,21 +160,16 @@ struct KnowledgeLibraryBranches: View {
 
 /// Готовность модели эмбеддингов: можно ли прямо сейчас спрашивать базу.
 private struct KnowledgeEmbedStatusRow: View {
-    let label: String
     let state: String
 
-    private var color: Color {
-        switch state {
-        case "ready": Color.tfGreen
-        case "busy": Color.tfOrange
-        default: Color.tfSub
-        }
+    private var label: String {
+        state == "busy" ? "Поиск по документам обновляется" : "Поиск по документам сейчас недоступен"
     }
 
     var body: some View {
         HStack(spacing: TFSpacing.sm) {
             Circle()
-                .fill(color)
+                .fill(state == "busy" ? Color.tfOrange : Color.tfSub)
                 .frame(width: 8, height: 8)
                 .accessibilityHidden(true)
             Text(label)
@@ -148,7 +209,7 @@ struct KnowledgeSectionEditorSheet: View {
             Form {
                 TextField("Название раздела", text: $title)
                     .textInputAutocapitalization(.sentences)
-                Text("Раздел — это полка датасетов по теме: «Документация», «Код», «Исследования».")
+                Text("Раздел объединяет коллекции по теме, например «Инструкции» или «Проекты».")
                     .tfText(.action)
                     .foregroundStyle(Color.tfSub)
             }

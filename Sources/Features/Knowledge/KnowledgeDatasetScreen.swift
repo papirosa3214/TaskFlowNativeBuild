@@ -12,6 +12,7 @@ struct KnowledgeDatasetBranch: View {
     @State private var isPickingFile = false
     @State private var isAskOpen = false
     @State private var pendingDeletion: ApiKnowledgeDocument?
+    @State private var htmlDocument: KnowledgeDocumentRef?
 
     init(dataset: ApiKnowledgeDataset, revision: Int,
          open: @escaping (KnowledgeDocumentDestination) -> Void) {
@@ -52,7 +53,7 @@ struct KnowledgeDatasetBranch: View {
             Label {
                 VStack(alignment: .leading, spacing: TFSpacing.xs) {
                     Text(dataset.name).tfText(.body).foregroundStyle(Color.tfText)
-                    Text("AgentMemory · \(dataset.documentCount ?? 0) док.")
+                    Text("\(dataset.documentCount ?? 0) док.")
                         .tfText(.caption).foregroundStyle(Color.tfSub)
                 }
             } icon: { Image(systemName: "folder").foregroundStyle(Color.tfSub) }
@@ -67,6 +68,7 @@ struct KnowledgeDatasetBranch: View {
         .tfSheet(isPresented: $isAskOpen) {
             KnowledgeAskSheet(datasets: [dataset], preselecting: dataset.id)
         }
+        .tfSheet(item: $htmlDocument) { KnowledgeDocumentReader(ref: $0) }
         .confirmationDialog("Удалить документ из датасета?", isPresented: Binding(
             get: { pendingDeletion != nil },
             set: { if !$0 { pendingDeletion = nil } }
@@ -119,22 +121,31 @@ struct KnowledgeDatasetBranch: View {
             noteId: document.docId, archived: document.archived,
             documentId: document.ragflowId, datasetId: dataset.id
         )
-        return Button {
-            if let destination { open(destination) }
-        } label: {
-            Label {
-                VStack(alignment: .leading, spacing: TFSpacing.xs) {
-                    Text(KnowledgeDocumentDisplay.title(document.title, name: document.name))
-                        .tfText(.body).foregroundStyle(Color.tfText)
-                    if let subtitle = KnowledgeDocumentDisplay.subtitle(indexed: document.indexed, status: viewModel.status(for: document)) {
-                        Text(subtitle).tfText(.caption).foregroundStyle(Color.tfSub)
-                    }
+        let isHTML = KnowledgeHTMLPresentation.isHTML(filename: document.name)
+        let title = KnowledgeDocumentDisplay.title(document.title, name: document.name)
+        let displayTitle = isHTML && (document.title?.isEmpty ?? true)
+            ? "HTML-артефакт"
+            : title
+        let subtitle = isHTML
+            ? "HTML · " + (document.updatedAt.map { String($0.prefix(10)) } ?? "Предпросмотр")
+            : KnowledgeDocumentDisplay.subtitle(indexed: document.indexed, status: viewModel.status(for: document))
+        return TFListRow(
+            icon: isHTML ? "doc.richtext" : "doc.text",
+            iconStyle: .plain,
+            title: displayTitle,
+            subtitle: subtitle,
+            subtitleStyle: .caption,
+            verticalPadding: TFSpacing.sm,
+            horizontalPadding: TFSpacing.sm,
+            action: {
+                if isHTML, case .indexed(let id, let datasetId) = destination {
+                    htmlDocument = KnowledgeDocumentRef(id: id, title: displayTitle,
+                                                        datasetId: datasetId, filename: document.name)
+                } else if let destination {
+                    open(destination)
                 }
-            } icon: { Image(systemName: "doc.text").foregroundStyle(Color.tfSub) }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
+            }
+        )
         .disabled(destination == nil)
         .contextMenu {
             Button("Переразобрать") { Task { await viewModel.reparse([document]) } }
@@ -159,6 +170,7 @@ struct KnowledgeDocumentRef: Identifiable, Hashable {
     let id: String
     let title: String
     let datasetId: String?
+    var filename: String? = nil
 }
 
 /// Просмотр и редактирование текстового документа (владелец 02.12.2026).
@@ -179,6 +191,8 @@ struct KnowledgeDocumentReader: View {
             }
         ))
     }
+
+    private var isHTML: Bool { KnowledgeHTMLPresentation.isHTML(filename: ref.filename ?? ref.title) }
 
     var body: some View {
         NavigationStack {
@@ -205,6 +219,12 @@ struct KnowledgeDocumentReader: View {
                             Task { await viewModel.save() }
                         }.disabled(viewModel.isSaving)
                     }
+                } else if isHTML, let document = viewModel.document {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("Скопировать исходник", systemImage: "doc.on.doc") {
+                            UIPasteboard.general.string = document.sourceText ?? document.markdown
+                        }
+                    }
                 } else if viewModel.canEdit {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button("Редактировать", systemImage: "pencil") { viewModel.beginEditing() }
@@ -225,6 +245,8 @@ struct KnowledgeDocumentReader: View {
             TFMarkdownSourceEditor(text: $viewModel.draft)
                 .padding(.horizontal, TFSpacing.screenHorizontal)
                 .disabled(viewModel.isSaving)
+        } else if let document = viewModel.document, isHTML {
+            KnowledgeHTMLPreview(source: document.sourceText ?? document.markdown)
         } else if let document = viewModel.document {
             ScrollView {
                 MarkdownDocumentRenderer(markdown: document.markdown)
