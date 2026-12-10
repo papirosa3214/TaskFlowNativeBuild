@@ -41,14 +41,26 @@ struct ProjectTasksScreen: View {
     @State private var expandedIDs: Set<String> = []
     /// Фильтр списка; помнится по проекту.
     @State private var filter: ProjectTaskFilter = .open
+    @AppStorage("tasks.directory.presentation") private var presentation: TaskDirectoryPresentation = .list
     private var showsAllProjects: Bool { projectID == nil }
-    private var isStatusFilter: Bool { showsAllProjects && [.working, .review, .blocked, .waiting].contains(filter) }
+    private var usesKanban: Bool { showsAllProjects && presentation == .kanban }
+    private var isStatusFilter: Bool { showsAllProjects && ProjectTaskFilter.kanbanColumns.contains(filter) }
+    private var taskSource: [ApiTask] { relationshipTasks.isEmpty ? taskStore.tasks : relationshipTasks }
+
+    private var boardColumns: [ProjectTaskFilter] {
+        isStatusFilter ? [filter] : ProjectTaskFilter.kanbanColumns
+    }
+
+    private func boardTasks(in column: ProjectTaskFilter) -> [ApiTask] {
+        let matching = taskSource.filter(column.matches)
+        return matching.filter { $0.pinned } + matching.filter { !$0.pinned }
+    }
     private var availableFilters: [ProjectTaskFilter] {
         // Пункта «Выполненные» и «Все, включая выполненные» больше нет:
         // закрытые карточки живут в архиве (владелец 01.11.2026).
         showsAllProjects
             ? ProjectTaskFilter.allTasksCases
-            : ProjectTaskFilter.allCases.filter { $0 != .waiting && $0 != .blocked && $0 != .all }
+            : ProjectTaskFilter.allCases.filter { $0 != .waiting && $0 != .blocked && $0 != .all && $0 != .agentLost }
     }
     private var filterKey: String {
         showsAllProjects ? "all-projects.filter" : "project.filter.\(projectID ?? "all")"
@@ -80,7 +92,7 @@ struct ProjectTasksScreen: View {
     /// трогаем (два `filter`, НЕ `sorted(by:)` — `Array.sort` в Swift не
     /// гарантированно стабилен, а спека и веб-код требуют стабильность).
     private var tasks: [ApiTask] {
-        let source = relationshipTasks.isEmpty ? taskStore.tasks : relationshipTasks
+        let source = taskSource
         // Корни дерева: задача без родителя — и задача, чьего родителя нет в
         // этом наборе. Иначе её негде раскрыть и она пропадает из списка
         // целиком (владелец 08.11.2026: «я вижу только четыре задачи»).
@@ -97,7 +109,7 @@ struct ProjectTasksScreen: View {
             // Фильтр по состоянию: корень остаётся, если подходит он сам или кто-то из потомков.
             let byParent = Dictionary(grouping: source, by: \.parentId)
             func hit(_ t: ApiTask) -> Bool {
-                filter.matches(t) || (byParent[t.id] ?? []).contains(where: hit)
+                filter.matchesInProject(t) || (byParent[t.id] ?? []).contains(where: hit)
             }
             let scoped = source.filter { inScope($0) && rootIDs.contains($0.id) && hit($0) }
             return scoped.filter { $0.pinned } + scoped.filter { !$0.pinned }
@@ -143,7 +155,7 @@ struct ProjectTasksScreen: View {
         return "В проекте пока нет задач"
     }
 
-    var body: some View {
+    private var taskList: some View {
         List {
             Group {
                 TFErrorBanner(projectStore.errorMessage, variant: .inline)
@@ -201,6 +213,13 @@ struct ProjectTasksScreen: View {
 
         }
         .listStyle(.plain)
+    }
+
+    var body: some View {
+        Group {
+            if usesKanban { kanbanBoard }
+            else { taskList }
+        }
         .tfScreenBackground()
         .refreshable {
             await taskStore.load(silent: true)
@@ -225,6 +244,21 @@ struct ProjectTasksScreen: View {
                         .tfText(.title)
                         .foregroundStyle(Color.tfText)
                         .lineLimit(1)
+                }
+            }
+            if showsAllProjects {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Picker("Вид задач", selection: $presentation) {
+                        Image(systemName: "list.bullet")
+                            .accessibilityLabel("Список")
+                            .tag(TaskDirectoryPresentation.list)
+                        Image(systemName: "rectangle.split.3x1")
+                            .accessibilityLabel("Канбан")
+                            .tag(TaskDirectoryPresentation.kanban)
+                    }
+                    .pickerStyle(.segmented)
+                    .frame(width: 92)
+                    .accessibilityIdentifier("tasks.presentation")
                 }
             }
             if project != nil || showsAllProjects {
@@ -270,7 +304,7 @@ struct ProjectTasksScreen: View {
             if projectStore.projects.isEmpty { await projectStore.load() }
             if taskStore.tasks.isEmpty { await taskStore.load() }
         }
-        .task(id: taskStore.tasksRevision) {
+        .task(id: "\(taskStore.tasksRevision):\(usesKanban)") {
             // Смена состояния шага приходит через TaskStore. Один отменяемый
             // batch после серии событий; секундный таймер Ганта сеть не трогает.
             do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
@@ -287,6 +321,65 @@ struct ProjectTasksScreen: View {
             }
         }
         .taskCreateFlow(isPresented: $showNewTask)
+    }
+
+    private var kanbanBoard: some View {
+        VStack(spacing: 0) {
+            TFErrorBanner(taskStore.errorMessage, variant: .inline)
+            if taskStore.isLoading && taskSource.isEmpty {
+                TFLoading(.block)
+            } else {
+                GeometryReader { proxy in
+                    let width = min(320, max(224, proxy.size.width - TFSpacing.lg * 3))
+                    ScrollView([.horizontal, .vertical]) {
+                        LazyHStack(alignment: .top, spacing: TFSpacing.sm) {
+                            ForEach(boardColumns) { column in
+                                kanbanColumn(column, width: width)
+                            }
+                        }
+                        .padding(.horizontal, TFSpacing.sm)
+                        .padding(.vertical, TFSpacing.sm)
+                        .frame(minWidth: proxy.size.width, minHeight: proxy.size.height, alignment: .topLeading)
+                    }
+                    .accessibilityIdentifier("tasks.kanban")
+                }
+            }
+        }
+    }
+
+    private func kanbanColumn(_ column: ProjectTaskFilter, width: CGFloat) -> some View {
+        let contents = boardTasks(in: column)
+        return LazyVStack(alignment: .leading, spacing: TFSpacing.xs) {
+            HStack(spacing: TFSpacing.sm) {
+                Image(systemName: column.icon)
+                    .foregroundStyle(column == .agentLost ? Color.tfCoral : Color.tfSub)
+                    .accessibilityHidden(true)
+                TFSectionHeader(column.title)
+                Spacer(minLength: 0)
+                Text("\(contents.count)")
+                    .tfText(.meta)
+                    .foregroundStyle(Color.tfSub)
+            }
+            .padding(.horizontal, TFSpacing.lg)
+            .padding(.bottom, TFSpacing.xs)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
+            if contents.isEmpty {
+                Text("Нет задач")
+                    .tfText(.meta)
+                    .foregroundStyle(Color.tfSub)
+                    .padding(.horizontal, TFSpacing.lg)
+                    .padding(.vertical, TFSpacing.sm)
+            }
+            ForEach(contents, id: \.id) { task in
+                Button { pendingDetail = task.id } label: {
+                    TaskPlanCardBody(task: task, categoryName: nil, card: planCards[task.id])
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("tasks.kanban.card.\(task.id)")
+            }
+        }
+        .frame(width: width, alignment: .topLeading)
     }
 
     /// Обычные задачи и карточки работ (задачи под инцидент) одним списком,
@@ -306,7 +399,7 @@ struct ProjectTasksScreen: View {
         if isStatusFilter { return [] }
         let byParent = Dictionary(grouping: relationshipTasks, by: \.parentId)
         func hit(_ t: ApiTask) -> Bool {
-            filter.matches(t) || (byParent[t.id] ?? []).contains(where: hit)
+            filter.matchesInProject(t) || (byParent[t.id] ?? []).contains(where: hit)
         }
         let all = (byParent[task.id] ?? []).filter(hit)
         return all.filter { $0.status != .completed } + all.filter { $0.status == .completed }
@@ -416,7 +509,8 @@ struct ProjectTasksScreen: View {
     private func loadPlanSteps() async {
         // Спрашиваем все живые карточки, а не только с утверждённым планом:
         // черновой план команду тоже показывает (владелец 19.11.2026).
-        let ids = tasks
+        let visibleTasks = usesKanban ? taskSource.filter(TaskVisibility.isLive) : tasks
+        let ids = visibleTasks
             .filter { $0.status == .active }
             .map(\.id)
         guard !ids.isEmpty else {
@@ -479,4 +573,8 @@ struct ProjectTasksScreen: View {
         .frame(maxWidth: .infinity)
         .padding(.vertical, TFSpacing.xl)
     }
+}
+
+private enum TaskDirectoryPresentation: String, Hashable {
+    case list, kanban
 }

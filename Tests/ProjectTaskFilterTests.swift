@@ -1,10 +1,11 @@
 import XCTest
 @testable import TaskFlow
 final class ProjectTaskFilterTests: XCTestCase {
-    private func task(_ state: String? = nil, branch: String? = nil, completed: Bool = false, assigned: Bool = false) throws -> ApiTask {
+    private func task(_ state: String? = nil, branch: String? = nil, completed: Bool = false, assigned: Bool = false, stale: Bool? = nil) throws -> ApiTask {
         var json: [String: Any] = ["id": "t", "title": "Task", "priority": 4, "status": completed ? "completed" : "active"]
         json["agent_state"] = state
         json["branch_agent_state"] = branch
+        json["agent_stale"] = stale
         json["assignee_id"] = assigned ? "role_qa" : nil
         return try JSONDecoder().decode(ApiTask.self, from: JSONSerialization.data(withJSONObject: json))
     }
@@ -50,6 +51,23 @@ final class ProjectTaskFilterTests: XCTestCase {
         XCTAssertEqual(source.filter(selection.matches).map(\.agentState), [.review])
         selection = ProjectTaskFilter(rawValue: "waiting") ?? .open
         XCTAssertEqual(source.filter(selection.matches).map(\.agentState), [.todo])
+    }
+
+    func testKanbanAndListUseOneExclusiveStatusIncludingLostAgent() throws {
+        let cases: [(String?, Bool?, ProjectTaskFilter)] = [
+            (nil, nil, .waiting), ("todo", true, .waiting),
+            ("in_progress", false, .working), ("in_progress", true, .agentLost),
+            ("blocked", true, .blocked), ("review", true, .review)
+        ]
+        for (state, stale, expected) in cases {
+            let item = try task(state, stale: stale)
+            XCTAssertEqual(ProjectTaskFilter.kanbanColumns.filter { $0.matches(item) }, [expected])
+            XCTAssertTrue(ProjectTaskFilter.allTasksCases.contains(expected))
+        }
+        let inherited = try task(branch: "in_progress", stale: true)
+        XCTAssertTrue(ProjectTaskFilter.agentLost.matches(inherited))
+        XCTAssertFalse(ProjectTaskFilter.working.matches(inherited))
+        XCTAssertFalse(ProjectTaskFilter.agentLost.matches(try task("in_progress", completed: true, stale: true)))
     }
 
     func testOrdinaryViewsAndUnassignedTasksRemainAvailable() throws {

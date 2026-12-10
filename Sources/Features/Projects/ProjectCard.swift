@@ -206,7 +206,7 @@ struct ProjectTaskStatusSummary {
         completed = scoped.count { $0.status == .completed }
         review = scoped.count { ProjectTaskFilter.review.matches($0) }
         blocked = scoped.count { ProjectTaskFilter.blocked.matches($0) }
-        inWork = scoped.count { ProjectTaskFilter.working.matches($0) }
+        inWork = scoped.count { ProjectTaskFilter.working.matchesInProject($0) }
         pending = scoped.count { ProjectTaskFilter.waiting.matches($0) }
     }
 }

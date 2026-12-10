@@ -31,10 +31,11 @@ struct ApiTask: Decodable {
     let branchAgentState: AgentState?
     let assigneeId: String?
     let archivedAt: String?
+    let agentStale: Bool?
     var listAgentState: AgentState? { agentState ?? branchAgentState }
     var isArchived: Bool { archivedAt != nil }
     enum CodingKeys: String, CodingKey {
-        case status, agentState = "agent_state", branchAgentState = "branch_agent_state", assigneeId = "assignee_id", archivedAt = "archived_at"
+        case status, agentState = "agent_state", branchAgentState = "branch_agent_state", assigneeId = "assignee_id", archivedAt = "archived_at", agentStale = "agent_stale"
     }
 }
 '''
