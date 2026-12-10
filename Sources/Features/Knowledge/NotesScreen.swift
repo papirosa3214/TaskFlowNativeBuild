@@ -650,6 +650,7 @@ private func presentShareSheet(urls: [URL], completion: (() -> Void)? = nil) {
 private struct NotebookResearchScreen: View {
     @Environment(\.dismiss) private var dismiss
     @State private var showsExportError = false
+    @StateObject private var navigation = NotebookResearchNavigation()
 
     // Match Notebook’s canvas in both system appearances. Only the background
     // extends under the status and home indicators; controls stay in bounds.
@@ -661,12 +662,14 @@ private struct NotebookResearchScreen: View {
     }
 
     var body: some View {
-        NotebookResearchView(onExportFailure: { showsExportError = true })
+        NotebookResearchView(navigation: navigation, onExportFailure: { showsExportError = true })
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background { Color(uiColor: Self.canvas).ignoresSafeArea() }
             .overlay(alignment: .topLeading) {
-                TFIconButton("chevron.left", label: "Назад в базу знаний") { dismiss() }
-                    .padding(.leading, TFSpacing.xs)
+                TFIconButton("chevron.left", label: "Назад") {
+                    if !navigation.returnToLibrary() { dismiss() }
+                }
+                .padding(.leading, TFSpacing.xs)
             }
             .alert("Не удалось сохранить Markdown", isPresented: $showsExportError) {
                 Button("Закрыть", role: .cancel) {}
@@ -676,7 +679,38 @@ private struct NotebookResearchScreen: View {
     }
 }
 
+@MainActor
+private final class NotebookResearchNavigation: ObservableObject {
+    weak var webView: WKWebView?
+    private var returning = false
+
+    // An inner screen always returns to the library, even on a deep link.
+    // The browser history may contain another section or an external page.
+    func returnToLibrary() -> Bool {
+        guard let webView, let current = webView.url else { return false }
+        let origin = APIClient.baseURL
+        guard NotebookDownloadPolicy.sameOrigin(current, as: origin),
+              current.path.hasPrefix("/research/"),
+              current.path != "/research/",
+              let library = URL(string: "/research/", relativeTo: origin)?.absoluteURL
+        else { return false }
+        if returning { return true }
+        returning = true
+        webView.evaluateJavaScript(
+            "!window.dispatchEvent(new Event('taskflow:notebook-home', { cancelable: true }))"
+        ) { [weak self, weak webView] handled, _ in
+            self?.returning = false
+            guard (handled as? Bool) != true, let webView,
+                  webView.url == current else { return }
+            // Older cached web bundles have no router bridge.
+            webView.load(URLRequest(url: library))
+        }
+        return true
+    }
+}
+
 private struct NotebookResearchView: UIViewRepresentable {
+    let navigation: NotebookResearchNavigation
     let onExportFailure: () -> Void
 
     func makeCoordinator() -> Coordinator {
@@ -686,8 +720,9 @@ private struct NotebookResearchView: UIViewRepresentable {
     func makeUIView(context: Context) -> WKWebView {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
-        configuration.applicationNameForUserAgent = "TaskFlowNotebook"
+        configuration.applicationNameForUserAgent = "TaskFlowNotebook TaskFlowNotebookNativeBack"
         let view = WKWebView(frame: .zero, configuration: configuration)
+        navigation.webView = view
         view.navigationDelegate = context.coordinator
         view.scrollView.contentInsetAdjustmentBehavior = .never
         view.scrollView.bounces = false
