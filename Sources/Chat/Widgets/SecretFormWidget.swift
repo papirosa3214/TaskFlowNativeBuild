@@ -137,7 +137,7 @@ struct SecretInputPill: View {
                 .buttonStyle(.bordered)
             }
         }
-        .sheet(item: $opened, onDismiss: { Task { await refresh() } }) { request in
+        .tfSheet(item: $opened, onDismiss: { Task { await refresh() } }) { request in
             SecretFormWidget(data: WidgetData(raw: [
                 "secret_request_id": request.id, "title": request.title, "purpose": request.purpose,
                 "fields": request.fields.map { ["id": $0.id, "label": $0.label] }
