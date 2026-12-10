@@ -58,6 +58,17 @@ public struct RoleChat: Decodable, Identifiable, Sendable {
     /// Роль-получатель в дочерней сессии вызова (07.12.2026):
     /// сервер ставит subagent_role_id — такая комната живёт ветвью под чатом-родителем.
     public var subagentRoleID: String? = nil
+    public var callRoleID: String? = nil
+    public var callState: String? = nil
+    public var subagentState: String? = nil
+
+    public var effectiveCallRoleID: String? { callRoleID ?? subagentRoleID }
+
+    public var isFinishedTransientCall: Bool {
+        guard effectiveCallRoleID != nil else { return false }
+        let state = callState ?? subagentState
+        return closedAt != nil || archivedAt != nil || state == "finished" || state == "failed"
+    }
 
     /// Постоянная комната: живёт в панели «Комнаты», а не в списке сессий.
     public var isPermanentRoom: Bool { roomKind == "personal" || roomKind == "dm" || roomKind == "common" }
@@ -87,6 +98,9 @@ public struct RoleChat: Decodable, Identifiable, Sendable {
         case workspaceLabel = "workspace_label"
         case slots
         case subagentRoleID = "subagent_role_id"
+        case callRoleID = "call_role_id"
+        case callState = "call_state"
+        case subagentState = "subagent_state"
     }
 
     public var unread: Int { unreadCount ?? 0 }

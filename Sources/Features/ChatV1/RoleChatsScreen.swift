@@ -105,11 +105,15 @@ struct RoleChatsScreen: View {
         sessionRows(for: selectedScope)
     }
 
+    private var listChats: [RoleChat] {
+        showsClosed ? chats : chats.filter { !$0.isFinishedTransientCall }
+    }
+
     private func sessionRows(for scope: RoleSessionScope) -> [(row: RoleSessionRow, chat: RoleChat)] {
         guard isOwner else {
-            return chats.filter { !$0.isPermanentRoom }.map { (RoleSessionRow(id: $0.id, lines: []), $0) }
+            return listChats.filter { !$0.isPermanentRoom }.map { (RoleSessionRow(id: $0.id, lines: []), $0) }
         }
-        let byID = Dictionary(chats.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let byID = Dictionary(listChats.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         return RoleSessionList.rows(candidates, scope: scope).compactMap { row in
             byID[row.id].map { (row, $0) }
         }
@@ -180,11 +184,11 @@ struct RoleChatsScreen: View {
     /// Что список знает о каждом чате для раскладки по спискам.
     private var candidates: [RoleSessionCandidate] {
         let ownerID = session.currentUser?.id
-        return chats.map {
+        return listChats.map {
             RoleSessionCandidate(id: $0.id, kind: $0.kind, roomKind: $0.roomKind, parentChatID: $0.parentChatID,
                                  projectID: $0.projectID, otherMemberIDs: $0.others(excluding: ownerID).map(\.id),
                                  lastActivity: $0.lastMessage?.createdAt, branchOfChatID: $0.branchOfChatID,
-                                 folder: $0.projectName, subagentRoleID: $0.subagentRoleID)
+                                 folder: $0.projectName, subagentRoleID: $0.effectiveCallRoleID)
         }
     }
 
@@ -355,6 +359,8 @@ struct RoleChatsScreen: View {
                         case .roleChatMessage:
                             Task { await reloadSilently() }
                         case .chatNew:
+                            Task { await reloadSilently() }
+                        case .unknown(let type, _) where type == "chat:room_closed":
                             Task { await reloadSilently() }
                         default:
                             break
@@ -675,7 +681,7 @@ struct RoleChatsScreen: View {
     /// экран, ничего не удаляя. Режим новых сессий идёт мимо (`chatsHome`).
     @ViewBuilder
     private var rolesHome: some View {
-        let pinned = chats.filter { pinnedIDs.contains($0.id) && $0.taskID == nil && $0.roomKind != "task" }
+        let pinned = listChats.filter { pinnedIDs.contains($0.id) && $0.taskID == nil && $0.roomKind != "task" }
         if !pinned.isEmpty {
             homeHeader("Закреплённые")
             ForEach(Array(pinned.enumerated()), id: \.element.id) { index, chat in
@@ -685,7 +691,7 @@ struct RoleChatsScreen: View {
         }
         // Уточнение владельца 14.11.2026: личные комнаты — только по
         // иконкам. Здесь остаются остальные разговоры, без списка ролей.
-        let byID = Dictionary(chats.filter { !$0.isPermanentRoom && $0.taskID == nil && $0.roomKind != "task" && !pinnedIDs.contains($0.id) }
+        let byID = Dictionary(listChats.filter { !$0.isPermanentRoom && $0.taskID == nil && $0.roomKind != "task" && !pinnedIDs.contains($0.id) }
             .map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let ordinary = RoleSessionList.rows(candidates.filter { byID[$0.id] != nil }, scope: nil)
             .compactMap { row in byID[row.id].map { (row: row, chat: $0) } }
@@ -702,7 +708,7 @@ struct RoleChatsScreen: View {
     /// про портрет в профиле роли (12.11.2026), чужая подсказка здесь врала бы.
     @ViewBuilder
     private func homeRoleRow(_ role: ChatRoomsSnapshot.RoleRoom, photoOnAvatar: Bool = false) -> some View {
-        let mine = chats.filter { $0.others(excluding: session.currentUser?.id).contains { $0.id == role.id } }
+        let mine = listChats.filter { $0.others(excluding: session.currentUser?.id).contains { $0.id == role.id } }
         let unread = mine.reduce(0) { $0 + $1.unread }
         // Считаем те же комнаты, что откроются внутри роли: не все чаты, где
         // роль участник (владелец 11.11.2026: «написано 19 комнат,
@@ -785,7 +791,7 @@ struct RoleChatsScreen: View {
     /// теми же строками списка, что и везде.
     @ViewBuilder
     private var groupsCatalog: some View {
-        let byID = Dictionary(chats.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let byID = Dictionary(listChats.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let sections = groupSections
         ForEach(Array(sections.enumerated()), id: \.offset) { index, section in
             if let title = section.title {
@@ -1023,7 +1029,7 @@ struct RoleChatsScreen: View {
 
     @ViewBuilder
     private func sectionSessions(_ section: ChatSection) -> some View {
-        let included = chats.filter { section.chatIDs.contains($0.id) && $0.taskID == nil && $0.roomKind != "task" }
+        let included = listChats.filter { section.chatIDs.contains($0.id) && $0.taskID == nil && $0.roomKind != "task" }
         if included.isEmpty {
             Button("Добавить разговоры") { editSection(section) }
                 .tfText(.action)
@@ -1052,7 +1058,7 @@ struct RoleChatsScreen: View {
             title: rowTitle(chat, isBranch: isBranch),
             preview: previewText(chat),
             time: ChatListTime.label(chat.lastMessage?.createdAt),
-            unread: chat.unread + chats.filter { $0.parentChatID == chat.id }.reduce(0) { $0 + $1.unread },
+            unread: chat.unread + listChats.filter { $0.parentChatID == chat.id }.reduce(0) { $0 + $1.unread },
             taskTitle: chat.taskTitle,
             turn: chat.turn,
             // Одна форма у всех сессий (владелец 12.11.2026): контекст есть
