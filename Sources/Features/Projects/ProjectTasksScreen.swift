@@ -213,6 +213,10 @@ struct ProjectTasksScreen: View {
 
         }
         .listStyle(.plain)
+        .refreshable {
+            await taskStore.load(silent: true)
+            await refreshRelationshipTasks()
+        }
     }
 
     var body: some View {
@@ -221,10 +225,6 @@ struct ProjectTasksScreen: View {
             else { taskList }
         }
         .tfScreenBackground()
-        .refreshable {
-            await taskStore.load(silent: true)
-            await refreshRelationshipTasks()
-        }
         // Штатная шапка (просьба владельца 03.09.2026 — «нативные кнопки
         // везде одним элементом»). Была `DirectoryCompactHeader` (свой
         // ZStack) ради цветного кружка проекта перед заголовком —
@@ -246,23 +246,18 @@ struct ProjectTasksScreen: View {
                         .lineLimit(1)
                 }
             }
-            if showsAllProjects {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Picker("Вид задач", selection: $presentation) {
-                        Image(systemName: "list.bullet")
-                            .accessibilityLabel("Список")
-                            .tag(TaskDirectoryPresentation.list)
-                        Image(systemName: "rectangle.split.3x1")
-                            .accessibilityLabel("Канбан")
-                            .tag(TaskDirectoryPresentation.kanban)
-                    }
-                    .pickerStyle(.segmented)
-                    .frame(width: 92)
-                    .accessibilityIdentifier("tasks.presentation")
-                }
-            }
             if project != nil || showsAllProjects {
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    if showsAllProjects {
+                        Button {
+                            presentation = usesKanban ? .list : .kanban
+                        } label: {
+                            Image(systemName: usesKanban ? "rectangle.split.3x1" : "list.bullet")
+                        }
+                        .accessibilityLabel(usesKanban ? "Канбан" : "Список")
+                        .accessibilityHint(usesKanban ? "Переключить на список" : "Переключить на канбан")
+                        .accessibilityIdentifier("tasks.presentation")
+                    }
                     Menu {
                         ForEach(availableFilters) { f in
                             Button {
@@ -331,55 +326,62 @@ struct ProjectTasksScreen: View {
             } else {
                 GeometryReader { proxy in
                     let width = min(320, max(224, proxy.size.width - TFSpacing.lg * 3))
-                    ScrollView([.horizontal, .vertical]) {
+                    ScrollView(.horizontal) {
                         LazyHStack(alignment: .top, spacing: TFSpacing.sm) {
                             ForEach(boardColumns) { column in
-                                kanbanColumn(column, width: width)
+                                kanbanColumn(column, width: width, height: proxy.size.height)
                             }
                         }
+                        .scrollTargetLayout()
                         .padding(.horizontal, TFSpacing.sm)
-                        .padding(.vertical, TFSpacing.sm)
-                        .frame(minWidth: proxy.size.width, minHeight: proxy.size.height, alignment: .topLeading)
+                        .background(KanbanScrollBounds())
                     }
+                    .scrollTargetBehavior(.viewAligned(limitBehavior: .alwaysByOne))
                     .accessibilityIdentifier("tasks.kanban")
                 }
             }
         }
     }
 
-    private func kanbanColumn(_ column: ProjectTaskFilter, width: CGFloat) -> some View {
+    private func kanbanColumn(_ column: ProjectTaskFilter, width: CGFloat, height: CGFloat) -> some View {
         let contents = boardTasks(in: column)
-        return LazyVStack(alignment: .leading, spacing: TFSpacing.xs) {
-            HStack(spacing: TFSpacing.sm) {
+        return VStack(alignment: .leading, spacing: 0) {
+            TFSectionHeader(column.title, style: .inbox, leading: AnyView(
                 Image(systemName: column.icon)
+                    .imageScale(.large)
                     .foregroundStyle(column == .agentLost ? Color.tfCoral : Color.tfSub)
                     .accessibilityHidden(true)
-                TFSectionHeader(column.title)
-                Spacer(minLength: 0)
-                Text("\(contents.count)")
+            ), trailing: {
+                AnyView(Text("\(contents.count)")
                     .tfText(.meta)
-                    .foregroundStyle(Color.tfSub)
-            }
+                    .foregroundStyle(Color.tfSub))
+            })
             .padding(.horizontal, TFSpacing.lg)
-            .padding(.bottom, TFSpacing.xs)
             .accessibilityElement(children: .combine)
-            .accessibilityAddTraits(.isHeader)
-            if contents.isEmpty {
-                Text("Нет задач")
-                    .tfText(.meta)
-                    .foregroundStyle(Color.tfSub)
-                    .padding(.horizontal, TFSpacing.lg)
-                    .padding(.vertical, TFSpacing.sm)
-            }
-            ForEach(contents, id: \.id) { task in
-                Button { pendingDetail = task.id } label: {
-                    TaskPlanCardBody(task: task, categoryName: nil, card: planCards[task.id])
+
+            ScrollView(.vertical) {
+                LazyVStack(alignment: .leading, spacing: TFSpacing.xs) {
+                    if contents.isEmpty {
+                        Text("Нет задач")
+                            .tfText(.meta)
+                            .foregroundStyle(Color.tfSub)
+                            .padding(.horizontal, TFSpacing.lg)
+                            .padding(.vertical, TFSpacing.sm)
+                    }
+                    ForEach(contents, id: \.id) { task in
+                        Button { pendingDetail = task.id } label: {
+                            TaskPlanCardBody(task: task, categoryName: nil, card: planCards[task.id])
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("tasks.kanban.card.\(task.id)")
+                    }
                 }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("tasks.kanban.card.\(task.id)")
+                .frame(maxWidth: .infinity, alignment: .topLeading)
+                .background(KanbanScrollBounds())
             }
+            .frame(maxHeight: .infinity)
         }
-        .frame(width: width, alignment: .topLeading)
+        .frame(width: width, height: height, alignment: .topLeading)
     }
 
     /// Обычные задачи и карточки работ (задачи под инцидент) одним списком,
@@ -577,4 +579,31 @@ struct ProjectTasksScreen: View {
 
 private enum TaskDirectoryPresentation: String, Hashable {
     case list, kanban
+}
+
+
+/// Обе оси канбана имеют твёрдые края, включая списки длиннее окна.
+/// Маркер вложен в контент и настраивает только ближайший UIScrollView.
+private struct KanbanScrollBounds: UIViewRepresentable {
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView(frame: .zero)
+        view.isUserInteractionEnabled = false
+        return view
+    }
+
+    func updateUIView(_ view: UIView, context: Context) {
+        DispatchQueue.main.async { [weak view] in
+            var candidate = view?.superview
+            while let current = candidate {
+                if let scroll = current as? UIScrollView {
+                    scroll.bounces = false
+                    scroll.alwaysBounceVertical = false
+                    scroll.alwaysBounceHorizontal = false
+                    scroll.isDirectionalLockEnabled = true
+                    return
+                }
+                candidate = current.superview
+            }
+        }
+    }
 }

@@ -38,19 +38,12 @@ struct AttentionScreen: View {
                                 }
                             }
                         } header: {
-                            HStack(alignment: .firstTextBaseline, spacing: TFSpacing.sm) {
+                            TFSectionHeader(section.title, style: .inbox, leading: AnyView(
                                 Image(systemName: section.symbol)
                                     .imageScale(.large)
                                     .foregroundStyle(ticketAccent(section.tickets[0]))
                                     .accessibilityHidden(true)
-                                Text(section.title)
-                                    .foregroundStyle(Color.tfText)
-                            }
-                            .tfText(.taskTitle)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.vertical, TFSpacing.md)
-                            .tfScreenBackground()
-                            .accessibilityAddTraits(.isHeader)
+                            ))
                         }
                     }
                 } else if inbox.isLoading {

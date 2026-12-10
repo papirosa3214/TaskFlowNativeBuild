@@ -175,7 +175,7 @@ private struct ClipRadius: ViewModifier {
     }
 }
 
-/// Заголовок секции — ОДИН компонент на два жанра (F19).
+/// Заголовок секции — общий компонент (F19).
 ///
 /// `.standard` — приглушённая подпись над группой карточек («Пользовательские
 /// настройки», «Общие» на settings.png): 13 pt `tfSub`, отступы экрана.
@@ -191,20 +191,25 @@ public struct TFSectionHeader: View {
         case standard
         /// Прописными полужирным — как в «Моделях и голосах».
         case caps
+        /// Иконка и заголовок одного размера со стилем «Входящих».
+        case inbox
     }
 
     let title: String
     let style: Style
+    let leading: AnyView?
     /// Необязательный правый слот заголовка (кнопка «+ Добавить» в шаблонах).
     let trailing: (() -> AnyView)?
 
     public init(
         _ title: String,
         style: Style = .standard,
+        leading: AnyView? = nil,
         trailing: (() -> AnyView)? = nil
     ) {
         self.title = title
         self.style = style
+        self.leading = leading
         self.trailing = trailing
     }
 
@@ -215,6 +220,21 @@ public struct TFSectionHeader: View {
                 .tfText(.action)
                 .foregroundStyle(Color.tfSub)
                 .padding(.horizontal, TFSpacing.screenHorizontal)
+        case .inbox:
+            HStack(alignment: .firstTextBaseline, spacing: TFSpacing.sm) {
+                leading
+                Text(title)
+                    .foregroundStyle(Color.tfText)
+                if let trailing {
+                    Spacer(minLength: 0)
+                    trailing()
+                }
+            }
+            .tfText(.taskTitle)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, TFSpacing.md)
+            .tfScreenBackground()
+            .accessibilityAddTraits(.isHeader)
         case .caps:
             HStack {
                 Text(title.uppercased())
