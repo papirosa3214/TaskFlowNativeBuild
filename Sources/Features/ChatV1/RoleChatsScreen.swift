@@ -60,6 +60,7 @@ struct RoleChatsScreen: View {
     /// даёт личную комнату, несколько — групповую (прежняя логика, владелец
     /// 14.11.2026).
     @State private var showingCreate = false
+    @State private var createdGroupID: String?
     /// Свёрнутые папки проектов в каталоге «Групповые чаты»: свернул — комнаты
     /// задач этого проекта убраны, развернул — снова видны.
     @State private var openProjects: Set<String> = []
@@ -290,6 +291,12 @@ struct RoleChatsScreen: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
+                        if isOwner, isHome {
+                            Button { showingCreate = true } label: {
+                                Label("Новая группа", systemImage: "person.2")
+                            }
+                            .accessibilityIdentifier("chats.menu.newGroup")
+                        }
                         if rolePersonalChatID != nil, case .role(let id) = selectedScope,
                            let key = rooms?.role(id)?.roleKey {
                             Button { openRoute?(.agentProfile(id: key)) } label: {
@@ -359,10 +366,13 @@ struct RoleChatsScreen: View {
                 }
             }
             .tfSheet(isPresented: $showingChatSectionEditor) { chatSectionEditor }
-            .tfSheet(isPresented: $showingCreate) {
-                CreateRoleChatScreen {
-                    Task { await load() }
-                }
+            .tfSheet(isPresented: $showingCreate, onDismiss: {
+                guard let id = createdGroupID else { return }
+                createdGroupID = nil
+                openRoute?(.roleChat(id: id))
+                Task { await load() }
+            }) {
+                CreateRoleChatScreen { createdGroupID = $0.id }
             }
             .tfSheet(item: avatarEdit, onDismiss: { avatarEpoch += 1 }) { box in
                 if let role = rooms?.role(box.id) {

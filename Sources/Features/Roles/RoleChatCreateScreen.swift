@@ -7,7 +7,7 @@ import QuickLook
 
 struct CreateRoleChatScreen: View {
     @Environment(\.dismiss) private var dismiss
-    let onCreated: () -> Void
+    let onCreated: (RoleChat) -> Void
     @State private var roles: [RoleProfile] = []
     @State private var isLoadingRoles = true
     @State private var selectedIDs: Set<String> = []
@@ -50,12 +50,12 @@ struct CreateRoleChatScreen: View {
                 } header: {
                     Text("Роли")
                 } footer: {
-                    Text("Одна роль — персональный чат, несколько — групповой.")
+                    Text("Выберите минимум две роли.")
                 }
                 .listRowBackground(Color.tfFieldDark)
             }
             .tfScreenBackground()
-            .navigationTitle("Новый чат")
+            .navigationTitle("Новая группа")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 // Крестик слева — закрыть, галочка справа — подтвердить:
@@ -68,8 +68,8 @@ struct CreateRoleChatScreen: View {
                     Button { Task { await create() } } label: {
                         Image(systemName: "checkmark")
                     }
-                    .disabled(selectedIDs.isEmpty || isSaving)
-                    .accessibilityLabel("Создать чат")
+                    .disabled(selectedIDs.count < 2 || isSaving)
+                    .accessibilityLabel("Создать группу")
                 }
             }
             .task { await loadRoles() }
@@ -97,9 +97,10 @@ struct CreateRoleChatScreen: View {
         do {
             let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
             let ids = roles.compactMap(\.accountID).filter { selectedIDs.contains($0) }
-            _ = try await api.createRoleChat(title: name.isEmpty ? nil : name, memberIDs: ids)
+            guard Set(ids).count >= 2 else { return }
+            let group = try await api.createRoleChat(title: name.isEmpty ? nil : name, memberIDs: ids)
+            onCreated(group)
             dismiss()
-            onCreated()
         } catch { errorMessage = error.localizedDescription }
     }
 }
