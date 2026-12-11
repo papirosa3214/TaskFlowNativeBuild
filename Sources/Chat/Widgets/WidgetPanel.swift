@@ -116,7 +116,7 @@ private struct TabBar: View {
                         withAnimation(.easeOut(duration: 0.15)) { selected = index }
                     } label: {
                         Text(label)
-                            .tfChatText(.caption, weight: index == selected ? .semibold : .regular)
+                            .tfChatText(.meta, weight: index == selected ? .semibold : .regular)
                             .foregroundStyle(index == selected ? Color.tfChatText : Color.tfDim)
                             .padding(.horizontal, TFSpacing.md)
                             .padding(.vertical, TFSpacing.xs)
