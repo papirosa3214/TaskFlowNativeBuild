@@ -107,7 +107,8 @@ struct OpenUIChartView: View {
             }
             .chartXAxisLabel(xLabel)
             .chartYAxisLabel(yLabel)
-            .chartLegend(position: showsLegend ? .bottom : .hidden, alignment: .leading, spacing: 6)
+            .chartLegend(position: .bottom, alignment: .leading, spacing: 6)
+            .chartLegend(showsLegend ? .visible : .hidden)
         } else if horizontalLayout {
             horizontal
         } else {
@@ -135,7 +136,8 @@ struct OpenUIChartView: View {
             }
             .chartXAxisLabel(xLabel)
             .chartYAxisLabel(yLabel)
-            .chartLegend(position: showsLegend ? .bottom : .hidden, alignment: .leading, spacing: 6)
+            .chartLegend(position: .bottom, alignment: .leading, spacing: 6)
+            .chartLegend(showsLegend ? .visible : .hidden)
             .chartXSelection(value: $selected)
         }
     }
@@ -164,7 +166,8 @@ struct OpenUIChartView: View {
         }
         .chartXAxisLabel(xLabel)
         .chartYAxisLabel(yLabel)
-        .chartLegend(position: showsLegend ? .bottom : .hidden, alignment: .leading, spacing: 6)
+        .chartLegend(position: .bottom, alignment: .leading, spacing: 6)
+        .chartLegend(showsLegend ? .visible : .hidden)
         .chartYSelection(value: $selected)
     }
     private var selection: Point? {
