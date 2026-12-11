@@ -722,10 +722,36 @@ struct RoleChatsScreen: View {
     /// внешние агенты и каталог групповых чатов.
     @ViewBuilder
     private var chatsHome: some View {
-        if let section = sectionVisibility.visibleTabs(chatSections).first(where: { $0.id == selectedChatSection }) {
+        if isOwner, selectedChatSection == ChatCatalogSection.unread {
+            unreadSessions
+        } else if let section = sectionVisibility.visibleTabs(chatSections).first(where: { $0.id == selectedChatSection }) {
             sectionSessions(section)
         } else {
             rolesHome
+        }
+    }
+
+    @ViewBuilder
+    private var unreadSessions: some View {
+        let unread = listChats.filter {
+            ChatCatalogSection.unreadIncludes($0.unread, roomKind: $0.roomKind,
+                                              taskID: $0.taskID, archived: $0.isArchived)
+        }
+        if isLoading && chats.isEmpty {
+            TFLoading(.block)
+        } else if unread.isEmpty {
+            Text("Нет непрочитанных чатов")
+                .tfText(.body)
+                .foregroundStyle(Color.tfSub)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, TFSpacing.screenHorizontal)
+                .padding(.top, TFSpacing.xl)
+        } else {
+            ForEach(Array(unread.enumerated()), id: \.element.id) { index, chat in
+                sessionLink(chat, isBranch: chat.parentChatID != nil || chat.branchOfChatID != nil,
+                            includeChildUnread: false)
+                if index < unread.count - 1 { rowDivider(afterAvatar: rowMember(chat) != nil) }
+            }
         }
     }
 
@@ -948,9 +974,9 @@ struct RoleChatsScreen: View {
         return TFDivider(inset: TFSpacing.screenHorizontal + extra)
     }
 
-    private func sessionLink(_ chat: RoleChat, isBranch: Bool) -> some View {
+    private func sessionLink(_ chat: RoleChat, isBranch: Bool, includeChildUnread: Bool = true) -> some View {
         NavigationLink(value: AppRoute.roleChat(id: chat.id)) {
-            chatRow(chat, isBranch: isBranch)
+            chatRow(chat, isBranch: isBranch, includeChildUnread: includeChildUnread)
                 .opacity(chat.closedAt == nil ? 1 : 0.55)
         }
         .buttonStyle(.plain)
@@ -1109,12 +1135,15 @@ struct RoleChatsScreen: View {
 
     // MARK: - Строка чата с ролями
 
-    private func chatRow(_ chat: RoleChat, isBranch: Bool) -> some View {
-        ChatListRow(
+    private func chatRow(_ chat: RoleChat, isBranch: Bool, includeChildUnread: Bool = true) -> some View {
+        let childUnread = includeChildUnread
+            ? listChats.filter { $0.parentChatID == chat.id }.reduce(0) { $0 + $1.unread }
+            : 0
+        return ChatListRow(
             title: rowTitle(chat, isBranch: isBranch),
             preview: previewText(chat),
             time: ChatListTime.label(chat.lastMessage?.createdAt),
-            unread: chat.unread + listChats.filter { $0.parentChatID == chat.id }.reduce(0) { $0 + $1.unread },
+            unread: chat.unread + childUnread,
             taskTitle: chat.taskTitle,
             turn: chat.turn,
             // Одна форма у всех сессий (владелец 12.11.2026): контекст есть
@@ -1292,9 +1321,8 @@ struct RoleChatsScreen: View {
         if let freshRooms { rooms = freshRooms }
         if let freshSections {
             chatSections = freshSections
-            if !selectedChatSection.isEmpty, !freshSections.contains(where: { $0.id == selectedChatSection }) {
-                selectedChatSection = ""
-            }
+            let resolved = ChatCatalogSection.selection(selectedChatSection, available: freshSections)
+            if resolved != selectedChatSection { selectedChatSection = resolved }
         }
     }
 

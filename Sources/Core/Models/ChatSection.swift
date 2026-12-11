@@ -42,3 +42,20 @@ struct ChatSectionVisibility {
         ids.sorted().joined(separator: ",")
     }
 }
+
+/// Built-in catalog choices are not part of the server folder collection.
+enum ChatCatalogSection {
+    static let unread = "builtin:unread"
+
+    static func tabIDs(_ sections: [ChatSection]) -> [String] {
+        ["", unread] + sections.map(\.id)
+    }
+
+    static func selection(_ id: String, available sections: [ChatSection]) -> String {
+        tabIDs(sections).contains(id) ? id : ""
+    }
+
+    static func unreadIncludes(_ unread: Int, roomKind: String?, taskID: String?, archived: Bool) -> Bool {
+        unread > 0 && !archived && taskID == nil && roomKind != "task"
+    }
+}

@@ -676,7 +676,7 @@ struct ChatSectionsBar: View {
     @FocusState private var searchFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var ids: [String] { [""] + sections.map(\.id) }
+    private var ids: [String] { ChatCatalogSection.tabIDs(sections) }
     private var searchOpen: Bool { searching || !query.isEmpty }
     private let actionSize: CGFloat = 44
 
@@ -771,6 +771,7 @@ struct ChatSectionsBar: View {
             ScrollView(.horizontal) {
                 HStack(spacing: 2) {
                     chip("Все", id: "")
+                    chip("Непрочитанные", id: ChatCatalogSection.unread)
                     ForEach(sections) { chip($0.name, id: $0.id) }
                 }
                 .background {
@@ -781,8 +782,7 @@ struct ChatSectionsBar: View {
                         withAnimation(reduceMotion ? nil : TFMotion.standard) { selected = ids[index] }
                     }, menu: { index in
                         var actions: [UIMenuElement] = []
-                        if index > 0, sections.indices.contains(index - 1) {
-                            let section = sections[index - 1]
+                        if ids.indices.contains(index), let section = sections.first(where: { $0.id == ids[index] }) {
                             if let edit {
                                 actions.append(UIAction(title: "Изменить раздел", image: UIImage(systemName: "pencil")) { _ in edit(section) })
                             }
@@ -815,6 +815,9 @@ struct ChatSectionsBar: View {
             .accessibilityRepresentation {
                 HStack {
                     Button("Все") { selected = "" }.accessibilityAddTraits(selected.isEmpty ? .isSelected : [])
+                    Button("Непрочитанные") { selected = ChatCatalogSection.unread }
+                        .accessibilityAddTraits(selected == ChatCatalogSection.unread ? .isSelected : [])
+                        .accessibilityIdentifier("chats.section.unread")
                     ForEach(sections) { section in
                         Button(section.name) { selected = section.id }
                             .accessibilityAddTraits(selected == section.id ? .isSelected : [])
