@@ -73,6 +73,8 @@ struct RoleChatsScreen: View {
     @State private var storiesMotion = ChatStoriesMotion()
     @State private var storiesScroll = ScrollPosition(edge: .top)
     @AppStorage("chats.storiesExpanded") private var storiesExpanded = false
+    @AppStorage("chats.storyOrder") private var storyOrder = ""
+    @State private var showingStoryOrder = false
     /// Нижний отступ короткого списка: дотягивает ленту до «видимая часть плюс
     /// ряд». Иначе при двух сессиях ленте не на что прокрутиться, ряд не
     /// прячется под шапку и висит раскрытым (владелец 12.11.2026: «в обычном
@@ -296,6 +298,12 @@ struct RoleChatsScreen: View {
                                 Label("Новая группа", systemImage: "person.2")
                             }
                             .accessibilityIdentifier("chats.menu.newGroup")
+                            if stories.count > 1 {
+                                Button { showingStoryOrder = true } label: {
+                                    Label("Порядок аватарок", systemImage: "arrow.up.arrow.down")
+                                }
+                                .accessibilityIdentifier("chats.menu.storyOrder")
+                            }
                         }
                         if rolePersonalChatID != nil, case .role(let id) = selectedScope,
                            let key = rooms?.role(id)?.roleKey {
@@ -373,6 +381,11 @@ struct RoleChatsScreen: View {
                 Task { await load() }
             }) {
                 CreateRoleChatScreen { createdGroupID = $0.id }
+            }
+            .tfSheet(isPresented: $showingStoryOrder) {
+                ChatStoriesOrderSheet(stories: stories, isManual: !storyOrder.isEmpty) { order in
+                    storyOrder = order.joined(separator: ",")
+                }
             }
             .tfSheet(item: avatarEdit, onDismiss: { avatarEpoch += 1 }) { box in
                 if let role = rooms?.role(box.id) {
@@ -601,6 +614,8 @@ struct RoleChatsScreen: View {
     /// Владелец 15.11.2026: работающие роли — первыми, затем прежний порядок.
     /// Среди неработающих — Помощник первым, как обычная роль, а затем
     /// свои роли и внешние агенты (прежний порядок до 12.11.2026).
+    /// Это автоматический режим; явно сохранённый порядок действует
+    /// для ряда и свёрнутой стопки независимо от статуса (12.12.2026).
     private var stories: [ChatStory] {
         let roles = rooms?.roles.filter { $0.personalChatID != nil } ?? []
         let secretary = roles.filter { $0.id == Self.assistantID }
@@ -609,7 +624,7 @@ struct RoleChatsScreen: View {
         let externalRoles = others.filter { RoleAvatarAsset.isExternalChatRole(roleKey: $0.roleKey, userID: $0.id) }
         let arranged = (secretary + internalRoles + externalRoles)
         let working = Set(arranged.filter { $0.working || $0.personalTurn?.running == true }.map(\.id))
-        let ordered = ChatStoriesOrder.activeFirst(arranged.map(\.id), working: working)
+        let ordered = ChatStoriesOrder.resolved(arranged.map(\.id), working: working, stored: storyOrder)
             .compactMap { id in arranged.first { $0.id == id } }
         return ordered.map {
             ChatStory(id: $0.id, name: $0.name, roleKey: $0.roleKey, member: $0.member,

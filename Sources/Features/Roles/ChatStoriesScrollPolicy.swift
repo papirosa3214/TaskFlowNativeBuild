@@ -163,6 +163,16 @@ struct StoryAvatarProgress {
 
 /// Порядок только верхнего ряда; статус работы приходит с сервера.
 struct ChatStoriesOrder {
+    static func resolved(_ ids: [String], working: Set<String>, stored: String) -> [String] {
+        let available = Set(ids)
+        var seen = Set<String>()
+        let manual = stored.split(separator: ",").map(String.init).filter {
+            available.contains($0) && seen.insert($0).inserted
+        }
+        guard !manual.isEmpty else { return activeFirst(ids, working: working) }
+        return manual + ids.filter { !seen.contains($0) }
+    }
+
     static func activeFirst(_ ids: [String], working: Set<String>) -> [String] {
         ids.filter { working.contains($0) } + ids.filter { !working.contains($0) }
     }

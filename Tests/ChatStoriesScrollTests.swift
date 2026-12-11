@@ -209,6 +209,21 @@ final class ChatStoriesScrollTests: XCTestCase {
         XCTAssertEqual(ChatStoriesOrder.activeFirst(["a", "b"], working: []), ["a", "b"])
     }
 
+    @objc func testManualAvatarOrderOverridesWorkingStatus() {
+        let ids = ["assistant", "developer", "hermes"]
+        XCTAssertEqual(ChatStoriesOrder.resolved(ids, working: ["developer"], stored: "hermes,assistant,developer"),
+                       ["hermes", "assistant", "developer"])
+        XCTAssertEqual(ChatStoriesOrder.resolved(ids, working: ["hermes"], stored: ""),
+                       ["hermes", "assistant", "developer"])
+    }
+
+    @objc func testManualAvatarOrderAppendsNewRolesAndIgnoresUnavailableOrDuplicateIDs() {
+        XCTAssertEqual(ChatStoriesOrder.resolved(["a", "b", "c"], working: ["a"], stored: "gone,b,b"),
+                       ["b", "a", "c"])
+        XCTAssertEqual(ChatStoriesOrder.resolved(["a", "b"], working: ["b"], stored: "gone"),
+                       ["b", "a"])
+    }
+
     @objc func testSmallListAvatarsNeverPlayEvenWithAnimationAndLiveTurn() {
         XCTAssertFalse(AvatarPlaybackPolicy.shouldPlay(settingEnabled: true, liveTurn: true, allowed: false, hasLoop: true))
         XCTAssertFalse(AvatarPlaybackPolicy.shouldPlay(settingEnabled: true, liveTurn: false, allowed: false, hasLoop: true))
