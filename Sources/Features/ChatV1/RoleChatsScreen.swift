@@ -64,7 +64,7 @@ struct RoleChatsScreen: View {
     /// Свёрнутые папки проектов в каталоге «Групповые чаты»: свернул — комнаты
     /// задач этого проекта убраны, развернул — снова видны.
     @State private var openProjects: Set<String> = []
-    /// Поиск по всем чатам: пилюля разделов в корне, системное поле во вложенных списках.
+    /// Поиск по всем чатам: пилюля разделов в корне, системное поле в каталоге групп.
     @State private var query = ""
     @State private var hits: [ChatSearchHit] = []
     @State private var isSearching = false
@@ -254,7 +254,7 @@ struct RoleChatsScreen: View {
         chatScroll
             .navigationTitle("")
             .toolbarTitleDisplayMode(.inline)
-            .modifier(ChatsSystemSearch(enabled: openedScope != nil, text: $query))
+            .modifier(ChatsSystemSearch(enabled: openedScope == .groups, text: $query))
             .tint(Color.tfText)
             .toolbar {
                 ToolbarItem(placement: .principal) {
