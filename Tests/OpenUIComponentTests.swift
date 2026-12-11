@@ -14,6 +14,20 @@ final class OpenUIComponentTests: XCTestCase {
         XCTAssertEqual(AgentComponentRegistry.kind(for: "openui")?.rawValue, "openui")
         XCTAssertTrue(AgentComponentRegistry.drawnWidgetKinds.contains(AgentComponentRegistry.kind(for: "openui")!))
     }
+    func testF1OnlyRaceOverviewUsesFullscreenInChat() {
+        func routesToOverview(_ library: String, _ nodes: [String]) throws -> Bool {
+            let json: [String: Any] = ["type": "openui", "version": 1, "library": library, "source_id": "test", "revision": 2,
+                "root": ["id": "root", "name": "Stack", "props": [:], "slots": ["children": nodes.enumerated().map {
+                    ["id": String($0.offset), "name": $0.element, "props": [:]] as [String: Any]
+                }]]]
+            return try JSONDecoder().decode(OpenUIWidget.self, from: JSONSerialization.data(withJSONObject: json)).isF1RaceOverview
+        }
+        let charts = ["GapChart", "RaceTrace", "LapTimes", "StintBar", "ChampionshipProgress", "Sparkline"]
+        XCTAssertFalse(try routesToOverview("f1", charts))
+        XCTAssertFalse(try routesToOverview("f1", ["CircuitMap"] + charts))
+        XCTAssertTrue(try routesToOverview("f1", ["Car3D", "CircuitMap"] + charts))
+        XCTAssertFalse(try routesToOverview("dashboard", ["Car3D", "CircuitMap"]))
+    }
     func testRejectsUnsupportedWireVersion() {
         XCTAssertThrowsError(try JSONDecoder().decode(OpenUIWidget.self, from: Data(fixture.replacingOccurrences(of: "\"version\":1", with: "\"version\":2").utf8)))
     }

@@ -14,7 +14,7 @@ struct OpenUIF1RaceScreen: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: TFSpacing.xl) {
-                    OpenUIComponentView(node: root, library: "f1", state: state, f1FullScreen: true)
+                    OpenUIComponentView(node: root, library: "f1", state: state)
                     if let failure = state.failure {
                         Text(failure).tfText(.caption).foregroundStyle(Color.tfSub)
                     }

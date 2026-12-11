@@ -11,7 +11,11 @@ struct OpenUIWidgetHost: View {
     var body: some View {
         VStack(alignment: .leading, spacing: TFSpacing.sm) {
             if let state {
-                OpenUIComponentView(node: state.widget.root, library: state.widget.library, state: state)
+                if state.widget.isF1RaceOverview {
+                    OpenUIF1ChatCard(root: state.widget.root, state: state)
+                } else {
+                    OpenUIComponentView(node: state.widget.root, library: state.widget.library, state: state)
+                }
                 if let failure = state.failure {
                     Text(failure).tfText(.caption).foregroundStyle(Color.tfRed)
                     Button("Повторить") { state.retry() }
@@ -64,8 +68,6 @@ struct OpenUIComponentView: View {
     let node: OpenUINode
     let library: String
     let state: OpenUIWidgetState
-    /// В ленте f1-демо открывается отдельным экраном, внутри экрана — обычный рендер.
-    var f1FullScreen = false
     var body: AnyView { AnyView(content) }
 
     @ViewBuilder private var content: some View {
@@ -73,8 +75,6 @@ struct OpenUIComponentView: View {
             OpenUIDashboardView(node: node, library: library, state: state)
         } else if library == "intelligent" {
             intelligent
-        } else if library == "f1" && !f1FullScreen && node.name == "Stack" {
-            OpenUIF1ChatCard(root: node, state: state)
         } else {
             OpenUIDemoView(node: node, library: library, state: state)
         }

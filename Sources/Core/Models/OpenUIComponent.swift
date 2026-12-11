@@ -9,6 +9,15 @@ struct OpenUIWidget: Codable, Equatable, Sendable {
     let revision: Int
     let root: OpenUINode
 
+    /// Full-screen preview belongs to the race overview, not to chart-only responses.
+    var isF1RaceOverview: Bool {
+        guard library == "f1", root.name == "Stack" else { return false }
+        func contains(_ node: OpenUINode, name: String) -> Bool {
+            node.name == name || node.slots.values.joined().contains { contains($0, name: name) }
+        }
+        return contains(root, name: "Car3D") && contains(root, name: "CircuitMap")
+    }
+
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         type = try c.decode(String.self, forKey: .type)
