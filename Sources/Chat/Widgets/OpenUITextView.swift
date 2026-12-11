@@ -25,14 +25,7 @@ struct OpenUITextView: View {
             } else {
                 // A plain Text node is already evaluated. Avoid a second asynchronous
                 // rich-text state that can keep a previous value on screen.
-                Text(verbatim: node.text("text"))
-                    .tfText(plainTextStyle)
-                    .fontWeight(plainTextWeight)
-                    .foregroundStyle(OpenUIStyle.color(node.text("color")))
-                    .italic(node.flag("italic"))
-                    .strikethrough(node.flag("lineThrough"))
-                    .monospacedDigit(node.flag("tabularNums"))
-                    .lineLimit(node.number("maxLines") > 0 ? Int(node.number("maxLines")) : nil)
+                plainText
             }
         case "Markdown":
             OpenUIMarkdownText(node: node)
@@ -133,6 +126,18 @@ struct OpenUITextView: View {
     private var columnRows: [Cell] { cells(node.array("columns"), key: "columns") }
     private var tableRows: [Row] { node.array("rows").enumerated().map { index, value in Row(id: "\(node.id)/row/\(index)", cells: cells(value.openUIArray, key: "row/\(index)")) } }
     private func cells(_ values: [JSONValue], key: String) -> [Cell] { values.enumerated().map { Cell(id: "\(node.id)/\(key)/\($0.offset)", index: $0.offset, value: $0.element) } }
+    @ViewBuilder private var plainText: some View {
+        let text = Text(verbatim: node.text("text"))
+            .tfText(plainTextStyle)
+            .fontWeight(plainTextWeight)
+            .foregroundStyle(OpenUIStyle.color(node.text("color")))
+            .italic(node.flag("italic"))
+            .strikethrough(node.flag("lineThrough"))
+            .lineLimit(node.number("maxLines") > 0 ? Int(node.number("maxLines")) : nil)
+        if node.flag("tabularNums") { text.monospacedDigit() }
+        else { text }
+    }
+
     private var plainTextStyle: TFTextStyle {
         switch node.text("size") {
         case "xs": .micro
