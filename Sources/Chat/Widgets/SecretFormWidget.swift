@@ -181,18 +181,21 @@ extension EnvironmentValues {
 struct SecretInputPill: View {
     let chatID: String
     let api: APIClient
-    @State private var pending: [PendingSecretInput] = []
+    let request: PendingSecretInput?
+    let onDismiss: @MainActor () async -> Void
     @State private var opened: PendingSecretInput?
     var body: some View {
-        Group {
-            if let request = pending.first {
+        VStack(spacing: 0) {
+            // Хост листа остаётся на месте, когда сервер уже забрал запрос.
+            Color.clear.frame(height: 0).allowsHitTesting(false).accessibilityHidden(true)
+            if let request {
                 Button { opened = request } label: {
                     Label("Защищённый ввод: " + request.title, systemImage: "lock.shield")
                 }
                 .buttonStyle(.bordered)
             }
         }
-        .tfSheet(item: $opened, onDismiss: { Task { await refresh() } }) { request in
+        .tfSheet(item: $opened, onDismiss: { Task { await onDismiss() } }) { request in
             SecretFormWidget(data: WidgetData(raw: [
                 "secret_request_id": request.id, "title": request.title, "purpose": request.purpose,
                 "fields": request.fields.map { ["id": $0.id, "label": $0.label] }
@@ -205,15 +208,5 @@ struct SecretInputPill: View {
                 try await api.submitSecretInput(chatID: chatID, requestID: id, values: values, confirmed: confirmed)
             })
         }
-        .task(id: chatID) {
-            while !Task.isCancelled {
-                await refresh()
-                do { try await Task.sleep(nanoseconds: 5_000_000_000) } catch { break }
-            }
-        }
-    }
-    @MainActor private func refresh() async {
-        do { pending = try await api.pendingSecretInputs(chatID: chatID) }
-        catch { pending = [] }
     }
 }

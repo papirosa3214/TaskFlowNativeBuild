@@ -160,6 +160,7 @@ struct ChatV1ChatScreen: View {
     @State private var workTurnID: String?
     /// Сообщение принято, `message.start` ещё не пришёл: пилюля «Отправлено».
     @State private var awaitingServerStart = false
+    @State private var pendingSecretInput: PendingSecretInput?
     private let api = APIClient()
 
     init(chat: RoleChat) {
@@ -202,6 +203,17 @@ struct ChatV1ChatScreen: View {
             // area оставляет место для конца ленты; её реальный маркер ниже
             // остаётся целью прокрутки, без расчёта высоты панели вручную.
             .chatComposerBar { composerChrome }
+            .task(id: canUseSecretInput ? chat.id : nil) {
+                guard canUseSecretInput else {
+                    pendingSecretInput = nil
+                    return
+                }
+                // Запрос должен стартовать до появления кнопки в панели.
+                while !Task.isCancelled {
+                    await refreshPendingSecretInput()
+                    do { try await Task.sleep(nanoseconds: 5_000_000_000) } catch { break }
+                }
+            }
             .hideComposerScrollEdgeEffect()
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { chatAvailableHeight = $0 }
             // Секундомер строки действий: ход начался — спрашиваем сервер, когда он
@@ -536,14 +548,27 @@ struct ChatV1ChatScreen: View {
     /// Нижняя панель: план работы, статус ролей и композер.
     private var composerChrome: some View {
         VStack(spacing: 0) {
-            if session.currentUser?.role == .owner && !isReadOnlyDirectRoom {
-                SecretInputPill(chatID: chat.id, api: api)
+            if canUseSecretInput {
+                SecretInputPill(chatID: chat.id, api: api, request: pendingSecretInput) {
+                    await refreshPendingSecretInput()
+                }
             }
             composerAccessories
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { composerAccessoriesHeight = $0 }
             composer
         }
         .padding(.bottom, composerFocused ? TFSpacing.xs : 0)
+    }
+
+    private var canUseSecretInput: Bool {
+        session.currentUser?.role == .owner && !isReadOnlyDirectRoom
+    }
+
+    @MainActor private func refreshPendingSecretInput() async {
+        guard canUseSecretInput else { return }
+        let requests = try? await api.pendingSecretInputs(chatID: chat.id)
+        guard !Task.isCancelled, canUseSecretInput else { return }
+        pendingSecretInput = requests?.first
     }
 
     private var composerQuestion: ChatV1ComposerQuestion? {
