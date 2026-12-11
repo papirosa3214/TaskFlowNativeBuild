@@ -36,6 +36,8 @@ public enum AgentComponentKind: String, CaseIterable, Sendable {
     case secretForm = "secret_form"
     // Картинка по ссылке (11.12.2026): у их демо есть фото, у нас не было.
     case image
+    // Группы блоков (11.12.2026): панель и вкладки, внутри — те же виджеты.
+    case panel, tabs
     // ```tf-json
     case text, heading, list, table, status, diagram, report, handoff, command, link, widget, html
 }
@@ -62,5 +64,6 @@ public enum AgentComponentRegistry {
         .map, .route,
         .secretForm,
         .image,
+        .panel, .tabs,
     ]
 }
