@@ -89,6 +89,10 @@ struct ChatV1ChatScreen: View {
     @State private var chatAvailableHeight: CGFloat = 0
     @State private var composerAccessoriesHeight: CGFloat = 0
     @State private var composerInputAccessoriesHeight: CGFloat = 0
+    /// Высота полосы над полем (пилюля, раскрытый план) в прошлом кадре.
+    /// По её приросту держим конец ленты на месте: панель растёт вверх и
+    /// иначе поднимает весь видимый текст (владелец 11.12.2026).
+    @State private var lastAccessoriesHeight: CGFloat = 0
     @State private var renamedTitle: String?
     @State private var isBranching = false
     /// Устойчивые строки окна базы. Источник — наблюдение базы; проекция
@@ -450,6 +454,13 @@ struct ChatV1ChatScreen: View {
         .onChange(of: followScrollTick) { _, _ in
             if scrollFollower.canFollow { moveToFeedBookmark(reader) }
         }
+        // Панель над полем выросла или сжалась (раскрылся план из пилюли,
+        // пришёл новый вопрос): конец ленты остаётся тем же местом на экране.
+        // Раньше inset пересчитывался системой, а прокрутка за ним не шла —
+        // лента дёргалась вверх рывком (владелец 11.12.2026).
+        .onChange(of: composerAccessoriesHeight) { _, height in
+            keepFeedTailOnPanelChange(reader, height: height)
+        }
     }
 
     // Reserve below the last line, with a marker on its last point. The
@@ -476,6 +487,28 @@ struct ChatV1ChatScreen: View {
               offsetY: geometry.contentOffset.y.rounded(),
               topInset: geometry.contentInsets.top.rounded(),
               bottomInset: geometry.contentInsets.bottom.rounded())
+    }
+
+    /// Панель над полем выросла или сжалась — конец ленты остаётся тем же
+    /// местом на экране. Раньше раскрытие плана из пилюли сдвигало ленту
+    /// вверх рывком: safe area пересчитывала inset, а прокрутка за ней нет.
+    /// Теперь, если владелец у конца ленты, конец держится внизу без
+    /// анимации (сама панель анимируется), а если он читает выше — не
+    /// двигаем ничего: позиция сообщений не зависит от высоты панели.
+    private func keepFeedTailOnPanelChange(_ reader: ScrollViewProxy, height: CGFloat) {
+        let growth = height - lastAccessoriesHeight
+        lastAccessoriesHeight = height
+        guard abs(growth) >= 1, scrollFollower.canFollow else { return }
+        // Считаем, был ли конец на экране ДО изменения: inset уже новый, а
+        // прокрутка ещё старая, поэтому прирост панели вычитаем из расстояния.
+        let wasAtTail = scrollFollower.distanceToEnd - max(0, growth)
+            <= ChatV1ScrollFollower.reattachDistance
+        guard wasAtTail || endMarkerVisible else { return }
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            reader.scrollTo(Self.feedEndID, anchor: .bottom)
+        }
     }
 
     private func moveToFeedBookmark(_ reader: ScrollViewProxy) {

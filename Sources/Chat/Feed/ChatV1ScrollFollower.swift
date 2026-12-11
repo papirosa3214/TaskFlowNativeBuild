@@ -26,6 +26,12 @@ final class ChatV1ScrollFollower {
 
     var canFollow: Bool { follows && !touched }
 
+    /// Сколько осталось до конца ленты по последней геометрии. Нужно, когда
+    /// панель над полем меняет высоту: сначала меняется inset, и только
+    /// потом приходит новый sample — старое расстояние плюс прирост и есть
+    /// «был ли владелец у конца до изменения».
+    var distanceToEnd: CGFloat { latest?.distance ?? .greatestFiniteMagnitude }
+
     func observe(_ sample: Sample) -> Bool {
         let previous = latest
         latest = sample
