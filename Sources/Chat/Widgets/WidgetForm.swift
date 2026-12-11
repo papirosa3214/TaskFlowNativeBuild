@@ -124,7 +124,7 @@ struct FormWidget: View {
         busy = true
         failure = nil
         defer { busy = false }
-        let text = fields.map { field in
+        let text: String = fields.map { field -> String in
             let value = (values[field.id] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             return "\(field.label): \(value)"
         }.joined(separator: ", ")
@@ -220,7 +220,7 @@ struct ButtonsWidget: View {
                             Task { await send(button.label) }
                         } label: {
                             Text(button.label)
-                                .tfChatText(.caption, weight: sent == button.label ? .semibold : .regular)
+                                .tfChatText(.meta, weight: sent == button.label ? .semibold : .regular)
                                 .foregroundStyle(Color.tfChatText)
                                 .padding(.horizontal, TFSpacing.md)
                                 .padding(.vertical, TFSpacing.xs)
