@@ -156,7 +156,7 @@ struct SubmitButton: View {
                     Image(systemName: "checkmark")
                         .tfTypeFont(size: 15, weight: .semibold)
                 } else if busy {
-                    ProgressView().controlSize(.small)
+                    TFLoading(.inline)
                 } else {
                     Text(label).tfChatText(.body, weight: .medium)
                 }

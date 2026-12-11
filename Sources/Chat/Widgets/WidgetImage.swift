@@ -42,7 +42,7 @@ struct WidgetImage: View {
                         RoundedRectangle(cornerRadius: TFRadius.lg)
                             .fill(Color.tfTile)
                             .aspectRatio(aspect, contentMode: .fit)
-                            .overlay { ProgressView().controlSize(.small) }
+                            .overlay { TFLoading(.inline) }
                     default:
                         WidgetEmptyNote(text: "Картинка не загрузилась")
                     }

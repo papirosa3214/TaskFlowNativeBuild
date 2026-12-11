@@ -44,7 +44,7 @@ struct ActionFormWidget: View {
             } else if let failure {
                 WidgetEmptyNote(text: failure)
             } else {
-                ProgressView().controlSize(.small)
+                TFLoading(.inline)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
