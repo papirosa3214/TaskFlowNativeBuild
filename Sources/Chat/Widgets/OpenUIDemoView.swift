@@ -305,6 +305,7 @@ struct OpenUIDemoView: View {
     @ViewBuilder private var racing: some View {
         switch node.name {
         case "DriverAvatar", "TeamLogo", "TeamChip", "CircuitMap", "CountryFlag", "CarSilhouette", "Car3D", "Helmet", "Mascot": OpenUIF1AssetView(node: node, state: state)
+        case "SegmentedControl": OpenUIInputView(node: node, library: library, state: state)
         case "Stack", "Card": stack()
         case "CardHeader": VStack(alignment: .leading) { heading(node.text("title")); Text(node.text("subtitle")).tfText(.caption) }
         case "TextContent": Text(node.text("text")).tfText(.body)
