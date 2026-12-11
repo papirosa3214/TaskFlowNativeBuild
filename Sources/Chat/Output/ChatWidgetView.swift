@@ -96,6 +96,9 @@ struct ChatWidgetView: View {
         case .image: WidgetImage(data: data)
         case .panel: PanelWidget(data: data, checklist: checklist)
         case .tabs: TabsWidget(data: data, checklist: checklist)
+        case .form: FormWidget(data: data)
+        case .buttons: ButtonsWidget(data: data)
+        case .actionForm: ActionFormWidget(data: data)
         // Имена из общего реестра, которые виджетом не рисуются.
         case .text, .heading, .list, .status, .diagram, .report, .handoff,
              .command, .link, .widget, .html:

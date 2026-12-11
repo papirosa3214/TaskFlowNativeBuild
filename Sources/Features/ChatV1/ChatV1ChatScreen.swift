@@ -188,6 +188,9 @@ struct ChatV1ChatScreen: View {
             // Форма и кнопки в ленте отправляют ответ обычной репликой
             // (11.12.2026): прав у блока нет шире, чем у сообщения владельца.
             .environment(\.tfFormEndpoint, formEndpoint)
+            // Серверное действие интеграции: поля и кнопки грузит сервер по
+            // action_id, нажатие исполняет он же (11.12.2026).
+            .environment(\.tfActionFormEndpoint, actionFormEndpoint)
             .keyboardDismissShield(isActive: composerFocused || keyboardUp) {
                 dismissComposerKeyboard()
             }
@@ -945,6 +948,18 @@ struct ChatV1ChatScreen: View {
             retry: { try await api.retrySecretInput(chatID: chatID, requestID: $0) }
         ) { requestID, value, confirmed in
             try await api.submitSecretInput(chatID: chatID, requestID: requestID, values: value, confirmed: confirmed)
+        }
+    }
+
+    /// Серверное действие интеграции: тот же чат, тот же APIClient.
+    private var actionFormEndpoint: ActionFormEndpoint? {
+        let chatID = chat.id
+        guard !chatID.isEmpty else { return nil }
+        return ActionFormEndpoint(
+            load: { id in try await api.integrationAction(chatID: chatID, actionID: id) }
+        ) { id, requestID, operation, revision, fields in
+            try await api.executeIntegrationAction(chatID: chatID, actionID: id, requestID: requestID,
+                                                   operation: operation, revision: revision, fields: fields)
         }
     }
 

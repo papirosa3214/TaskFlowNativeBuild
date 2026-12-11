@@ -117,6 +117,55 @@ public extension APIClient {
         return result.requests
     }
 
+    /// Разбор ответа сервера по действию интеграции. Поля и операции — с
+    /// сервера; `error` непустой — сервер отказал, показываем его `message`.
+    internal struct IntegrationActionBody: Decodable {
+        struct Field: Decodable { let key: String; let label: String; let value: String; let multiline: Bool? }
+        struct Operation: Decodable { let id: String; let label: String }
+        let id: String
+        let title: String
+        let state: String
+        let revision: Int
+        let statusText: String?
+        let fields: [Field]
+        let operations: [Operation]
+        let note: String?
+        let error: String?
+        let message: String?
+
+        var formState: ActionFormState {
+            ActionFormState(
+                title: title,
+                statusText: statusText ?? (error == nil ? "Готово" : "Не выполнено"),
+                note: [message, note].compactMap { $0 }.first(where: { !$0.isEmpty }) ?? "",
+                revision: revision,
+                fields: fields.map { ActionFormField(key: $0.key, label: $0.label, value: $0.value, multiline: $0.multiline ?? false) },
+                operations: operations.map { ActionFormOperation(id: $0.id, label: $0.label) },
+                canEdit: state == "ready" && error == nil,
+                error: error
+            )
+        }
+    }
+
+    /// Серверное действие интеграции: состояние формы и исполнение
+    /// (11.12.2026). Поля и кнопки задаёт сервер — клиент только показывает.
+    internal func integrationAction(chatID: String, actionID: String) async throws -> ActionFormState {
+        let raw: IntegrationActionBody = try await request(.get, "/chats/\(chatID)/integration-actions/\(actionID)", caching: false)
+        return raw.formState
+    }
+
+    internal func executeIntegrationAction(chatID: String, actionID: String, requestID: String,
+                                           operation: String, revision: Int, fields: [String: String]?) async throws -> ActionFormState {
+        struct Command: Encodable { let requestId: String; let operation: String; let revision: Int; let fields: [String: String]? }
+        let raw: IntegrationActionBody = try await request(
+            .post,
+            "/chats/\(chatID)/integration-actions/\(actionID)/execute",
+            body: Command(requestId: requestID, operation: operation, revision: revision, fields: fields),
+            caching: false
+        )
+        return raw.formState
+    }
+
     internal func secretInputStatus(chatID: String, requestID: String) async throws -> SecretInputStatus {
         try await request(.get, "/chats/\(chatID)/secret-inputs/\(requestID)", caching: false)
     }
