@@ -306,6 +306,8 @@ struct HeatmapWidget: View {
 private struct HeatmapGrid: View {
     let data: WidgetData
     let ink: WidgetInk
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var appeared = false
 
     /// 16 pt: при 16 неделях (предел контракта) сетка занимает 320 pt и влезает
     /// в блок на iPhone SE; при 22 pt она бы вылезла за карточку.
@@ -356,10 +358,18 @@ private struct HeatmapGrid: View {
                 RoundedRectangle(cornerRadius: TFRadius.pill)
                     .fill(ink.density(min(step, 4), base: Color.tfTeal))
                     .frame(width: cellSize, height: cellSize)
+                    // Проявление волной по неделям — приём из `Heatmaps`
+                    // (SwiftUI-Animations, Apache-2.0): сетка набегает слева
+                    // направо, а не вспыхивает целиком.
+                    .opacity(reduceMotion || appeared ? 1 : 0)
+                    .scaleEffect(reduceMotion || appeared ? 1 : 0.8)
+                    .animation(reduceMotion ? nil : .easeOut(duration: 0.25).delay(Double(column) * 0.02),
+                               value: appeared)
                     .accessibilityLabel("\(value) за день")
             }
         }
         .accessibilityElement(children: .contain)
+        .onAppear { appeared = true }
     }
 }
 

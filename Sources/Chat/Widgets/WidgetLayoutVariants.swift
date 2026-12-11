@@ -179,8 +179,11 @@ struct ChartBarsWidget: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: TFSpacing.sm) {
-            ForEach(Array(points.enumerated()), id: \.offset) { _, point in
-                ChartBarRow(point: point, peak: peak(in: points))
+            ForEach(Array(points.enumerated()), id: \.offset) { index, point in
+                // Рост с задержкой на бар — приём из `3D Graph`
+                // (SwiftUI-Animations, Apache-2.0): полосы набегают друг за
+                // другом, а не появляются все сразу готовыми.
+                ChartBarRow(point: point, peak: peak(in: points), index: index)
             }
         }
     }
@@ -196,7 +199,11 @@ private struct ChartBarRow: View {
     let point: ChartBarPoint
     /// Максимум набора: у полосы нет своей оси, поэтому доля считается от него.
     let peak: Double
+    var index: Int = 0
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Заполнение растёт от нуля: при Reduce Motion сразу конечное.
+    @State private var grown = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: TFSpacing.xs) {
@@ -212,9 +219,15 @@ private struct ChartBarRow: View {
                     .tfMonospaced(14)
                     .foregroundStyle(Color.tfChatText)
             }
-            WidgetBar(fraction: fraction, fill: RoleChartBlock.ink.opacity(scheme == .dark ? 0.18 : 0.25), height: 8)
+            WidgetBar(fraction: grown || reduceMotion ? fraction : 0,
+                      fill: RoleChartBlock.ink.opacity(scheme == .dark ? 0.18 : 0.25), height: 8)
         }
         .accessibilityElement(children: .combine)
+        .onAppear {
+            guard !grown else { return }
+            if reduceMotion { grown = true; return }
+            withAnimation(.easeOut(duration: 0.35).delay(Double(min(index, 8)) * 0.06)) { grown = true }
+        }
     }
 
     /// Доля от максимума набора, а не от единицы: у полосы нет своей оси.

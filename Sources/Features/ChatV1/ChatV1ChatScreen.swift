@@ -185,6 +185,9 @@ struct ChatV1ChatScreen: View {
             // Одноразовый секретный ввод: адрес маршрута знает только экран,
             // виджет секрета получает отправку отсюда (10.12.2026).
             .environment(\.tfSecretInputEndpoint, secretInputEndpoint)
+            // Форма и кнопки в ленте отправляют ответ обычной репликой
+            // (11.12.2026): прав у блока нет шире, чем у сообщения владельца.
+            .environment(\.tfFormEndpoint, formEndpoint)
             .keyboardDismissShield(isActive: composerFocused || keyboardUp) {
                 dismissComposerKeyboard()
             }
@@ -942,6 +945,16 @@ struct ChatV1ChatScreen: View {
             retry: { try await api.retrySecretInput(chatID: chatID, requestID: $0) }
         ) { requestID, value, confirmed in
             try await api.submitSecretInput(chatID: chatID, requestID: requestID, values: value, confirmed: confirmed)
+        }
+    }
+
+    /// Отправка из формы и кнопок ленты — обычная реплика владельца в этот
+    /// чат. Нового маршрута нет: тот же `sendRoleChatMessage`, что у композера.
+    private var formEndpoint: FormEndpoint? {
+        let chatID = chat.id
+        guard !chatID.isEmpty else { return nil }
+        return FormEndpoint(chatID: chatID) { text in
+            _ = try await api.sendRoleChatMessage(chatID: chatID, text: text, mode: .work)
         }
     }
 

@@ -38,6 +38,8 @@ public enum AgentComponentKind: String, CaseIterable, Sendable {
     case image
     // Группы блоков (11.12.2026): панель и вкладки, внутри — те же виджеты.
     case panel, tabs
+    // Интерактив (11.12.2026): форма с полями и ряд кнопок-вариантов.
+    case form, buttons
     // ```tf-json
     case text, heading, list, table, status, diagram, report, handoff, command, link, widget, html
 }
@@ -65,5 +67,6 @@ public enum AgentComponentRegistry {
         .secretForm,
         .image,
         .panel, .tabs,
+        .form, .buttons,
     ]
 }
