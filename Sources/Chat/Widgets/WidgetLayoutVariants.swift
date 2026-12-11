@@ -40,17 +40,18 @@ private struct MetricsTile: View {
                     .foregroundStyle(Color.tfDim)
                     .lineLimit(2)
                 Text(item.string("value") ?? "—")
-                    .tfText(.taskTitle)
-                    .tfMonospaced(20, weight: .semibold)
+                    .tfText(.body)
+                    .tfMonospaced(17, weight: .semibold)
                     .foregroundStyle(Color.tfChatText)
                     .lineLimit(1)
                 MetricsDelta(item: item)
             }
             Spacer(minLength: 0)
         }
-        .padding(TFSpacing.md)
+        .padding(.horizontal, TFSpacing.sm)
+        .padding(.vertical, TFSpacing.xs)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(ink.fill(tone), in: RoundedRectangle(cornerRadius: TFRadius.lg))
+        .background(ink.fill(tone), in: RoundedRectangle(cornerRadius: TFRadius.md))
         .accessibilityElement(children: .combine)
     }
 }

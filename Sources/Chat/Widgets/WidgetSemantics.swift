@@ -202,8 +202,11 @@ struct WidgetTitle: View {
             // телефона: заголовок режется, пояснение превращается в «…».
             VStack(alignment: .leading, spacing: TFSpacing.xs) {
                 if let title {
+                    // Заголовок блока — как обычный заголовок интерфейса, а не
+                    // крупная ступень .title: на дефолтном кегле .title выглядел
+                    // чужим шрифтом (владелец 11.12.2026).
                     Text(title)
-                        .tfText(.title)
+                        .tfChatText(.body, weight: .semibold)
                         .foregroundStyle(Color.tfChatText)
                         .lineLimit(3)
                         .fixedSize(horizontal: false, vertical: true)

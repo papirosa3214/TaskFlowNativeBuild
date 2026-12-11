@@ -343,15 +343,20 @@ struct WidgetCard<Content: View>: View {
     @ViewBuilder var content: Content
 
     var body: some View {
-        TFCard(padding: TFSpacing.lg, surface: .dark) {
-            VStack(alignment: .leading, spacing: TFSpacing.md) {
-                if let title {
-                    Text(title).tfText(.title).foregroundStyle(Color.tfChatText)
-                }
-                content
+        // Плоско в ленте (владелец 11.12.2026: «у них плоско всё идёт по ленте,
+        // а у нас карточки»). Коробка-подложка у блока убрана: блок — это его
+        // содержимое с компактным заголовком, без рамки и без большого поля.
+        VStack(alignment: .leading, spacing: TFSpacing.sm) {
+            if let title, !title.isEmpty {
+                Text(title)
+                    .tfChatText(.body, weight: .semibold)
+                    .foregroundStyle(Color.tfChatText)
+                    .lineLimit(3)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            content
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

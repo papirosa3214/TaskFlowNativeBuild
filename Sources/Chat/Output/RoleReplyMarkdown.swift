@@ -458,6 +458,9 @@ struct ChatTableView: View {
 
     /// Выше — таблица листается внутри своего окошка, а не растягивает ленту.
     private static let maxHeight: CGFloat = 360
+    /// Высота строки данных: 44 pt — высота кнопки, для таблицы это много
+    /// (владелец 11.12.2026 про плотность).
+    private static let rowMinHeight: CGFloat = 30
     @State private var bodyHeight: CGFloat = 0
     /// Содержимое одной таблицы, готовое к показу: отпечаток, ширины колонок и
     /// размеченные ячейки. Прежде ключ кэша ячеек склеивался из текста всей
@@ -619,7 +622,7 @@ struct ChatTableView: View {
                 .overlay(alignment: .topLeading) { columnDividers(widths) }
                 .overlay {
                     RoundedRectangle(cornerRadius: TFRadius.sm)
-                        .strokeBorder(Color.tfFieldBorder, lineWidth: TFBorder.width)
+                        .strokeBorder(Color.tfStroke, lineWidth: TFBorder.width)
                 }
                 .clipShape(RoundedRectangle(cornerRadius: TFRadius.sm))
             }
@@ -636,9 +639,9 @@ struct ChatTableView: View {
         .frame(minHeight: TFHitTarget.min, alignment: .top)
         // Шапка видна как шапка (владелец 08.11.2026: «тёмное, в наших цветах»):
         // тёмно-красная подложка-оттенок того же tfFieldBorder, а не серый.
-        .background(Color.tfFieldBorder.opacity(0.45)) // design-system-guard: ignore — подложка только под шапкой, TFCard неприменим
+        .background(Color.tfTile) // design-system-guard: ignore — плоская подложка шапки, TFCard неприменим
         .overlay(alignment: .bottom) {
-            Rectangle().fill(Color.tfFieldBorder).frame(height: TFBorder.width)
+            Rectangle().fill(Color.tfStroke).frame(height: TFBorder.width)
         }
     }
 
@@ -650,13 +653,13 @@ struct ChatTableView: View {
                 }
             }
         }
-        .frame(minHeight: TFHitTarget.min, alignment: .top)
+        .frame(minHeight: Self.rowMinHeight, alignment: .top)
         // У последней строки своей нижней линии нет (владелец 08.11.2026):
         // контур таблицы и так замыкает её снизу, а своя линия читалась как
         // пустая строка с ячейками.
         .overlay(alignment: .bottom) {
             if !isLast {
-                Rectangle().fill(Color.tfFieldBorder).frame(height: TFBorder.width)
+                Rectangle().fill(Color.tfStroke).frame(height: TFBorder.width)
             }
         }
     }
@@ -670,7 +673,7 @@ struct ChatTableView: View {
                     .frame(width: width)
                     .overlay(alignment: .trailing) {
                         if index < widths.count - 1 {
-                            Rectangle().fill(Color.tfFieldBorder).frame(width: TFBorder.width)
+                            Rectangle().fill(Color.tfStroke).frame(width: TFBorder.width)
                         }
                     }
             }
