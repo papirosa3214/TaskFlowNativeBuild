@@ -164,6 +164,14 @@ struct SettingsScreen: View {
                 .accessibilityIdentifier("settings-font")
             TFDivider(inset: rowDividerInset)
             HintsSettingsSection()
+            NavigationLink {
+                OpenUIGalleryScreen()
+            } label: {
+                TFListRow(icon: "square.grid.2x2", iconStyle: .plain, title: "Компоненты OpenUI")
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("settings.openui-gallery")
+            .hintAnchor(HintAnchorID.openUIGallery)
             if viewModel.isBiometryAvailable {
                 TFDivider(inset: rowDividerInset)
                 toggleRow(icon: viewModel.biometryKind == .faceID ? "faceid" : "touchid", title: viewModel.biometryLabel, isOn: $viewModel.isBiometryEnabled)

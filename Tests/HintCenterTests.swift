@@ -622,4 +622,11 @@ final class HintCenterTests: XCTestCase {
         center.next()
         XCTAssertTrue(center.completed.contains("chat-members"))
     }
+    func testOpenUIGalleryHintExplainsOfflineAndServerPreviews() {
+        let scenario = HintScenarios.all.first { $0.id == "openui-gallery" }
+        XCTAssertNotNil(scenario)
+        XCTAssertEqual(scenario?.steps["gallery"]?.anchor, "settings.openui-gallery")
+        XCTAssertTrue(scenario?.steps["gallery"]?.text.contains("сервер") == true)
+    }
+
 }

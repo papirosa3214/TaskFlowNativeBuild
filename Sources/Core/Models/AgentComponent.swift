@@ -43,6 +43,7 @@ public enum AgentComponentKind: String, CaseIterable, Sendable {
     // Серверное действие интеграции (11.12.2026): поля и кнопки приходят
     // с сервера по action_id, клиент ничего не выдумывает.
     case actionForm = "action_form"
+    case openui
     // ```tf-json
     case text, heading, list, table, status, diagram, report, handoff, command, link, widget, html
 }
@@ -71,6 +72,6 @@ public enum AgentComponentRegistry {
         .image,
         .panel, .tabs,
         .form, .buttons,
-        .actionForm,
+        .actionForm, .openui,
     ]
 }
