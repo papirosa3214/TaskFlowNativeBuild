@@ -19,16 +19,27 @@ struct OpenUITextView: View {
                 .accessibilityAddTraits(.isHeader)
         case "Caption", "Label":
             Text(node.text("text")).tfText(.caption).foregroundStyle(Color.tfSub)
-        case "Text", "Markdown":
+        case "Text":
             if !node.children("text").isEmpty {
                 HStack(alignment: .firstTextBaseline, spacing: 2) { OpenUIChildren(nodes: node.children("text"), library: library, state: state) }
             } else {
-                OpenUIMarkdownText(node: node)
+                // A plain Text node is already evaluated. Avoid a second asynchronous
+                // rich-text state that can keep a previous value on screen.
+                Text(verbatim: node.text("text"))
+                    .tfText(plainTextStyle)
+                    .fontWeight(plainTextWeight)
                     .foregroundStyle(OpenUIStyle.color(node.text("color")))
                     .italic(node.flag("italic"))
                     .strikethrough(node.flag("lineThrough"))
+                    .monospacedDigit(node.flag("tabularNums"))
                     .lineLimit(node.number("maxLines") > 0 ? Int(node.number("maxLines")) : nil)
             }
+        case "Markdown":
+            OpenUIMarkdownText(node: node)
+                .foregroundStyle(OpenUIStyle.color(node.text("color")))
+                .italic(node.flag("italic"))
+                .strikethrough(node.flag("lineThrough"))
+                .lineLimit(node.number("maxLines") > 0 ? Int(node.number("maxLines")) : nil)
         case "Badge":
             Text(node.text("text")).tfText(.caption)
                 .padding(.horizontal, TFSpacing.sm).padding(.vertical, TFSpacing.xs)
@@ -122,6 +133,21 @@ struct OpenUITextView: View {
     private var columnRows: [Cell] { cells(node.array("columns"), key: "columns") }
     private var tableRows: [Row] { node.array("rows").enumerated().map { index, value in Row(id: "\(node.id)/row/\(index)", cells: cells(value.openUIArray, key: "row/\(index)")) } }
     private func cells(_ values: [JSONValue], key: String) -> [Cell] { values.enumerated().map { Cell(id: "\(node.id)/\(key)/\($0.offset)", index: $0.offset, value: $0.element) } }
+    private var plainTextStyle: TFTextStyle {
+        switch node.text("size") {
+        case "xs": .micro
+        case "sm": .caption
+        case "lg": .title
+        default: .body
+        }
+    }
+    private var plainTextWeight: Font.Weight {
+        switch node.text("weight") {
+        case "medium": .medium
+        case "semibold": .semibold
+        default: .regular
+        }
+    }
     private var iconSize: CGFloat { switch node.text("size") { case "sm": 16; case "lg": 28; case "xl": 36; default: 20 } }
     private var map: some View {
         let markers = node.children("markers")
