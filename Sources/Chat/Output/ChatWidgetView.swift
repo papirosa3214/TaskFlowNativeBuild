@@ -24,6 +24,10 @@ struct ChatWidgetView: View {
     var checklist: ChecklistSyncContext? = nil
 
     @State private var sync: ChecklistMessageSync?
+    /// Появление блока: лента собирается сверху вниз, блок проявляется на месте.
+    /// Владелец 11.12.2026: у их демо блоки «выезжают», у нас появлялись резко.
+    @State private var appeared = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Group {
@@ -36,6 +40,14 @@ struct ChatWidgetView: View {
                 WidgetTextFallback(json: json, note: "Блок не разобран")
             }
         }
+        .opacity(appeared || reduceMotion ? 1 : 0)
+        .offset(y: appeared || reduceMotion ? 0 : 8)
+        .onAppear {
+            guard !appeared else { return }
+            if reduceMotion { appeared = true; return }
+            withAnimation(.easeOut(duration: 0.22)) { appeared = true }
+        }
+        .onDisappear { appeared = false }
     }
 
     /// Связь виджета с отметками сообщения: виджет спрашивает «отмечен ли
@@ -81,6 +93,7 @@ struct ChatWidgetView: View {
         case .map: MapWidget(data: data)
         case .route: RouteWidget(data: data)
         case .secretForm: SecretFormWidget(data: data)
+        case .image: WidgetImage(data: data)
         // Имена из общего реестра, которые виджетом не рисуются.
         case .text, .heading, .list, .status, .diagram, .report, .handoff,
              .command, .link, .widget, .html:
