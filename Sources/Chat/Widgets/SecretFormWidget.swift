@@ -24,7 +24,6 @@ struct SecretFormWidget: View {
     @State private var replacementID: String?
     @State private var canRetry = false
     @State private var blocked = false
-    @State private var confirmed = false
     @State private var requiresConfirmation = false
     @State private var metadataReady = false
     private var requestID: String { replacementID ?? data.string("secret_request_id") ?? "" }
@@ -64,25 +63,18 @@ struct SecretFormWidget: View {
                     .background(Color.tfTile, in: RoundedRectangle(cornerRadius: TFRadius.lg))
                 }
                 if requiresConfirmation {
-                    let consentLabel = "Сохранить в хранилище постоянно, заменив прежние значения при совпадении имён"
-                    HStack(spacing: TFSpacing.md) {
-                        Text(consentLabel)
-                            .tfText(.body)
-                            .accessibilityHidden(true)
-                        Spacer(minLength: 0)
-                        TFToggle(isOn: $confirmed)
-                            .accessibilityLabel(consentLabel)
-                    }
-                    .disabled(busy || blocked)
+                    Text("Сохранение постоянное. Если ключ с таким именем уже есть, он будет заменён.")
+                        .tfText(.caption)
+                        .foregroundStyle(Color.tfSub)
                 }
                 Button {
                     Task { await submit() }
                 } label: {
-                    Text(busy ? "Передаю…" : "Передать защищённо")
+                    Text(busy ? "Передаю…" : (requiresConfirmation ? "Сохранить в хранилище" : "Передать защищённо"))
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(busy || endpoint == nil || !ready || blocked || !metadataReady || (requiresConfirmation && !confirmed))
+                .disabled(busy || endpoint == nil || !ready || blocked || !metadataReady)
                 Text("Значение не попадает в сообщения, модель и журналы. Ввод одноразовый и действует только в этом чате.")
                     .tfText(.caption)
                     .foregroundStyle(Color.tfSub)
@@ -104,7 +96,7 @@ struct SecretFormWidget: View {
                 }
             }
         }
-        .onDisappear { values.removeAll(); confirmed = false }
+        .onDisappear { values.removeAll() }
         .task(id: requestID) { await recover(startFresh: false) }
     }
 
@@ -120,7 +112,7 @@ struct SecretFormWidget: View {
             metadataReady = true
             canRetry = status.can_retry
             if startFresh {
-                values.removeAll(); confirmed = false; failure = nil
+                values.removeAll(); failure = nil
                 blocked = false; replacementID = status.id
             } else if status.state == "used" {
                 values.removeAll(); done = "Действие подтверждено сервером."
@@ -135,17 +127,17 @@ struct SecretFormWidget: View {
     }
 
     private func submit() async {
-        guard let endpoint, !requestID.isEmpty else { return }
+        guard let endpoint, !requestID.isEmpty, metadataReady, ready, !busy, !blocked else { return }
         busy = true
         failure = nil
         defer { busy = false }
         do {
-            let result = try await endpoint.submit(requestID, values, confirmed)
+            // Это нажатие явно подписано как постоянное сохранение, если оно требуется серверу.
+            let result = try await endpoint.submit(requestID, values, requiresConfirmation)
             values.removeAll()
             done = result.message
         } catch {
             values.removeAll()
-            confirmed = false
             blocked = true
             failure = "Передача не подтверждена. Проверяю состояние без повторной отправки."
             await recover(startFresh: false)

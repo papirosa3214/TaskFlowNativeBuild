@@ -49,12 +49,16 @@ struct ChatComposerPill: View {
     var onDismissGoal: ((String) -> Void)? = nil
     var isDismissingGoal = false
     var onOpenSecretInput: (() -> Void)? = nil
+    var secretInputContent: AnyView? = nil
+    var secretInputMaxHeight: CGFloat = 240
+    var onCloseSecretInput: () -> Void = {}
 
     /// Какая часть панели открыта. Каждый сегмент открывает своё (владелец
     /// 20.11.2026): план — планы, «роли» — работающих, «Работает» — всё, как раньше.
     private enum PanelPart { case all, plans, running, goal }
     @State private var openPart: PanelPart? = nil
-    private var expanded: Bool { openPart != nil }
+    private var expanded: Bool { openPart != nil || secretInputContent != nil }
+    @State private var secretInputContentHeight: CGFloat?
     @Namespace private var glassNamespace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showsBackground = false
@@ -75,7 +79,7 @@ struct ChatComposerPill: View {
     private var stretches: Bool { false }
     private var hasWorkingSegment: Bool { isWorking && showsWorkingSegment }
     private var isEmpty: Bool {
-        onOpenSecretInput == nil && goal == nil && !hasWorkingSegment && !(showsSent && !isWorking) && onStop == nil
+        secretInputContent == nil && onOpenSecretInput == nil && goal == nil && !hasWorkingSegment && !(showsSent && !isWorking) && onStop == nil
             && plans.isEmpty && running.isEmpty && status.queued.isEmpty && status.background.isEmpty
     }
     /// В панели есть что показать. Без этого раскрытая панель — пустая
@@ -123,8 +127,14 @@ struct ChatComposerPill: View {
             // плашки над пилюлей (владелец 11.11.2026: «пилюля должна сразу
             // раскрывать чек-лист… а не плашка, на которую надо нажать»).
             TFGlassGroup(spacing: TFSpacing.sm) {
-                if openPartHasContent {
-                    panel
+                if secretInputContent != nil || openPartHasContent {
+                    Group {
+                        if let secretInputContent {
+                            secretInputPanel(secretInputContent)
+                        } else {
+                            panel
+                        }
+                    }
                         // Раскрытие идёт из пилюли: масштаб от неё, а не «фейд
                         // из воздуха» — так поверхность читается как один слой
                         // (HIG: движение начинается там, где было нажатие).
@@ -321,7 +331,10 @@ struct ChatComposerPill: View {
     }
 
     private func secretInputSegment(compact: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+        Button {
+            secretInputContentHeight = nil
+            withAnimation(TFMotion.animation(TFMotion.standard, reduceMotion: reduceMotion), action)
+        } label: {
             HStack(spacing: TFSpacing.xs) {
                 Image(systemName: "lock.shield").accessibilityHidden(true)
                 if !compact { Text("Ввести секрет").lineLimit(1) }
@@ -334,7 +347,7 @@ struct ChatComposerPill: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Ввести секрет")
-        .accessibilityHint("Открыть защищённое поле ввода")
+        .accessibilityHint("Раскрыть защищённое поле ввода в чате")
         .accessibilityIdentifier("chat.composerPill.secretInput")
     }
 
@@ -521,6 +534,39 @@ struct ChatComposerPill: View {
     }
 
     // MARK: Раскрытая панель
+
+    private func secretInputPanel(_ content: AnyView) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button {
+                withAnimation(TFMotion.animation(TFMotion.tap, reduceMotion: reduceMotion), onCloseSecretInput)
+            } label: {
+                HStack(spacing: TFSpacing.xs) {
+                    Label("Защищённый ввод", systemImage: "lock.shield")
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.down")
+                }
+                .tfText(.meta)
+                .foregroundStyle(Color.tfSub)
+                .frame(minHeight: TFHitTarget.min)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Свернуть защищённый ввод")
+            .accessibilityIdentifier("chat.composerPill.secretInput.collapse")
+
+            ScrollView {
+                content
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.bottom, TFSpacing.sm)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { secretInputContentHeight = $0 }
+            }
+            .frame(height: min(secretInputContentHeight ?? secretInputMaxHeight, secretInputMaxHeight))
+            .scrollBounceBehavior(.basedOnSize)
+        }
+        .padding(.horizontal, TFSpacing.lg)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .voiceRoundedSurface(cornerRadius: TFRadius.xl)
+    }
 
     private var panel: some View {
         VStack(alignment: .leading, spacing: 0) {
