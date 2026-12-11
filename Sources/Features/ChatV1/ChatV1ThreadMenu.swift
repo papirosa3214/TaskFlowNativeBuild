@@ -108,7 +108,6 @@ private struct ChatV1ThreadMenuModifier: ViewModifier {
                 Button { UIPasteboard.general.string = chat.id } label: {
                     Label { Text("Скопировать ID треда") } icon: { TFActionIcon(name: "copy") }
                 }.accessibilityIdentifier("chat.threadCopyID")
-                if canEdit, chat.kind != "group" { archiveButton }
             }
             Section {
                 ForEach(ChatV1ThreadResourceSection.allCases) { section in
@@ -117,7 +116,7 @@ private struct ChatV1ThreadMenuModifier: ViewModifier {
                     }.accessibilityIdentifier("chat.thread." + section.rawValue)
                 }
             }
-            if canEdit, chat.kind == "group" {
+            if canEdit {
                 Section { archiveButton }
             }
         // Системное троеточие, как в шапке списка чатов и комнат ролей:
