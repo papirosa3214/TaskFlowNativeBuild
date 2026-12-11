@@ -176,37 +176,3 @@ extension EnvironmentValues {
         set { self[SecretInputEndpointKey.self] = newValue }
     }
 }
-
-/// Only request metadata is polled; entered values live inside the presented sheet.
-struct SecretInputPill: View {
-    let chatID: String
-    let api: APIClient
-    let request: PendingSecretInput?
-    let onDismiss: @MainActor () async -> Void
-    @State private var opened: PendingSecretInput?
-    var body: some View {
-        VStack(spacing: 0) {
-            // Хост листа остаётся на месте, когда сервер уже забрал запрос.
-            Color.clear.frame(height: 0).allowsHitTesting(false).accessibilityHidden(true)
-            if let request {
-                Button { opened = request } label: {
-                    Label("Защищённый ввод: " + request.title, systemImage: "lock.shield")
-                }
-                .buttonStyle(.bordered)
-            }
-        }
-        .tfSheet(item: $opened, onDismiss: { Task { await onDismiss() } }) { request in
-            SecretFormWidget(data: WidgetData(raw: [
-                "secret_request_id": request.id, "title": request.title, "purpose": request.purpose,
-                "fields": request.fields.map { ["id": $0.id, "label": $0.label] }
-            ]))
-            .padding()
-            .environment(\.tfSecretInputEndpoint, SecretInputEndpoint(chatID: chatID,
-                status: { try await api.secretInputStatus(chatID: chatID, requestID: $0) },
-                retry: { try await api.retrySecretInput(chatID: chatID, requestID: $0) }
-            ) { id, values, confirmed in
-                try await api.submitSecretInput(chatID: chatID, requestID: id, values: values, confirmed: confirmed)
-            })
-        }
-    }
-}

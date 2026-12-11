@@ -48,6 +48,7 @@ struct ChatComposerPill: View {
     var goalResumeError: String? = nil
     var onDismissGoal: ((String) -> Void)? = nil
     var isDismissingGoal = false
+    var onOpenSecretInput: (() -> Void)? = nil
 
     /// Какая часть панели открыта. Каждый сегмент открывает своё (владелец
     /// 20.11.2026): план — планы, «роли» — работающих, «Работает» — всё, как раньше.
@@ -74,7 +75,7 @@ struct ChatComposerPill: View {
     private var stretches: Bool { false }
     private var hasWorkingSegment: Bool { isWorking && showsWorkingSegment }
     private var isEmpty: Bool {
-        goal == nil && !hasWorkingSegment && !(showsSent && !isWorking) && onStop == nil
+        onOpenSecretInput == nil && goal == nil && !hasWorkingSegment && !(showsSent && !isWorking) && onStop == nil
             && plans.isEmpty && running.isEmpty && status.queued.isEmpty && status.background.isEmpty
     }
     /// В панели есть что показать. Без этого раскрытая панель — пустая
@@ -245,11 +246,14 @@ struct ChatComposerPill: View {
 
     /// Состав сегментов: при его смене пилюля плавно меняет ширину.
     private var segmentKey: [Bool] {
-        [showsSent && !isWorking, hasWorkingSegment, !running.isEmpty, onStop != nil, !plans.isEmpty, !status.queued.isEmpty, goal != nil]
+        [showsSent && !isWorking, hasWorkingSegment, !running.isEmpty, onStop != nil, !plans.isEmpty, !status.queued.isEmpty, goal != nil, onOpenSecretInput != nil]
     }
 
     private func segmentViews(compact: Bool, keepsWorkingText: Bool = false) -> [AnyView] {
         var views: [AnyView] = []
+        if let onOpenSecretInput {
+            views.append(AnyView(secretInputSegment(compact: compact, action: onOpenSecretInput)))
+        }
         if let goal { views.append(AnyView(goalSegment(goal, compact: compact))) }
         if showsSent, !isWorking {
             views.append(AnyView(segment(symbol: "paperplane",
@@ -314,6 +318,24 @@ struct ChatComposerPill: View {
             ))
         }
         return views
+    }
+
+    private func secretInputSegment(compact: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: TFSpacing.xs) {
+                Image(systemName: "lock.shield").accessibilityHidden(true)
+                if !compact { Text("Ввести секрет").lineLimit(1) }
+            }
+            .tfText(.meta)
+            .foregroundStyle(Color.tfChatText)
+            .padding(.horizontal, TFSpacing.md)
+            .frame(height: Self.segmentHeight)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Ввести секрет")
+        .accessibilityHint("Открыть защищённое поле ввода")
+        .accessibilityIdentifier("chat.composerPill.secretInput")
     }
 
     private func goalSegment(_ goal: ChatGoal, compact: Bool) -> some View {
@@ -502,6 +524,9 @@ struct ChatComposerPill: View {
 
     private var panel: some View {
         VStack(alignment: .leading, spacing: 0) {
+            if let onOpenSecretInput {
+                secretInputSegment(compact: false, action: onOpenSecretInput)
+            }
             if showsGoalPart, let goal {
                 goalDetails(goal)
             }

@@ -161,6 +161,7 @@ struct ChatV1ChatScreen: View {
     /// Сообщение принято, `message.start` ещё не пришёл: пилюля «Отправлено».
     @State private var awaitingServerStart = false
     @State private var pendingSecretInput: PendingSecretInput?
+    @State private var openedSecretInput: PendingSecretInput?
     private let api = APIClient()
 
     init(chat: RoleChat) {
@@ -241,6 +242,14 @@ struct ChatV1ChatScreen: View {
             onCall: canStartVoiceCall ? { Task { await voiceSession?.start(chatID: chat.id) } } : nil)
         // Отдельный круг контекста открывает замер и действия сессии.
         // «База знаний»: заготовки промптов и навыки роли (владелец 04.12.2026).
+        .tfSheet(item: $openedSecretInput, onDismiss: { Task { await refreshPendingSecretInput() } }) { request in
+            SecretFormWidget(data: WidgetData(raw: [
+                "secret_request_id": request.id, "title": request.title, "purpose": request.purpose,
+                "fields": request.fields.map { ["id": $0.id, "label": $0.label] }
+            ]))
+            .padding()
+            .environment(\.tfSecretInputEndpoint, secretInputEndpoint)
+        }
         .tfSheet(isPresented: $isPromptLibraryOpen) {
             ChatPromptLibrarySheet(
                 chatID: chat.id,
@@ -548,11 +557,6 @@ struct ChatV1ChatScreen: View {
     /// Нижняя панель: план работы, статус ролей и композер.
     private var composerChrome: some View {
         VStack(spacing: 0) {
-            if canUseSecretInput {
-                SecretInputPill(chatID: chat.id, api: api, request: pendingSecretInput) {
-                    await refreshPendingSecretInput()
-                }
-            }
             composerAccessories
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { composerAccessoriesHeight = $0 }
             composer
@@ -579,6 +583,14 @@ struct ChatV1ChatScreen: View {
         )
     }
 
+    private var openSecretInputAction: (() -> Void)? {
+        guard canUseSecretInput, let request = pendingSecretInput else { return nil }
+        return {
+            dismissComposerKeyboard()
+            openedSecretInput = request
+        }
+    }
+
     private var composerAccessories: some View {
         VStack(spacing: 0) {
             if let pending = composerQuestion {
@@ -594,7 +606,8 @@ struct ChatV1ChatScreen: View {
                 .id(pending.question.id)
                 .padding(.top, TFSpacing.xs)
                 .transition(reduceMotion ? .identity : .move(edge: .bottom).combined(with: .opacity))
-            } else {
+            }
+            if composerQuestion == nil || openSecretInputAction != nil {
                 ChatWorkPlanStrip(
                     chatID: chat.id,
                     members: chat.members,
@@ -631,7 +644,8 @@ struct ChatV1ChatScreen: View {
                         isResumingGoal: resumingGoalID != nil,
                         goalResumeError: goalResumeError?.id == chatGoal?.id ? goalResumeError?.message : nil,
                         onDismissGoal: !isReadOnlyDirectRoom && session.currentUser?.role == .owner ? requestGoalDismissal : nil,
-                        isDismissingGoal: dismissingGoalID != nil
+                        isDismissingGoal: dismissingGoalID != nil,
+                        onOpenSecretInput: openSecretInputAction
                     )
                     // Пилюля стояла слишком высоко у поля ввода: небольшой отступ
                     // сверху (владелец 19.11.2026).
