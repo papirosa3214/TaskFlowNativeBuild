@@ -33,6 +33,10 @@ struct TaskFlowApp: App {
         // раньше первого обращения к `AnimatedImage` (см. `AgentRow.swift`).
         SDImageCodersManager.shared.addCoder(SDImageWebPCoder.shared)
 
+        // Компоненты ComponentsKit носят наш вид: цвета, радиусы и шрифты
+        // берутся из TF-токенов (владелец 11.12.2026). Один раз на старте.
+        ComponentsKitTheme.install()
+
         // Один `APIClient` на всё приложение — сторы делят его между собой,
         // токен он читает сам из Keychain на каждый запрос (см. APIClient.swift).
         let client = APIClient()

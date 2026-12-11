@@ -95,6 +95,7 @@ targets:
       # Локальная база: `Sources/Core/Store/` — хранение ответов сервера,
       # отпечатков и курсоров (LOCK-LOCAL-DB-SYNC-20261031).
       - package: GRDB
+      - package: ComponentsKit
       # Расширение с виджетом: без явной зависимости xcodegen не вложит его
       # в бандл приложения, и Live Activity не за что будет зацепиться.
       - target: TaskFlowBroadcast
@@ -438,6 +439,11 @@ packages:
   GRDB:
     url: https://github.com/groue/GRDB.swift.git
     from: 7.11.1
+  # Готовые UI-компоненты (владелец 11.12.2026): берём точечно, вид задаёт
+  # наша тема — `ComponentsKitTheme.install()` переводит TF-токены в их тему.
+  ComponentsKit:
+    url: https://github.com/componentskit/ComponentsKit.git
+    from: 1.7.1
 
 schemes:
   VoiceMessageLab:
