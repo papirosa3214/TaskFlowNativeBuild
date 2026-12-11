@@ -19,9 +19,18 @@ enum WidgetTone: String {
 
     /// Неизвестное значение не роняет блок: рисуется нейтральный тон, а не
     /// заглушка (галерея §8.4 — «неизвестный `tone` → `dim`, без цвета»).
-    init(_ raw: String?) {
+    /// Тон по строке блока. Пустое/неизвестное значение — `nil`, а не
+    /// «запланировано»: элемент без статуса не получает ни цвета, ни значка.
+    /// Раньше пустой `tone` превращался в `.future` (`clock`), и в метриках
+    /// вроде «Этапов: 24» появлялись часы без всякого смысла (владелец,
+    /// 11.12.2026).
+    static func optional(_ raw: String?) -> WidgetTone? {
         let key = (raw ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        self = WidgetTone(rawValue: key) ?? .future
+        return key.isEmpty ? nil : WidgetTone(rawValue: key)
+    }
+
+    init(_ raw: String?) {
+        self = WidgetTone.optional(raw) ?? .future
     }
 
     var color: Color {

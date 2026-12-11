@@ -31,9 +31,11 @@ private struct MetricsTile: View {
     let ink: WidgetInk
 
     var body: some View {
-        let tone = WidgetTone(item.string("tone"))
+        // Кружок — только когда статус задан: у числа без смысла
+        // («Этапов: 24») иконки быть не должно.
+        let tone = WidgetTone.optional(item.string("tone"))
         HStack(alignment: .center, spacing: TFSpacing.sm) {
-            WidgetStateMark(tone: tone, ink: ink)
+            if let tone { WidgetStateMark(tone: tone, ink: ink) }
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.string("label") ?? "")
                     .tfText(.micro)
@@ -51,7 +53,7 @@ private struct MetricsTile: View {
         .padding(.horizontal, TFSpacing.sm)
         .padding(.vertical, TFSpacing.xs)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(ink.fill(tone), in: RoundedRectangle(cornerRadius: TFRadius.md))
+        .background(tone.map { ink.fill($0) } ?? Color.tfTile, in: RoundedRectangle(cornerRadius: TFRadius.md))
         .accessibilityElement(children: .combine)
     }
 }
@@ -132,16 +134,25 @@ private struct ChecklistStatusRow: View {
     let toggle: () -> Void
 
     var body: some View {
-        let tone = isDone ? WidgetTone.done : WidgetTone(item.string("tone"))
+        // Невыполненный пункт без статуса — пустой контур: часы здесь
+        // читались как «отложено», хотя статуса нет вовсе.
+        let tone = isDone ? WidgetTone.done : WidgetTone.optional(item.string("tone"))
         Button(action: toggle) {
             HStack(spacing: TFSpacing.md) {
-                WidgetStateMark(tone: tone, ink: ink)
+                if let tone {
+                    WidgetStateMark(tone: tone, ink: ink)
+                } else {
+                    Circle()
+                        .strokeBorder(Color.tfDim, lineWidth: 1.5)
+                        .frame(width: 21, height: 21)
+                        .accessibilityHidden(true)
+                }
                 Text(item.string("text") ?? "")
                     .tfText(.row)
                     .foregroundStyle(isDone ? Color.tfSub : Color.tfChatText)
                     .lineLimit(2)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                if let meta = item.string("meta") {
+                if let meta = item.string("meta"), let tone {
                     HStack(spacing: 4) {
                         WidgetToneGlyph(tone: tone)
                             .tfTypeFont(size: TFIconSize.xs)
@@ -152,7 +163,7 @@ private struct ChecklistStatusRow: View {
                 }
                 if let progress = item.number("progress") {
                     WidgetBar(fraction: WidgetFormat.clamped(progress / 100, 0, 1),
-                              fill: ink.fill(tone),
+                              fill: tone.map { ink.fill($0) } ?? Color.tfSub,
                               height: 4)
                         .frame(width: 44)
                 }
@@ -161,7 +172,7 @@ private struct ChecklistStatusRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("\(item.string("text") ?? ""), \(tone.label)\(isDone ? ", свёрнуто" : "")")
+        .accessibilityLabel("\(item.string("text") ?? "")\(tone.map { ", " + $0.label } ?? "")\(isDone ? ", готово" : "")")
     }
 }
 

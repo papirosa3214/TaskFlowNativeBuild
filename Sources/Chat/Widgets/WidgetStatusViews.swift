@@ -90,9 +90,9 @@ private struct StatusRow: View {
     let ink: WidgetInk
 
     var body: some View {
-        let tone = WidgetTone(group.string("tone"))
+        let tone = WidgetTone.optional(group.string("tone"))
         HStack(spacing: TFSpacing.md) {
-            WidgetStateMark(tone: tone, ink: ink)
+            if let tone { WidgetStateMark(tone: tone, ink: ink) }
             Text(group.string("label") ?? "—")
                 .tfText(.row)
                 .foregroundStyle(Color.tfChatText)
@@ -113,7 +113,7 @@ private struct StatusRow: View {
         }
         .frame(minHeight: TFHitTarget.min)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(accessibilityText(tone: tone))
+        .accessibilityLabel(tone.map(accessibilityText(tone:)) ?? (group.string("label") ?? "—"))
     }
 
     private func accessibilityText(tone: WidgetTone) -> String {
