@@ -108,11 +108,7 @@ private struct ChatV1ThreadMenuModifier: ViewModifier {
                 Button { UIPasteboard.general.string = chat.id } label: {
                     Label { Text("Скопировать ID треда") } icon: { TFActionIcon(name: "copy") }
                 }.accessibilityIdentifier("chat.threadCopyID")
-                if canEdit {
-                    Button { confirmsArchive = true } label: {
-                        Label { Text("Архивировать") } icon: { TFActionIcon(name: "archive") }
-                    }.accessibilityIdentifier("chat.threadArchive")
-                }
+                if canEdit, chat.kind != "group" { archiveButton }
             }
             Section {
                 ForEach(ChatV1ThreadResourceSection.allCases) { section in
@@ -121,11 +117,20 @@ private struct ChatV1ThreadMenuModifier: ViewModifier {
                     }.accessibilityIdentifier("chat.thread." + section.rawValue)
                 }
             }
+            if canEdit, chat.kind == "group" {
+                Section { archiveButton }
+            }
         // Системное троеточие, как в шапке списка чатов и комнат ролей:
         // нарисованное Lucide рядом с ними заметно отличалось (владелец 06.12.2026).
         } label: { Image(systemName: "ellipsis") }
         .disabled(actions.pending != nil)
         .accessibilityLabel("Меню треда").accessibilityIdentifier("chat.threadMenu")
+    }
+
+    private var archiveButton: some View {
+        Button { confirmsArchive = true } label: {
+            Label { Text("Архивировать") } icon: { TFActionIcon(name: "archive") }
+        }.accessibilityIdentifier("chat.threadArchive")
     }
 
     private func navigateAfterDismiss() {
