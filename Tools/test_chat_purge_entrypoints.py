@@ -27,6 +27,15 @@ class ChatPurgeEntrypoints(unittest.TestCase):
         self.assertIn("let personalID = rolePersonalChatID", view)
         self.assertIn("if let personalID, !excludedChatIDs", view)
 
+    def test_avatar_tap_always_routes_to_role_chats(self):
+        stories = source("Features/Roles/ChatStoriesHeader.swift")
+        route = stories.split("var destination: AppRoute {", 1)[1].split("\n    }", 1)[0].strip()
+        self.assertIn("NavigationLink(value: story.destination)", stories)
+        self.assertEqual(route, ".chatRole(id: id)")
+        routing = source("App/Navigation/RouteDestinationView.swift")
+        self.assertIn("case .chatRole(let id):\n        RoleChatsScreen(openedScope: .role(id))", routing)
+        self.assertIn("return Button(action: onTapStack)", stories)
+
     def test_permanent_delete_clears_client_cache_only_after_success(self):
         api = source("Core/Networking/APIClient+RoleChats.swift")
         part = api.split("func purgeRoleChat", 1)[1].split("\n    }", 1)[0]

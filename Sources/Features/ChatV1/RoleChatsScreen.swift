@@ -634,9 +634,8 @@ struct RoleChatsScreen: View {
         let ordered = ChatStoriesOrder.resolved(arranged.map(\.id), working: working, stored: storyOrder)
             .compactMap { id in arranged.first { $0.id == id } }
         return ordered.map {
-            ChatStory(id: $0.id, name: $0.name, roleKey: $0.roleKey, member: $0.member,
+            ChatStory(id: $0.id, name: $0.name, member: $0.member,
                       working: $0.working || $0.personalTurn?.running == true,
-                      personalChatID: $0.personalChatID,
                       communicationLinks: $0.communicationLinks ?? [])
         }
     }

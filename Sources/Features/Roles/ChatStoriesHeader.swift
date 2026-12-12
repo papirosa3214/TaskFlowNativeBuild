@@ -27,30 +27,21 @@ import UIKit
 struct ChatStory: Identifiable, Equatable {
     let id: String
     let name: String
-    /// Ключ роли (`builder`, `designer`…): по нему открывается её профиль.
-    let roleKey: String?
     let member: RoleChatMember
     /// Роль прямо сейчас работает — вокруг кружка цветное кольцо.
     let working: Bool
-    /// Только режим ролей: наличие личного родителя открывает страницу комнаты и её детей.
-    var personalChatID: String? = nil
     var communicationLinks: [ChatRoomsSnapshot.CommunicationLink] = []
 
     static func == (lhs: ChatStory, rhs: ChatStory) -> Bool {
         lhs.id == rhs.id && lhs.name == rhs.name && lhs.working == rhs.working
             && lhs.member.avatarURL == rhs.member.avatarURL
-            && lhs.personalChatID == rhs.personalChatID
     }
 }
 
 extension ChatStory {
-    /// Куда ведёт тап по кружку (владелец 12.11.2026): роль работает — в её
-    /// чаты; не работает — в её профиль («кто он, что он, навыки»).
+    /// Тап в «Чатах» открывает разговоры роли даже без активного главного треда.
     var destination: AppRoute {
-        // Уточнение владельца 14.11.2026: профиль по иконке — только в режиме сессий.
-        if personalChatID != nil { return .chatRole(id: id) }
-        if !working, let roleKey, !roleKey.isEmpty { return .agentProfile(id: roleKey) }
-        return .chatRole(id: id)
+        .chatRole(id: id)
     }
 }
 
