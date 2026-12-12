@@ -148,7 +148,7 @@ private struct TFCarouselEdgeFade: ViewModifier {
         }
     }
 
-    private func decorated(_ content: Content) -> some View {
+    private func decorated<V: View>(_ content: V) -> some View {
         content
             .onScrollPhaseChange { _, phase in
                 let moving: Bool
