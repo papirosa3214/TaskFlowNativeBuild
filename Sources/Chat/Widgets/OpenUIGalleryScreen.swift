@@ -1,3 +1,4 @@
+import OpenUI
 import SwiftUI
 
 /// Offline ready snapshots; expressions and interactive previews are evaluated by the server.
@@ -52,6 +53,12 @@ private struct OpenUIGalleryDetail: View {
                 OpenUIWidgetHost(json: example.snapshot, source: interactive ? .preview(library: example.library, program: example.program) : .staticExample)
                     .id("\(interactive)-\(generation)")
                 Button("Сбросить пример") { generation += 1 }
+                if example.library == "intelligent", ["Title", "Text", "Table"].contains(example.component) {
+                    DisclosureGroup("Предпросмотр в SDK OpenUI") {
+                        OpenUIView(example.program, isStreaming: false)
+                            .openUILibrary(TaskFlowOpenUI.library)
+                    }
+                }
                 DisclosureGroup("Исходный OpenUI") {
                     Text(example.program).font(.tfChat(.mono)).textSelection(.enabled)
                 }
