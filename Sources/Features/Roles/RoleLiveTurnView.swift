@@ -272,7 +272,7 @@ private struct RoleLiveItemsContent: View {
             }
         }
         .tfSheet(item: $detail) { detail in
-            RoleLiveDetailSheet(detail: detail)
+            RoleLiveDetailSheet(detail: detail, stepDetailLoader: stepDetailLoader)
         }
         .roleTranslationRequests(finishedTexts)
         // Каждый вставший блок — лёгкий тык (владелец 11.11.2026:
@@ -320,7 +320,7 @@ private struct RoleLiveItemsContent: View {
                                       ?? roleLivePrepared(shown, server: nil))
             case .step(let step):
                 let hasDetail = !(step.detail ?? "").isEmpty
-                Button { openStep(step) } label: {
+                Button { detail = .step(step) } label: {
                     VStack(alignment: .leading, spacing: TFSpacing.xs) {
                         RoleLiveStepRow(step: step, showsDetail: !(expanded && hasDetail))
                         if expanded, hasDetail, let text = step.detail {
@@ -362,26 +362,6 @@ private struct RoleLiveItemsContent: View {
             }
         }
         .modifier(RoleItemAppearance(animate: fade?.isAnimating == true && Self.isAction(item)))
-    }
-
-    /// Раскрыть шаг.
-    ///
-    /// Тела вызова и ответа в истории не присылаются — телефон достанет их
-    /// по этому шагу, когда владелец его раскроет (29.10.2026). Если тела
-    /// уже на месте (старый сервер, идущий ход) — открываем сразу, без сети.
-    private func openStep(_ step: RoleChatLiveStep) {
-        let hasBodies = (step.args?.isEmpty == false) || (step.output?.isEmpty == false)
-        guard !hasBodies, step.hasArgs || step.hasOutput, let loader = stepDetailLoader else {
-            detail = .step(step)
-            return
-        }
-        Task {
-            if let loaded = await loader(step.id) {
-                detail = .step(loaded)
-            } else {
-                detail = .step(step)
-            }
-        }
     }
 
     /// Реплики и законченные размышления, которые уже не растут: у идущего
@@ -881,12 +861,30 @@ enum RoleLiveDetail: Identifiable {
         case .step(let step): return "step-\(step.id)"
         }
     }
+
+    /// Пока шторка открыта, результат может прийти уже после нажатия.
+    func updatedStep(in items: [RoleChatLiveItem]) -> RoleChatLiveStep? {
+        guard case .step(let selected) = self else { return nil }
+        for item in items {
+            if case .step(let step) = item, step.id == selected.id {
+                return step == selected ? nil : step
+            }
+        }
+        return nil
+    }
 }
 
+/// Тела вызова и ответа в истории не присылаются — телефон достанет их
+/// по этому шагу, когда владелец его раскроет (29.10.2026). Если тела
+/// уже на месте, дополнительный запрос к серверу не нужен.
 /// Системная шторка на пол-экрана, тянется до полного: всё о выбранном
 /// размышлении или шаге.
 struct RoleLiveDetailSheet: View {
     let detail: RoleLiveDetail
+    var stepDetailLoader: ((String) async -> RoleChatLiveStep?)? = nil
+    @State private var fetchedStep: RoleChatLiveStep?
+    @State private var fetchFailed = false
+    @State private var retry = 0
     @Environment(\.dismiss) private var dismiss
     /// Полный вывод из сводки шага (MAK-160): открывается отдельной шторкой,
     /// чтобы текст вывода не растягивал окно шага.
@@ -970,19 +968,37 @@ struct RoleLiveDetailSheet: View {
                 .italic()
                 .textSelection(.enabled)
                 .roleTranslationRequests([thinking.text])
-        case .step(let step):
+        case .step(let initial):
+            let step = fetchedStep ?? initial
             VStack(alignment: .leading, spacing: TFSpacing.md) {
-                if let detail = step.detail, !detail.isEmpty {
-                    Text(detail)
-                        .font(.tfChat(.mono, design: .monospaced))
-                        .foregroundStyle(Color.tfText)
-                        .textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
                 // Владелец 20.10.2026: «нет точного вызова команды, нет точного
                 // ответа» — показываем оба, чтобы разбирать сбой самому.
-                if let args = step.args, !args.isEmpty { ioSection("Вызов", args, id: "role.step.args") }
-                if let output = step.output, !output.isEmpty { ioSection("Ответ", output, id: "role.step.output") }
+                // Живой v1-шаг может иметь только готовое описание
+                // вызова; в сохранённом шаге берём точные аргументы, если есть.
+                if let call = [step.args, step.detail, initial.detail].compactMap({ $0 }).first(where: {
+                    !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                }) {
+                    ioSection("Вызов", call, id: "role.step.args")
+                }
+                if let output = step.output, !output.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    ioSection("Ответ", output, id: "role.step.output")
+                }
+                if !step.resultReceived, stepDetailLoader == nil {
+                    stepOutputNotice("Действие ещё выполняется.")
+                } else if initial.needsDetailLoad, stepDetailLoader != nil, fetchedStep == nil {
+                    if fetchFailed {
+                        stepOutputNotice("Не удалось загрузить подробности действия.")
+                        TFButton("Повторить загрузку", icon: "arrow.clockwise", variant: .secondary) {
+                            fetchFailed = false
+                            retry += 1
+                        }
+                    } else {
+                        TFLoading(.inline)
+                            .accessibilityLabel("Загрузка подробностей")
+                    }
+                } else if step.output?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty != false {
+                    stepOutputNotice("Нет сохранённого текстового вывода.")
+                }
                 // Предел одного результата (MAK-160): сервер отдаёт в
                 // ленту сводку, а полный текст держит артефактом. Действие
                 // есть только когда ссылка на артефакт правда в тексте шага:
@@ -993,13 +1009,22 @@ struct RoleLiveDetailSheet: View {
                     }
                     .accessibilityIdentifier("role.step.fullOutput")
                 }
-                if (step.detail ?? "").isEmpty, (step.args ?? "").isEmpty, (step.output ?? "").isEmpty {
-                    Text("Подробностей у шага нет.")
-                        .tfChatText(.meta)
-                        .foregroundStyle(Color.tfSub)
-                }
+            }
+            .task(id: retry) {
+                guard initial.needsDetailLoad, let stepDetailLoader else { return }
+                let loaded = await stepDetailLoader(initial.id)
+                guard !Task.isCancelled else { return }
+                fetchedStep = loaded
+                fetchFailed = loaded == nil
             }
         }
+    }
+
+    private func stepOutputNotice(_ text: String) -> some View {
+        Text(text)
+            .tfChatText(.meta)
+            .foregroundStyle(Color.tfSub)
+            .accessibilityIdentifier("role.step.outputNotice")
     }
 }
 

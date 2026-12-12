@@ -1109,6 +1109,11 @@ public struct RoleChatLiveStep: Decodable, Sendable, Equatable {
     public var hasArgs = false
     public var hasOutput = false
 
+    var needsDetailLoad: Bool {
+        (hasArgs && args?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty != false)
+            || (hasOutput && output?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty != false)
+    }
+
     public init(id: String, tool: String, detail: String?, status: Status,
                 startedAt: String? = nil, endedAt: String? = nil, resultReceived: Bool? = nil) {
         self.id = id

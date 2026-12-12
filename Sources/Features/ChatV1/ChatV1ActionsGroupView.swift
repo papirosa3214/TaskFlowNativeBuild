@@ -129,8 +129,13 @@ private struct ChatV1ActionsGroupBody: View {
                 }
             }
         }
-        .tfSheet(item: $detail) { detail in
-            RoleLiveDetailSheet(detail: detail)
+        .tfSheet(item: $detail) { selected in
+            ChatV1SelectedActionSheet(selection: $detail, initial: selected)
+        }
+        .onChange(of: items) { _, latest in
+            if let step = detail?.updatedStep(in: latest) {
+                detail = .step(step)
+            }
         }
         .sensoryFeedback(.impact(weight: .light, intensity: 0.8), trigger: pulse) { _, _ in
             isLive
@@ -213,6 +218,16 @@ private struct ChatV1ActionsGroupBody: View {
         default:
             return nil
         }
+    }
+}
+
+/// Читает актуальный шаг в самой шторке, а не только снимок при тапе.
+private struct ChatV1SelectedActionSheet: View {
+    @Binding var selection: RoleLiveDetail?
+    let initial: RoleLiveDetail
+
+    var body: some View {
+        RoleLiveDetailSheet(detail: selection ?? initial)
     }
 }
 
