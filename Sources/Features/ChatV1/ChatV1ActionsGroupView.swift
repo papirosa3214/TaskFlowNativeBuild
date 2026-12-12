@@ -95,7 +95,6 @@ struct ChatV1ActionsGroupView: View {
     let isLive: Bool
     var workStartedAt: Date? = nil
     var precedingStepCount = 0
-    @Environment(\.chatV1ActionDetailLoader) private var actionDetailLoader
 
     @Environment(\.chatV1FeedExpansion) private var shared
     @StateObject private var own = RoleFeedExpansion()
@@ -112,6 +111,7 @@ private struct ChatV1ActionsGroupBody: View {
     let workStartedAt: Date?
     let precedingStepCount: Int
     @ObservedObject var store: RoleFeedExpansion
+    @Environment(\.chatV1ActionDetailLoader) private var actionDetailLoader
     /// Сколько работы показывать — одна настройка на все чаты (шторка «Чат»,
     /// владелец 14.10.2026): «Минимум» — только ответ, «Стандарт» — полоса,
     /// «Подробно» — строки подряд, всё развёрнуто.

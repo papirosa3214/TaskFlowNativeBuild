@@ -5,6 +5,10 @@ import subprocess
 import tempfile
 
 root = Path(__file__).resolve().parents[1]
+group = (root / "Sources/Features/ChatV1/ChatV1ActionsGroupView.swift").read_text()
+group_body = group.split("private struct ChatV1ActionsGroupBody: View {", 1)[1]
+loader = "@Environment(\\.chatV1ActionDetailLoader) private var actionDetailLoader"
+assert loader in group_body.split("private func stepLoader", 1)[0], "loader must be in the view that opens the detail sheet"
 model = (root / "Sources/Core/Models/RoleChat.swift").read_text()
 model = model[model.index("public struct RoleChatLiveStep:"):model.index("/// Идущий сейчас ход роли")]
 view = (root / "Sources/Features/Roles/RoleLiveTurnView.swift").read_text()
