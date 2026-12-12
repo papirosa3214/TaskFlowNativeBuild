@@ -150,6 +150,8 @@ struct TFRolePortrait: View {
     let side: CGFloat
     /// Анимацию просим не запускать (Reduce Motion, режим энергосбережения).
     var allowsAnimation: Bool = true
+    /// A specific story animation may depict the owner's currently chosen photo.
+    var playsLoopOverCustomPhoto: Bool = false
 
     @AppStorage(TeamAvatarAnimation.storageKey) private var avatarsAnimated = false
     @Environment(\.tfAvatarLiveTurn) private var liveTurn
@@ -185,7 +187,9 @@ struct TFRolePortrait: View {
     }
 
     @ViewBuilder private var inner: some View {
-        if crop.photo != nil, let url = crop.photo.map(AvatarCrop.photoURL),
+        if playsLoopOverCustomPhoto, showsLoop, let loopName {
+            TFLoopingAvatarVideo(resourceName: loopName)
+        } else if crop.photo != nil, let url = crop.photo.map(AvatarCrop.photoURL),
            let img = UIImage(contentsOfFile: url.path) {
             Image(uiImage: img).resizable().scaledToFill()
         } else if showsLoop, let loopName {

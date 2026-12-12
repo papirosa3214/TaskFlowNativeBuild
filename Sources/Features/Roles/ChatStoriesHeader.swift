@@ -156,6 +156,18 @@ struct ChatStoryAvatar: View {
     /// Тёмная обводка, которая отделяет кружки друг от друга в стопке.
     var outline: CGFloat = 0
 
+    @ViewBuilder private var portrait: some View {
+        if story.id == "role_hermes" {
+            TFRolePortrait(
+                role: "hermes", imageAsset: "RoleAvatarHermes",
+                loopName: "RoleLoopHermes", side: ChatStoriesLayout.avatar.rawValue,
+                playsLoopOverCustomPhoto: true
+            )
+        } else {
+            RoleMemberAvatar(member: story.member, size: ChatStoriesLayout.avatar)
+        }
+    }
+
     var body: some View {
         ZStack {
             if story.working {
@@ -165,7 +177,7 @@ struct ChatStoryAvatar: View {
                                        startPoint: .topTrailing, endPoint: .bottomLeading),
                         lineWidth: 2.5)
             }
-            RoleMemberAvatar(member: story.member, size: ChatStoriesLayout.avatar)
+            portrait
                 // Кружок не растёт и не сжимается вслед за системным размером
                 // текста: место под него в ряду постоянное (76), и на телефоне
                 // с мелким текстом кружок выходил 54 pt — вокруг пустота, до
