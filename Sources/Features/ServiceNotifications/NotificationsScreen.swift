@@ -59,20 +59,17 @@ struct NotificationsScreen: View {
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("system-remote-machines")
                     }
-                }
-
-                TFSectionHeader("Сервер TaskFlow", style: .inbox)
-                TFCard(padding: 0, surface: .grouped) {
-                    ServerStatusSection(
-                        viewModel: serverStatus,
-                        monitorsPing: !showsIncidentHistory && incidentFilter == nil && route == nil
-                    )
-                    if session.currentUser?.role == .owner {
-                        TFDivider()
-                        ServerRestartRow()
+                    .hintAnchor(HintAnchorID.systemSummary)
+                } else {
+                    TFSectionHeader("Сервер TaskFlow", style: .inbox)
+                    TFCard(padding: 0, surface: .grouped) {
+                        ServerStatusSection(
+                            viewModel: serverStatus,
+                            monitorsPing: !showsIncidentHistory && incidentFilter == nil && route == nil
+                        )
                     }
+                    .hintAnchor(HintAnchorID.systemSummary)
                 }
-                .hintAnchor(HintAnchorID.systemSummary)
 
                 TFCard(padding: 0, surface: .grouped) {
                     TFListRow(icon: "clock.arrow.circlepath", iconStyle: .plain, title: "Сбои TaskFlow за сегодня") {
@@ -84,7 +81,9 @@ struct NotificationsScreen: View {
             .padding(.top, TFSpacing.md)
             .padding(.bottom, TFSpacing.xl)
         }
-        .refreshable { await serverStatus.load() }
+        .refreshable {
+            if session.currentUser?.role != .owner { await serverStatus.load() }
+        }
         .tfScreenBackground()
         .tfNativeHeader("Состояние системы", caps: true)
         .taskCardNavigation(route: $route)

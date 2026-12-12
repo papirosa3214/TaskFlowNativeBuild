@@ -24,5 +24,14 @@ class RemoteMachinesNavigation(unittest.TestCase):
         self.assertIn("route: .notifications, title: \"Состояние системы\"",
                       read("Sources/Features/Overview/OverviewScreen.swift"))
 
+    def test_owner_gets_one_machine_roster_and_no_duplicate_server_card(self):
+        system = read("Sources/Features/ServiceNotifications/NotificationsScreen.swift")
+        self.assertRegex(system, r'system-remote-machines"\)\s+}\s+\.hintAnchor\(HintAnchorID\.systemSummary\)\s+} else \{\s+TFSectionHeader')
+        machines = read("Sources/Features/Settings/RemoteMachinesScreen.swift")
+        self.assertIn("viewModel.statusMachines.enumerated()", machines)
+        self.assertIn("машина.isLocalServer ? nil :", machines)
+        self.assertIn("ServerRestartRow()", machines)
+        self.assertNotIn("Picker(", machines)
+
 if __name__ == "__main__":
     unittest.main()

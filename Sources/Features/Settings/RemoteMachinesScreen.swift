@@ -1,28 +1,13 @@
 import SwiftUI
 import Observation
 
-/// Экран «Удалённые машины» — план taskflow-mac-host.
-///
-/// 16.10.2026, владелец (телефон, раздел «Сервер»): «Какие, блядь, машин?
-/// Чего за повторить, кого я тут повторю в разделе "Сервер"? Почему здесь нет
-/// раздела "Удаленный хост", куда я нажимаю, и вот потом выкатывается вот
-/// такая вот "не удалось прочитать список машин"».
-///
-/// Секция была вставлена прямо в поток карточки «Сервер» — без заголовка, без
-/// шеврона и без перехода. Из-за этого её ошибка загрузки и кнопка «Повторить»
-/// выкатывались на первый экран настроек и выглядели так, будто относятся к
-/// самому «Серверу». Остальные пункты этой секции — обычные `navRow` с
-/// шевроном, ведущие на свои экраны; машины теперь такой же пункт.
-///
-/// Экран отвечает на один вопрос: подключён ли MacBook и что ему разрешено.
-/// Никаких ключей и команд — ключ живёт в Keychain на самой машине, а
-/// сопряжение делается по QR тем же кодом, что и у телефона.
-///
-/// Модель данных и строка машины живут в `RemoteMachinesModel.swift`
-/// и в этом же файле (`LOCK-UI-DRIFT-GATE`): перенос сюда — только экрана,
-/// логика не менялась.
+/// Статусы зарегистрированных машин. Сервер в этом же списке, а его
+/// расширенная диагностика и перезапуск доступны отдельно. Назначение роли
+/// не меняется тапом по статусу машины.
 struct RemoteMachinesScreen: View {
     @State private var viewModel = RemoteMachinesViewModel()
+    @State private var serverStatus = ServerStatusViewModel()
+    @State private var showsServerDiagnostics = false
 
     var body: some View {
         // Урок 2026-09-25 (чёрные треугольники в углах системной клавиатуры,
@@ -43,6 +28,22 @@ struct RemoteMachinesScreen: View {
         .accessibilityIdentifier("remote-machines-screen")
         .task { await viewModel.load() }
         .refreshable { await viewModel.load() }
+        .navigationDestination(isPresented: $showsServerDiagnostics) { serverDiagnostics }
+    }
+
+    private var serverDiagnostics: some View {
+        ScrollView {
+            TFCard(padding: 0, surface: .grouped) {
+                ServerStatusSection(viewModel: serverStatus, monitorsPing: showsServerDiagnostics)
+                TFDivider()
+                ServerRestartRow()
+            }
+            .padding(.horizontal, TFSpacing.screenHorizontal)
+            .padding(.top, TFSpacing.md)
+        }
+        .refreshable { await serverStatus.load() }
+        .tfScreenBackground()
+        .tfNativeHeader("Диагностика сервера")
     }
 
     @ViewBuilder
@@ -69,7 +70,7 @@ struct RemoteMachinesScreen: View {
 
     @ViewBuilder
     private var loaded: some View {
-        Text("Макины-хосты, которым TaskFlow отдал работу на этой сети. Ключ хранится в Keychain на самой машине, здесь его нет — сопряжение идёт по коду.")
+        Text("Здесь видно, какие машины подключены к TaskFlow.")
             .tfText(.caption)
             .foregroundStyle(Color.tfSub)
 
@@ -81,20 +82,27 @@ struct RemoteMachinesScreen: View {
         } else {
             TFCard(padding: 0, bordered: true) {
                 VStack(spacing: 0) {
-                    ForEach(Array(viewModel.machines.enumerated()), id: \.element.id) { index, машина in
+                    ForEach(Array(viewModel.statusMachines.enumerated()), id: \.element.id) { index, машина in
                         if index > 0 { TFDivider(inset: TFSpacing.lg + 40 + TFSpacing.md) }
-                        MachineRow(машина: машина) {
+                        MachineRow(машина: машина, onRemove: машина.isLocalServer ? nil : {
                             Task { await viewModel.отключить(машина) }
-                        }
+                        })
                             .padding(.vertical, TFSpacing.xs)
                             .accessibilityIdentifier("remote-machines-row-\(машина.name)")
+                    }
+                }
+            }
+            if viewModel.statusMachines.contains(where: \.isLocalServer) {
+                TFCard(padding: 0, surface: .grouped) {
+                    TFListRow(icon: "stethoscope", iconStyle: .plain, title: "Диагностика сервера") {
+                        showsServerDiagnostics = true
                     }
                 }
             }
         }
 
         TFButton(
-            viewModel.macOnLine ? "Сопрячь ещё одну машину" : "Подключить MacBook",
+            viewModel.hasRemoteMachineOnline ? "Сопрячь ещё одну машину" : "Подключить MacBook",
             icon: "qrcode",
             variant: .secondary,
             isEnabled: !viewModel.идётОбмен
@@ -149,7 +157,7 @@ struct MachineRow: View {
 
     var body: some View {
         HStack(spacing: TFSpacing.md) {
-            Image(systemName: машина.online ? "desktopcomputer" : "desktopcomputer.trianglebadge.exclamationmark")
+            Image(systemName: машина.isLocalServer ? "server.rack" : (машина.online ? "desktopcomputer" : "desktopcomputer.trianglebadge.exclamationmark"))
                 .foregroundStyle(машина.online ? Color.green : Color.secondary)
                 .tfTypeFont(size: TFIconSize.md)
 
@@ -164,7 +172,7 @@ struct MachineRow: View {
 
             Spacer(minLength: TFSpacing.sm)
 
-            if let префикс = машина.tokenPrefix {
+            if !машина.isLocalServer, let префикс = машина.tokenPrefix {
                 Text(префикс)
                     .tfText(.caption)
                     .monospaced()
@@ -179,7 +187,7 @@ struct MachineRow: View {
                 }
             }
         }
-        .accessibilityHint(машина.revokedAt == nil ? "Удерживайте, чтобы отключить" : "Удерживайте, чтобы убрать запись")
+        .accessibilityHint(onRemove == nil ? "" : (машина.revokedAt == nil ? "Удерживайте, чтобы отключить" : "Удерживайте, чтобы убрать запись"))
     }
 
     /// «на связи» / «нет связи» — словами, а не только цветом: индикатор
@@ -187,7 +195,7 @@ struct MachineRow: View {
     private var подпись: String {
         if машина.revokedAt != nil { return "отключено" }
         guard машина.online else { return "нет связи" }
-        guard let префикс = машина.tokenPrefix else { return "на связи" }
+        guard !машина.isLocalServer, let префикс = машина.tokenPrefix else { return "на связи" }
         return "на связи · ключ \(префикс)…"
     }
 }
