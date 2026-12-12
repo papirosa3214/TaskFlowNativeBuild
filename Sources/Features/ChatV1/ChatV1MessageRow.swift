@@ -675,8 +675,7 @@ private struct ChatV1TextBlockView: View {
 
 /// «Как шла работа» под ответом роли (19.11.2026).
 ///
-/// Одна компактная строка: шаги и трудности открываются вместе. Раскрытие
-/// хранится там же, где прочие раскрытия ленты (`RoleFeedExpansion`).
+/// Одна компактная строка открывает прежнюю нижнюю шторку, не меняя ленту.
 private struct ChatV1TurnReviewRow: View {
     let presentation: ChatV1TurnReviewPresentation?
     let items: [RoleChatLiveItem]
@@ -684,95 +683,40 @@ private struct ChatV1TurnReviewRow: View {
     let onToggle: () -> Void
     let stepDetailLoader: ((String) async -> RoleChatLiveStep?)?
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
     private var title: String {
         ChatV1WorkSummary.title(reviewSummary: presentation?.summary,
                                 actions: items.count(where: \.isStep))
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: TFSpacing.xs) {
-            Button {
-                withAnimation(TFMotion.animation(TFMotion.standard, reduceMotion: reduceMotion)) {
-                    onToggle()
+        Button(action: onToggle) {
+            HStack(spacing: TFSpacing.xs) {
+                if presentation?.showsDifficulties == true {
+                    Image(systemName: "exclamationmark.triangle")
+                        .tfTypeFont(size: 11, weight: .medium)
+                        .foregroundStyle(Color.tfWarningText)
                 }
-            } label: {
-                HStack(spacing: TFSpacing.xs) {
-                    if presentation?.showsDifficulties == true {
-                        Image(systemName: "exclamationmark.triangle")
-                            .tfTypeFont(size: 11, weight: .medium)
-                            .foregroundStyle(Color.tfWarningText)
-                    }
-                    Text(title)
-                        .tfText(.caption)
-                        .foregroundStyle(Color.tfSub)
-                        .lineLimit(1)
-                    Image(systemName: isExpanded ? "chevron.down" : "chevron.right") // design-system-guard: ignore — раскрывающая пара под ответом, как в RoleCoordinationCard
-                        .tfTypeFont(size: 10, weight: .semibold)
-                        .foregroundStyle(Color.tfDim)
-                }
-                .frame(maxWidth: .infinity, minHeight: TFHitTarget.min, alignment: .leading)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("chat.turnReview")
-            .accessibilityLabel(title)
-            .accessibilityHint(isExpanded ? "Свернуть ход работы" : "Показать ход работы")
-
-            if isExpanded {
-                VStack(alignment: .leading, spacing: TFSpacing.xs) {
-                    if !items.isEmpty {
-                        if items.count > 5 {
-                            ScrollView { actionList }
-                                .frame(height: 5 * (TFHitTarget.min + TFSpacing.xs) - TFSpacing.xs)
-                        } else {
-                            actionList
-                        }
-                    }
-                    if let presentation {
-                        ForEach(Array(presentation.review.difficulties.enumerated()), id: \.offset) { _, difficulty in
-                            difficultyLine(difficulty)
-                        }
-                    }
-                }
-                .padding(.leading, TFSpacing.md)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .overlay(alignment: .leading) {
-                    Rectangle()
-                        .fill(Color.tfStroke)
-                        .frame(width: 1)
-                }
-                .transition(.opacity)
-            }
-        }
-    }
-
-    private var actionList: some View {
-        RoleLiveItemsList(items: items, stepDetailLoader: stepDetailLoader,
-                          ungrouped: true, readableActions: true)
-    }
-
-    private func difficultyLine(_ difficulty: RoleChatTurnDifficulty) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack(alignment: .firstTextBaseline, spacing: TFSpacing.xs) {
-                Text(difficulty.title)
-                    .tfText(.meta)
-                    .fontWeight(.semibold)
-                    .foregroundStyle(Color.tfWarningText)
-                if difficulty.count > 1 {
-                    Text("×\(difficulty.count)")
-                        .tfText(.caption)
-                        .monospacedDigit()
-                        .foregroundStyle(Color.tfDim)
-                }
-            }
-            if !difficulty.detail.isEmpty {
-                Text(difficulty.detail)
+                Text(title)
                     .tfText(.caption)
                     .foregroundStyle(Color.tfSub)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .lineLimit(1)
+                Image(systemName: "chevron.right") // design-system-guard: ignore — компактный вход в шторку в строке сводки
+                    .tfTypeFont(size: 10, weight: .semibold)
+                    .foregroundStyle(Color.tfDim)
             }
+            .frame(maxWidth: .infinity, minHeight: TFHitTarget.min, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("chat.turnReview")
+        .accessibilityLabel(title)
+        .accessibilityHint("Открыть ход работы")
+        .tfSheet(isPresented: Binding(
+            get: { isExpanded },
+            set: { if $0 != isExpanded { onToggle() } }
+        )) {
+            RoleWorkSheet(items: items, stepDetailLoader: stepDetailLoader, readableActions: true,
+                          difficulties: presentation?.review.difficulties ?? [])
         }
     }
 }

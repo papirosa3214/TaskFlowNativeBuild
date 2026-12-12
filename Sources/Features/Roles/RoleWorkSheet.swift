@@ -71,17 +71,34 @@ struct WorkActionsBar: View {
 struct RoleWorkSheet: View {
     let items: [RoleChatLiveItem]
     var stepDetailLoader: ((String) async -> RoleChatLiveStep?)?
+    var readableActions = false
+    var difficulties: [RoleChatTurnDifficulty] = []
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                RoleLiveItemsList(items: items,
-                                  isStreaming: false,
-                                  stepDetailLoader: stepDetailLoader,
-                                  ungrouped: true)
-                    .padding(.horizontal, TFSpacing.lg)
-                    .padding(.vertical, TFSpacing.md)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: TFSpacing.md) {
+                    if !items.isEmpty {
+                        RoleLiveItemsList(items: items,
+                                          isStreaming: false,
+                                          stepDetailLoader: stepDetailLoader,
+                                          ungrouped: true,
+                                          readableActions: readableActions)
+                    }
+                    if !difficulties.isEmpty {
+                        VStack(alignment: .leading, spacing: TFSpacing.sm) {
+                            Text("Трудности")
+                                .tfText(.body)
+                                .fontWeight(.semibold)
+                            ForEach(Array(difficulties.enumerated()), id: \.offset) { _, difficulty in
+                                difficultyLine(difficulty)
+                            }
+                        }
+                    }
+                }
+                .padding(.horizontal, TFSpacing.lg)
+                .padding(.vertical, TFSpacing.md)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
             .tfScreenBackground()
             .navigationTitle("Работа")
@@ -94,6 +111,29 @@ struct RoleWorkSheet: View {
         }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.hidden)
+    }
+
+    private func difficultyLine(_ difficulty: RoleChatTurnDifficulty) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .firstTextBaseline, spacing: TFSpacing.xs) {
+                Text(difficulty.title)
+                    .tfText(.meta)
+                    .fontWeight(.semibold)
+                    .foregroundStyle(Color.tfWarningText)
+                if difficulty.count > 1 {
+                    Text("×\(difficulty.count)")
+                        .tfText(.caption)
+                        .monospacedDigit()
+                        .foregroundStyle(Color.tfDim)
+                }
+            }
+            if !difficulty.detail.isEmpty {
+                Text(difficulty.detail)
+                    .tfText(.caption)
+                    .foregroundStyle(Color.tfSub)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
     }
 
     @Environment(\.dismiss) private var dismiss
