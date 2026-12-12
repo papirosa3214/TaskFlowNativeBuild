@@ -5,10 +5,6 @@ import OpenUI
 import OpenUIIntelligentUI
 import SwiftUI
 
-@MainActor enum TaskFlowOpenUI {
-    static let library = IntelligentUI.library
-}
-
 // Strip only the transport fence. The SDK owns the entire language.
 struct PhoneProgram {
     let source: String
@@ -77,7 +73,7 @@ private struct PhoneOpenUISession: View {
                         } catch { failure = "Не удалось сохранить состояние формы" }
                     }
                 ))
-                .openUILibrary(TaskFlowOpenUI.library)
+                .openUILibrary(IntelligentUI.library)
                 .onOpenUIAction { handle($0) }
                 .disabled(sending)
             }

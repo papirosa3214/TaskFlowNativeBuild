@@ -4,7 +4,6 @@ import Foundation
 /// новая подсказка. Добавить: повесить `.hintAnchor("…")` на элемент и описать
 /// шаги здесь. Идентификаторы якорей — `HintAnchorID`.
 enum HintAnchorID {
-    static let openUIGallery = "settings.openui-gallery"
     static let chatLiveActivity = "chat.live-activity"
     static let voiceModes = "voice.modes"
     static let inboxTickets = "inbox.tickets"
@@ -93,12 +92,6 @@ enum HintAnchorID {
 }
 
 enum HintScenarios {
-    static let openUIGallery = HintScenario(
-        id: "openui-gallery", title: "Компоненты OpenUI", start: "gallery",
-        steps: ["gallery": HintStep(anchor: HintAnchorID.openUIGallery, title: "Посмотреть компоненты",
-                                   text: "Откройте настройки → Компоненты OpenUI. Сохранённые примеры доступны без сети. Включите интерактивный пример, чтобы проверить поля и действия через сервер: сообщения и запросы к модели при этом не создаются.")]
-    )
-
     static let chatLiveActivity = HintScenario(
         id: "chat-live-activity", title: "Работа чата на экране блокировки", start: "background",
         steps: ["background": HintStep(anchor: HintAnchorID.chatLiveActivity,
@@ -216,7 +209,7 @@ enum HintScenarios {
                                  text: "Если приложение просит войти, а пароль набирать не хочется: на сервере выполните npx tsx scripts/pairing-code.ts в папке server — он напечатает QR-код. Нажмите здесь и наведите камеру. Код одноразовый и живёт 5 минут; после привязки телефон входит своим ключом. Внутри приложения та же кнопка есть в «Настройках → Сервер».", next: nil)]
     )
 
-    static let all: [HintScenario] = [openUIGallery, serverInterventions, chatLiveActivity, chatSections, sessionChildCall, voiceModes, inboxTickets, allTasks, voiceScreenShare, assistantSession, routineEditing, chatDiscussionDelivery, chatComposerControls, agentPromptSettings, taskCoordination, missionControl, chatItemBudget, chatOwnMessageCopy, unifiedPlanner, taskNumberCopy, aiUsage, roleLoadRows, voiceConversation, externalApps, changedetection, webhooks, taskPlan, taskLinks, chatMembers, chatWorkPlan, chatDeliveryBadge, roleActions, chatDictation, jev, memoryObserver, systemSummary, chatCoordination, contextObservability, jevUsage, noteMarkdownEditing, chatQuestion, chatComposerStyle, chatRoleStart, roleSession, tasksWorkCards, taskflowMemory, devicePairing, externalAgentAvatar]
+    static let all: [HintScenario] = [serverInterventions, chatLiveActivity, chatSections, sessionChildCall, voiceModes, inboxTickets, allTasks, voiceScreenShare, assistantSession, routineEditing, chatDiscussionDelivery, chatComposerControls, agentPromptSettings, taskCoordination, missionControl, chatItemBudget, chatOwnMessageCopy, unifiedPlanner, taskNumberCopy, aiUsage, roleLoadRows, voiceConversation, externalApps, changedetection, webhooks, taskPlan, taskLinks, chatMembers, chatWorkPlan, chatDeliveryBadge, roleActions, chatDictation, jev, memoryObserver, systemSummary, chatCoordination, contextObservability, jevUsage, noteMarkdownEditing, chatQuestion, chatComposerStyle, chatRoleStart, roleSession, tasksWorkCards, taskflowMemory, devicePairing, externalAgentAvatar]
 
     static let allTasks = HintScenario(
         id: "projects-all-tasks", title: "Задачи и статусы", start: "entry",

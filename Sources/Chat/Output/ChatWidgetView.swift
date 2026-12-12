@@ -100,17 +100,12 @@ struct ChatWidgetView: View {
         case .buttons: ButtonsWidget(data: data)
         case .actionForm: ActionFormWidget(data: data)
         case .openui:
-            OpenUIWidgetHost(json: json, source: openUISource)
+            WidgetTextFallback(json: json, note: "Сохранённый блок OpenUI в прежнем формате")
         // Имена из общего реестра, которые виджетом не рисуются.
         case .text, .heading, .list, .status, .diagram, .report, .handoff,
              .command, .link, .widget, .html:
             WidgetTextFallback(json: json, note: "Виджет этого типа пока не рисуется")
         }
-    }
-
-    private var openUISource: OpenUIWidgetSource {
-        guard let checklist, let widgetKey, let index = Int(widgetKey) else { return .staticExample }
-        return .message(chatID: checklist.chatID, messageID: checklist.messageID, index: index)
     }
 
     // MARK: Компоновки К1–К6 поверх шести действующих типов

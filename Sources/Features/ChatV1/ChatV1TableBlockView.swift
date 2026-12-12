@@ -20,6 +20,6 @@ struct ChatV1TableBlockView: View {
 
     var body: some View {
         OpenUIView(ChatV1TableProgram.make(header: header, rows: rows), isStreaming: false)
-            .openUILibrary(TaskFlowOpenUI.library)
+            .openUILibrary(IntelligentUI.library)
     }
 }
