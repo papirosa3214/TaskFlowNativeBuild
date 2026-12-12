@@ -69,6 +69,53 @@ enum AttentionTicketAction: Equatable {
     case task(String)
     case chat(String)
     case link(URL)
+    case plannotator(PlannotatorMailRoute)
+}
+
+struct PlannotatorMailRoute: Hashable {
+    let id: String
+    let originalURL: URL?
+
+    var endpoint: String { "/attention/plannotator/" + id }
+}
+
+struct PlannotatorMail: Decodable {
+    let id: String
+    let title: String
+    let project: String?
+    var messages: [PlannotatorMailMessage]
+    let reply_to: String?
+}
+
+struct PlannotatorMailMessage: Decodable, Identifiable {
+    let id: String
+    let body: String
+    let author: String
+    let from_owner: Bool
+    let created_at: String?
+
+    var date: Date? {
+        guard let created_at else { return nil }
+        return try? Date(created_at, strategy: .iso8601)
+    }
+}
+
+struct PlannotatorMailReply: Encodable, Equatable {
+    let message_id: String
+    let body: String
+    let request_id: String
+
+    static func make(body: String, target: String?, retry: Self?) -> Self? {
+        let cleaned = body.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleaned.isEmpty, cleaned.utf16.count <= 12_000 else { return nil }
+        if let retry, retry.body == cleaned { return retry }
+        guard let target else { return nil }
+        return Self(message_id: target, body: cleaned, request_id: UUID().uuidString.lowercased())
+    }
+}
+
+struct PlannotatorMailReceipt: Decodable {
+    let message: PlannotatorMailMessage
 }
 
 struct ApiAttentionTicket: Decodable, Identifiable {
@@ -111,6 +158,13 @@ struct ApiAttentionTicket: Decodable, Identifiable {
         link = try? c.decodeIfPresent(String.self, forKey: .link)
     }
 
+    var seenKey: String {
+        if kind == "thread", id.hasPrefix("plannotator:"), !created_at.isEmpty {
+            return id + "@" + created_at
+        }
+        return id
+    }
+
     var createdDate: Date? {
         guard !created_at.isEmpty else { return nil }
         let normalized = created_at.contains("T") ? created_at : created_at.replacingOccurrences(of: " ", with: "T") + "Z"
@@ -127,6 +181,16 @@ struct ApiAttentionTicket: Decodable, Identifiable {
            nonempty(question.id) != nil, !question.questions.isEmpty {
             return .answer(chatID: nonempty(chat_id), questionID: question.id)
         }
+        if kind == "thread", id.hasPrefix("plannotator:") {
+            let thread = String(id.dropFirst("plannotator:".count))
+            guard thread.range(of: #"^[A-Za-z0-9_]{1,120}$"#, options: .regularExpression) != nil else { return nil }
+            let original = nonempty(link).flatMap(URL.init(string:)).flatMap { url -> URL? in
+                guard ["https", "http"].contains(url.scheme?.lowercased() ?? ""),
+                      url.host != nil, url.user == nil, url.password == nil else { return nil }
+                return url
+            }
+            return .plannotator(.init(id: thread, originalURL: original))
+        }
         if kind == "thread", let linkStr = nonempty(link), let url = URL(string: linkStr) { return .link(url) }
         if let taskID = nonempty(task_id) { return .task(taskID) }
         if let chatID = nonempty(chat_id) { return .chat(chatID) }
@@ -139,7 +203,7 @@ struct ApiAttentionTicket: Decodable, Identifiable {
         case "approval": "Согласование"
         case "blocked": "Блокировка"
         case "alert": "Тревога TaskFlow"
-        case "thread": "Тред планготатора"
+        case "thread": "Письмо Plannotator"
         default: "Нужно решение"
         }
     }
@@ -156,7 +220,7 @@ struct ApiAttentionTicket: Decodable, Identifiable {
         case "decision": "Ход заблокирован"
         case "blocked": "Работа остановлена"
         case "alert": "Тревога TaskFlow"
-        case "thread": "Тред планготатора"
+        case "thread": "Письмо Plannotator"
         default: "Нужно решение"
         }
     }
@@ -168,7 +232,7 @@ struct ApiAttentionTicket: Decodable, Identifiable {
         switch action {
         case .answer, .chat: return "В чате"
         case .task: return "По задаче"
-        case .link: return "Тред планготатора"
+        case .plannotator, .link: return "Письмо Plannotator"
         case nil: return "Источник недоступен"
         }
     }
@@ -223,6 +287,7 @@ struct ApiAttentionTicket: Decodable, Identifiable {
                 last == 1 ? "вопрос" : (2...4).contains(last) ? "вопроса" : "вопросов"
             return count == 1 ? "Ответить" : "Ответить на \(count) \(word)"
         case .chat: return "Открыть чат"
+        case .plannotator: return "Открыть письмо"
         case .link: return "Открыть тред"
         case .task:
             return kind == "approval" ? "Рассмотреть план" :
@@ -278,16 +343,16 @@ enum AttentionInboxPolicy {
     /// экране, перестаёт быть новым. Красное число так не копится само.
     /// `limit` — как у хранилища: старые отметки вытесняются, новые остаются.
     static func seenAfterViewing(_ tickets: [ApiAttentionTicket], seen: Set<String>, limit: Int) -> Set<String> {
-        let all = seen.union(tickets.map(\.id))
+        let all = seen.union(tickets.map(\.seenKey))
         guard all.count > limit else { return all }
-        let shown = Set(tickets.map(\.id))
+        let shown = Set(tickets.map(\.seenKey))
         let rest = Array(all.subtracting(shown))
         return shown.union(rest.suffix(max(0, limit - shown.count)))
     }
 
     /// Сколько обращений ещё не нажато — это и есть красное число на вкладке.
     static func unreadCount(_ tickets: [ApiAttentionTicket], seen: Set<String>) -> Int {
-        tickets.reduce(0) { $0 + (seen.contains($1.id) ? 0 : 1) }
+        tickets.reduce(0) { $0 + (seen.contains($1.seenKey) ? 0 : 1) }
     }
 }
 
@@ -301,6 +366,7 @@ struct AttentionTicketSection: Identifiable {
         case "question": "questionmark.bubble"
         case "approval": "checkmark.shield"
         case "blocked": "pause.circle"
+        case "thread": "envelope"
         default: "exclamationmark.triangle"
         }
     }

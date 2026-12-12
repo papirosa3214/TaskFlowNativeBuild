@@ -9,6 +9,7 @@ import Observation
 /// (владелец 15.11.2026).
 struct AttentionScreen: View {
     @Environment(AttentionInboxStore.self) private var inbox
+    @State private var openedMail: PlannotatorMailRoute?
     @State private var answeringTicket: ApiAttentionTicket?
     @Environment(\.scenePhase) private var scenePhase
 
@@ -70,6 +71,9 @@ struct AttentionScreen: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { Task { await inbox.load() } }
         }
+        .navigationDestination(item: $openedMail) { route in
+            PlannotatorMailScreen(route: route) { await inbox.load() }
+        }
         .tfSheet(item: $answeringTicket, onDismiss: { Task { await inbox.load() } }) { ticket in
             if let question = ticket.question {
                 NavigationStack {
@@ -119,6 +123,12 @@ struct AttentionScreen: View {
             NavigationLink(value: AppRoute.roleChat(id: id)) { ticketCard(ticket) }
                 .buttonStyle(.plain)
                 .simultaneousGesture(TapGesture().onEnded { inbox.markSeen(ticket.id) })
+        case .plannotator(let route):
+            Button {
+                inbox.markSeen(ticket.seenKey)
+                openedMail = route
+            } label: { ticketCard(ticket) }
+                .buttonStyle(TFTapRowStyle())
         case .link(let url):
             Button {
                 inbox.markSeen(ticket.id)
@@ -133,7 +143,7 @@ struct AttentionScreen: View {
     /// Строка как письмо: кто пишет и когда — сверху, суть — ниже. Новое
     /// (ещё не нажатое) отличается точкой, жирным текстом и цветом роли.
     private func ticketCard(_ ticket: ApiAttentionTicket) -> some View {
-        let isNew = AttentionInboxPolicy.isNew(ticket.id, seen: inbox.seen)
+        let isNew = AttentionInboxPolicy.isNew(ticket.seenKey, seen: inbox.seen)
         return VStack(alignment: .leading, spacing: TFSpacing.xs) {
             HStack(alignment: .firstTextBaseline, spacing: TFSpacing.sm) {
                 Circle()

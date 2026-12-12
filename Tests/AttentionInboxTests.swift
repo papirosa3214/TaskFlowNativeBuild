@@ -3,6 +3,44 @@ import XCTest
 /// Правила «Входящих»: потолок вопроса, новые/нажатые и подпись времени.
 /// Чистая логика — проверяется на хосте (`Tools/test_attention_inbox.py`).
 final class AttentionInboxTests: XCTestCase {
+    func testPlannotatorLetterIsNativeOnlyForItsOwnValidIDs() throws {
+        func action(id: String, kind: String = "thread", link: String = "https://review.private.example/#thread=msg_example") throws -> AttentionTicketAction? {
+            let bytes = try JSONSerialization.data(withJSONObject: ["id": id, "kind": kind, "link": link])
+            return try JSONDecoder().decode(ApiAttentionTicket.self, from: bytes).action
+        }
+        let link = URL(string: "https://review.private.example/#thread=msg_example")!
+        XCTAssertEqual(try action(id: "plannotator:msg_example"), .plannotator(.init(id: "msg_example", originalURL: link)))
+        XCTAssertEqual(try action(id: "someone-else"), .link(link))
+        XCTAssertEqual(try action(id: "plannotator:msg_example", link: "javascript:alert(1)"), .plannotator(.init(id: "msg_example", originalURL: nil)))
+        XCTAssertNil(try action(id: "plannotator:msg_bad/../../private"))
+    }
+
+    func testNewLetterInSameThreadCountsAsUnread() throws {
+        func letter(time: String) throws -> ApiAttentionTicket {
+            let bytes = try JSONSerialization.data(withJSONObject: [
+                "id": "plannotator:msg_example", "kind": "thread", "created_at": time
+            ])
+            return try JSONDecoder().decode(ApiAttentionTicket.self, from: bytes)
+        }
+        let first = try letter(time: "2026-12-12T08:30:00Z")
+        let second = try letter(time: "2026-12-12T08:31:00Z")
+        let seen = AttentionInboxPolicy.seenAfterViewing([first], seen: [], limit: 400)
+        XCTAssertEqual(first.action, second.action)
+        XCTAssertEqual(AttentionInboxPolicy.unreadCount([first], seen: seen), 0)
+        XCTAssertEqual(AttentionInboxPolicy.unreadCount([second], seen: seen), 1)
+    }
+
+    func testPlannotatorReplyRetainsItsIdentityUntilEditedAfterFailure() {
+        let first = PlannotatorMailReply.make(body: "  Текст  ", target: "msg_one", retry: nil)
+        let retry = PlannotatorMailReply.make(body: "Текст", target: "msg_two", retry: first)
+        XCTAssertEqual(first, retry)
+        XCTAssertEqual(retry?.message_id, "msg_one")
+        let edited = PlannotatorMailReply.make(body: "Исправлено", target: "msg_two", retry: first)
+        XCTAssertNotEqual(first?.request_id, edited?.request_id)
+        XCTAssertEqual(edited?.message_id, "msg_two")
+        XCTAssertNil(PlannotatorMailReply.make(body: "  ", target: "msg_one", retry: nil))
+    }
+
     private var calendar: Calendar = {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "Europe/Moscow")!
@@ -145,21 +183,21 @@ final class AttentionInboxTests: XCTestCase {
 
     // MARK: - Красное число гаснет, когда владелец посмотрел (20.11.2026)
 
-    private func ticket(_ id: String) throws -> ApiAttentionTicket {
+    private func seenFixture(_ id: String) throws -> ApiAttentionTicket {
         try JSONDecoder().decode(ApiAttentionTicket.self, from: Data(#"{"id":"\#(id)","kind":"question","title":"Т","body":"","created_at":"2026-11-20 10:00:00"}"#.utf8))
     }
 
     func testViewingMarksEverythingShownAsSeen() throws {
-        let tickets = [try ticket("a"), try ticket("b"), try ticket("c")]
+        let tickets = [try seenFixture("a"), try seenFixture("b"), try seenFixture("c")]
         XCTAssertEqual(AttentionInboxPolicy.unreadCount(tickets, seen: ["a"]), 2)
         let seen = AttentionInboxPolicy.seenAfterViewing(tickets, seen: ["a"], limit: 400)
         XCTAssertEqual(AttentionInboxPolicy.unreadCount(tickets, seen: seen), 0)
-        let fresh = tickets + [try ticket("d")]
+        let fresh = tickets + [try seenFixture("d")]
         XCTAssertEqual(AttentionInboxPolicy.unreadCount(fresh, seen: seen), 1, "новое обращение снова зажигает число")
     }
 
     func testViewingKeepsShownTicketsWhenSeenSetIsFull() throws {
-        let tickets = [try ticket("a"), try ticket("b")]
+        let tickets = [try seenFixture("a"), try seenFixture("b")]
         let old = Set((0..<5).map { "old\($0)" })
         let seen = AttentionInboxPolicy.seenAfterViewing(tickets, seen: old, limit: 4)
         XCTAssertEqual(seen.count, 4)
