@@ -87,29 +87,22 @@ final class UIStyleGateUITests: XCTestCase {
 
     // MARK: - 2. Ошибка загрузки оформлена
 
-    /// Раздел «Удалённые машины» в нижней части серверного блока настроек.
-    /// Снимаются оба состояния: успешная загрузка и ошибка — второй кадр
-    /// снимается принудительно, через фикстуру, которая гасит сеть, иначе
-    /// состояние ошибки не наступит само.
+    /// Экран машин открывается из «Состояния системы».
     func testMachinesSectionFrames() {
         continueAfterFailure = false
-        let app = launch(route: "settings")
+        let app = launch(route: "notifications")
+        let machines = app.buttons["system-remote-machines"]
+        XCTAssertTrue(machines.waitForExistence(timeout: 20), app.debugDescription)
+        machines.tap()
+        let screen = app.descendants(matching: .any).matching(identifier: "remote-machines-screen").firstMatch
+        XCTAssertTrue(screen.waitForExistence(timeout: 20), app.debugDescription)
+        shoot(app, "03-remote-machines")
 
-        let pair = app.buttons["settings-remote-machines-pair"]
-        // Раздел в самом низу — прокрутка обязательна, иначе кадр снизу.
-        for _ in 0..<14 {
-            if pair.exists && pair.isHittable { break }
-            app.swipeUp()
-        }
-        // Владелец прислал именно НИЗ этого экрана: снимаем после того, как
-        // доскроллили, иначе в кадр попадёт только верх.
-        shoot(app, "03-machines-section-bottom")
-
-        let retry = app.buttons["settings-remote-machines-retry"]
+        let retry = app.buttons["remote-machines-retry"]
         if retry.waitForExistence(timeout: 5) {
             shoot(app, "04-machines-load-error")
             XCTAssertTrue(
-                app.staticTexts["settings-remote-machines-error"].exists,
+                app.descendants(matching: .any).matching(identifier: "remote-machines-error").firstMatch.exists,
                 "ошибка загрузки не оформлена общим баннером"
             )
         } else {

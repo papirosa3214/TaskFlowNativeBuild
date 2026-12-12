@@ -51,6 +51,16 @@ struct NotificationsScreen: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: TFSpacing.sm) {
+                if session.currentUser?.role == .owner {
+                    TFCard(padding: 0, surface: .grouped) {
+                        NavigationLink(value: AppRoute.remoteMachines) {
+                            TFListRow(icon: "desktopcomputer", iconStyle: .plain, title: "Удалённые машины", chevron: .shown)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("system-remote-machines")
+                    }
+                }
+
                 TFSectionHeader("Сервер TaskFlow", style: .inbox)
                 TFCard(padding: 0, surface: .grouped) {
                     ServerStatusSection(

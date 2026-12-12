@@ -1,40 +1,30 @@
 import XCTest
 
-/// Временный тест: раздел «Сервер» → пункт «Удалённые машины» → экран.
-///
-/// LOCK-REMOTE-MACHINES-ROW, 16.10.2026. Владелец (телефон): «Какие, блядь,
-/// машин? Чего за повторить, кого я тут повторю в разделе "Сервер"? Почему
-/// здесь нет раздела "Удаленный хост", куда я нажимаю».
-///
-/// Проверяем ровно это: в «Сервере» есть ПУНКТ с шевроном (а не блок с
-/// машинами в потоке), и по тапу открывается отдельный экран, где и живут
-/// сообщение об ошибке и «Повторить».
-///
-/// Элементы ищем по `accessibilityIdentifier` — тап по координатам кадра
-/// промахивается (points против пикселей ×3), см. AGENT-CYCLE.md §7.
+/// «Состояние системы» ведёт на отдельный экран машин. Его ошибки не
+/// показываются на экране состояния сервера.
 final class RemoteMachinesRowUITests: XCTestCase {
 
-    private func openServerSection() -> XCUIApplication {
+    private func openSystemState() -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchEnvironment["TASKFLOW_DEBUG_ROUTE"] = "settings"
+        app.launchEnvironment["TASKFLOW_DEBUG_ROUTE"] = "notifications"
         app.launch()
 
-        let пункт = app.buttons["settings-remote-machines"]
+        let пункт = app.buttons["system-remote-machines"]
         for _ in 0..<14 {
             if пункт.exists && пункт.isHittable { break }
             app.swipeUp()
         }
         XCTAssertTrue(пункт.waitForExistence(timeout: 20),
-                      "в разделе «Сервер» нет пункта «Удалённые машины»:\n\(app.debugDescription)")
+                      "в «Состоянии системы» нет пункта «Удалённые машины»:\n\(app.debugDescription)")
         return app
     }
 
     /// Главное: в «Сервере» — строка с шевроном, а не ошибка в потоке.
-    func testServerSectionShowsRowNotError() {
+    func testSystemStateShowsRowNotError() {
         continueAfterFailure = false
-        let app = openServerSection()
+        let app = openSystemState()
 
-        let пункт = app.buttons["settings-remote-machines"]
+        let пункт = app.buttons["system-remote-machines"]
         XCTAssertTrue(пункт.exists, "пункт «Удалённые машины» не найден")
 
         // Шеврон — признак перехода на отдельный экран.
@@ -43,16 +33,16 @@ final class RemoteMachinesRowUITests: XCTestCase {
             "в пункте нет шеврона — это не переход на экран"
         )
 
-        // Ошибки загрузки в потоке «Сервера» быть не должно: она относится
+        // Ошибки загрузки в «Состоянии системы» быть не должно: она относится
         // к экрану машин, а не к списку настроек.
         let чужаяОшибка = app.buttons["remote-machines-retry"]
         XCTAssertFalse(
             чужаяОшибка.exists,
-            "кнопка «Повторить» оказалась прямо в разделе «Сервер»"
+            "кнопка «Повторить» оказалась прямо в «Состоянии системы»"
         )
 
         let shot = XCTAttachment(screenshot: app.screenshot())
-        shot.name = "01-server-section-remote-machines-row"
+        shot.name = "01-system-state-remote-machines-row"
         shot.lifetime = .keepAlways
         add(shot)
     }
@@ -60,14 +50,14 @@ final class RemoteMachinesRowUITests: XCTestCase {
     /// По тапу открывается отдельный экран со своей шапкой.
     func testRowOpensDedicatedScreen() {
         continueAfterFailure = false
-        let app = openServerSection()
+        let app = openSystemState()
 
-        app.buttons["settings-remote-machines"].tap()
+        app.buttons["system-remote-machines"].tap()
 
         let экран = app.descendants(matching: .any)
             .matching(identifier: "remote-machines-screen").firstMatch
         XCTAssertTrue(экран.waitForExistence(timeout: 20), app.debugDescription)
-        XCTAssertTrue(app.staticTexts["УДАЛЁННЫЕ МАШИНЫ"].exists,
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label =[c] %@", "Удалённые машины")).firstMatch.exists,
                       "на экране нет своей шапки «Удалённые машины»")
 
         let shot = XCTAttachment(screenshot: app.screenshot())
@@ -80,8 +70,8 @@ final class RemoteMachinesRowUITests: XCTestCase {
     /// а не в списке настроек.
     func testErrorStateLivesOnDedicatedScreen() {
         continueAfterFailure = false
-        let app = openServerSection()
-        app.buttons["settings-remote-machines"].tap()
+        let app = openSystemState()
+        app.buttons["system-remote-machines"].tap()
 
         // Если машины загрузились — ошибки нет, и кадр состояния ошибки
         // снимается на фикстуре. Состояние загрузки/списка снимаем всегда.
