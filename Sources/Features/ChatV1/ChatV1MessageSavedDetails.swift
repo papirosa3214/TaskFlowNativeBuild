@@ -142,8 +142,8 @@ enum ChatV1WorkSummary {
         return many
     }
 
-    static func showsDisclosure(itemCount: Int, hasDifficulties: Bool) -> Bool {
-        itemCount > 0 || hasDifficulties
+    static func showsDisclosure(itemCount: Int, hasDifficulties: Bool, hasRequests: Bool = false) -> Bool {
+        itemCount > 0 || hasDifficulties || hasRequests
     }
 
     static func title(reviewSummary: String?, actions: Int) -> String {

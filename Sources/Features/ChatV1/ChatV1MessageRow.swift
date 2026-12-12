@@ -179,7 +179,8 @@ struct ChatV1ProjectedMessageRow: View {
                 }
             }
             let review = saved.turnReviewPresentation
-            if ChatV1WorkSummary.showsDisclosure(itemCount: items.count, hasDifficulties: review?.showsDifficulties == true) {
+            if ChatV1WorkSummary.showsDisclosure(itemCount: items.count, hasDifficulties: review?.showsDifficulties == true,
+                                                 hasRequests: review?.review.requests.isEmpty == false) {
                 ChatV1TurnReviewRow(
                     presentation: review,
                     items: items,

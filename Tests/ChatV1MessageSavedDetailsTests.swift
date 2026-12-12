@@ -154,6 +154,10 @@ final class ChatV1MessageSavedDetailsTests: XCTestCase {
        "skill_candidate":true,"skill_saved":null}}
     """
 
+    func testRequestsOpenWorkEvenWithoutVisibleSteps() {
+        XCTAssertTrue(ChatV1WorkSummary.showsDisclosure(itemCount: 0, hasDifficulties: false, hasRequests: true))
+    }
+
     /// Поле `turn_review` читается готовым: счётчики, длительность, трудности
     /// и признак навыка — без какого-либо разбора на телефоне.
     func testTurnReviewDecodesCountersAndDifficulties() {
