@@ -74,6 +74,7 @@ struct ChatComposerStatus: Decodable, Sendable, Equatable {
             }
         }
     }
+    var questionState: ChatV1ComposerQuestion.Snapshot?
     var background: [BackgroundJob] = []
     var queued: [Queued] = []
     var running: [Running] = []
@@ -81,6 +82,7 @@ struct ChatComposerStatus: Decodable, Sendable, Equatable {
     static let empty = ChatComposerStatus()
 
     init(queued: [Queued] = [], running: [Running] = [], background: [BackgroundJob] = []) {
+        self.questionState = nil
         self.background = background
         self.queued = queued
         self.running = running
@@ -88,12 +90,16 @@ struct ChatComposerStatus: Decodable, Sendable, Equatable {
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        questionState = try? c.decodeIfPresent(ChatV1ComposerQuestion.Snapshot.self, forKey: .questionState)
         background = try c.decodeIfPresent([BackgroundJob].self, forKey: .background) ?? []
         queued = try c.decodeIfPresent([Queued].self, forKey: .queued) ?? []
         running = try c.decodeIfPresent([Running].self, forKey: .running) ?? []
     }
 
-    enum CodingKeys: String, CodingKey { case queued, running, background }
+    enum CodingKeys: String, CodingKey {
+        case queued, running, background
+        case questionState = "question_state"
+    }
 
     /// Роли, у которых сейчас идёт работа или которые ждут (готовые не показываем).
     var activeRunning: [Running] { running.filter { $0.state != .done } }

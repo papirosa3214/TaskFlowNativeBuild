@@ -156,6 +156,8 @@ struct ChatV1ChatScreen: View {
     /// время при каждом входе в чат и оставляло «работает» после ответа роли
     /// (владелец 30.11.2026).
     @State private var submittedQuestionIDs: Set<String> = []
+    @State private var composerQuestionSnapshot: ChatV1ComposerQuestion.Snapshot?
+    @State private var composerStatusRequestID: UUID?
     @State private var workStartedAt: Date?
     @State private var workTurnID: String?
     /// Сообщение принято, `message.start` ещё не пришёл: пилюля «Отправлено».
@@ -271,7 +273,6 @@ struct ChatV1ChatScreen: View {
             subscribe()
             watchFeed()
             await reloadHistory()
-            await reloadComposerStatus()
             await loadRateWindows()
             // Вход в чат посреди хода: время пилюли продолжается с серверного
             // начала, а не с открытия экрана.
@@ -286,6 +287,7 @@ struct ChatV1ChatScreen: View {
             }
         }
         .task(id: chat.id) { await reloadChatGoal() }
+        .task(id: chat.id) { await reloadComposerStatus() }
         // Настройки читаются с сервера при изменении участников.
         .task(id: chat.members.map(\.id)) {
             await composerSession.load(chat: chat)
@@ -376,7 +378,7 @@ struct ChatV1ChatScreen: View {
                             isSending = true
                             Task { await deliver(pending) }
                         },
-                        hidesQuestionText: composerQuestion?.messageID == row.messageID,
+                        hidesQuestionText: openedSecretInput == nil && composerQuestion?.messageID == row.messageID,
                         workStartedAt: workStartedAt,
                         // Запрос остановки обращения выполняет экран.
                         onStopCoordination: { messageID in
@@ -569,8 +571,9 @@ struct ChatV1ChatScreen: View {
     }
 
     private var composerQuestion: ChatV1ComposerQuestion? {
-        ChatV1ComposerQuestion.next(
-            in: feedProjection.openQuestions,
+        ChatV1ComposerQuestion.pending(
+            server: composerQuestionSnapshot,
+            history: feedProjection.openQuestions,
             excluding: submittedQuestionIDs,
             canAnswer: !isReadOnlyDirectRoom && session.currentUser?.role == .owner
         )
@@ -602,70 +605,74 @@ struct ChatV1ChatScreen: View {
         Task { await refreshPendingSecretInput() }
     }
 
+    private var composerQuestionContent: AnyView? {
+        guard let pending = composerQuestion else { return nil }
+        return AnyView(
+            ChatV1QuestionCardView(
+                chatID: chat.id,
+                question: pending.question,
+                maxHeight: min(320, max(110, chatAvailableHeight * 0.44))
+            ) {
+                submittedQuestionIDs.insert(pending.question.id)
+                awaitingServerStart = true
+                Task {
+                    await reloadComposerStatus()
+                    await refreshAnsweredQuestion(messageID: pending.messageID)
+                }
+            }
+            .id(pending.question.id)
+        )
+    }
+
     private var composerAccessories: some View {
         VStack(spacing: 0) {
-            if let pending = composerQuestion {
-                ChatV1QuestionCardView(
-                    chatID: chat.id,
-                    question: pending.question,
-                    maxHeight: min(320, max(110, chatAvailableHeight * 0.44))
-                ) {
-                    submittedQuestionIDs.insert(pending.question.id)
-                    awaitingServerStart = true
-                    Task { await refreshAnsweredQuestion(messageID: pending.messageID) }
-                }
-                .id(pending.question.id)
-                .padding(.top, TFSpacing.xs)
-                .transition(reduceMotion ? .identity : .move(edge: .bottom).combined(with: .opacity))
-            }
-            if composerQuestion == nil || openSecretInputAction != nil || openedSecretInput != nil {
-                ChatWorkPlanStrip(
-                    chatID: chat.id,
+            ChatWorkPlanStrip(
+                chatID: chat.id,
+                members: chat.members,
+                revision: workPlanRevision,
+                event: workPlanEvent
+            ) { plans, deletePlan in
+                ChatComposerPill(
+                    plans: ownRolePlans(plans),
                     members: chat.members,
-                    revision: workPlanRevision,
-                    event: workPlanEvent
-                ) { plans, deletePlan in
-                    ChatComposerPill(
-                        plans: ownRolePlans(plans),
-                        members: chat.members,
-                        status: composerStatus,
-                        onDeletePlan: !isReadOnlyDirectRoom && session.currentUser?.role == .owner ? deletePlan : nil,
-                        onOpenChat: { openRoute?(.roleChat(id: $0)) },
-                        onSendNow: { item in
-                            Task { await reloadComposerStatus { try await api.sendQueuedNow(chatID: chat.id, messageID: item.messageID) } }
-                        },
-                        onRemove: { item in
-                            Task { await reloadComposerStatus { try await api.removeQueued(chatID: chat.id, messageID: item.messageID) } }
-                        },
-                        onStop: feedProjection.isWorking ? { Task { await stopTurn() } } : nil,
-                        showsScrollDown: !isNearBottom,
-                        onScrollDown: { scrollDownTick += 1 },
-                        showsSent: ChatV1ComposerPolicy.turnChrome(
-                            isWorking: feedProjection.isWorking,
-                            queued: !composerStatus.queued.isEmpty,
-                            awaitingServerStart: awaitingServerStart) == .sent,
+                    status: composerStatus,
+                    onDeletePlan: !isReadOnlyDirectRoom && session.currentUser?.role == .owner ? deletePlan : nil,
+                    onOpenChat: { openRoute?(.roleChat(id: $0)) },
+                    onSendNow: { item in
+                        Task { await reloadComposerStatus { try await api.sendQueuedNow(chatID: chat.id, messageID: item.messageID) } }
+                    },
+                    onRemove: { item in
+                        Task { await reloadComposerStatus { try await api.removeQueued(chatID: chat.id, messageID: item.messageID) } }
+                    },
+                    onStop: feedProjection.isWorking ? { Task { await stopTurn() } } : nil,
+                    showsScrollDown: !isNearBottom,
+                    onScrollDown: { scrollDownTick += 1 },
+                    showsSent: ChatV1ComposerPolicy.turnChrome(
                         isWorking: feedProjection.isWorking,
-                        // Владелец 04.12.2026: зазор до поля уменьшен вдвое.
-                        bottomGap: (TFSpacing.xs - 1) / 2,
-                        showsPlanTrailingDivider: false,
-                        goal: chatGoal,
-                        onPrepareGoalReplacement: isReadOnlyDirectRoom ? nil : prepareGoalReplacement,
-                        showsWorkingSegment: false,
-                        onResumeGoal: !isReadOnlyDirectRoom && session.currentUser?.role == .owner ? resumeGoal : nil,
-                        isResumingGoal: resumingGoalID != nil,
-                        goalResumeError: goalResumeError?.id == chatGoal?.id ? goalResumeError?.message : nil,
-                        onDismissGoal: !isReadOnlyDirectRoom && session.currentUser?.role == .owner ? requestGoalDismissal : nil,
-                        isDismissingGoal: dismissingGoalID != nil,
-                        onOpenSecretInput: openSecretInputAction,
-                        secretInputContent: expandedSecretInput,
-                        secretInputMaxHeight: min(250, max(100, chatAvailableHeight * 0.38)),
-                        onCloseSecretInput: closeSecretInput
-                    )
-                    // Пилюля стояла слишком высоко у поля ввода: небольшой отступ
-                    // сверху (владелец 19.11.2026).
-                    .padding(.top, TFSpacing.xs)
-                    .hintAnchor(HintAnchorID.chatLiveActivity)
-                }
+                        queued: !composerStatus.queued.isEmpty,
+                        awaitingServerStart: awaitingServerStart) == .sent,
+                    isWorking: feedProjection.isWorking,
+                    // Владелец 04.12.2026: зазор до поля уменьшен вдвое.
+                    bottomGap: (TFSpacing.xs - 1) / 2,
+                    showsPlanTrailingDivider: false,
+                    goal: chatGoal,
+                    onPrepareGoalReplacement: isReadOnlyDirectRoom ? nil : prepareGoalReplacement,
+                    showsWorkingSegment: false,
+                    onResumeGoal: !isReadOnlyDirectRoom && session.currentUser?.role == .owner ? resumeGoal : nil,
+                    isResumingGoal: resumingGoalID != nil,
+                    goalResumeError: goalResumeError?.id == chatGoal?.id ? goalResumeError?.message : nil,
+                    onDismissGoal: !isReadOnlyDirectRoom && session.currentUser?.role == .owner ? requestGoalDismissal : nil,
+                    isDismissingGoal: dismissingGoalID != nil,
+                    onOpenSecretInput: openSecretInputAction,
+                    secretInputContent: expandedSecretInput,
+                    secretInputMaxHeight: min(250, max(100, chatAvailableHeight * 0.38)),
+                    onCloseSecretInput: closeSecretInput,
+                    questionContent: composerQuestionContent
+                )
+                // Пилюля стояла слишком высоко у поля ввода: небольшой отступ
+                // сверху (владелец 19.11.2026).
+                .padding(.top, TFSpacing.xs)
+                .hintAnchor(HintAnchorID.chatLiveActivity)
             }
             if !isReadOnlyDirectRoom, !typedMentionCandidates.isEmpty {
                 mentionSuggestions
@@ -1278,6 +1285,7 @@ struct ChatV1ChatScreen: View {
                         didConnect = true
                         return
                     }
+                    await reloadComposerStatus()
                     await reloadHistory()
                     await reloadChatGoal()
                 default:
@@ -1448,7 +1456,12 @@ struct ChatV1ChatScreen: View {
     }
 
     private func reloadComposerStatus() async {
-        await reloadComposerStatus { try await api.chatComposerStatus(chatID: chat.id) }
+        let requestID = UUID()
+        composerStatusRequestID = requestID
+        guard let next = try? await api.chatComposerStatus(chatID: chat.id),
+              !Task.isCancelled, composerStatusRequestID == requestID else { return }
+        composerQuestionSnapshot = next.questionState
+        if next != composerStatus { composerStatus = next }
     }
 
     private func reloadComposerStatus(_ fetch: () async throws -> ChatComposerStatus) async {

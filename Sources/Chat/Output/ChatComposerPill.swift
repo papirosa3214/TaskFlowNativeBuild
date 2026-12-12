@@ -52,12 +52,14 @@ struct ChatComposerPill: View {
     var secretInputContent: AnyView? = nil
     var secretInputMaxHeight: CGFloat = 240
     var onCloseSecretInput: () -> Void = {}
+    /// Открытый вопрос раскрывает эту же поверхность, не отдельную панель.
+    var questionContent: AnyView? = nil
 
     /// Какая часть панели открыта. Каждый сегмент открывает своё (владелец
     /// 20.11.2026): план — планы, «роли» — работающих, «Работает» — всё, как раньше.
     private enum PanelPart { case all, plans, running, goal }
     @State private var openPart: PanelPart? = nil
-    private var expanded: Bool { openPart != nil || secretInputContent != nil }
+    private var expanded: Bool { openPart != nil || secretInputContent != nil || questionContent != nil }
     @State private var secretInputContentHeight: CGFloat?
     @Namespace private var glassNamespace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -79,7 +81,7 @@ struct ChatComposerPill: View {
     private var stretches: Bool { false }
     private var hasWorkingSegment: Bool { isWorking && showsWorkingSegment }
     private var isEmpty: Bool {
-        secretInputContent == nil && onOpenSecretInput == nil && goal == nil && !hasWorkingSegment && !(showsSent && !isWorking) && onStop == nil
+        questionContent == nil && secretInputContent == nil && onOpenSecretInput == nil && goal == nil && !hasWorkingSegment && !(showsSent && !isWorking) && onStop == nil
             && plans.isEmpty && running.isEmpty && status.queued.isEmpty && status.background.isEmpty
     }
     /// В панели есть что показать. Без этого раскрытая панель — пустая
@@ -127,10 +129,12 @@ struct ChatComposerPill: View {
             // плашки над пилюлей (владелец 11.11.2026: «пилюля должна сразу
             // раскрывать чек-лист… а не плашка, на которую надо нажать»).
             TFGlassGroup(spacing: TFSpacing.sm) {
-                if secretInputContent != nil || openPartHasContent {
+                if secretInputContent != nil || questionContent != nil || openPartHasContent {
                     Group {
                         if let secretInputContent {
                             secretInputPanel(secretInputContent)
+                        } else if let questionContent {
+                            questionContent
                         } else {
                             panel
                         }

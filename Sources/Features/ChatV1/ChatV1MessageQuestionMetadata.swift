@@ -5,11 +5,11 @@ import Foundation
 ///
 /// Сервер уже отдаёт вопрос полем строки истории `question: {id, status,
 /// questions, answer, created_at}`. В `blocks_v1` его нет: блоки собираются из
-/// текста ответа. Данные целиком лежат в `payload` строки базы, поэтому второй
-/// источник и второй запрос не нужны.
+/// текста ответа. Это поле остаётся частью истории; композер использует
+/// снимок сервера, а историю читает только для совместимости со старой версией.
 ///
 /// Поле в контракт `NewChatCore.ChatMessageV1` не добавляется: wire-контракт,
-/// `ChatV1HistoryLoading` и сервер не меняются. Для черновика до подтверждения
+/// `ChatV1HistoryLoading` не меняется. Для черновика до подтверждения
 /// сервером вопроса нет.
 ///
 /// Формат читается типизированно в существующую модель `ChatQuestion`
@@ -61,7 +61,15 @@ struct ChatV1MessageQuestionMetadata: Equatable, Sendable {
 
 
 /// Единственная интерактивная форма в комнате, без поиска по живому тексту.
-struct ChatV1ComposerQuestion: Equatable, Sendable {
+struct ChatV1ComposerQuestion: Decodable, Equatable, Sendable {
+    struct Snapshot: Decodable, Equatable, Sendable {
+        let pending: ChatV1ComposerQuestion?
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case messageID = "message_id"
+        case question
+    }
     let messageID: String
     let question: ChatQuestion
 
@@ -71,6 +79,18 @@ struct ChatV1ComposerQuestion: Equatable, Sendable {
             ChatV1MessageQuestionMetadata(question: $0.question).isOpenAnswerable
                 && seen.insert($0.question.id).inserted
         }
+    }
+
+    /// Явный пустой снимок сервера закрывает форму, даже если локальная лента
+    /// ещё отстаёт. История нужна только для сервера без поля question_state.
+    static func pending(server: Snapshot?, history: @autoclosure () -> [Self],
+                        excluding submitted: Set<String>, canAnswer: Bool) -> Self? {
+        guard canAnswer else { return nil }
+        guard let server else { return next(in: history(), excluding: submitted, canAnswer: true) }
+        guard let item = server.pending, !submitted.contains(item.question.id),
+              !item.messageID.isEmpty,
+              ChatV1MessageQuestionMetadata(question: item.question).isOpenAnswerable else { return nil }
+        return item
     }
 
     static func next(in open: [Self], excluding submitted: Set<String>, canAnswer: Bool) -> Self? {
