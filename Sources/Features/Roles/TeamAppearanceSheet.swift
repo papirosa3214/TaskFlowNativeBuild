@@ -78,7 +78,7 @@ struct TeamAppearanceSheet: View {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Анимировать")
-                            Text("Анимация есть только у комплекта «Гравюра».")
+                            Text("И для внешних агентов, если у них есть ролик.")
                                 .tfText(.meta)
                                 .foregroundStyle(Color.tfSub)
                         }
@@ -88,7 +88,7 @@ struct TeamAppearanceSheet: View {
                     }
                     .accessibilityIdentifier("team-avatar-animation-toggle")
                 } footer: {
-                    Text("Выключено — везде статичные картинки. Включено — портреты ролей комплекта «Гравюра» играют зацикленный ролик.")
+                    Text("Портреты с роликом анимируются без звука. У внешних агентов ролик не зависит от комплекта. Превью комплектов остаются статичными.")
                 }
                 .listRowBackground(Color.tfCardDeep)
 

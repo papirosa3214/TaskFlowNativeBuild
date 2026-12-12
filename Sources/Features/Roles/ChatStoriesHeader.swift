@@ -157,10 +157,11 @@ struct ChatStoryAvatar: View {
     var outline: CGFloat = 0
 
     @ViewBuilder private var portrait: some View {
-        if story.id == "role_hermes" {
+        let role = story.member.roleKey ?? RoleAvatarAsset.role(forUserID: story.id)
+        if let motion = RoleAvatarAsset.externalMotion(for: role) {
             TFRolePortrait(
-                role: "hermes", imageAsset: "RoleAvatarHermes",
-                loopName: "RoleLoopHermes", side: ChatStoriesLayout.avatar.rawValue,
+                role: role, imageAsset: motion.imageAsset,
+                loopName: motion.loopName, side: ChatStoriesLayout.avatar.rawValue,
                 playsLoopOverCustomPhoto: true
             )
         } else {

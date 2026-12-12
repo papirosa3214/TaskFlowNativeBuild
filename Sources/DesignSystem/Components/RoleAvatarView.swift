@@ -4,6 +4,7 @@ import SwiftUI
 struct RoleAvatarView: View {
     @AppStorage(TeamAvatarAppearance.storageKey) private var avatarAppearance = "current"
     @AppStorage(TeamAvatarAnimation.storageKey) private var avatarsAnimated = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let initials: String
     let tint: Color
     let size: CGFloat
@@ -50,7 +51,12 @@ struct RoleAvatarView: View {
 
     var body: some View {
         Group {
-            if localPhoto != nil, let role {
+            if avatarsAnimated, !reduceMotion,
+               let motion = RoleAvatarAsset.externalMotion(for: role),
+               Bundle.main.url(forResource: motion.loopName, withExtension: "mp4") != nil {
+                TFRolePortrait(role: role, imageAsset: motion.imageAsset, loopName: motion.loopName,
+                               side: size, playsLoopOverCustomPhoto: true)
+            } else if localPhoto != nil, let role {
                 // Кадрирование, форму и масштаб применяет сам портрет — поэтому
                 // рисуем через него, а не голой картинкой.
                 TFRolePortrait(
@@ -61,7 +67,8 @@ struct RoleAvatarView: View {
                 )
             } else if let ownerPhotoURL, !hidesServerIcon || role == "hermes" {
                 // Своё фото владельца — главнее всего остального.
-                AnimatedImage(url: ownerPhotoURL, placeholder: { Circle().fill(tint) })
+                AnimatedImage(url: ownerPhotoURL, isAnimating: .constant(avatarsAnimated && !reduceMotion),
+                              placeholder: { Circle().fill(tint) })
                     .resizable()
                     .scaledToFill()
             } else if let asset = RoleAvatarAsset.imageName(for: role, appearance: TeamAvatarAppearance(rawValue: avatarAppearance) ?? .current) {

@@ -40,6 +40,19 @@ enum TeamAvatarSecretaryVariant: String, CaseIterable, Identifiable {
 }
 
 enum RoleAvatarAsset {
+    struct ExternalMotion: Equatable {
+        let imageAsset: String
+        let loopName: String
+    }
+
+    /// Отдельно от комплектов команды: наличие ролика не делает агента внутренней ролью.
+    static func externalMotion(for role: String?) -> ExternalMotion? {
+        switch role {
+        case "hermes": return ExternalMotion(imageAsset: "RoleAvatarHermes", loopName: "RoleLoopHermes")
+        default: return nil
+        }
+    }
+
     /// Хвост имени ассета роли. `nil` — роль без вшитого портрета.
     private static func suffix(for role: String?) -> String? {
         switch role {
