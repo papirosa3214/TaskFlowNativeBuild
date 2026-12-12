@@ -42,6 +42,7 @@ struct OpenUILayoutView: View {
                 .scrollTargetLayout()
             }
             .scrollTargetBehavior(.viewAligned)
+            .modifier(TFNoHorizontalScrollEdge())
         case "Popover":
             Button { expanded.toggle() } label: { slot("trigger") }
                 .popover(isPresented: $expanded) { slot("content").padding().presentationCompactAdaptation(.popover) }
@@ -121,6 +122,25 @@ enum OpenUIStyle {
             let hex = value.trimmingCharacters(in: CharacterSet(charactersIn: "#"))
             guard hex.count == 6, let n = UInt64(hex, radix: 16) else { return fallback }
             return Color(red: Double((n >> 16) & 255) / 255, green: Double((n >> 8) & 255) / 255, blue: Double(n & 255) / 255)
+        }
+    }
+}
+
+
+/// Горизонтальная прокрутка без системной мягкой кромки (iOS 26+).
+///
+/// В iOS 26 `ScrollView` рисует `ScrollEdgeEffect` по краям: пока карточка
+/// стоит у края, поверх её фото лежит размытая полоса, и это читается как
+/// «затухание, которое не исчезает» (владелец 12.12.2026, карусель пляжей).
+/// Вынесено модификатором: `.scrollEdgeEffectHidden` доступен с iOS 26, а
+/// цель сборки — iOS 18, поэтому `if #available` внутри цепочки модификаторов
+/// дал бы две ветки типа.
+private struct TFNoHorizontalScrollEdge: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content.scrollEdgeEffectHidden(true, for: .horizontal)
+        } else {
+            content
         }
     }
 }
