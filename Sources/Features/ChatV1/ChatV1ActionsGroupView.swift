@@ -36,6 +36,32 @@ enum ChatV1ActionSegment: Equatable {
         flush()
         return result
     }
+
+    /// Блок v1 → элемент прежней ленты хода (тот же перевод, что в
+    /// `ChatV1ActivityBlockView`).
+    static func activityItem(_ row: ChatMessageV1RenderRow) -> RoleChatLiveItem? {
+        switch row.payload {
+        case let .step(title, state, detail, output):
+            var step = RoleChatLiveStep(
+                id: row.id.blockID,
+                tool: title,
+                detail: detail,
+                status: ChatV1StepPresentation.resolve(state: state, blockStatus: row.status).legacyStatus
+            )
+            // Ответ шага (MAK-160) нужен шторке: по нему она показывает
+            // «Ответ» и открывает «Полный вывод» по ссылке на артефакт.
+            step.output = output
+            return .step(step)
+        case let .thinking(content, _):
+            return .thinking(RoleChatThinking(
+                id: row.id.blockID,
+                text: content,
+                isRunning: row.status == .streaming
+            ))
+        default:
+            return nil
+        }
+    }
 }
 
 /// Раскрытие полос живёт у экрана (`RoleFeedExpansion`), а не в `@State`
@@ -91,7 +117,7 @@ private struct ChatV1ActionsGroupBody: View {
         // Вибрация при каждой смене действия: новый шаг или смена состояния
         // последнего (владелец 20.11.2026, как в старом чате).
         let pulse = "\(rows.count)|\(rows.last.map { String(describing: $0.status) } ?? "")"
-        let items = rows.compactMap(Self.item)
+        let items = rows.compactMap(ChatV1ActionSegment.activityItem)
         Group {
             switch detailLevel {
             case .minimal:
@@ -154,8 +180,8 @@ private struct ChatV1ActionsGroupBody: View {
             let hasDetail = !(step.detail ?? "").isEmpty
             Button { detail = .step(step) } label: {
                 VStack(alignment: .leading, spacing: TFSpacing.xs) {
-                    RoleLiveStepRow(step: step, showsDetail: !(expanded && hasDetail))
-                    if expanded, hasDetail, let text = step.detail {
+                    RoleLiveStepRow(step: step, showsDetail: !(expanded && hasDetail), readableAction: true)
+                    if expanded, hasDetail, RoleLiveStepRow.intentPhrase(step.detail) == nil, let text = step.detail {
                         // «Подробно»: команда или путь целиком, окошком с кодом.
                         Text(text)
                             .font(.tfChat(.mono, design: .monospaced))
@@ -166,7 +192,7 @@ private struct ChatV1ActionsGroupBody: View {
                             .background(Color.tfCard, in: RoundedRectangle(cornerRadius: TFRadius.md))
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(maxWidth: .infinity, minHeight: TFHitTarget.min, alignment: .leading)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -191,32 +217,6 @@ private struct ChatV1ActionsGroupBody: View {
             }
         case .text:
             EmptyView()
-        }
-    }
-
-    /// Блок v1 → элемент прежней ленты хода (тот же перевод, что в
-    /// `ChatV1ActivityBlockView`).
-    private static func item(_ row: ChatMessageV1RenderRow) -> RoleChatLiveItem? {
-        switch row.payload {
-        case let .step(title, state, detail, output):
-            var step = RoleChatLiveStep(
-                id: row.id.blockID,
-                tool: title,
-                detail: detail,
-                status: ChatV1StepPresentation.resolve(state: state, blockStatus: row.status).legacyStatus
-            )
-            // Ответ шага (MAK-160) нужен шторке: по нему она показывает
-            // «Ответ» и открывает «Полный вывод» по ссылке на артефакт.
-            step.output = output
-            return .step(step)
-        case let .thinking(content, _):
-            return .thinking(RoleChatThinking(
-                id: row.id.blockID,
-                text: content,
-                isRunning: row.status == .streaming
-            ))
-        default:
-            return nil
         }
     }
 }

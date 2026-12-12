@@ -102,6 +102,7 @@ struct RoleLiveStepRow: View {
     let step: RoleChatLiveStep
     /// false — подпись показана отдельным блоком ниже («Подробно»).
     var showsDetail = true
+    var readableAction = false
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: TFSpacing.sm) {
@@ -113,13 +114,13 @@ struct RoleLiveStepRow: View {
                 // падают с 403») — главная строка вместо подписи из двух слов
                 // (владелец 20.11.2026: «как Claude Code, всё по-русски»).
                 Text(phrase)
-                    .tfChatText(.meta)
+                    .tfChatText(readableAction ? .body : .meta)
                     .foregroundStyle(Color.tfSub)
                     .lineLimit(1)
                     .truncationMode(.tail)
             } else {
             Text(RoleActionPresentation.forStep(step).title)
-                .tfChatText(.meta)
+                .tfChatText(readableAction ? .body : .meta)
                 .foregroundStyle(Color.tfSub)
                 // Одна строка: перенос поднял бы строку шага и изменил высоту
                 // живого пузыря — лента от этого прыгает (владелец 25.10.2026).
@@ -204,6 +205,8 @@ struct RoleLiveItemsList: View {
     /// Показать строки подряд, без полосы «Действия»: так работа выглядит
     /// внутри своей шторки, где сворачивать уже нечего (владелец 10.11.2026).
     var ungrouped = false
+    /// В раскрытой сводке работу выбрал сам пользователь: не скрывать шаги.
+    var readableActions = false
     /// Строка ленты, в которой стоит этот список: к ней привязаны ключи раскрытия.
     var expansionRow: String = ""
     /// Хранилище раскрытий комнаты. nil — раскрытие живёт в самой вью (шторка
@@ -224,7 +227,7 @@ struct RoleLiveItemsList: View {
         RoleLiveItemsContent(items: items, textColor: textColor, fade: fade,
                              isStreaming: isStreaming, stepDetailLoader: stepDetailLoader,
                              showsActionPreview: showsActionPreview, ungrouped: ungrouped,
-                             expansionRow: expansionRow, store: expansion ?? ownExpansion,
+                             readableActions: readableActions, expansionRow: expansionRow, store: expansion ?? ownExpansion,
                              detail: $detail, detailLevel: detailLevel)
     }
 }
@@ -241,13 +244,14 @@ private struct RoleLiveItemsContent: View {
     var stepDetailLoader: ((String) async -> RoleChatLiveStep?)?
     var showsActionPreview = false
     var ungrouped = false
+    var readableActions = false
     var expansionRow = ""
     @ObservedObject var store: RoleFeedExpansion
     @Binding var detail: RoleLiveDetail?
     var detailLevel: RoleWorkDetailLevel
 
     var body: some View {
-        let visible = detailLevel.visible(items)
+        let visible = readableActions ? items : detailLevel.visible(items)
         let segments = RoleLiveSegment.split(visible,
                                              grouping: !ungrouped && detailLevel == .standard,
                                              groupsSingleAction: showsActionPreview)
@@ -322,8 +326,10 @@ private struct RoleLiveItemsContent: View {
                 let hasDetail = !(step.detail ?? "").isEmpty
                 Button { detail = .step(step) } label: {
                     VStack(alignment: .leading, spacing: TFSpacing.xs) {
-                        RoleLiveStepRow(step: step, showsDetail: !(expanded && hasDetail))
-                        if expanded, hasDetail, let text = step.detail {
+                        RoleLiveStepRow(step: step, showsDetail: !(expanded && hasDetail), readableAction: readableActions)
+                        if expanded, hasDetail,
+                           !readableActions || RoleLiveStepRow.intentPhrase(step.detail) == nil,
+                           let text = step.detail {
                             // «Подробно»: команда или путь целиком, окошком с кодом.
                             Text(text)
                                 .font(.tfChat(.mono, design: .monospaced))
@@ -334,7 +340,7 @@ private struct RoleLiveItemsContent: View {
                                 .background(Color.tfCard, in: RoundedRectangle(cornerRadius: TFRadius.md))
                         }
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .frame(maxWidth: .infinity, minHeight: readableActions ? TFHitTarget.min : nil, alignment: .leading)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)

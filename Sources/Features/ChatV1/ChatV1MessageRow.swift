@@ -97,6 +97,10 @@ struct ChatV1ProjectedMessageRow: View {
         outgoing: ChatV1Outgoing?
     ) -> some View {
         let isOwn = author?.isOwn(currentUserID: currentUserID) ?? false
+        let showFooter = saved != nil && !isOwn && outgoing == nil && row.message.role == .assistant
+        let footerItems = showFooter && row.message.status != .streaming
+            ? savedWorkItems(saved)
+            : []
         VStack(alignment: .leading, spacing: TFSpacing.xs) {
             ChatV1MessageRow(
                 message: row.message,
@@ -114,7 +118,8 @@ struct ChatV1ProjectedMessageRow: View {
                 authorName: author?.name,
                 // Цитата «В ответ на» — внутри пузыря, перед блоками.
                 quote: quote(saved),
-                allowsCommands: allowsCommands
+                allowsCommands: allowsCommands,
+                hidesFinishedActionGroups: !footerItems.isEmpty
             )
             .equatable()
             .opacity(outgoing.map { $0.failed ? 1 : 0.6 } ?? 1)
@@ -133,10 +138,23 @@ struct ChatV1ProjectedMessageRow: View {
                let replies = feed.quickReplies(for: row.messageID, ownerID: currentUserID) {
                 quickReplyRow(replies)
             }
-            if let saved, !isOwn, outgoing == nil, row.message.role == .assistant {
-                savedReplyDetails(saved)
+            if showFooter, let saved {
+                savedReplyDetails(saved, items: footerItems)
             }
         }
+    }
+
+    private func savedWorkItems(_ saved: ChatV1MessageSavedDetails?) -> [RoleChatLiveItem] {
+        let savedItems = saved?.steps?.items.filter { !$0.isText } ?? []
+        if !savedItems.isEmpty { return savedItems }
+        // Завершённый снимок может ещё содержать шаги до прихода истории.
+        guard row.message.blocks.contains(where: {
+            switch $0.kind {
+            case .step, .thinking: return true
+            default: return false
+            }
+        }) else { return [] }
+        return ChatMessageV1RenderBridge.rows(for: row.message).compactMap(ChatV1ActionSegment.activityItem)
     }
 
     /// Метаданные под ответом роли: сдача этапа,
@@ -144,14 +162,10 @@ struct ChatV1ProjectedMessageRow: View {
     /// подпись автора. Берётся из тех же полей строки (`steps`, `handoff`,
     /// `from_user_name`), поэтому после перезахода ничего не пропадает.
     @ViewBuilder
-    private func savedReplyDetails(_ saved: ChatV1MessageSavedDetails) -> some View {
-        VStack(alignment: .leading, spacing: TFSpacing.sm) {
+    private func savedReplyDetails(_ saved: ChatV1MessageSavedDetails, items: [RoleChatLiveItem]) -> some View {
+        VStack(alignment: .leading, spacing: TFSpacing.xs) {
             if let handoff = saved.handoff {
                 ChatHandoffCard(handoff: handoff)
-            }
-            if let steps = saved.steps,
-               RoleWorkFooter.shouldShowWork(hasDetails: steps.hasDetails, isSelecting: false) {
-                RoleWorkBar(message: saved.row, stepDetailLoader: stepDetailLoader)
             }
             if let usage = saved.steps?.usage {
                 RoleTurnUsageRow(usage: usage)
@@ -164,16 +178,17 @@ struct ChatV1ProjectedMessageRow: View {
                     onInsertCodeChanges(text)
                 }
             }
-            if let review = saved.turnReviewPresentation {
-                if review.showsDifficulties {
-                    ChatV1TurnReviewRow(
-                        presentation: review,
-                        isExpanded: isTurnReviewExpanded,
-                        onToggle: onToggleTurnReview
-                    )
-                }
-                skillLine(review)
+            let review = saved.turnReviewPresentation
+            if ChatV1WorkSummary.showsDisclosure(itemCount: items.count, hasDifficulties: review?.showsDifficulties == true) {
+                ChatV1TurnReviewRow(
+                    presentation: review,
+                    items: items,
+                    isExpanded: isTurnReviewExpanded,
+                    onToggle: onToggleTurnReview,
+                    stepDetailLoader: stepDetailLoader
+                )
             }
+            if let review { skillLine(review) }
             roleReplyFooter(saved)
         }
     }
@@ -373,6 +388,7 @@ struct ChatV1MessageRow: View, Equatable {
             && lhs.workStartedAt == rhs.workStartedAt
             && lhs.isOwnMessage == rhs.isOwnMessage
             && lhs.allowsCommands == rhs.allowsCommands
+            && lhs.hidesFinishedActionGroups == rhs.hidesFinishedActionGroups
             && lhs.authorName == rhs.authorName
             && lhs.quote == rhs.quote
     }
@@ -412,6 +428,7 @@ struct ChatV1MessageRow: View, Equatable {
     /// никого владельцем не назначает. Входит в сравнение строки: смена
     /// прав должна перерисовать уже показанный артефакт.
     var allowsCommands = false
+    var hidesFinishedActionGroups = false
 
     var body: some View {
         if isOwnMessage {
@@ -477,13 +494,15 @@ struct ChatV1MessageRow: View, Equatable {
                         allowsCommands: allowsCommands
                     )
                 case let .actions(group):
-                    ChatV1ActionsGroupView(
-                        rows: group,
-                        isLive: isStreaming && index == lastActionsIndex,
-                        workStartedAt: workStartedAt,
-                        precedingStepCount: index == lastActionsIndex && isStreaming
-                            ? Self.stepCount(before: index, in: segments) : 0
-                    )
+                    if isStreaming || !hidesFinishedActionGroups {
+                        ChatV1ActionsGroupView(
+                            rows: group,
+                            isLive: isStreaming && index == lastActionsIndex,
+                            workStartedAt: workStartedAt,
+                            precedingStepCount: index == lastActionsIndex && isStreaming
+                                ? Self.stepCount(before: index, in: segments) : 0
+                        )
+                    }
                 }
             }
             if !attachments.isEmpty {
@@ -656,16 +675,21 @@ private struct ChatV1TextBlockView: View {
 
 /// «Как шла работа» под ответом роли (19.11.2026).
 ///
-/// Компактная строка со счётчиками хода; нажатие раскрывает трудности тем же
-/// механизмом, что прочие раскрытия ленты (`RoleFeedExpansion`). Решение о
-/// показе принято в `ChatV1TurnReviewPresentation`: строка только рисует, свой
-/// разбор она не держит («тонкий клиент без нагрева»).
+/// Одна компактная строка: шаги и трудности открываются вместе. Раскрытие
+/// хранится там же, где прочие раскрытия ленты (`RoleFeedExpansion`).
 private struct ChatV1TurnReviewRow: View {
-    let presentation: ChatV1TurnReviewPresentation
+    let presentation: ChatV1TurnReviewPresentation?
+    let items: [RoleChatLiveItem]
     let isExpanded: Bool
     let onToggle: () -> Void
+    let stepDetailLoader: ((String) async -> RoleChatLiveStep?)?
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var title: String {
+        ChatV1WorkSummary.title(reviewSummary: presentation?.summary,
+                                actions: items.count(where: \.isStep))
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: TFSpacing.xs) {
@@ -675,10 +699,12 @@ private struct ChatV1TurnReviewRow: View {
                 }
             } label: {
                 HStack(spacing: TFSpacing.xs) {
-                    Image(systemName: "exclamationmark.triangle")
-                        .tfTypeFont(size: 11, weight: .medium)
-                        .foregroundStyle(Color.tfWarningText)
-                    Text(presentation.summary)
+                    if presentation?.showsDifficulties == true {
+                        Image(systemName: "exclamationmark.triangle")
+                            .tfTypeFont(size: 11, weight: .medium)
+                            .foregroundStyle(Color.tfWarningText)
+                    }
+                    Text(title)
                         .tfText(.caption)
                         .foregroundStyle(Color.tfSub)
                         .lineLimit(1)
@@ -691,13 +717,23 @@ private struct ChatV1TurnReviewRow: View {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("chat.turnReview")
-            .accessibilityLabel(presentation.summary)
-            .accessibilityHint(isExpanded ? "Свернуть трудности" : "Показать трудности")
+            .accessibilityLabel(title)
+            .accessibilityHint(isExpanded ? "Свернуть ход работы" : "Показать ход работы")
 
             if isExpanded {
                 VStack(alignment: .leading, spacing: TFSpacing.xs) {
-                    ForEach(Array(presentation.review.difficulties.enumerated()), id: \.offset) { _, difficulty in
-                        difficultyLine(difficulty)
+                    if !items.isEmpty {
+                        if items.count > 5 {
+                            ScrollView { actionList }
+                                .frame(height: 5 * (TFHitTarget.min + TFSpacing.xs) - TFSpacing.xs)
+                        } else {
+                            actionList
+                        }
+                    }
+                    if let presentation {
+                        ForEach(Array(presentation.review.difficulties.enumerated()), id: \.offset) { _, difficulty in
+                            difficultyLine(difficulty)
+                        }
                     }
                 }
                 .padding(.leading, TFSpacing.md)
@@ -710,6 +746,11 @@ private struct ChatV1TurnReviewRow: View {
                 .transition(.opacity)
             }
         }
+    }
+
+    private var actionList: some View {
+        RoleLiveItemsList(items: items, stepDetailLoader: stepDetailLoader,
+                          ungrouped: true, readableActions: true)
     }
 
     private func difficultyLine(_ difficulty: RoleChatTurnDifficulty) -> some View {

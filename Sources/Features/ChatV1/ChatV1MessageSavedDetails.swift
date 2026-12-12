@@ -35,7 +35,7 @@ enum ChatV1SavedRowKind: Equatable, Sendable {
 /// строку, карточку сдачи, полосу работы, расход и подпись «кто ответил,
 /// сколько думал».
 ///
-/// Одна `RoleChatMessage` на сохранённую строку ленты: `RoleWorkBar` и
+/// Одна `RoleChatMessage` на сохранённую строку ленты: «Как шла работа» и
 /// подпись ответа читают её готовые поля.
 struct ChatV1MessageSavedDetails: Sendable {
     /// Серверная строка целиком — только из сохранённого JSON.
@@ -123,19 +123,32 @@ struct ChatV1TurnReviewPresentation: Equatable, Sendable {
     var summary: String {
         var parts = ["Как шла работа"]
         if review.actions > 0 {
-            parts.append("\(review.actions) " + Self.plural(review.actions, one: "действие", few: "действия", many: "действий"))
+            parts.append("\(review.actions) " + ChatV1WorkSummary.plural(review.actions, one: "действие", few: "действия", many: "действий"))
         }
         if review.errors > 0 {
-            parts.append("\(review.errors) " + Self.plural(review.errors, one: "ошибка", few: "ошибки", many: "ошибок"))
+            parts.append("\(review.errors) " + ChatV1WorkSummary.plural(review.errors, one: "ошибка", few: "ошибки", many: "ошибок"))
         }
         return parts.joined(separator: " · ")
     }
+}
 
+/// Правила показа общего раскрытия под готовым ответом.
+enum ChatV1WorkSummary {
     /// Русская форма числа по правилам 1 / 2-4 / 5+.
     static func plural(_ n: Int, one: String, few: String, many: String) -> String {
         let mod10 = abs(n) % 10, mod100 = abs(n) % 100
         if mod10 == 1 && mod100 != 11 { return one }
         if (2...4).contains(mod10) && !(12...14).contains(mod100) { return few }
         return many
+    }
+
+    static func showsDisclosure(itemCount: Int, hasDifficulties: Bool) -> Bool {
+        itemCount > 0 || hasDifficulties
+    }
+
+    static func title(reviewSummary: String?, actions: Int) -> String {
+        if let reviewSummary { return reviewSummary }
+        guard actions > 0 else { return "Как шла работа" }
+        return "Как шла работа · \(actions) \(Self.plural(actions, one: "действие", few: "действия", many: "действий"))"
     }
 }
