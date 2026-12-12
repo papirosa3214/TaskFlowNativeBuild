@@ -433,6 +433,9 @@ struct ChatV1ChatScreen: View {
             .padding(.horizontal, TFSpacing.screenHorizontal)
             .padding(.top, TFSpacing.lg)
         }
+        .environment(\.chatV1ActionDetailLoader, { messageID, stepID in
+            try? await api.messageStep(chatID: chat.id, messageID: messageID, stepID: stepID)
+        })
         .hideComposerScrollEdgeEffect()
         .defaultScrollAnchor(.bottom, for: .initialOffset)
         .defaultScrollAnchor(.bottom, for: .alignment)

@@ -36,6 +36,18 @@ step.args = "file.txt"
 assert(!step.needsDetailLoad)
 
 let running = RoleChatLiveStep(id: "one", tool: "read", detail: "file", status: .running)
+assert(!running.requiresDetailLookup(tryCompletedOutputLookup: true), "wait for the actual completion before fallback")
+let doneWithoutText = RoleChatLiveStep(id: "one", tool: "read", detail: "file", status: .done)
+assert(doneWithoutText.requiresDetailLookup(tryCompletedOutputLookup: true), "the live result can be missing from the stream")
+assert(!doneWithoutText.requiresDetailLookup(tryCompletedOutputLookup: false), "history does not issue blind lookups")
+assert(!step.requiresDetailLookup(tryCompletedOutputLookup: true), "do not refetch real inline output")
+assert(doneWithoutText.readableOutput(fetched: step) == "read ok", "live fallback retrieves a real result")
+var unrelated = RoleChatLiveStep(id: "other", tool: "read", detail: nil, status: .done)
+unrelated.output = "unrelated"
+assert(doneWithoutText.readableOutput(fetched: unrelated) == nil)
+var stale = step
+stale.output = "stale"
+assert(step.readableOutput(fetched: stale) == "read ok", "the completed stream wins over an older lookup")
 let chosen = RoleLiveDetail.step(running)
 let other = RoleChatLiveStep(id: "other", tool: "read", detail: nil, status: .done)
 assert(chosen.updatedStep(in: [.step(other)]) == nil)
@@ -53,4 +65,4 @@ with tempfile.TemporaryDirectory() as work:
     src = Path(work) / "main.swift"
     src.write_text(fixture)
     subprocess.run(["swift", str(src)], check=True)
-print("14 Step and work-summary assertions passed")
+print("21 Step and work-summary assertions passed")

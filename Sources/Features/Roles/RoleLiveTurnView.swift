@@ -888,6 +888,7 @@ enum RoleLiveDetail: Identifiable {
 struct RoleLiveDetailSheet: View {
     let detail: RoleLiveDetail
     var stepDetailLoader: ((String) async -> RoleChatLiveStep?)? = nil
+    var tryCompletedOutputLookup = false
     @State private var fetchedStep: RoleChatLiveStep?
     @State private var fetchFailed = false
     @State private var retry = 0
@@ -975,7 +976,11 @@ struct RoleLiveDetailSheet: View {
                 .textSelection(.enabled)
                 .roleTranslationRequests([thinking.text])
         case .step(let initial):
-            let step = fetchedStep ?? initial
+            let fetched = fetchedStep?.id == initial.id ? fetchedStep : nil
+            let step = fetched ?? initial
+            let output = initial.readableOutput(fetched: fetched)
+            let needsResult = initial.requiresDetailLookup(tryCompletedOutputLookup: tryCompletedOutputLookup)
+            let loadKey = needsResult ? "\(initial.id):\(initial.resultReceived):\(retry)" : nil
             VStack(alignment: .leading, spacing: TFSpacing.md) {
                 // Владелец 20.10.2026: «нет точного вызова команды, нет точного
                 // ответа» — показываем оба, чтобы разбирать сбой самому.
@@ -986,12 +991,12 @@ struct RoleLiveDetailSheet: View {
                 }) {
                     ioSection("Вызов", call, id: "role.step.args")
                 }
-                if let output = step.output, !output.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                if let output {
                     ioSection("Ответ", output, id: "role.step.output")
                 }
-                if !step.resultReceived, stepDetailLoader == nil {
+                if !initial.resultReceived && !step.resultReceived {
                     stepOutputNotice("Действие ещё выполняется.")
-                } else if initial.needsDetailLoad, stepDetailLoader != nil, fetchedStep == nil {
+                } else if needsResult, stepDetailLoader != nil, fetched == nil, output == nil {
                     if fetchFailed {
                         stepOutputNotice("Не удалось загрузить подробности действия.")
                         TFButton("Повторить загрузку", icon: "arrow.clockwise", variant: .secondary) {
@@ -1002,22 +1007,22 @@ struct RoleLiveDetailSheet: View {
                         TFLoading(.inline)
                             .accessibilityLabel("Загрузка подробностей")
                     }
-                } else if step.output?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty != false {
+                } else if output == nil {
                     stepOutputNotice("Нет сохранённого текстового вывода.")
                 }
                 // Предел одного результата (MAK-160): сервер отдаёт в
                 // ленту сводку, а полный текст держит артефактом. Действие
                 // есть только когда ссылка на артефакт правда в тексте шага:
                 // без неё шторка шага не меняется вовсе.
-                if let artifactID = ToolResultArtifact.id(output: step.output, detail: step.detail) {
+                if let artifactID = ToolResultArtifact.id(output: output, detail: step.detail) {
                     TFButton("Полный вывод", icon: "doc.text.magnifyingglass", variant: .secondary) {
                         artifact = ToolResultArtifactRequest(id: artifactID)
                     }
                     .accessibilityIdentifier("role.step.fullOutput")
                 }
             }
-            .task(id: retry) {
-                guard initial.needsDetailLoad, let stepDetailLoader else { return }
+            .task(id: loadKey) {
+                guard loadKey != nil, let stepDetailLoader else { return }
                 let loaded = await stepDetailLoader(initial.id)
                 guard !Task.isCancelled else { return }
                 fetchedStep = loaded

@@ -71,7 +71,18 @@ private struct ChatV1FeedExpansionKey: EnvironmentKey {
     static let defaultValue: RoleFeedExpansion? = nil
 }
 
+typealias ChatV1ActionDetailLoader = @MainActor (String, String) async -> RoleChatLiveStep?
+
+private struct ChatV1ActionDetailLoaderKey: EnvironmentKey {
+    static let defaultValue: ChatV1ActionDetailLoader? = nil
+}
+
 extension EnvironmentValues {
+    var chatV1ActionDetailLoader: ChatV1ActionDetailLoader? {
+        get { self[ChatV1ActionDetailLoaderKey.self] }
+        set { self[ChatV1ActionDetailLoaderKey.self] = newValue }
+    }
+
     var chatV1FeedExpansion: RoleFeedExpansion? {
         get { self[ChatV1FeedExpansionKey.self] }
         set { self[ChatV1FeedExpansionKey.self] = newValue }
@@ -84,6 +95,7 @@ struct ChatV1ActionsGroupView: View {
     let isLive: Bool
     var workStartedAt: Date? = nil
     var precedingStepCount = 0
+    @Environment(\.chatV1ActionDetailLoader) private var actionDetailLoader
 
     @Environment(\.chatV1FeedExpansion) private var shared
     @StateObject private var own = RoleFeedExpansion()
@@ -156,7 +168,8 @@ private struct ChatV1ActionsGroupBody: View {
             }
         }
         .tfSheet(item: $detail) { selected in
-            ChatV1SelectedActionSheet(selection: $detail, initial: selected)
+            ChatV1SelectedActionSheet(selection: $detail, initial: selected,
+                                      stepDetailLoader: stepLoader(messageID: rows.first?.id.messageID))
         }
         .onChange(of: items) { _, latest in
             if let step = detail?.updatedStep(in: latest) {
@@ -166,6 +179,11 @@ private struct ChatV1ActionsGroupBody: View {
         .sensoryFeedback(.impact(weight: .light, intensity: 0.8), trigger: pulse) { _, _ in
             isLive
         }
+    }
+
+    private func stepLoader(messageID: String?) -> ((String) async -> RoleChatLiveStep?)? {
+        guard let messageID, let actionDetailLoader else { return nil }
+        return { stepID in await actionDetailLoader(messageID, stepID) }
     }
 
     /// Один шаг или размышление — по правилам прежних сессий: тап по шагу и по
@@ -225,9 +243,11 @@ private struct ChatV1ActionsGroupBody: View {
 private struct ChatV1SelectedActionSheet: View {
     @Binding var selection: RoleLiveDetail?
     let initial: RoleLiveDetail
+    let stepDetailLoader: ((String) async -> RoleChatLiveStep?)?
 
     var body: some View {
-        RoleLiveDetailSheet(detail: selection ?? initial)
+        RoleLiveDetailSheet(detail: selection ?? initial, stepDetailLoader: stepDetailLoader,
+                            tryCompletedOutputLookup: true)
     }
 }
 

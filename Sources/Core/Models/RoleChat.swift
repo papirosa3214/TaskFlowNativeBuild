@@ -1114,6 +1114,17 @@ public struct RoleChatLiveStep: Decodable, Sendable, Equatable {
             || (hasOutput && output?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty != false)
     }
 
+    func requiresDetailLookup(tryCompletedOutputLookup: Bool) -> Bool {
+        needsDetailLoad || (tryCompletedOutputLookup && resultReceived && readableOutput() == nil)
+    }
+
+    func readableOutput(fetched: RoleChatLiveStep? = nil) -> String? {
+        let fallback = fetched?.id == id ? fetched?.output : nil
+        return [output, fallback].compactMap { $0 }.first {
+            !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+    }
+
     public init(id: String, tool: String, detail: String?, status: Status,
                 startedAt: String? = nil, endedAt: String? = nil, resultReceived: Bool? = nil) {
         self.id = id
