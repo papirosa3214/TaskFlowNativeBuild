@@ -148,6 +148,7 @@ final class ChatV1MessageSavedDetailsTests: XCTestCase {
     private static let turnReviewRow = """
     {"id":"m10","text":"Ответ","is_session_marker":false,"from_user_name":"Разработчик",
      "turn_review":{"actions":7,"errors":2,"duration_ms":61000,
+       "requests":["Память · 1 из 2"],
        "difficulties":[{"title":"Сборка падала","detail":"xcrun: error 65","count":2},
                        {"title":"Ждал сеть","detail":"таймаут API","count":1}],
        "skill_candidate":true,"skill_saved":null}}
@@ -158,6 +159,7 @@ final class ChatV1MessageSavedDetailsTests: XCTestCase {
     func testTurnReviewDecodesCountersAndDifficulties() {
         let review = decode(Self.turnReviewRow)?.turnReview
         XCTAssertEqual(review?.actions, 7)
+        XCTAssertEqual(review?.requests, ["Память · 1 из 2"])
         XCTAssertEqual(review?.errors, 2)
         XCTAssertEqual(review?.durationMs, 61000)
         XCTAssertEqual(review?.difficulties.count, 2)

@@ -383,6 +383,7 @@ public struct RoleChatTurnReview: Decodable, Sendable, Equatable {
     public let durationMs: Int?
     /// Трудности хода — по одной строке на вид.
     public let difficulties: [RoleChatTurnDifficulty]
+    public let requests: [String]
     /// Ход годится в навык.
     public let skillCandidate: Bool
     /// Имя уже записанного навыка; `nil` — ещё не записан.
@@ -394,12 +395,13 @@ public struct RoleChatTurnReview: Decodable, Sendable, Equatable {
         errors = try container.decodeIfPresent(Int.self, forKey: .errors) ?? 0
         durationMs = try container.decodeIfPresent(Int.self, forKey: .durationMs)
         difficulties = try container.decodeIfPresent([RoleChatTurnDifficulty].self, forKey: .difficulties) ?? []
+        requests = (try? container.decode([String].self, forKey: .requests)) ?? []
         skillCandidate = try container.decodeIfPresent(Bool.self, forKey: .skillCandidate) ?? false
         skillSaved = try container.decodeIfPresent(String.self, forKey: .skillSaved)
     }
 
     enum CodingKeys: String, CodingKey {
-        case actions, errors, difficulties
+        case actions, errors, difficulties, requests
         case durationMs = "duration_ms"
         case skillCandidate = "skill_candidate"
         case skillSaved = "skill_saved"

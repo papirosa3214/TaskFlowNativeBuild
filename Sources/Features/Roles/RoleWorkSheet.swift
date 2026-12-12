@@ -73,6 +73,7 @@ struct RoleWorkSheet: View {
     var stepDetailLoader: ((String) async -> RoleChatLiveStep?)?
     var readableActions = false
     var difficulties: [RoleChatTurnDifficulty] = []
+    var requests: [String] = []
 
     var body: some View {
         NavigationStack {
@@ -92,6 +93,21 @@ struct RoleWorkSheet: View {
                                 .fontWeight(.semibold)
                             ForEach(Array(difficulties.enumerated()), id: \.offset) { _, difficulty in
                                 difficultyLine(difficulty)
+                            }
+                        }
+                    }
+                    if !requests.isEmpty {
+                        VStack(alignment: .leading, spacing: TFSpacing.sm) {
+                            Text("Запросы роли")
+                                .tfText(.body)
+                                .fontWeight(.semibold)
+                            Text("Успешные вызовы из общего числа")
+                                .tfText(.caption)
+                                .foregroundStyle(Color.tfSub)
+                            ForEach(Array(requests.enumerated()), id: \.offset) { _, line in
+                                Text(line)
+                                    .tfText(.meta)
+                                    .monospacedDigit()
                             }
                         }
                     }

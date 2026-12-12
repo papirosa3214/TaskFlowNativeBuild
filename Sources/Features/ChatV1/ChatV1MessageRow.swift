@@ -716,7 +716,8 @@ private struct ChatV1TurnReviewRow: View {
             set: { if $0 != isExpanded { onToggle() } }
         )) {
             RoleWorkSheet(items: items, stepDetailLoader: stepDetailLoader, readableActions: true,
-                          difficulties: presentation?.review.difficulties ?? [])
+                          difficulties: presentation?.review.difficulties ?? [],
+                          requests: presentation?.review.requests ?? [])
         }
     }
 }
