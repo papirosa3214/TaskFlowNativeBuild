@@ -310,7 +310,7 @@ struct ChatVoiceComposer: View {
                     promptIcon("slider.horizontal.3")
                 }
                 .buttonStyle(.plain)
-                .modifier(sessionPopover)
+                .modifier(sessionSheet)
                 .accessibilityLabel("Сессия")
                 .accessibilityIdentifier("chat.session")
                 .hintAnchor(HintAnchorID.chatSession)
@@ -378,7 +378,7 @@ struct ChatVoiceComposer: View {
                     .contentShape(Circle())
             }
             .buttonStyle(.plain)
-            .modifier(sessionPopover)
+            .modifier(sessionSheet)
             .accessibilityLabel("Сессия")
             .accessibilityIdentifier("chat.session")
             .hintAnchor(HintAnchorID.chatSession)
@@ -387,8 +387,8 @@ struct ChatVoiceComposer: View {
         }
     }
 
-    private var sessionPopover: ChatSessionPopover {
-        ChatSessionPopover(isPresented: sessionPopoverPresented ?? .constant(false),
+    private var sessionSheet: ChatSessionSheet {
+        ChatSessionSheet(isPresented: sessionPopoverPresented ?? .constant(false),
                            panel: sessionPopoverContent, onDismiss: onSessionPopoverDismiss)
     }
 
@@ -1395,8 +1395,8 @@ struct AgentChatComposerPreview: View {
 }
 #endif
 
-/// Системное всплывающее окно остаётся popover и в компактном классе iPhone.
-private struct ChatSessionPopover: ViewModifier {
+/// Окно сессии — нижняя шторка (было системное всплывающее окно-поповер).
+private struct ChatSessionSheet: ViewModifier {
     @Binding var isPresented: Bool
     let panel: (() -> AnyView)?
     let onDismiss: (() -> Void)?
