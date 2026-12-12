@@ -3,9 +3,7 @@ import SwiftUI
 /// Данные и действия нового композера Chat V1
 /// (`docs/superpowers/plans/2026-12-03-chatv1-composer-menu.md`, Task 3).
 ///
-/// Экран передаёт только серверный замер и свои действия; сам композер один
-/// на все чаты, а новый вид включается этим явным параметром (граница плана:
-/// «общий `ChatVoiceComposer` подключает новый вид явным параметром»).
+/// Экран передаёт серверный замер и кнопки контекста и звонка.
 struct ChatComposerV1Controls {
     /// Доля занятого окна из серверного замера; nil — замера нет, и тогда
     /// индикатор показывает отсутствие замера, без выдуманного нуля.
@@ -76,32 +74,6 @@ struct ChatComposerUsageLine: View {
     }
 }
 
-/// Кольцо замера: серая дорожка и белая дуга по доле. Долю считает сервер,
-/// клиент её только рисует.
-struct ChatComposerContextRing: View {
-    let fraction: Double?
-    var lineWidth: CGFloat = 2
-
-    private var clamped: Double? {
-        guard let fraction, fraction.isFinite else { return nil }
-        return min(max(fraction, 0), 1)
-    }
-
-    var body: some View {
-        ZStack {
-            Circle()
-                .strokeBorder(Color.secondary.opacity(0.28), lineWidth: lineWidth)
-            if let clamped {
-                Circle()
-                    .trim(from: 0, to: clamped)
-                    .stroke(Color.white, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
-                    .rotationEffect(.degrees(-90))
-            }
-        }
-        .accessibilityHidden(true)
-    }
-}
-
 /// Только проекция готового серверного замера в геометрию UI.
 enum ChatContextGaugeGeometry {
     static func needleAngle(fraction: Double?) -> Double? {
@@ -155,72 +127,6 @@ struct ChatComposerContextDisc: View {
         let angle = degrees * .pi / 180
         return CGPoint(x: centre.x + radius * CGFloat(cos(angle)),
                        y: centre.y + radius * CGFloat(sin(angle)))
-    }
-}
-
-/// Tap and hold share one recognizer so a hold cannot also open attachments.
-struct ChatComposerPlusKnob: View {
-    let fraction: Double?
-    var size: CGFloat = 50
-    let onTap: () -> Void
-    let onHold: () -> Void
-    @GestureState private var touchActive = false
-    @State private var pressedAt: Date?
-    @State private var firedHold = false
-    @State private var movement: CGFloat = 0
-    @State private var holdTimer: Task<Void, Never>?
-    @Environment(\.scenePhase) private var scenePhase
-
-    var body: some View {
-        ZStack {
-            ChatComposerContextRing(fraction: fraction)
-            TFActionIcon(name: "plus", size: 19).foregroundStyle(Color.white)
-        }
-        .frame(width: size, height: size)
-        .voiceCircleSurface()
-        .contentShape(Circle())
-        .gesture(DragGesture(minimumDistance: 0)
-            .updating($touchActive) { _, active, _ in active = true }
-            .onChanged { value in
-                movement = max(movement, hypot(value.translation.width, value.translation.height))
-                if pressedAt == nil { startPress() }
-                if movement > 12 { holdTimer?.cancel() }
-            }
-            .onEnded { _ in
-                guard let pressedAt else { return }
-                let decision = ChatComposerPressGesture.decide(held: Date().timeIntervalSince(pressedAt), movement: movement)
-                let consumed = firedHold
-                reset()
-                guard !consumed else { return }
-                switch decision {
-                case .tap: onTap()
-                case .hold: onHold()
-                case .cancel: break
-                }
-            })
-        .onDisappear(perform: reset)
-        .onChange(of: touchActive) { _, active in if !active { reset() } }
-        .onChange(of: scenePhase) { _, value in if value != .active { reset() } }
-        .accessibilityElement()
-        .accessibilityAddTraits(.isButton)
-        .accessibilityLabel("Вложения")
-        .accessibilityValue(fraction.map { "Контекст: \(Int((min(1, max(0, $0)) * 100).rounded()))%" } ?? "Нет замера контекста")
-        .accessibilityHint("Удерживайте, чтобы открыть контекст")
-        .accessibilityIdentifier("chat.attachments")
-        .accessibilityAction { onTap() }
-        .accessibilityAction(named: "Контекст") { onHold() }
-    }
-    private func startPress() {
-        pressedAt = Date(); firedHold = false
-        holdTimer?.cancel()
-        holdTimer = Task { @MainActor in
-            try? await Task.sleep(for: .seconds(ChatComposerPressGesture.holdThreshold))
-            guard !Task.isCancelled, pressedAt != nil, movement <= 12, !firedHold else { return }
-            firedHold = true; onHold()
-        }
-    }
-    private func reset() {
-        holdTimer?.cancel(); holdTimer = nil; pressedAt = nil; firedHold = false; movement = 0
     }
 }
 

@@ -1,15 +1,5 @@
 import SwiftUI
 
-/// Корневая оболочка после входа: 3 вкладки (Обзор/Планирование/Чат).
-/// + центральная кнопка создания, поверх — свой `NavigationStack` (своя
-/// история) на каждую вкладку — spec/SCREENS-1.md §1.1, §2.1.
-/// `/inbox` не входит в состав — маршрут убран из веба (INTEGRATION.md).
-///
-/// Панель и меню создания — готовые компоненты `DesignSystem`
-/// (`TFTabBar`/`TFCreateMenu`, `Sources/DesignSystem/Navigation/TFTabBar.swift`,
-/// появились 31.08.2026 уже по ходу этой задачи) — здесь только их подключение:
-/// состояние вкладки/меню, переходы, бейдж «Сегодня». Само оформление панели
-/// этот файл не трогает (правило `ARCHITECTURE.md`: DesignSystem — только читать).
 /// Черновик быстрой задачи: `.sheet(item:)` требует `Identifiable`, а
 /// `TaskFormViewModel` — общий класс формы и своего `id` не имеет.
 private struct QuickAddDraft: Identifiable {
@@ -30,40 +20,15 @@ struct RootShellView: View {
             case .chat: .chat
             }
         }
-
-        var label: String {
-            switch self {
-            case .overview: "Обзор"
-            case .chat: "Чат"
-            }
-        }
-
-        /// Имена локальных SVG-ассетов. Все нарисованы на одном 24×24 поле со
-        /// stroke 1.75, поэтому их видимый размер не пляшет между вкладками.
-        /// У «Сегодня» число накладывает `TFTodayDateIcon`.
-        var icon: String {
-            switch self {
-            case .overview: "TabIconHome"
-            case .chat: "TabIconChat"
-            }
-        }
     }
 
-    @Environment(TaskStore.self) private var taskStore
-    /// «Входящие» — общий стор: и экран, и красное число на вкладке.
+    /// Общий стор «Входящих» обновляется при возврате в приложение.
     @Environment(AttentionInboxStore.self) private var inboxStore
     @Environment(SessionStore.self) private var session
     @State private var voiceSession = SecretaryVoiceViewModel()
-    /// Итог «Возобновить зависшие шаги» из меню «+» (только владелец).
-    @State private var resumeStuckMessage: String?
-
-    // spec/SCREENS-1.md §1.1: стартовый экран — «Обзор» (было «Сегодня» —
-    // расходилось со спекой и заодно ломало бейдж «Сегодня» ниже: initial-
-    // срабатывание onChange помечало бы его просмотренным при каждом запуске).
     /// Главный экран — «Обзор» (владелец 07.12.2026): обычный корень стека,
     /// «Чаты» открываются пушем, назад — системным свайпом и стрелкой.
     @State private var selectedTab: Tab = .overview
-    @State private var isCreateMenuOpen = false
     /// Панель быстрого создания задачи: своя вью-модель живёт здесь, чтобы
     /// пережить переход «развернуть» в полную форму без потери введённого.
     ///
@@ -86,19 +51,7 @@ struct RootShellView: View {
     /// `TaskFormScreen`).
     @State private var pendingExpand: TaskFormViewModel?
     @State private var paths: [Tab: NavigationPath] = [:]
-    /// Зеркало `taskflow_today_badge_seen_date` из веба (spec §2.1) —
-    /// `UserDefaults` вместо `localStorage`, тот же принцип: бейдж гаснет
-    /// после первого захода на «Сегодня» в текущий календарный день и не
-    /// появляется заново до полуночи, даже если список задач изменился.
-    @AppStorage("taskflow_today_badge_seen_date") private var todayBadgeSeenDate: String = ""
     @Environment(\.scenePhase) private var scenePhase
-    /// Нижняя панель «пилюлей» (LOCK-TABBAR-PILL-20261018) или нынешний таббар.
-    /// Тумблер «Таббар-пилюля» в настройках; по умолчанию пилюля — этого просил
-    /// владелец 18.10.2026. Ключ общий с `SettingsViewModel`.
-    @AppStorage(SettingsViewModel.pillTabBarKey) private var isPillTabBarEnabled = true
-    /// Красный «+» и мелкая форма создания. По умолчанию выкл. — четыре
-    /// вкладки на всю полосу; код QuickAdd не удаляем (владелец 03.11.2026).
-    @AppStorage(SettingsViewModel.quickCreateKey) private var isQuickCreateEnabled = false
     #if DEBUG || TASKFLOW_DEV_ROUTES
     /// Debug-роут `tasksheet:<id>` открывает ту же единую карточку, что и приложение.
     @State private var debugTaskSheetID: String?
@@ -156,17 +109,6 @@ struct RootShellView: View {
             }
             #endif
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            // Отступ под TFTabBar — теперь в самой `routeDestination` (см.
-            // RouteDestinationView.swift): `.safeAreaInset`, повешенный
-            // ЗДЕСЬ, снаружи `NavigationStack`, до запушенных экранов не
-            // доходил вообще (`.navigationDestination` строит их отдельным
-            // вызовом `routeDestination`, вне зоны действия этого модификатора
-            // — проверено кадром симулятора 03.09.2026, баг было видно
-            // «живьём»). Инсет только на корневых вкладках без единого пуша
-            // был бы бесполезен: почти весь список экранов в приложении —
-            // как раз запушенные.
-
-
         }
         .environment(voiceSession)
         .overlay(alignment: .bottomTrailing) {
@@ -214,9 +156,6 @@ struct RootShellView: View {
                 return .systemAction
             }
         })
-        .onChange(of: selectedTab, initial: true) { previous, current in
-            rememberTodayTabSeen(isOnTodayTab: previous == .chat && false)
-        }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
                 Task { await inboxStore.load() }
@@ -224,7 +163,7 @@ struct RootShellView: View {
         }
         .task {
             ChatLiveActivityService.restore()
-            // Число на вкладке должно жить без открытых «Входящих».
+            // Входящие обновляются, даже когда список закрыт.
             while !Task.isCancelled {
                 await inboxStore.load()
                 do { try await Task.sleep(for: .seconds(60)) } catch { break }
@@ -245,7 +184,6 @@ struct RootShellView: View {
             if route.belongsToChatRoot {
                 // Чат — пуш в тот же стек, что и «Обзор»; вернуться можно
                 // системным свайпом (владелец 07.12.2026).
-                isCreateMenuOpen = false
                 if paths[.overview, default: NavigationPath()].isEmpty {
                     paths[.overview, default: NavigationPath()].append(AppRoute.chat)
                 }
@@ -263,7 +201,6 @@ struct RootShellView: View {
         // годятся и лента, и история чата, и шторка размышлений (своего сеанса
         // шторке заводить нельзя — 20.10.2026 это роняло приложение).
         .modifier(RoleTranslationHost())
-        .animation(.easeOut(duration: TFAnimation.createMenu), value: isCreateMenuOpen)
         // Владелец 07.09.2026: панель быстрого создания — надстройка над
         // клавиатурой с замутнённым фоном, а не выезжающая шторка. Отсюда
         // прозрачный `fullScreenCover` вместо `.sheet`: `.sheet` с фокусом в
@@ -289,14 +226,6 @@ struct RootShellView: View {
             )
             .presentationBackground(.clear)
         }
-        .alert("Зависшие шаги", isPresented: Binding(
-            get: { resumeStuckMessage != nil },
-            set: { if !$0 { resumeStuckMessage = nil } }
-        )) {
-            Button("Понятно", role: .cancel) { resumeStuckMessage = nil }
-        } message: {
-            Text(resumeStuckMessage ?? "")
-        }
         .tfSheet(item: $expandedDraft) { draft in
             NavigationStack {
                 TaskFormScreen(expandingFrom: draft.viewModel)
@@ -321,8 +250,6 @@ struct RootShellView: View {
             try? await Task.sleep(for: .seconds(2))
             let parts = raw.split(separator: ":", maxSplits: 1).map(String.init)
             switch parts[0] {
-            case "create":
-                isCreateMenuOpen = true
             case "quickadd":
                 quickAddDraft = QuickAddDraft(viewModel: TaskFormViewModel(taskID: nil))
             case "expand":
@@ -377,111 +304,14 @@ struct RootShellView: View {
         paths[.overview] = NavigationPath([AppRoute.chat, AppRoute.roleChat(id: chatID)])
     }
 
-    /// Меню создания прежней панели (`TFTabBar`, тумблер «Таббар-пилюля»
-    /// выключен): «+» пилюли меню больше не показывает и сразу открывает
-    /// короткое окно создания задачи (владелец 18.10.2026).
-    /// Каждый пункт открывает форму сразу, а не соответствующий раздел.
-    private var createMenuItems: [TFCreateMenuItem] {
-        var items: [TFCreateMenuItem] = [
-            TFCreateMenuItem(icon: "checkmark", title: "Задача") {
-                // Задача заводится компактной панелью над клавиатурой, а не
-                // полноэкранным бланком: владелец так и просил — нажал «плюс»,
-                // написал название, сохранил. Полная форма остаётся за кнопкой
-                // «развернуть» внутри самой панели.
-                openQuickAddTask()
-            },
-            TFCreateMenuItem(icon: "book", title: "Заметка") {
-                openCreateMenuTarget(.noteCreate)
-            },
-        ]
-        // Только владельцу: остальным сервер всё равно ответил бы 403.
-        if session.currentUser?.role == .owner {
-            items.append(TFCreateMenuItem(icon: "arrow.clockwise", title: "Возобновить шаги") {
-                isCreateMenuOpen = false
-                Task { await resumeStuckSteps() }
-            })
-        }
-        return items
-    }
-
-    /// «+» открывает короткое окно создания задачи сразу, без меню создания
-    /// (владелец 18.10.2026: «убрать уже вот эту панельку… а исключительно одно
-    /// действие сразу же открывается короткое окно создания задачи»).
-    /// Пока тумблер «Кнопка создания задачи» выкл. — no-op: код формы
-    /// остаётся, вход с таббара закрыт (владелец 03.11.2026).
-    private func openQuickAddTask() {
-        guard isQuickCreateEnabled else { return }
-        isCreateMenuOpen = false
-        quickAddDraft = QuickAddDraft(viewModel: TaskFormViewModel(taskID: nil))
-    }
-
-    private func resumeStuckSteps() async {
-        do {
-            let result = try await APIClient().resumeStuckSteps()
-            resumeStuckMessage = result.found == 0
-                ? "Зависших шагов нет."
-                : "Возобновлено: \(result.resumed) из \(result.found)."
-        } catch {
-            resumeStuckMessage = "Не удалось: нет связи с сервером или нет прав."
-        }
-    }
-
-    /// Активные задачи со сроком «сегодня» — то же условие, что у веба
-    /// (`due_date === todayStr() && status === "active"`, spec §2.1).
-    /// Красное число на «Входящих»: сколько обращений ещё не нажато. Пока
-    /// новых нет — то же, что раньше: сколько задач со сроком «сегодня»
-    /// (владелец 15.11.2026: «чтобы красненький кружочек с цифркой был —
-    /// сигнал, что-то новенькое пришло»).
-    private var inboxBadgeCount: Int? {
-        let unread = inboxStore.unreadCount
-        if unread > 0 { return unread }
-        return todayBadgeCount > 0 ? todayBadgeCount : nil
-    }
-
-    private var todayBadgeCount: Int {
-        UnreadBadgePolicy.todayTabCount(
-            dueToday: taskStore.tasks.count { $0.status == .active && $0.isDueToday },
-            seenDate: todayBadgeSeenDate,
-            today: TaskDay.todayString(),
-            isOnTodayTab: false
-        )
-    }
-
-    private func rememberTodayTabSeen(isOnTodayTab: Bool) {
-        todayBadgeSeenDate = UnreadBadgePolicy.todaySeenDate(
-            current: todayBadgeSeenDate,
-            today: TaskDay.todayString(),
-            isOnTodayTab: isOnTodayTab
-        )
-    }
-
-    /// Root-owned controls participate in UIKit's interactive navigation transition.
-    /// Pushed destinations cover them instead of recreating them after the pop.
-    @ViewBuilder
-    private var rootTabControls: some View {
-        // Нижней панели нет (владелец 05.12.2026): главный экран — чат,
-        // «Обзор» открывается свайпом. Здесь остаётся только защита: пока
-        // открыта панель быстрого создания, под формой ничего не рисуется.
-        if quickAddDraft != nil {
-            EmptyView()
-        } else {
-            EmptyView()
-        }
-    }
-
     private func navigationStack(for tab: Tab) -> some View {
         NavigationStack(path: pathBinding(for: tab)) {
             GeometryReader { viewport in
-                routeDestination(tab.route, reservesTabBarSpace: false)
+                routeDestination(tab.route)
                     .frame(width: viewport.size.width, height: viewport.size.height, alignment: .top)
-                    .overlay(alignment: .bottom) { rootTabControls }
             }
-            .navigationDestination(for: AppRoute.self) { routeDestination($0, reservesTabBarSpace: false) }
+            .navigationDestination(for: AppRoute.self) { routeDestination($0) }
         }
-        // Системный таббар скрыт везде, где панели быть не должно: на пуше,
-        // при открытой форме создания и внутри раздела «Чат». Раньше условие
-        // начиналось с `isPillTabBarEnabled`, и при выключенной пилюле он
-        // оставался поверх панели ввода в чате (владелец 12.11.2026).
         .toolbar(.hidden, for: .tabBar)
     }
 
@@ -490,10 +320,5 @@ struct RootShellView: View {
             get: { paths[tab] ?? NavigationPath() },
             set: { paths[tab] = $0 }
         )
-    }
-
-    private func openCreateMenuTarget(_ route: AppRoute) {
-        isCreateMenuOpen = false
-        paths[selectedTab, default: NavigationPath()].append(route)
     }
 }

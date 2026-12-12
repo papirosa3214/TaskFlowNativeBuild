@@ -193,7 +193,7 @@ with tempfile.TemporaryDirectory(prefix="tf-glyph-presentation-") as temp:
 # Исполняем сам метод запуска из production; аудио и загрузка модели заменены
 # границами без устройств/сети. Это проверяет отмену после каждого await.
 engine_source = (root / "Sources/Core/Speech/DictationEngine.swift").read_text()
-start = engine_source.index("public func startRecording() async {")
+start = engine_source.index("public func startRecording(alwaysShowLiveText: Bool = false) async {")
 opening = engine_source.index("{", start)
 depth = 1
 end = opening + 1
@@ -213,7 +213,12 @@ stubs = r'''import Foundation
 @MainActor enum VoiceWaveform {
     static func recordingLevel(previous: Double, averageDecibels: Double, peakDecibels: Double) -> Double { 0 }
 }
+@MainActor enum ClientLog {
+    nonisolated static let shared = Logger()
+    struct Logger: Sendable { func add(_ text: String) {} }
+}
 @MainActor final class Recorder {
+    var onLimitReached: (() -> Void)?
     var onLevel: ((Double, Double) -> Void)?
     var starts = 0
     func start() throws { starts += 1 }
@@ -229,6 +234,9 @@ stubs = r'''import Foundation
     var currentLevel: Double = 0
     var partialText = ""
     let recorder = Recorder()
+    var liveTextRequestedByRecording = false
+    var recordingTimeLimitReached = false
+    var recordingGeneration = 0
     var previewPolicy = PreviewPolicy()
     func previewReset() {}
     func installPreviewFeed() {}
@@ -247,12 +255,19 @@ runner = r'''
         for point in ["permission", "model", "none"] {
             cancelAt = point
             let engine = Engine()
-            let task = Task { await engine.startRecording() }
+            let task = Task { await engine.startRecording(alwaysShowLiveText: true) }
             await task.value
             let expected = point == "none" ? 1 : 0
-            let ok = engine.recorder.starts == expected
+            let ok = engine.recorder.starts == expected && engine.liveTextRequestedByRecording == (point == "none")
             print("\(ok ? "PASS" : "FAIL") microphone starts after \(point): \(engine.recorder.starts)")
             if !ok { failures += 1 }
+            if point == "none" {
+                engine.recordingState = .idle
+                await engine.startRecording()
+                let reset = !engine.liveTextRequestedByRecording
+                print("\(reset ? "PASS" : "FAIL") next non-chat recording uses normal settings")
+                if !reset { failures += 1 }
+            }
         }
         exit(failures == 0 ? 0 : 1)
     }

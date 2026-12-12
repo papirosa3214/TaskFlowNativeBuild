@@ -240,8 +240,8 @@ struct VoiceModelsScreen: View {
                             icon: dictation.isLivePreviewEnabled ? "text.cursor" : "text.alignleft",
                             title: "Живой текст",
                             subtitle: dictation.isLivePreviewEnabled
-                                ? "Слова появляются по ходу речи. Нужен «Композер с холмом» в настройках панели ввода."
-                                : "Выключен: текст появится сразу целиком после остановки записи.",
+                                ? "Слова появляются по ходу речи. В чатах живой текст включён всегда."
+                                : "Вне чата текст появится после остановки записи. В чатах живой текст включён всегда.",
                             value: dictation.isLivePreviewEnabled ? "вкл" : "выкл"
                         )
                     }

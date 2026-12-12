@@ -84,7 +84,6 @@ enum HintAnchorID {
     /// Форма уточнения у владельца под ответом роли (26.10.2026).
     static let chatQuestion = "chat.question"
     /// Вид панели ввода в настройках (29.10.2026).
-    static let chatComposerStyle = "settings.chat-composer-style"
     /// Стартовый экран личного чата с ролью (29.10.2026).
     static let chatRoleStart = "chat.role-start"
     /// Кнопка «Привязать этот iPhone по QR» на экране входа.
@@ -160,14 +159,6 @@ enum HintScenarios {
                                    text: "В «Команде» общие инструкции задают правила работы всех агентов. Откройте нужного агента: «Личность» меняет характер и манеру общения, «Личные инструкции» — его обязанности и правила работы. Изменения применяются со следующего обращения.", next: nil)]
     )
 
-    /// Вид панели ввода в чатах (29.10.2026): родная или новая.
-    static let chatComposerStyle = HintScenario(
-        id: "chat-composer-style", title: "Панель ввода", start: "style",
-        steps: ["style": HintStep(anchor: HintAnchorID.chatComposerStyle,
-                                  title: "Две панели ввода",
-                                  text: "Выключен тумблер — родная панель: поле в капсуле, а под ним ряд действий. Включён — новая: всё в одну строку, поле и значки в одной капсуле, кнопка действий слева, отправка справа. Переключение мгновенное, перезапуск не нужен. Обе панели работают одинаково: диктовка, вложения, модель, папка и кольца контекста на месте.", next: nil)]
-    )
-
     /// Стартовый экран личного чата с ролью (29.10.2026).
     static let chatRoleStart = HintScenario(
         id: "chat-role-start", title: "Начало чата с ролью", start: "start",
@@ -209,7 +200,7 @@ enum HintScenarios {
                                  text: "Если приложение просит войти, а пароль набирать не хочется: на сервере выполните npx tsx scripts/pairing-code.ts в папке server — он напечатает QR-код. Нажмите здесь и наведите камеру. Код одноразовый и живёт 5 минут; после привязки телефон входит своим ключом. Внутри приложения та же кнопка есть в «Настройках → Сервер».", next: nil)]
     )
 
-    static let all: [HintScenario] = [serverInterventions, chatLiveActivity, chatSections, sessionChildCall, voiceModes, inboxTickets, allTasks, voiceScreenShare, assistantSession, routineEditing, chatDiscussionDelivery, chatComposerControls, agentPromptSettings, taskCoordination, missionControl, chatItemBudget, chatOwnMessageCopy, unifiedPlanner, taskNumberCopy, aiUsage, roleLoadRows, voiceConversation, externalApps, changedetection, webhooks, taskPlan, taskLinks, chatMembers, chatWorkPlan, chatDeliveryBadge, roleActions, chatDictation, jev, memoryObserver, systemSummary, chatCoordination, contextObservability, jevUsage, noteMarkdownEditing, chatQuestion, chatComposerStyle, chatRoleStart, roleSession, tasksWorkCards, taskflowMemory, devicePairing, externalAgentAvatar]
+    static let all: [HintScenario] = [serverInterventions, chatLiveActivity, chatSections, sessionChildCall, voiceModes, inboxTickets, allTasks, voiceScreenShare, assistantSession, routineEditing, chatDiscussionDelivery, chatComposerControls, agentPromptSettings, taskCoordination, missionControl, chatItemBudget, chatOwnMessageCopy, unifiedPlanner, taskNumberCopy, aiUsage, roleLoadRows, voiceConversation, externalApps, changedetection, webhooks, taskPlan, taskLinks, chatMembers, chatWorkPlan, chatDeliveryBadge, roleActions, chatDictation, jev, memoryObserver, systemSummary, chatCoordination, contextObservability, jevUsage, noteMarkdownEditing, chatQuestion, chatRoleStart, roleSession, tasksWorkCards, taskflowMemory, devicePairing, externalAgentAvatar]
 
     static let allTasks = HintScenario(
         id: "projects-all-tasks", title: "Задачи и статусы", start: "entry",

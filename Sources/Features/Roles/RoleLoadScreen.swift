@@ -36,7 +36,8 @@ struct RoleLoadScreen: View {
             .padding(16)
             // Плавающая панель перекрывает низ экрана — содержимое должно
             // доезжать выше неё (пуш из «Обзора», панель не скрывается).
-            .padding(.bottom, TFTabBarMetrics.heightCompact + 12)
+            // Сохраняем пространство прокрутки экрана независимо от навигации.
+            .padding(.bottom, 76)
         }
         .tfScreenBackground()
         .tint(Color.tfText)

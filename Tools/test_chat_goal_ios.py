@@ -47,9 +47,8 @@ print("Goal contract, verbatim text, statuses, receipt safety, replacement retry
     binary = Path(tmp) / "test_goal"
     sources = [
         "Sources/Core/Models/ChatGoal.swift",
-        "Sources/Core/Models/ChatComposerStyle.swift",
         "Sources/Core/Models/ChatComposerControls.swift",
-        "Sources/Core/Models/ChatComposerLayout.swift",
+        "Sources/Core/Models/ChatSessionOptions.swift",
         "Sources/Features/ChatV1/ChatV1ComposerPolicy.swift",
         "Sources/Features/ChatV1/ChatV1Outgoing.swift",
     ]

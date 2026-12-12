@@ -33,7 +33,6 @@ struct ChatV1ChatScreen: View {
     /// Режим работы хранится по ключу `ChatV1ComposerPolicy.modeStorageKey`.
     @State private var workMode: RoleChatWorkMode
     /// Запись, волна и расшифровка через общий голосовой контроллер.
-    @State private var voice = RoleChatVoiceController()
     /// Шторка серверного замера контекста из композера.
     @State private var isContextSheetOpen = false
     /// Окна лимитов подписки Go (5ч/неделя/месяц), проценты израсходованного.
@@ -807,22 +806,10 @@ struct ChatV1ChatScreen: View {
                     text: $draft,
                     placeholder: "Сообщение",
                     canSendText: canSend,
-                    voice: voice,
                     onAttachmentSource: presentAttachmentSource,
                     onSendText: send,
-                    // Запись голосом отдельным сообщением не уходит: расшифровка
-                    // кладётся в черновик, отправит её владелец текстом.
-                    onSendVoice: { _ in false },
-                    onDiscardVoice: { _ in },
                     workMode: chat.hasOwnSettings ? $workMode : nil,
                     availableModes: RoleChatWorkMode.available(in: chat),
-                    // Модель/папка/контекст/режим/вложения — в окне сессии:
-                    // `ChatSessionPanel`.
-                    modelChoice: chat.hasOwnSettings ? composerSession.modelChoice : nil,
-                    workspaceChoice: chat.hasOwnSettings ? composerSession.workspaceChoice : nil,
-                    // Настройки есть только у личного чата: в чате задачи и
-                    // группе левая кнопка открывает вложения (владелец 05.11.2026).
-                    onOpenSession: nil,
                     v1Controls: ChatComposerV1Controls(
                         fraction: composerContextFraction,
                         context: composerSession.controls.contexts[composerSession.contextRoleID(for: chat)],
@@ -836,15 +823,7 @@ struct ChatV1ChatScreen: View {
                     ),
                     onOpenPromptLibrary: { isPromptLibraryOpen = true },
                     availableHeight: composerAvailableHeight,
-                    sessionWorkMode: $workMode,
-                    sessionAvailableWorkModes: ChatSessionWorkModePolicy.allModes,
-                    onShowCommands: chat.hasOwnSettings ? { showsComposerCommands = true } : nil,
-                    mentionCandidates: mentionCandidates,
-                    focus: $composerFocused,
-                    sessionPopoverPresented: $composerSession.showsPanel,
-                    sessionPopoverContent: chat.hasOwnSettings
-                        ? { AnyView(sessionPanelSheet) } : nil,
-                    onSessionPopoverDismiss: sessionPopoverDidDismiss
+                    focus: $composerFocused
                 )
             }
         }
@@ -868,9 +847,6 @@ struct ChatV1ChatScreen: View {
                 onCancel: { isCameraPresented = false }
             )
             .ignoresSafeArea()
-        }
-        .onChange(of: voice.errorMessage) { _, reason in
-            if let reason { attachments.fail(reason) }
         }
         .tfPromptSheet(isPresented: $confirmsGoalReplacement, title: "Заменить текущую цель?",
                        message: "Новая цель будет отправлена вместо текущей.", showsCloseButton: false) {
@@ -913,17 +889,6 @@ struct ChatV1ChatScreen: View {
                 isUploading: attachments.isUploading)
     }
 
-    // MARK: - Окно сессии
-
-    /// Панель настроек собирается `ChatV1ComposerSession`.
-    private var sessionPanelSheet: some View {
-        composerSession.panel(
-            chat: chat,
-            workMode: $workMode,
-            isWorking: feedProjection.isWorking,
-            onRefresh: { await composerSession.load(chat: chat) })
-    }
-
     /// Ветка от сохранённой строки: режим inherited — ветка получает снимок
     /// родительской сессии до точки ответвления.
     private var forkAction: ((String) -> Void)? {
@@ -960,12 +925,6 @@ struct ChatV1ChatScreen: View {
         } catch {
             branchError = error.localizedDescription
         }
-    }
-
-    /// Вложение из панели открывается после её закрытия.
-    private func sessionPopoverDidDismiss() {
-        guard let source = composerSession.takePendingAttachment() else { return }
-        presentAttachmentSource(source)
     }
 
     /// Личка двух ролей без владельца — только чтение (как у прежнего экрана).

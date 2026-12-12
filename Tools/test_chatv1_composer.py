@@ -16,9 +16,8 @@ import tempfile
 
 root = Path(__file__).resolve().parents[1]
 models = [
-    root / 'Sources/Core/Models/ChatComposerStyle.swift',
     root / 'Sources/Core/Models/ChatComposerControls.swift',
-    root / 'Sources/Core/Models/ChatComposerLayout.swift',
+    root / 'Sources/Core/Models/ChatSessionOptions.swift',
 ]
 policy = root / 'Sources/Features/ChatV1/ChatV1ComposerPolicy.swift'
 tests = root / 'Tests/ChatV1ComposerPolicyTests.swift'

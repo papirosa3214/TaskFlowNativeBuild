@@ -225,16 +225,12 @@ final class UIStyleGateTests: XCTestCase {
     /// остаётся за формой, поднимается с клавиатурой и просвечивает».
     /// Причина: прозрачный `fullScreenCover` (LOCK-140), под которым всё
     /// остаётся видимым. Поэтому таббар на время панели не рисуется.
-    func testTabBarHiddenWhileQuickAddPanelIsOpen() throws {
+    func testQuickAddPanelDoesNotMountLegacyTabBar() throws {
         let root = try XCTUnwrap(Self.sourcesRoot?.deletingLastPathComponent())
         let text = try source(of: root.appendingPathComponent("Sources/App/Navigation/RootShellView.swift"))
 
-        // Панель открыта ровно тогда, когда `quickAddDraft` не nil — и на это
-        // же состояние обязан реагировать таббар.
-        XCTAssertTrue(
-            text.contains("if quickAddDraft != nil {") && text.contains("EmptyView()"),
-            "таббар не скрывается на время панели быстрого создания"
-        )
+        XCTAssertFalse(text.contains("rootTabControls"))
+        XCTAssertFalse(text.contains("reservesTabBarSpace"))
         // Фон панели прозрачный намеренно (LOCK-140) — скан не должен решать,
         // что его надо перекрасить: чинится видимость, а не оверлей.
         XCTAssertTrue(

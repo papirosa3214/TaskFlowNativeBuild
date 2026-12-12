@@ -128,12 +128,10 @@ public final class DictationEngine {
     /// Источник распознавания переживает перезапуск — выбор владельца не
     /// должен сбрасываться к телефону при каждом входе в настройки.
     public private(set) var source: Source
-    /// «Слова расшифровываются сразу»: печатать частичный текст по мере речи,
-    /// а не после остановки. По умолчанию ВЫКЛЮЧЕНО — работает прежняя
-    /// батч-диктовка (нажал → сказал → отпустил → текст). Включает композер,
-    /// когда владелец включает «Композер с холмом»; выключение гасит и
-    /// частичный текст, и накопленный буфер превью.
+    /// Общая настройка живого текста. Холм запрашивает его для своей записи отдельно.
     public private(set) var isLivePreviewEnabled: Bool
+    private var liveTextRequestedByRecording = false
+    private var usesLiveText: Bool { isLivePreviewEnabled || liveTextRequestedByRecording }
 
     public private(set) var modelState: ModelState = .unknown
     public private(set) var recordingState: RecordingState = .idle
@@ -238,7 +236,7 @@ public final class DictationEngine {
         guard enabled != isLivePreviewEnabled else { return }
         isLivePreviewEnabled = enabled
         UserDefaults.standard.set(enabled, forKey: Self.livePreviewKey)
-        if !enabled {
+        if !usesLiveText {
             partialText = ""
             previewReset()
         }
@@ -346,7 +344,7 @@ public final class DictationEngine {
     /// Пуш-ту-токовый режим: жмём — пишем, ещё раз жмём (или зовём
     /// `stopRecordingAndTranscribe`) — получаем текст. Дозагружает модель
     /// сама, если она ещё не скачана (первая диктовка в жизни установки).
-    public func startRecording() async {
+    public func startRecording(alwaysShowLiveText: Bool = false) async {
         // После ошибки состояние остаётся .failed, а следующая диктовка
         // молча выходила по guard ниже: кнопка «мертва» до перезапуска
         // приложения (владелец 08.12.2026). Новая попытка снимает ошибку.
@@ -372,6 +370,7 @@ public final class DictationEngine {
         }
         // Пока ждали разрешение или локальную модель, другой тап мог начать запись.
         guard recordingState == .idle else { return }
+        liveTextRequestedByRecording = alwaysShowLiveText
         do {
             currentLevel = 0
             recorder.onLevel = { [weak self] averageDecibels, peakDecibels in
@@ -570,7 +569,7 @@ public final class DictationEngine {
     /// Кормить ли превью кусками звука. Выключенный флаг означает «ни окна,
     /// ни копии буфера»: копировать звук на аудио-потоке даром не нужно.
     private func installPreviewFeed() {
-        guard isLivePreviewEnabled, recordingState == .recording else {
+        guard usesLiveText, recordingState == .recording else {
             recorder.onChunk = nil
             discardPreview()
             return
@@ -590,7 +589,7 @@ public final class DictationEngine {
     /// приходит целой фразой с начала (`partialText`), а не токенами —
     /// поэтому склейки кусков здесь нет, в отличие от скользящего окна.
     private func startServerPreview() {
-        guard source == .server, isLivePreviewEnabled, recordingState == .recording else { return }
+        guard source == .server, usesLiveText, recordingState == .recording else { return }
         previewGeneration &+= 1
         let generation = previewGeneration
         let stream = ServerPreviewStream()
@@ -619,7 +618,7 @@ public final class DictationEngine {
     /// запись нельзя. Веса при этом не перезагружаются — берём тот же
     /// `AsrModels`, что уже держит батч-проход.
     private func startPreview() {
-        guard source == .onDevice, isLivePreviewEnabled, recordingState == .recording,
+        guard source == .onDevice, usesLiveText, recordingState == .recording,
               let models = loadedModels
         else { return }
         previewGeneration &+= 1

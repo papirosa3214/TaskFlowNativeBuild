@@ -146,13 +146,8 @@ final class HintCenterTests: XCTestCase {
         XCTAssertTrue(center.completed.contains("agent-prompt-settings"))
     }
 
-    func testChatComposerStyleHintCompletes() throws {
-        let scenario = try XCTUnwrap(HintScenarios.all.first { $0.id == "chat-composer-style" })
-        let center = HintCenter(defaults: defaults, scenarios: [scenario])
-        center.start(scenario.id)
-        XCTAssertEqual(center.currentStep?.anchor, HintAnchorID.chatComposerStyle)
-        center.next()
-        XCTAssertTrue(center.completed.contains(scenario.id))
+    func testSettingsNoLongerOfferComposerStyleHint() {
+        XCTAssertFalse(HintScenarios.all.contains { $0.id == "chat-composer-style" })
     }
 
     /// Проект в «Групповых чатах» — папка комнат его задач (08.11.2026, §3).

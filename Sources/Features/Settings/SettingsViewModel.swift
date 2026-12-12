@@ -40,25 +40,9 @@ final class SettingsViewModel {
         didSet { UserDefaults.standard.set(isCustomKeyboardEnabled, forKey: Self.customKeyboardKey) }
     }
 
-    /// Системный TabView Apple вместо прежнего таббара (владелец 18.10.2026).
-    /// Ключ общий с `RootShellView` — панель переключается на лету, без
-    /// перезапуска приложения.
-    var isPillTabBarEnabled: Bool {
-        didSet { UserDefaults.standard.set(isPillTabBarEnabled, forKey: Self.pillTabBarKey) }
-    }
-
-    /// Красный «+» и мелкая форма создания задачи на таббаре.
-    /// Код QuickAdd / кнопки не удаляем — только прячем (владелец 03.11.2026).
-    /// По умолчанию выкл.: четыре вкладки занимают всю полосу.
-    var isQuickCreateEnabled: Bool {
-        didSet { UserDefaults.standard.set(isQuickCreateEnabled, forKey: Self.quickCreateKey) }
-    }
-
     var errorMessage: String?
 
     static let customKeyboardKey = "taskflow_custom_keyboard_enabled"
-    static let pillTabBarKey = "taskflow_tabbar_pill_enabled"
-    static let quickCreateKey = "taskflow_tabbar_quick_create_enabled"
     private static let biometryKey = "taskflow_settings_biometry_enabled"
 
     init(apiClient: APIClient = APIClient()) {
@@ -67,19 +51,6 @@ final class SettingsViewModel {
         // Своя клавиатура по умолчанию выключена: пока она не проверена на
         // живом телефоне, системная остаётся основной.
         isCustomKeyboardEnabled = UserDefaults.standard.bool(forKey: Self.customKeyboardKey)
-        // Пилюля — по умолчанию: владелец 18.10.2026 просил именно её. Ключа в
-        // UserDefaults ещё нет → тумблер новый, показываем пилюлю.
-        if let stored = UserDefaults.standard.object(forKey: Self.pillTabBarKey) as? Bool {
-            isPillTabBarEnabled = stored
-        } else {
-            isPillTabBarEnabled = true
-        }
-        // Быстрое создание — по умолчанию спрятано (владелец 03.11.2026).
-        if let stored = UserDefaults.standard.object(forKey: Self.quickCreateKey) as? Bool {
-            isQuickCreateEnabled = stored
-        } else {
-            isQuickCreateEnabled = false
-        }
         detectBiometry()
     }
 

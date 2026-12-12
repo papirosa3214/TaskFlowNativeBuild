@@ -21,33 +21,6 @@ struct SettingsScreen: View {
     @AppStorage("settings.server.expanded") private var serverExpanded = true
     /// Привязка этого телефона по QR-коду (владелец, «Сервер»).
     @State private var showDevicePairing = false
-    /// Панель ввода в чатах: родная или новая (владелец 29.10.2026).
-    @AppStorage(ChatComposerStyle.storageKey) private var composerStyleRaw = ChatComposerStyle.defaultStyle.rawValue
-    /// Тумблер «Новая панель ввода» — как у нижней панели: включена новая,
-    /// выключена родная.
-    private var composerStyleBinding: Binding<Bool> {
-        Binding(
-            get: { ChatComposerStyle.resolve(composerStyleRaw) == .unified },
-            set: { composerStyleRaw = ($0 ? ChatComposerStyle.unified : .standard).rawValue }
-        )
-    }
-
-    /// Тумблер «Композер с холмом»: включает третий вид панели ввода и —
-    /// вместе с ним — поток частичных слов в движке диктовки. Вид без потока
-    /// показывал бы пустое поле до стопа, поэтому переключаются вместе.
-    private var glyphComposerBinding: Binding<Bool> {
-        Binding(
-            get: { ChatComposerStyle.resolve(composerStyleRaw) == .glyph },
-            set: { enabled in
-                composerStyleRaw = (enabled ? ChatComposerStyle.glyph : .standard).rawValue
-                // `setLivePreviewEnabled` живёт в `DictationEngine` (агент
-                // стриминга): включает/выключает живой предпросмотр, а не
-                // только внешний вид панели.
-                DictationEngine.shared.setLivePreviewEnabled(enabled)
-            }
-        )
-    }
-
     var body: some View {
         VStack(spacing: 0) {
             ScrollView {
@@ -71,13 +44,6 @@ struct SettingsScreen: View {
         .tfNativeHeader("Настройки", caps: true)
         .tfScreenBackground()
         .environment(viewModel)
-        // Выбран холм — поток частичных слов должен быть включён и после
-        // перезапуска: настройка движка живёт отдельно от вида панели.
-        .task {
-            if ChatComposerStyle.resolve(composerStyleRaw) == .glyph {
-                DictationEngine.shared.setLivePreviewEnabled(true)
-            }
-        }
         .tfBottomSheet(isPresented: $appIconSheetOpen) {
             AppIconPickerSheet(selection: $appIcon) { appIconSheetOpen = false }
         }
@@ -183,23 +149,6 @@ struct SettingsScreen: View {
                 navRow(icon: "bell.badge", title: "Напоминания о просрочке", route: .escalationSettings)
                     .accessibilityIdentifier("settings-escalation")
             }
-            // Тумблеры таббара и кнопки создания убраны вместе с нижней
-            // панелью (владелец 05.12.2026): главный экран — чат, «Обзор»
-            // открывается свайпом.
-            // Панель ввода в чатах — по образцу таббара выше: родная или новая
-            // (владелец 29.10.2026: «переключатель сделать наподобие, как вот
-            // эта нижняя таб-бар»).
-            TFDivider(inset: rowDividerInset)
-            toggleRow(icon: "text.bubble", title: "Новая панель ввода",
-                      isOn: composerStyleBinding, toggleIdentifier: "settings.chat-composer-style")
-            // Третий вид — холм: поле, глифы по громкости, все действия в меню
-            // (владелец 03.12.2026). Включение снимает «Новую панель».
-            // Дополнительно включает поток: слова печатаются сразу, по ходу речи
-            // (владелец 03.12.2026, вечер: «чтобы слова сразу расшифровывались»).
-            TFDivider(inset: rowDividerInset)
-            toggleRow(icon: "waveform", title: "Композер с холмом",
-                      subtitle: "слова печатаются сразу, по ходу речи",
-                      isOn: glyphComposerBinding, toggleIdentifier: "settings.chat-composer-glyph")
         }
     }
 
@@ -337,19 +286,10 @@ struct SettingsScreen: View {
         .buttonStyle(.plain)
     }
 
-    private func toggleRow(icon: String, title: String, subtitle: String? = nil,
-                           isOn: Binding<Bool>, toggleIdentifier: String? = nil) -> some View {
+    private func toggleRow(icon: String, title: String, isOn: Binding<Bool>) -> some View {
         TFListRow(
-            icon: icon, iconStyle: .plain, title: title, subtitle: subtitle,
-            trailing: AnyView(
-                Group {
-                    if let toggleIdentifier {
-                        TFToggle(isOn: isOn).accessibilityIdentifier(toggleIdentifier)
-                    } else {
-                        TFToggle(isOn: isOn)
-                    }
-                }
-            ),
+            icon: icon, iconStyle: .plain, title: title,
+            trailing: AnyView(TFToggle(isOn: isOn)),
             titleStyle: .body,
             verticalPadding: TFSpacing.xs
         )

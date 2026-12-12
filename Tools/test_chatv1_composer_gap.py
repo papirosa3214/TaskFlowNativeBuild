@@ -51,7 +51,7 @@ class ComposerGap(unittest.TestCase):
         path = ROOT / 'Sources/Features/ChatV1/ChatV1Outgoing.swift'
         self.assertTrue(path.exists(), 'нет исходящей записи v1')
         # Production Codable/state, настоящие правила ответа и быстрых вариантов.
-        files = ['Sources/Core/Models/ChatComposerStyle.swift','Sources/Core/Models/ChatComposerControls.swift','Sources/Core/Models/ChatComposerLayout.swift','Sources/Features/ChatV1/ChatV1ComposerPolicy.swift','Sources/Chat/Composer/ChatOwnerReply.swift','Sources/Core/Models/ChatQuickReplyPolicy.swift','Sources/Features/ChatV1/ChatV1ComposerMessage.swift','Sources/Features/ChatV1/ChatV1Outgoing.swift']
+        files = ['Sources/Core/Models/ChatComposerControls.swift','Sources/Core/Models/ChatSessionOptions.swift','Sources/Features/ChatV1/ChatV1ComposerPolicy.swift','Sources/Chat/Composer/ChatOwnerReply.swift','Sources/Core/Models/ChatQuickReplyPolicy.swift','Sources/Features/ChatV1/ChatV1ComposerMessage.swift','Sources/Features/ChatV1/ChatV1Outgoing.swift']
         source = 'import NewChatCore\n' + '\n'.join(read(f) for f in files)
         source += r'''
 func check(_ value: @autoclosure () -> Bool, _ message: String) { if !value() { fatalError(message) } }
