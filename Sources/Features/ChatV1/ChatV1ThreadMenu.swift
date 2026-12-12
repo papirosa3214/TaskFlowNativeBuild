@@ -63,13 +63,13 @@ private struct ChatV1ThreadMenuModifier: ViewModifier {
                     resourceSection = nil
                 }
             }
-            .confirmationDialog("Архивировать этот тред?", isPresented: $confirmsArchive, titleVisibility: .visible) {
-                Button("Архивировать", role: .destructive) { Task { await archive() } }
+            .tfPromptSheet(isPresented: $confirmsArchive, title: "Архивировать тред?", showsCloseButton: false) {
+                [TFPromptSheetRow("Архивировать", icon: "archive", isDestructive: true) { Task { await archive() } }]
             }
-            .confirmationDialog("Удалить чат навсегда?", isPresented: $confirmsDelete, titleVisibility: .visible) {
-                Button("Удалить навсегда", role: .destructive) { Task { await purge() } }
-            } message: {
-                Text("Переписку и вложения этого чата нельзя будет вернуть.")
+            .tfPromptSheet(isPresented: $confirmsDelete, title: "Удалить чат навсегда?",
+                           message: "Переписку и вложения этого чата нельзя будет вернуть.",
+                           showsCloseButton: false) {
+                [TFPromptSheetRow("Удалить навсегда", icon: "trash-2", isDestructive: true) { Task { await purge() } }]
             }
             .overlay(alignment: .top) {
                 TFErrorBanner(errorText, variant: .inline).padding(.horizontal, TFSpacing.screenHorizontal)

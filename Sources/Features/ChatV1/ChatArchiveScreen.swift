@@ -37,16 +37,15 @@ struct ChatArchiveScreen: View {
         .tfNativeHeader("Архив")
         .task { await load() }
         .refreshable { await load() }
-        .confirmationDialog("Удалить чат навсегда?", isPresented: Binding(
+        .tfPromptSheet(isPresented: Binding(
             get: { pendingPurge != nil },
             set: { if !$0 { pendingPurge = nil } }
-        ), titleVisibility: .visible) {
-            Button("Удалить навсегда", role: .destructive) {
+        ), title: "Удалить чат навсегда?",
+                       message: "Переписка и вложения пропадут насовсем — вернуть их будет нельзя.",
+                       showsCloseButton: false) {
+            [TFPromptSheetRow("Удалить навсегда", icon: "trash-2", isDestructive: true) {
                 if let chat = pendingPurge { Task { await purge(chat) } }
-            }
-            Button("Отмена", role: .cancel) { pendingPurge = nil }
-        } message: {
-            Text("Переписка и вложения пропадут насовсем — вернуть их будет нельзя.")
+            }]
         }
     }
 

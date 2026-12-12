@@ -56,16 +56,15 @@ struct TaskArchiveScreen: View {
         .tfNativeHeader("Архив", displayMode: .inline)
         .task { await loadArchive() }
         .refreshable { await loadArchive() }
-        .confirmationDialog("Удалить проект окончательно?", isPresented: Binding(
+        .tfPromptSheet(isPresented: Binding(
             get: { pendingProjectDelete != nil },
             set: { if !$0 { pendingProjectDelete = nil } }
-        ), titleVisibility: .visible) {
-            if let project = pendingProjectDelete {
-                Button("Удалить проект окончательно", role: .destructive) { purgeProject(project) }
-            }
-            Button("Отмена", role: .cancel) { pendingProjectDelete = nil }
-        } message: {
-            Text("Проект, его задачи, чаты и память будут удалены без возможности восстановления. Документы сохранятся.")
+        ), title: "Удалить проект окончательно?",
+                       message: "Проект, его задачи, чаты и память будут удалены без возможности восстановления. Документы сохранятся.",
+                       showsCloseButton: false) {
+            [TFPromptSheetRow("Удалить проект окончательно", icon: "trash-2", isDestructive: true) {
+                if let project = pendingProjectDelete { purgeProject(project) }
+            }]
         }
         .tfSheet(item: $selectedItem) { item in
             // Мини-карточка: только то, что пришло в архив. Полная задача

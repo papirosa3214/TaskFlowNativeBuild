@@ -459,11 +459,10 @@ struct TaskCardContent: View {
                     .tfScreenBackground()
             }
         }
-        .confirmationDialog("Отправить задачу в архив?", isPresented: $isDeleteConfirmationPresented, titleVisibility: .visible) {
-            Button("В архив") { Task { await deleteCurrentTask() } }
-            Button("Отмена", role: .cancel) {}
-        } message: {
-            Text("Задача будет сохранена в архиве. Её можно восстановить.")
+        .tfPromptSheet(isPresented: $isDeleteConfirmationPresented, title: "Отправить задачу в архив?",
+                       message: "Задача будет сохранена в архиве. Её можно восстановить.",
+                       showsCloseButton: false) {
+            [TFPromptSheetRow("В архив", icon: "archive", isDestructive: true) { Task { await deleteCurrentTask() } }]
         }
         .alert("Комментарий", isPresented: Binding(
             get: { pendingAction != nil },

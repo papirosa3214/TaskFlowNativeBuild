@@ -464,19 +464,14 @@ struct RoleChatsScreen: View {
                 Button("Повторить") { Task { await load() } }
                 Button("Закрыть", role: .cancel) { errorMessage = nil }
             } message: { Text(errorMessage ?? "") }
-            .confirmationDialog(
-                "Удалить чат навсегда?",
-                isPresented: purgePresented,
-                titleVisibility: .visible
-            ) {
-                Button("Удалить навсегда", role: .destructive) {
+            .tfPromptSheet(isPresented: purgePresented, title: "Удалить чат навсегда?",
+                           message: "Переписка и вложения пропадут насовсем — вернуть их будет нельзя.",
+                           showsCloseButton: false) {
+                [TFPromptSheetRow("Удалить навсегда", icon: "trash-2", isDestructive: true) {
                     guard let chat = pendingPurge else { return }
                     pendingPurge = nil
                     Task { await purge(chat) }
-                }
-                Button("Отмена", role: .cancel) { pendingPurge = nil }
-            } message: {
-                Text("Переписка и вложения пропадут насовсем — вернуть их будет нельзя.")
+                }]
             }
     }
 

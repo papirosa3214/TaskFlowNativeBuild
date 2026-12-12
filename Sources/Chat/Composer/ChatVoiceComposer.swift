@@ -136,11 +136,14 @@ struct ChatVoiceComposer: View {
         .contentShape(Rectangle())
         // Тап по «+» в Chat V1: фото, файл, камера — те же три источника, что
         // в меню прежнего композера (план 03.12.2026).
-        .confirmationDialog("Вложение", isPresented: $isAttachmentDialogPresented, titleVisibility: .visible) {
-            Button("Фото") { onAttachmentSource(.photo) }
-            Button("Файл") { onAttachmentSource(.file) }
-            Button("Камера") { onAttachmentSource(.camera) }
-            Button("Отмена", role: .cancel) {}
+        // «+» и вложения открывают нижнее окошко-меню, как троеточие треда
+        // (владелец 12.12.2026): без центрированного диалога и без стрелки.
+        .tfPromptSheet(isPresented: $isAttachmentDialogPresented, title: "Вложение", showsCloseButton: false) {
+            [
+                TFPromptSheetRow("Фото", icon: "image") { onAttachmentSource(.photo) },
+                TFPromptSheetRow("Файл", icon: "file") { onAttachmentSource(.file) },
+                TFPromptSheetRow("Камера", icon: "camera") { onAttachmentSource(.camera) },
+            ]
         }
         // Карточка с холмом живёт только на время диктовки: если движок
         // остановился сам (прервали запись, выключили диктовку), причина
@@ -1398,12 +1401,16 @@ private struct ChatSessionPopover: ViewModifier {
     let panel: (() -> AnyView)?
     let onDismiss: (() -> Void)?
 
+    /// Окно сессии — нижнее окошко, как меню троеточия (владелец 12.12.2026):
+    /// поповер со стрелкой у кнопки не нужен.
     func body(content: Content) -> some View {
-        content.popover(isPresented: $isPresented, attachmentAnchor: .rect(.bounds), arrowEdge: .bottom) {
+        content.tfSheet(isPresented: $isPresented, onDismiss: onDismiss) {
             if let panel {
-                panel()
-                    .presentationCompactAdaptation(.popover)
-                    .onDisappear { if !isPresented { onDismiss?() } }
+                TFBottomSheetContent(title: "Сессия", onClose: { isPresented = false }) {
+                    ScrollView { panel() }
+                }
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.hidden)
             }
         }
     }

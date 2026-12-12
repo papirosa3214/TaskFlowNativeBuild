@@ -90,12 +90,14 @@ struct DirectoryTaskRow: View {
             // Диалог остался только для окончательного удаления с экрана «Архив»
             // (там владелец передаёт `deleteConfirmTitle`). Обычный свайп в архив
             // его больше не показывает — поручение владельца 12.10.2026.
-            .confirmationDialog(deleteConfirmTitle ?? "Отправить задачу в архив?", isPresented: $confirmDelete, titleVisibility: .visible) {
-                Button(deleteConfirmTitle == nil ? "В архив" : "Удалить окончательно", role: .destructive, action: onDelete)
-                Button("Отмена", role: .cancel) {}
-            } message: {
-                Text(deleteConfirmMessage?(task.title)
-                    ?? "«\(task.title)» будет отправлена в архив. Её можно восстановить.")
+            .tfPromptSheet(isPresented: $confirmDelete,
+                           title: deleteConfirmTitle ?? "Отправить задачу в архив?",
+                           message: deleteConfirmMessage?(task.title)
+                            ?? "«\(task.title)» будет отправлена в архив. Её можно восстановить.",
+                           showsCloseButton: false) {
+                [TFPromptSheetRow(deleteConfirmTitle == nil ? "В архив" : "Удалить окончательно",
+                                  icon: deleteConfirmTitle == nil ? "archive" : "trash-2",
+                                  isDestructive: true, action: onDelete)]
             }
     }
 

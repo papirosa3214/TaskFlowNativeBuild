@@ -869,24 +869,21 @@ struct ChatV1ChatScreen: View {
         .onChange(of: voice.errorMessage) { _, reason in
             if let reason { attachments.fail(reason) }
         }
-        .confirmationDialog("Заменить текущую цель?", isPresented: $confirmsGoalReplacement, titleVisibility: .visible) {
-            Button("Заменить цель", role: .destructive) {
+        .tfPromptSheet(isPresented: $confirmsGoalReplacement, title: "Заменить текущую цель?",
+                       message: "Новая цель будет отправлена вместо текущей.", showsCloseButton: false) {
+            [TFPromptSheetRow("Заменить цель", icon: "target", isDestructive: true) {
                 guard workMode == .goal, let id = replacementGoalID else { return }
                 send(replacingGoalID: id)
-            }
-            Button("Отмена", role: .cancel) { replacementGoalID = nil }
-        } message: {
-            Text("Новая цель будет отправлена вместо текущей.")
+            }]
         }
-        .confirmationDialog("Убрать цель из чата?", isPresented: $confirmsGoalDismissal, titleVisibility: .visible) {
-            Button("Убрать цель", role: .destructive) {
+        .tfPromptSheet(isPresented: $confirmsGoalDismissal, title: "Убрать цель из чата?",
+                       message: "Исходное сообщение и результаты останутся. Связанный чек-лист закроется.",
+                       showsCloseButton: false) {
+            [TFPromptSheetRow("Убрать цель", icon: "x", isDestructive: true) {
                 guard let id = goalToDismiss else { return }
                 goalToDismiss = nil
                 dismissGoal(id)
-            }
-            Button("Отмена", role: .cancel) { goalToDismiss = nil }
-        } message: {
-            Text("Исходное сообщение и результаты останутся. Связанный чек-лист закроется.")
+            }]
         }
         .onChange(of: workMode) { _, mode in
             if mode != .goal { replacementGoalID = nil }
