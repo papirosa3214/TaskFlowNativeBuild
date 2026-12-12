@@ -105,7 +105,9 @@ public extension APIClient {
     /// «Удалить насовсем»: откатить нельзя, подтверждение — на клиенте.
     @discardableResult
     func purgeRoleChat(id: String) async throws -> APIOkResponse {
-        try await request(.post, "/chats/\(id)/purge", body: [String: String]())
+        let response: APIOkResponse = try await request(.post, "/chats/\(id)/purge", body: [String: String]())
+        try? LocalStore.shared.removePurgedChat(id: id)
+        return response
     }
 
     /// Отправка значения одноразового секретного ввода. Значение уходит

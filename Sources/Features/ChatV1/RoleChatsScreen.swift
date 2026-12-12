@@ -160,28 +160,27 @@ struct RoleChatsScreen: View {
 
     @ViewBuilder
     private var rolePage: some View {
-        if let personalID = rolePersonalChatID {
+        let personalID = rolePersonalChatID
+        if let personalID, !excludedChatIDs(for: selectedScope).contains(personalID) {
             // Тред роли: одна сессия на тред, переключать нечего (владелец 06.12.2026).
-            if !excludedChatIDs(for: selectedScope).contains(personalID) {
-                homeHeader("Тред")
-                if let personal = chats.first(where: { $0.id == personalID }) {
-                    sessionLink(personal, isBranch: false)
-                } else {
-                    NavigationLink("Открыть тред", value: AppRoute.roleChat(id: personalID))
-                        .padding(TFSpacing.screenHorizontal)
-                }
+            homeHeader("Тред")
+            if let personal = chats.first(where: { $0.id == personalID }) {
+                sessionLink(personal, isBranch: false)
+            } else {
+                NavigationLink("Открыть тред", value: AppRoute.roleChat(id: personalID))
+                    .padding(TFSpacing.screenHorizontal)
             }
-            // По уточнению владельца: задачи не являются каталогом чата.
-            // Работа в слоте и обсуждение результата остаются в карточке.
-            let otherRows = visibleRows.filter {
-                $0.chat.id != personalID && $0.chat.taskID == nil && $0.chat.roomKind != "task"
-            }
-            if !otherRows.isEmpty {
-                homeHeader("Другие разговоры")
-                sessionList(otherRows)
-            }
-            colleaguesSection
         }
+        // По уточнению владельца: задачи не являются каталогом чата.
+        // Работа в слоте и обсуждение результата остаются в карточке.
+        let otherRows = visibleRows.filter {
+            $0.chat.id != personalID && $0.chat.taskID == nil && $0.chat.roomKind != "task"
+        }
+        if !otherRows.isEmpty {
+            homeHeader("Другие разговоры")
+            sessionList(otherRows)
+        }
+        colleaguesSection
     }
 
     /// Переписка выбранной роли с коллегами. Показывается и на странице роли,
@@ -199,17 +198,25 @@ struct RoleChatsScreen: View {
                 .padding(.bottom, TFSpacing.xs)
                 .accessibilityAddTraits(.isHeader)
             ForEach(selectedRoleDMs) { dm in
-                NavigationLink(value: AppRoute.roleChat(id: dm.chatID)) {
-                    ChatListRow(title: rooms?.role(dm.peerID)?.name ?? "Роль",
-                                preview: dmPreview(dm.lastMessage),
-                                time: ChatListTime.label(dm.lastMessage?.createdAt),
-                                unread: 0, turn: dm.turn,
-                                member: rooms?.role(dm.peerID)?.member)
+                if let chat = chats.first(where: { $0.id == dm.chatID }) {
+                    colleagueLink(dm).contextMenu { if isOwner { purgeButton(chat) } }
+                } else {
+                    colleagueLink(dm)
                 }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("chats.room.\(dm.chatID)")
             }
         }
+    }
+
+    private func colleagueLink(_ dm: ChatRoomsSnapshot.DirectRoom) -> some View {
+        NavigationLink(value: AppRoute.roleChat(id: dm.chatID)) {
+            ChatListRow(title: rooms?.role(dm.peerID)?.name ?? "Роль",
+                        preview: dmPreview(dm.lastMessage),
+                        time: ChatListTime.label(dm.lastMessage?.createdAt),
+                        unread: 0, turn: dm.turn,
+                        member: rooms?.role(dm.peerID)?.member)
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("chats.room.\(dm.chatID)")
     }
 
     /// Помощник — это сам чат, а не одна из ролей: корень вкладки — его
@@ -617,7 +624,7 @@ struct RoleChatsScreen: View {
     /// Это автоматический режим; явно сохранённый порядок действует
     /// для ряда и свёрнутой стопки независимо от статуса (12.12.2026).
     private var stories: [ChatStory] {
-        let roles = rooms?.roles.filter { $0.personalChatID != nil } ?? []
+        let roles = rooms?.roles ?? []
         let secretary = roles.filter { $0.id == Self.assistantID }
         let others = roles.filter { $0.id != Self.assistantID }
         let internalRoles = others.filter { !RoleAvatarAsset.isExternalChatRole(roleKey: $0.roleKey, userID: $0.id) }
@@ -1032,12 +1039,16 @@ struct RoleChatsScreen: View {
                     Label("Архивировать чат", systemImage: "archivebox")
                 }
                 .accessibilityIdentifier("chats.row.archive")
-                Button(role: .destructive) { pendingPurge = chat } label: {
-                    Label("Удалить навсегда", systemImage: "trash")
-                }
-                .accessibilityIdentifier("chats.row.purge")
             }
+            if isOwner { purgeButton(chat) }
         }
+    }
+
+    private func purgeButton(_ chat: RoleChat) -> some View {
+        Button(role: .destructive) { pendingPurge = chat } label: {
+            Label("Удалить навсегда", systemImage: "trash")
+        }
+        .accessibilityIdentifier("chats.row.purge")
     }
 
     private func openExternalRoom(_ agent: RoleChatMember) async {
@@ -1095,8 +1106,9 @@ struct RoleChatsScreen: View {
     private func purge(_ chat: RoleChat) async {
         do {
             try await api.purgeRoleChat(id: chat.id)
-            await hideLocalChat(id: chat.id)
-            try await refreshList()
+            if pinnedIDs.contains(chat.id) { togglePin(chat) }
+            chats.removeAll { $0.id == chat.id }
+            try await refreshList(forceFull: true)
         } catch { errorMessage = error.localizedDescription }
     }
 

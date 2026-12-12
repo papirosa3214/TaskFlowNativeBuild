@@ -187,7 +187,9 @@ struct RoleChatDetailsSheet: View {
             } message: { Text(errorMessage ?? "") }
             .confirmationDialog("Удалить чат?", isPresented: $isDeleteChatConfirmOpen,
                                 titleVisibility: .visible) {
-                Button("Удалить чат", role: .destructive) { Task { await deleteChat() } }
+                Button("Удалить навсегда", role: .destructive) { Task { await deleteChat() } }
+            } message: {
+                Text("Переписку и вложения этого чата нельзя будет вернуть.")
             }
             // Название сохраняется само: отдельной кнопки в шапке нет — там
             // «…». Правка уходит на сервер по клавише «готово» и при закрытии
@@ -273,11 +275,7 @@ struct RoleChatDetailsSheet: View {
         isBusy = true
         defer { isBusy = false }
         do {
-            try await api.deleteRoleChat(id: chat.id)
-            // Строку из локального списка убираем сразу и тоже без стирания:
-            // сервер её больше не отдаёт, а локальная копия иначе вернула бы
-            // чат при ответе 304.
-            try? LocalStore.shared.hideChat(id: chat.id)
+            try await api.purgeRoleChat(id: chat.id)
             dismiss()
             onDeleted()
         } catch { errorMessage = error.localizedDescription }

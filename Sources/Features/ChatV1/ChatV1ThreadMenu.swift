@@ -25,10 +25,12 @@ private struct ChatV1ThreadMenuModifier: ViewModifier {
     @State private var showsRename = false
     @State private var confirmedTitle: String?
     @State private var confirmsArchive = false
+    @State private var confirmsDelete = false
     @State private var errorText: String?
     private let api = APIClient()
 
-    private var canEdit: Bool { session.currentUser?.role == .owner && !isReadOnly }
+    private var isOwner: Bool { session.currentUser?.role == .owner }
+    private var canEdit: Bool { isOwner && !isReadOnly }
     private var roles: [RoleChatMember] {
         chat.others(excluding: session.currentUser?.id).filter { $0.composerRoleKey != nil }
     }
@@ -63,6 +65,11 @@ private struct ChatV1ThreadMenuModifier: ViewModifier {
             }
             .confirmationDialog("Архивировать этот тред?", isPresented: $confirmsArchive, titleVisibility: .visible) {
                 Button("Архивировать", role: .destructive) { Task { await archive() } }
+            }
+            .confirmationDialog("Удалить чат навсегда?", isPresented: $confirmsDelete, titleVisibility: .visible) {
+                Button("Удалить навсегда", role: .destructive) { Task { await purge() } }
+            } message: {
+                Text("Переписку и вложения этого чата нельзя будет вернуть.")
             }
             .overlay(alignment: .top) {
                 TFErrorBanner(errorText, variant: .inline).padding(.horizontal, TFSpacing.screenHorizontal)
@@ -116,8 +123,11 @@ private struct ChatV1ThreadMenuModifier: ViewModifier {
                     }.accessibilityIdentifier("chat.thread." + section.rawValue)
                 }
             }
-            if canEdit {
-                Section { archiveButton }
+            if isOwner {
+                Section {
+                    if canEdit { archiveButton }
+                    deleteButton
+                }
             }
         // Системное троеточие, как в шапке списка чатов и комнат ролей:
         // нарисованное Lucide рядом с ними заметно отличалось (владелец 06.12.2026).
@@ -130,6 +140,12 @@ private struct ChatV1ThreadMenuModifier: ViewModifier {
         Button { confirmsArchive = true } label: {
             Label { Text("Архивировать") } icon: { TFActionIcon(name: "archive") }
         }.accessibilityIdentifier("chat.threadArchive")
+    }
+
+    private var deleteButton: some View {
+        Button(role: .destructive) { confirmsDelete = true } label: {
+            Label("Удалить навсегда", systemImage: "trash")
+        }.accessibilityIdentifier("chat.threadPurge")
     }
 
     private func navigateAfterDismiss() {
@@ -161,6 +177,16 @@ private struct ChatV1ThreadMenuModifier: ViewModifier {
             return nil
         } catch { return error.localizedDescription }
     }
+    private func purge() async {
+        guard actions.begin(.purge) else { return }
+        defer { actions.finish() }
+        do {
+            try await api.purgeRoleChat(id: chat.id)
+            if pinned { togglePin() }
+            dismiss()
+        } catch { errorText = error.localizedDescription }
+    }
+
     private func archive() async {
         guard actions.begin(.archive) else { return }
         defer { actions.finish() }

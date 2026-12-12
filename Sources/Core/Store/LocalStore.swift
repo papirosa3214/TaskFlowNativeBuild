@@ -75,6 +75,15 @@ final class LocalStore: @unchecked Sendable {
         )
     }
 
+    /// Только после подтверждения необратимого удаления сервером.
+    func removePurgedChat(id: String) throws {
+        try queue.write { db in
+            try db.execute(sql: "DELETE FROM message WHERE chat_id = ?", arguments: [id])
+            try db.execute(sql: "DELETE FROM chat_v1_draft WHERE chat_id = ?", arguments: [id])
+            try db.execute(sql: "DELETE FROM chat WHERE id = ?", arguments: [id])
+        }
+    }
+
     /// Чаты из базы. Порядок — как на сервере: по свежести.
     /// Убрать сессию из списка на телефоне — спрятать, а не стереть.
     ///

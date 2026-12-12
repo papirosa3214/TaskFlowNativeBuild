@@ -38,4 +38,13 @@ final class ChatV1ThreadActionsTests: XCTestCase {
         XCTAssertTrue(actions.prepareNavigation(.note("document")))
     }
 
+    func testPurgeCannotRaceOtherThreadMutations() {
+        var actions = ChatV1ThreadActions()
+        XCTAssertTrue(actions.begin(.purge))
+        XCTAssertFalse(actions.begin(.archive))
+        XCTAssertFalse(actions.begin(.purge))
+        actions.finish()
+        XCTAssertTrue(actions.begin(.archive))
+    }
+
 }

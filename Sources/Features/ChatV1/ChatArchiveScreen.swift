@@ -115,7 +115,6 @@ struct ChatArchiveScreen: View {
         pendingPurge = nil
         do {
             try await api.purgeRoleChat(id: chat.id)
-            try? LocalStore.shared.hideChat(id: chat.id)
             await load()
         } catch { errorMessage = error.localizedDescription }
     }

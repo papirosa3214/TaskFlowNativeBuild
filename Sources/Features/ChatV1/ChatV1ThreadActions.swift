@@ -21,6 +21,7 @@ struct ChatV1ThreadActions {
         case fork(messageID: String)
         case rename(title: String)
         case archive
+        case purge
     }
 
     private(set) var pending: Operation?
