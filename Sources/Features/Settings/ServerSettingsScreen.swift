@@ -53,7 +53,7 @@ struct ServerSettingsScreen: View {
             if model.loading && model.snapshot == nil { TFLoading(.inline) }
             if let snapshot = model.snapshot {
                 ForEach(snapshot.groups, id: \.self) { group in
-                    Section(groupTitle(group)) {
+                    Section {
                         ForEach(snapshot.settings.filter { $0.group == group }) { setting in
                             Button { editing = setting } label: {
                                 TFListRow(
@@ -73,6 +73,19 @@ struct ServerSettingsScreen: View {
                             .accessibilityIdentifier("server-setting-" + setting.key)
                             .hintAnchor("server.setting." + setting.key)
                         }
+                    } header: {
+                        HStack(spacing: TFSpacing.xs) {
+                            Text(groupTitle(group))
+                                .tfText(.action)
+                                .foregroundStyle(Color.tfSub)
+                                .accessibilityAddTraits(.isHeader)
+                            if let help = groupHelp(group) {
+                                TFInfoHint(help)
+                                    .accessibilityLabel("Что значит «" + groupTitle(group) + "»")
+                                    .accessibilityIdentifier("server-settings-help-" + group)
+                            }
+                        }
+                        .textCase(nil)
                     }
                 }
                 Section {
@@ -140,6 +153,37 @@ struct ServerSettingsScreen: View {
               let value = try? JSONDecoder().decode(JSONValue.self, from: data) else { return raw }
         return model.snapshot?.settings.first { $0.key == key }?.displayText(value) ?? value.serverSettingText
     }
+    private func groupHelp(_ group: String) -> String? {
+        switch group {
+        case "тишина":
+            "Когда сервер считает, что рабочий шаг завис, и как часто проверяет связь с провайдерами моделей. Это не ограничение длительности разговора."
+        case "перезапуски":
+            "Сколько раз сервер может перезапустить зависший шаг и сколько ждать итог перед его остановкой. Настройки не перезапускают сам сервер."
+        case "расписания":
+            "Как часто сервер ищет запланированные запуски, через сколько пробует снова после сбоя и когда прекращает повторы."
+        case "снимки":
+            "Что сохраняется о ходе рабочего шага, как часто и сколько версий хранится. Это не резервные копии базы."
+        case "автоимпорт":
+            "Входящий поток: как TaskFlow забирает подходящие задачи из подключённых проектов Linear. Отправка статусов назад в Linear здесь не настраивается."
+        case "linear":
+            "Исходящий поток: отправка статусов и служебных комментариев в Linear по связанным задачам. Не создаёт копии входящих задач."
+        case "таймауты":
+            "Сколько сервер ждёт конкретную операцию. Сейчас здесь ожидание модели, которая сравнивает тексты по смыслу, а не таймер ответа в чате."
+        case "лимиты":
+            "Предельные размеры контекста и вывода инструментов, бюджет действий и число запусков из серверной очереди. У каждого правила своя область действия."
+        case "режим_приёма":
+            "Как новые задачи поступают в работу и начинать ли приём с проверки рецензентом."
+        case "память":
+            "Наблюдатель сохраняет отдельные уроки и факты. Журнал смыслов выписывает тезисы и решения из чата. Сжатие истории для продолжения сессии настраивается отдельно, в «Лимитах»."
+        case "чаты":
+            "Что делать с сообщениями, пока роль отвечает, и нужно ли сохранять очередь на случай перезапуска."
+        case "интеграция":
+            "Автослияние рабочих веток, время на его тесты и совместимость со старым набором инструментов Pi."
+        default:
+            nil
+        }
+    }
+
     private func groupTitle(_ group: String) -> String {
         switch group {
         case "linear": "Синхронизация Linear"
@@ -197,15 +241,21 @@ private struct ServerSettingEditor: View {
                     }
                 } header: { Text(setting.label) }
                 footer: {
-                    VStack(alignment: .leading, spacing: TFSpacing.xs) {
-                        if let explanation = setting.explanation { Text(explanation) }
-                        Text("По умолчанию: " + setting.displayText(setting.defaultValue))
-                    }
+                    Text("По умолчанию: " + setting.displayText(setting.defaultValue))
                 }
                 if let error { Section { Text(error).foregroundStyle(Color.tfCoral) } }
                 Section {
                     Button("Сбросить к значению по умолчанию") { confirmsReset = true }
                         .accessibilityIdentifier("server-setting-reset")
+                } footer: {
+                    if let explanation = setting.explanation, !explanation.isEmpty {
+                        Text(explanation)
+                            .tfText(.action)
+                            .foregroundStyle(Color.tfSub)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .textCase(nil)
+                            .accessibilityIdentifier("server-setting-explanation")
+                    }
                 }
             }
             .disabled(saving)
