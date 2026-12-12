@@ -558,7 +558,9 @@ private struct ChatV1BlockView: View {
     var body: some View {
         switch row.payload {
         case let .text(content, isStreaming):
-            if content.isEmpty, isStreaming {
+            if message.role == .assistant, let program = PhoneProgram(content, streaming: isStreaming) {
+                PhoneOpenUIBlock(program: program, message: message, blockID: row.id.blockID)
+            } else if content.isEmpty, isStreaming {
                 // Живой ответ начался, текст ещё не пришёл: пустая строка
                 // ничего не рисует, приход дельты сам обновит список.
                 EmptyView()

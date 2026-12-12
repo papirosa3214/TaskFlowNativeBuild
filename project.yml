@@ -81,6 +81,10 @@ targets:
       properties:
         com.apple.security.application-groups: [group.com.maksim.taskflow.native]
     dependencies:
+      - package: OpenUI
+        product: OpenUI
+      - package: OpenUI
+        product: OpenUIIntelligentUI
       # Распознавание речи на устройстве (просьба владельца 03.09.2026 —
       # «подключи уже искусственный интеллект»): NVIDIA Parakeet TDT v3,
       # портированный в CoreML — см. `Sources/Core/Speech/DictationEngine.swift`.
@@ -419,6 +423,9 @@ targets:
         GENERATE_INFOPLIST_FILE: true
 
 packages:
+  OpenUI:
+    url: https://github.com/thesysdev/openui
+    exactVersion: "1.3.0"
   NewChatCore:
     path: Packages/NewChatCore
   SnapshotTesting:
