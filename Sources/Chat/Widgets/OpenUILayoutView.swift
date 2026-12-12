@@ -42,7 +42,7 @@ struct OpenUILayoutView: View {
                 .scrollTargetLayout()
             }
             .scrollTargetBehavior(.viewAligned)
-            .modifier(TFNoHorizontalScrollEdge())
+            .modifier(TFCarouselEdgeFade())
         case "Popover":
             Button { expanded.toggle() } label: { slot("trigger") }
                 .popover(isPresented: $expanded) { slot("content").padding().presentationCompactAdaptation(.popover) }
@@ -127,20 +127,53 @@ enum OpenUIStyle {
 }
 
 
-/// Горизонтальная прокрутка без системной мягкой кромки (iOS 26+).
+/// Карусель: мягкая кромка только пока лента едет.
 ///
-/// В iOS 26 `ScrollView` рисует `ScrollEdgeEffect` по краям: пока карточка
-/// стоит у края, поверх её фото лежит размытая полоса, и это читается как
-/// «затухание, которое не исчезает» (владелец 12.12.2026, карусель пляжей).
-/// Вынесено модификатором: `.scrollEdgeEffectHidden` доступен с iOS 26, а
-/// цель сборки — iOS 18, поэтому `if #available` внутри цепочки модификаторов
-/// дал бы две ветки типа.
-private struct TFNoHorizontalScrollEdge: ViewModifier {
+/// В iOS 26 `ScrollView` постоянно рисует `ScrollEdgeEffect` у краёв, и у
+/// неподвижной карточки он навсегда закрывает часть фото (владелец
+/// 12.12.2026). Затухание во время движения владельцу нравится, стоящая
+/// полоса — нет. Поэтому системный эффект выключен совсем, а свой градиент
+/// цвета фона включается только в не-idle фазе прокрутки.
+/// Вынесено модификатором: `.scrollEdgeEffectHidden` есть лишь с iOS 26, а
+/// `if #available` внутри цепочки модификаторов дал бы две ветки типа.
+private struct TFCarouselEdgeFade: ViewModifier {
+    @State private var scrolling = false
+    private let edgeWidth: CGFloat = 24
+
     func body(content: Content) -> some View {
         if #available(iOS 26.0, *) {
-            content.scrollEdgeEffectHidden(true, for: .horizontal)
+            decorated(content.scrollEdgeEffectHidden(true, for: .horizontal))
         } else {
-            content
+            decorated(content)
         }
+    }
+
+    private func decorated(_ content: Content) -> some View {
+        content
+            .onScrollPhaseChange { _, phase in
+                let moving: Bool
+                if case .idle = phase { moving = false } else { moving = true }
+                guard moving != scrolling else { return }
+                withAnimation(.easeOut(duration: 0.22)) { scrolling = moving }
+            }
+            .overlay(alignment: .leading) {
+                fade(from: .leading)
+                    .opacity(scrolling ? 1 : 0)
+                    .allowsHitTesting(false)
+            }
+            .overlay(alignment: .trailing) {
+                fade(from: .trailing)
+                    .opacity(scrolling ? 1 : 0)
+                    .allowsHitTesting(false)
+            }
+    }
+
+    private func fade(from edge: Edge) -> some View {
+        LinearGradient(
+            colors: [Color.tfBackground, Color.tfBackground.opacity(0)],
+            startPoint: edge == .leading ? .leading : .trailing,
+            endPoint: edge == .leading ? .trailing : .leading
+        )
+        .frame(width: edgeWidth)
     }
 }
