@@ -1,38 +1,32 @@
 import SwiftUI
+#if canImport(OpenUI)
+import OpenUI
+import OpenUIIntelligentUI
+#endif
 
-/// Таблица канонического блока v1: адаптер к существующему `ChatTableView`.
+/// Таблица канонического блока v1: рисует официальный SDK OpenUI.
 ///
-/// Своего вида у таблицы нет — ни фона, ни рамки, ни шрифта: всё это рисует
-/// прежний `ChatTableView` (`Sources/Chat/Output/RoleReplyMarkdown.swift`).
-/// Здесь только приведение канонических строк к уже существующей модели
-/// `ChatTable` (`Sources/Chat/Feed/ChatRichContent.swift`). Выравнивание
-/// читается по той же семантике, что и на прежнем пути: `center` — центр,
-/// `trailing` — вправо, остальное — влево. Ячейки не нормализуются, строки
-/// не пересортировываются и не добиваются до ширины шапки: прежний вид
-/// сам пропускает лишние колонки и безопасно показывает короткие строки.
+/// Владелец 12.12.2026: «переведи таблицы чата на SDK». Раньше блок шёл через
+/// `ChatTableView` (`Sources/Chat/Output/RoleReplyMarkdown.swift`), который
+/// растягивал колонки своими порогами 220/44pt и переносил ячейки по словам.
+/// Теперь серверные шапка и строки превращаются в программу OpenUI Lang
+/// (`ChatV1TableProgram`) и рисуются компонентом `Table` библиотеки
+/// Intelligent UI: колонка — ширина самого длинного слова плюс отступ,
+/// ячейка — одна строка, переполнение по горизонтали листается.
+///
+/// Своего вида здесь нет, как и раньше: ни фона, ни рамки, ни шрифта.
 struct ChatV1TableBlockView: View {
     let header: [String]
     let align: [String]?
     let rows: [[String]]
 
     var body: some View {
-        ChatTableView(
-            table: ChatTable(
-                header: header,
-                alignments: (align ?? []).map(Self.alignment),
-                rows: rows
-            ),
-            color: .tfChatText
-        )
-    }
-
-    /// Строки выравнивания — как у прежнего блока таблицы: новых имён не
-    /// выдумываем, неизвестное значение остаётся выравниванием по левому краю.
-    private static func alignment(_ raw: String) -> ChatTable.Alignment {
-        switch raw {
-        case "center": return .center
-        case "trailing": return .trailing
-        default: return .leading
-        }
+        #if canImport(OpenUI)
+        OpenUIView(ChatV1TableProgram.make(header: header, rows: rows), isStreaming: false)
+            .openUILibrary(IntelligentUI.library)
+        #else
+        // Пакет OpenUI не подключён к сборке: честная причина, а не пустое место.
+        Text("Пакет OpenUI не подключён к сборке").tfText(.caption).foregroundStyle(Color.tfSub)
+        #endif
     }
 }
