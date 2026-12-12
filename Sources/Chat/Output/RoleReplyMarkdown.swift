@@ -445,6 +445,7 @@ extension RoleReplyMarkdown {
 /// широких таблиц. Ячейки понимают инлайн-разметку (**жирный**, `код`, ссылки).
 struct ChatTableView: View {
     @AppStorage(TFTypeScale.revisionKey) private var typeRevision = 0
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let table: ChatTable
     var color: Color = .tfText
     var textGroup: TFChatTypeGroup = .body
@@ -456,12 +457,9 @@ struct ChatTableView: View {
     private static let paddingH = TFSpacing.sm
     private static let paddingV = TFSpacing.xs
 
-    /// Выше — таблица листается внутри своего окошка, а не растягивает ленту.
-    private static let maxHeight: CGFloat = 360
     /// Высота строки данных: 44 pt — высота кнопки, для таблицы это много
     /// (владелец 11.12.2026 про плотность).
     private static let rowMinHeight: CGFloat = 30
-    @State private var bodyHeight: CGFloat = 0
     /// Содержимое одной таблицы, готовое к показу: отпечаток, ширины колонок и
     /// размеченные ячейки. Прежде ключ кэша ячеек склеивался из текста всей
     /// таблицы на каждый проход `body` — на большой таблице это давало сотни
@@ -497,8 +495,8 @@ struct ChatTableView: View {
     }
 
     private static let preparedTables = LRUCache<Int, PreparedTable>(limit: 32)
-    /// Высота тела по содержимому, кеглю и ширинам колонок: пересозданная
-    /// `LazyVStack` вьюха сразу получает высоту, без второго прохода.
+    /// Естественная высота (вместе с шапкой) помогает при пересоздании строки
+    /// ленты. Это подсказка для layout, не размер окна и не предел высоты.
     private static let heightCache = ParsedValueCache<CGFloat>(limit: 128)
     /// Ширины колонок — по содержимому и кеглю, один раз на всю жизнь таблицы.
     /// Измерение текста через NSString.size дорогое, а `LazyVStack` пересоздаёт
@@ -575,9 +573,10 @@ struct ChatTableView: View {
     }
 
     // Окошко (владелец 14.10.2026): корпоративная тёмная подложка и рамка, как
-    // у виджетов. Шапка закреплена (владелец 08.11.2026: «таблица должна ехать
-    // по рельсам»): по горизонтали едет вся таблица вместе с шапкой, а
-    // вертикально листаются только строки — шапка стоит на месте.
+    // у виджетов.
+    // Шапка и строки сдвигаются по горизонтали вместе. По вертикали таблица
+    // занимает естественную высоту и листается только вместе с лентой:
+    // отдельный ScrollView перехватывал свайп пользователя и отскакивал на краю.
     var body: some View {
         let _ = typeRevision
         // Всё, что считается по содержимому, считается один раз за проход:
@@ -587,12 +586,10 @@ struct ChatTableView: View {
         // их внутри каждой ячейки — это повторный проход по всей таблице.
         let widths = widths(prepared)
         let cellGroup: TFChatTypeGroup = textGroup == .thinking ? .thinking : .body
-        // Ключ высоты — отпечаток содержимого, кегль и ширины: склейка
-        // короткая, текста таблицы в ней нет.
-        let heightKey = "\(prepared.fingerprint)\u{1F}\(Int(bodySize.rounded()))\u{1C}"
-            + widths.map { String(Double($0)) }.joined(separator: ",")
-        let knownHeight = bodyHeight > 0 ? bodyHeight : (Self.heightCache.value(for: heightKey) ?? 0)
         let gridKey = "\(typeRevision)\u{1F}\(Int(bodySize.rounded()))\u{1F}\(cellGroup.rawValue)"
+        let heightKey = "\(prepared.fingerprint)|\(gridKey)|\(dynamicTypeSize)|"
+            + widths.map { String(Double($0)) }.joined(separator: ",")
+        let cachedHeight = Self.heightCache.value(for: heightKey)
         let grid = prepared.grid(for: gridKey) {
             Self.buildGrid(table, chatGroup: cellGroup)
         }
@@ -600,22 +597,14 @@ struct ChatTableView: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 0) {
                     headerRow(widths, grid: grid)
-                    ScrollView(.vertical, showsIndicators: false) {
-                        VStack(alignment: .leading, spacing: 0) {
-                            ForEach(Array(grid.rows.enumerated()), id: \.offset) { rowIndex, _ in
-                                bodyRow(rowIndex: rowIndex, isLast: rowIndex == grid.rows.count - 1, widths: widths, grid: grid)
-                            }
-                        }
-                        .fixedSize(horizontal: false, vertical: true)
-                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
-                            if height > 0 { Self.heightCache.set(height, for: heightKey) }
-                            if height != bodyHeight { bodyHeight = height }
-                        }
+                    ForEach(Array(grid.rows.enumerated()), id: \.offset) { rowIndex, _ in
+                        bodyRow(rowIndex: rowIndex, isLast: rowIndex == grid.rows.count - 1, widths: widths, grid: grid)
                     }
-                    .scrollBounceBehavior(.basedOnSize, axes: [.vertical])
-                    .frame(height: knownHeight > 0 ? min(knownHeight, Self.maxHeight) : nil)
                 }
                 .fixedSize(horizontal: false, vertical: true)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                    if height > 0 { Self.heightCache.set(height, for: heightKey) }
+                }
                 // Сетка как в заметке (владелец 08.11.2026: «таблица плавающая,
                 // нет вертикальных линий»): вертикали и контур рисуются поверх
                 // всей таблицы, чтобы линия была ровной на любой высоте строк.
@@ -627,6 +616,7 @@ struct ChatTableView: View {
                 .clipShape(RoundedRectangle(cornerRadius: TFRadius.sm))
             }
             .scrollBounceBehavior(.basedOnSize, axes: [.horizontal])
+            .frame(idealHeight: cachedHeight)
         }
     }
 
