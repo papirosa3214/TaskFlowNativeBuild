@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Настройки → Искусственный интеллект → Наблюдатель памяти.
+/// Настройки → Интеграции → Память TaskFlow → Наблюдатель памяти.
 ///
 /// Модель чата — из живого каталога рантайма (`ModelMenu`), как у ролей:
 /// `провайдер/id`. Эмбеддинги — тег Ollama (`embedding_model`) и порог дубля.
@@ -10,7 +10,9 @@ struct MemoryObserverSettingsScreen: View {
     @State private var modelRef = ""
     @State private var confidence = 60
     @State private var embeddingModel = "bge-m3-embed:latest"
-    @State private var duplicateSimilarity = 92
+    @State private var observerSnapshot: ServerSettingsSnapshot?
+    @State private var editing: ServerSetting?
+    @State private var showsSettingDetails = false
     @State private var models: [RuntimeModel] = []
     @State private var stats: MemoryObserverStats?
     @State private var busy = false
@@ -63,7 +65,7 @@ struct MemoryObserverSettingsScreen: View {
                         modelCard
                         thresholdCard
                         embeddingCard
-                        duplicateCard
+                        advancedCard
                         statsCard
                     }
                 }
@@ -78,6 +80,11 @@ struct MemoryObserverSettingsScreen: View {
         .accessibilityIdentifier("memory-observer-screen")
         .task { await load() }
         .hintAnchor(HintAnchorID.memoryObserver)
+        .tfSheet(item: $editing) { setting in
+            ServerSettingEditor(setting: setting, value: observerSnapshot?.values[setting.key] ?? setting.defaultValue) {
+                await load(force: true)
+            }
+        }
     }
 
     private var toggleCard: some View {
@@ -207,7 +214,7 @@ struct MemoryObserverSettingsScreen: View {
                         }
                 }
             }
-            Text("Векторы для поиска похожих записей и отсечения дублей. Меняется без перезапуска сервера.")
+            Text("Модель для сравнения текстов по смыслу. Используется, например, в подсказках по пунктам плана. Это не модель, которая пишет выводы.")
                 .tfText(.action)
                 .foregroundStyle(Color.tfSub)
             if let emb = stats?.embedding {
@@ -221,27 +228,35 @@ struct MemoryObserverSettingsScreen: View {
         }
     }
 
-    private var duplicateCard: some View {
-        VStack(alignment: .leading, spacing: TFSpacing.sm) {
-            TFSectionHeader("Дубли")
-            TFCard(padding: 0) {
-                Stepper(value: Binding(get: { duplicateSimilarity }, set: { value in
-                    duplicateSimilarity = value
-                    Task { await save("memory_duplicate_similarity", .number(Double(value))) }
-                }), in: 80...99, step: 1) {
-                    Text("Похожесть не ниже \(duplicateSimilarity) %")
-                        .tfText(.body)
-                        .foregroundStyle(Color.tfText)
+    @ViewBuilder private var advancedCard: some View {
+        if let snapshot = observerSnapshot {
+            VStack(alignment: .leading, spacing: TFSpacing.sm) {
+                if let idle = snapshot.settings.first(where: { $0.key == "memory_observer_chat_idle_min" }) {
+                    observerSettingRow(idle, snapshot: snapshot, title: "Пауза в чате до записи")
                 }
-                .padding(.horizontal, TFSpacing.lg)
-                .padding(.vertical, TFSpacing.md)
-                .accessibilityIdentifier("memory-observer-duplicate")
-                .disabled(busy)
+
+                DisclosureGroup(isExpanded: $showsSettingDetails) {
+                    let keys = ["memory_observer_enabled", "memory_observer_model",
+                                "memory_observer_min_confidence", "embedding_model"]
+                    ForEach(keys, id: \.self) { key in
+                        if let setting = snapshot.settings.first(where: { $0.key == key }) {
+                            observerSettingRow(setting, snapshot: snapshot, title: setting.label)
+                        }
+                    }
+                } label: {
+                    Text("Подробнее и сброс").tfText(.body).foregroundStyle(Color.tfText)
+                }
             }
-            Text("При записи, если уже есть достаточно похожий текст, новая строка не создаётся.")
-                .tfText(.action)
-                .foregroundStyle(Color.tfSub)
         }
+    }
+
+    private func observerSettingRow(_ setting: ServerSetting, snapshot: ServerSettingsSnapshot, title: String) -> some View {
+        Button { editing = setting } label: {
+            TFListRow(title: title, subtitle: setting.displayText(snapshot.values[setting.key] ?? setting.defaultValue),
+                      titleStyle: .body, horizontalPadding: 0, chevron: .shown)
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("memory-observer-setting-" + setting.key)
     }
 
     private var statsCard: some View {
@@ -326,7 +341,7 @@ struct MemoryObserverSettingsScreen: View {
             enabled = boolValue(snapshot, "memory_observer_enabled", true)
             confidence = intValue(snapshot, "memory_observer_min_confidence", 60)
             embeddingModel = stringValue(snapshot, "embedding_model", "bge-m3-embed:latest")
-            duplicateSimilarity = intValue(snapshot, "memory_duplicate_similarity", 92)
+            observerSnapshot = snapshot
             modelRef = Self.resolvedModelRef(
                 raw: stringValue(snapshot, "memory_observer_model", ""),
                 catalog: models
@@ -358,12 +373,18 @@ struct MemoryObserverSettingsScreen: View {
         error = nil
         do {
             try await api.updateServerSetting(key: key, value: value)
-            if key == "embedding_model" || key == "memory_duplicate_similarity" {
+            if let snapshot = observerSnapshot {
+                var values = snapshot.values
+                values[key] = value
+                observerSnapshot = ServerSettingsSnapshot(settings: snapshot.settings, values: values, updatedAt: snapshot.updatedAt)
+            }
+            if key == "embedding_model" {
                 stats = try? await api.memoryObserverStats(days: 7)
             }
         } catch {
-            self.error = error.localizedDescription
+            let message = error.localizedDescription
             await load(force: true)
+            self.error = message
         }
     }
 

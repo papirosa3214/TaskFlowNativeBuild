@@ -263,6 +263,7 @@ final class IntegrationsViewModel {
 /// мутирующих кнопок не нажималась — только компиляция и сверка со спекой/
 /// скриншотом (см. отчёт).
 struct IntegrationsScreen: View {
+    @Environment(SessionStore.self) private var session
     @Environment(TaskStore.self) private var taskStore
     @Environment(ProjectStore.self) private var projectStore
 
@@ -322,7 +323,7 @@ struct IntegrationsScreen: View {
                                     icon: "memorychip",
                                     iconStyle: .plain,
                                     title: "Память TaskFlow",
-                                    subtitle: "Кто обращается и что лежит",
+                                    subtitle: "Записи, наблюдатель и журнал смыслов",
                                     titleStyle: .body,
                                     verticalPadding: TFSpacing.xs,
                                     chevron: .shown
@@ -332,7 +333,18 @@ struct IntegrationsScreen: View {
                             .accessibilityIdentifier("integrations.taskflowMemory")
                             .hintAnchor(HintAnchorID.taskflowMemoryEntry)
                             TFDivider(inset: dividerInset)
-                            IntegrationAccordionCard(icon: "arrow.down.doc", asset: "IntegrationLinear", title: "Linear", subtitle: "Выбор задач и перенос структуры", badge: nil, isExpanded: $isLinearOpen, identifier: "integrations.linear") {
+                            IntegrationAccordionCard(icon: "arrow.down.doc", asset: "IntegrationLinear", title: "Linear", subtitle: "Импорт задач и отправка статусов", badge: nil, isExpanded: $isLinearOpen, identifier: "integrations.linear") {
+                                if session.currentUser?.role == .owner {
+                                    NavigationLink {
+                                        ServerSettingsScreen(scope: .linear)
+                                    } label: {
+                                        TFListRow(icon: "arrow.left.arrow.right", iconStyle: .plain,
+                                                  title: "Обмен с Linear", subtitle: "Что приходит и что отправляется",
+                                                  titleStyle: .body, chevron: .shown)
+                                    }
+                                    .buttonStyle(.plain)
+                                    .accessibilityIdentifier("integrations.linear-settings")
+                                }
                                 LinearImportScreen(embedded: true)
                             }
                             IntegrationAccordionCard(icon: "envelope", title: "Gmail", subtitle: externalApps.gmailDetail, badge: externalApps.gmailStatus, badgeColor: externalApps.accounts.contains(where: \.connected) ? .tfTeal : .tfSub, isExpanded: $isGmailOpen, identifier: "integrations.gmail") {

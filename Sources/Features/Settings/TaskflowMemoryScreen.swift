@@ -6,6 +6,7 @@ import SwiftUI
 /// Сверху — кто обращался и сколько записей держит. Ниже — поиск по банкам:
 /// одно поле, живой запрос, найденное целиком (это память, а не превью).
 struct TaskflowMemoryScreen: View {
+    @Environment(SessionStore.self) private var session
     @State private var agents: [MemoryAgentStat] = []
     @State private var banks: [String] = []
     @State private var results: [MemoryBrowseItem] = []
@@ -22,6 +23,16 @@ struct TaskflowMemoryScreen: View {
         ScrollView {
             VStack(alignment: .leading, spacing: TFSpacing.md) {
                 TFErrorBanner(errorMessage, variant: .inline)
+
+                if session.currentUser?.role == .owner {
+                    NavigationLink(value: AppRoute.memoryObserverSettings) {
+                        TFListRow(icon: "book.closed", iconStyle: .plain, title: "Наблюдатель памяти",
+                                  subtitle: "Сохраняет отдельные факты и уроки", titleStyle: .body, chevron: .shown)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("settings-memory-observer")
+                    TFDivider(inset: TFSpacing.screenHorizontal)
+                }
 
                 TFSectionHeader("Кто обращается")
                     .padding(.horizontal, TFSpacing.screenHorizontal)
@@ -54,6 +65,17 @@ struct TaskflowMemoryScreen: View {
                     .font(TFFont.caption)
                     .foregroundStyle(Color.tfSub)
                     .padding(.horizontal, TFSpacing.screenHorizontal)
+
+                if session.currentUser?.role == .owner {
+                    NavigationLink {
+                        ServerSettingsScreen(scope: .essence)
+                    } label: {
+                        TFListRow(icon: "slider.horizontal.3", iconStyle: .plain, title: "Параметры журнала смыслов",
+                                  subtitle: "Когда собирать и сохранять тезисы", titleStyle: .body, chevron: .shown)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("memory.essence.settings")
+                }
 
                 TFErrorBanner(essence.errorMessage, variant: .inline)
                     .padding(.horizontal, TFSpacing.screenHorizontal)

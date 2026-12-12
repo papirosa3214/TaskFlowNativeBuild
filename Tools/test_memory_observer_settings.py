@@ -24,7 +24,8 @@ checks = [
     ('memory_observer_enabled' in src, 'ключ memory_observer_enabled'),
     ('memory_observer_min_confidence' in src, 'ключ memory_observer_min_confidence'),
     ('embedding_model' in src, 'ключ embedding_model на экране'),
-    ('memory_duplicate_similarity' in src, 'ключ memory_duplicate_similarity на экране'),
+    ('memory_duplicate_similarity' not in src, 'устаревший порог не должен редактироваться'),
+    ('memory_observer_chat_idle_min' in src, 'время тишины переехало к наблюдателю'),
     ('memoryObserverStats' in src, 'экран грузит статистику'),
     ('memory-observer-stats' in src, 'accessibility статистики'),
     ('struct MemoryObserverStats' in api, 'DTO MemoryObserverStats'),
@@ -64,7 +65,7 @@ struct RuntimeModel {
     let id: String
     let provider: String
     let available: Bool
-    var isRoutable: Bool { true }
+    var isSelectable: Bool { available }
     var routeRef: String { "\(provider)/\(id)" }
 }
 

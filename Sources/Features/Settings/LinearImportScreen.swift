@@ -94,6 +94,7 @@ struct LinearImportScreen: View {
     @State private var showsDetail = false
     /// Автоимпорт на сервере: nil — состояние ещё не получено, тумблер не показываем.
     @State private var autoImportEnabled: Bool?
+    @State private var autoImportSaving = false
     let embedded: Bool
     let onOpenConnection: (() -> Void)?
     init(api: any LinearImportServing = APIClient(), embedded: Bool = false, onOpenConnection: (() -> Void)? = nil) {
@@ -146,22 +147,25 @@ struct LinearImportScreen: View {
     private func autoImportRow(isOn: Bool) -> some View {
         HStack(spacing: TFSpacing.md) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("Автоимпорт").tfText(.action).foregroundStyle(Color.tfText)
-                Text("Сервер сам заводит задачи в работе раз в 5 минут").tfText(.caption).foregroundStyle(Color.tfSub)
+                Text("Автоимпорт для этого подключения").tfText(.action).foregroundStyle(Color.tfText)
+                Text("Работает, если сервер разрешает автоимпорт. Интервал указан в «Обмене с Linear».").tfText(.caption).foregroundStyle(Color.tfSub)
             }
             Spacer(minLength: TFSpacing.sm)
             TFToggle(isOn: Binding(get: { isOn }, set: { setAutoImport($0) }))
+                .accessibilityLabel("Автоимпорт для этого подключения")
+                .disabled(autoImportSaving)
         }
         .frame(minHeight: TFField.height)
         .accessibilityIdentifier("linear.autoimport")
     }
 
     private func setAutoImport(_ enabled: Bool) {
-        let previous = autoImportEnabled
-        autoImportEnabled = enabled
+        guard !autoImportSaving, autoImportEnabled != enabled else { return }
+        autoImportSaving = true
         Task {
+            defer { autoImportSaving = false }
             do { autoImportEnabled = try await APIClient().setLinearAutoImport(enabled: enabled).enabled }
-            catch { autoImportEnabled = previous; model.error = error.localizedDescription }
+            catch { model.error = error.localizedDescription }
         }
     }
 

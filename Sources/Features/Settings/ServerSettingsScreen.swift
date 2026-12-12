@@ -1,6 +1,32 @@
 import SwiftUI
 import Observation
 
+enum ServerSettingsScope: Equatable {
+    case server, group(String), linear, essence
+
+    func contains(_ setting: ServerSetting) -> Bool {
+        guard !["chat_short_limit", "memory_duplicate_similarity"].contains(setting.key) else { return false }
+        let external = ["автоимпорт", "linear", "память"].contains(setting.group)
+        switch self {
+        case .server: return !external
+        case .group(let group): return !external && setting.group == group
+        case .linear: return ["автоимпорт", "linear"].contains(setting.group)
+        case .essence: return setting.group == "память" && setting.key.hasPrefix("essence_")
+        }
+    }
+
+    var isOverview: Bool { self == .server }
+
+    static func usesInlineToggle(_ setting: ServerSetting) -> Bool {
+        setting.kind == "bool" && [
+            "linear_autoimport_enabled", "linear_sync_enabled",
+            "essence_batch_enabled", "essence_sync_enabled",
+            "chat_queue_defer_enabled", "chat_delivery_journal_enabled",
+            "tool_result_cap_enabled", "compaction_token_threshold_enabled"
+        ].contains(setting.key)
+    }
+}
+
 @MainActor @Observable
 final class ServerSettingsViewModel {
     var snapshot: ServerSettingsSnapshot?
@@ -8,6 +34,7 @@ final class ServerSettingsViewModel {
     var error: String?
     var log: [ServerSettingLog] = []
     var logLoading = false
+    var savingKey: String?
     private let api = APIClient()
 
     func load() async {
@@ -27,6 +54,23 @@ final class ServerSettingsViewModel {
             } else { self.error = error.localizedDescription }
         }
     }
+    func setToggle(_ setting: ServerSetting, _ enabled: Bool) async {
+        guard savingKey == nil, !loading,
+              let current = snapshot,
+              (current.values[setting.key] ?? setting.defaultValue) != .bool(enabled) else { return }
+        savingKey = setting.key
+        defer { savingKey = nil }
+        do {
+            try await api.updateServerSetting(key: setting.key, value: .bool(enabled))
+            var values = current.values
+            values[setting.key] = .bool(enabled)
+            snapshot = ServerSettingsSnapshot(settings: current.settings, values: values, updatedAt: current.updatedAt)
+            error = nil
+        } catch {
+            self.error = "Не удалось изменить «" + displayLabel(setting) + "»: " + error.localizedDescription
+        }
+    }
+
     func loadLog() async {
         guard !logLoading else { return }
         logLoading = true
@@ -37,9 +81,15 @@ final class ServerSettingsViewModel {
 }
 
 struct ServerSettingsScreen: View {
-    @State private var model = ServerSettingsViewModel()
+    var scope: ServerSettingsScope = .server
+    @State private var model: ServerSettingsViewModel
     @State private var editing: ServerSetting?
     @State private var showsLog = false
+
+    init(scope: ServerSettingsScope = .server, model: ServerSettingsViewModel? = nil) {
+        self.scope = scope
+        _model = State(initialValue: model ?? ServerSettingsViewModel())
+    }
 
     var body: some View {
         List {
@@ -52,71 +102,81 @@ struct ServerSettingsScreen: View {
             }
             if model.loading && model.snapshot == nil { TFLoading(.inline) }
             if let snapshot = model.snapshot {
-                ForEach(snapshot.groups, id: \.self) { group in
+                let settings = snapshot.settings.filter(scope.contains)
+                let groups = snapshot.groups.filter { group in settings.contains { $0.group == group } }
+                if scope.isOverview {
                     Section {
-                        ForEach(snapshot.settings.filter { $0.group == group }) { setting in
-                            Button { editing = setting } label: {
-                                TFListRow(
-                                    title: setting.label,
-                                    trailing: AnyView(
-                                        Text(setting.displayText(snapshot.values[setting.key] ?? setting.defaultValue))
-                                            .tfText(.body)
-                                            .foregroundStyle(Color.tfSub)
-                                    ),
-                                    titleStyle: .body,
-                                    horizontalPadding: 0,
-                                    chevron: .shown
-                                )
+                        ForEach(groups, id: \.self) { group in
+                            HStack(spacing: TFSpacing.sm) {
+                                NavigationLink {
+                                    ServerSettingsScreen(scope: .group(group), model: model)
+                                } label: {
+                                    TFListRow(title: groupTitle(group), titleStyle: .body, horizontalPadding: 0)
+                                }
+                                .accessibilityIdentifier("server-settings-section-" + group)
+                                helpButton(group)
                             }
-                            .buttonStyle(.plain)
                             .tfSettingsListRow()
-                            .accessibilityIdentifier("server-setting-" + setting.key)
-                            .hintAnchor("server.setting." + setting.key)
                         }
-                    } header: {
-                        HStack(spacing: TFSpacing.xs) {
-                            Text(groupTitle(group))
-                                .tfText(.action)
-                                .foregroundStyle(Color.tfSub)
-                                .accessibilityAddTraits(.isHeader)
-                            if let help = groupHelp(group) {
-                                TFInfoHint(help)
-                                    .accessibilityLabel("Что значит «" + groupTitle(group) + "»")
-                                    .accessibilityIdentifier("server-settings-help-" + group)
-                            }
+                    }
+                    Section {
+                        Button("История изменений") {
+                            showsLog = true
+                            Task { await model.loadLog() }
                         }
-                        .textCase(nil)
-                    }
-                }
-                Section {
-                    Button("История изменений") {
-                        showsLog = true
-                        Task { await model.loadLog() }
-                    }
-                    .tfText(.body)
-                    .foregroundStyle(Color.tfText)
-                    .tfSettingsListRow()
-                }
-            }
-            Section {
-                NavigationLink {
-                    AppDiagnosticsScreen()
-                } label: {
-                    Label("Диагностика", systemImage: "waveform.path.ecg")
                         .tfText(.body)
                         .foregroundStyle(Color.tfText)
+                        .tfSettingsListRow()
+                    }
+                } else if settings.isEmpty {
+                    Section { Text("Нет доступных параметров").foregroundStyle(Color.tfSub) }
+                } else {
+                    ForEach(groups, id: \.self) { group in
+                        Section {
+                            ForEach(settings.filter { $0.group == group }) { setting in
+                                settingRow(setting, value: snapshot.values[setting.key] ?? setting.defaultValue)
+                            }
+                        } header: {
+                            HStack(spacing: TFSpacing.xs) {
+                                Text(groupTitle(group))
+                                    .tfText(.action)
+                                    .foregroundStyle(Color.tfSub)
+                                    .accessibilityAddTraits(.isHeader)
+                                helpButton(group)
+                            }
+                            .textCase(nil)
+                        } footer: {
+                            if group == "автоимпорт" {
+                                Text("Это разрешение для сервера. Для импорта также нужен включённый автоимпорт у подключения Linear.")
+                                    .tfText(.action)
+                                    .foregroundStyle(Color.tfSub)
+                                    .textCase(nil)
+                            }
+                        }
+                    }
                 }
-                .tfSettingsListRow()
-                .accessibilityIdentifier("server-settings-diagnostics")
+            }
+            if scope.isOverview {
+                Section {
+                    NavigationLink {
+                        AppDiagnosticsScreen()
+                    } label: {
+                        Label("Диагностика", systemImage: "waveform.path.ecg")
+                            .tfText(.body)
+                            .foregroundStyle(Color.tfText)
+                    }
+                    .tfSettingsListRow()
+                    .accessibilityIdentifier("server-settings-diagnostics")
+                }
             }
         }
         .tfSettingsListChrome()
         .tfScreenBackground()
-        .tfNativeHeader("Параметры сервера")
+        .tfNativeHeader(screenTitle)
         .tint(Color.tfText)
-        .accessibilityIdentifier("server-settings-screen")
-        .task { await model.load() }
-        .refreshable { await model.load() }
+        .accessibilityIdentifier(scope.isOverview ? "server-settings-screen" : "server-settings-detail")
+        .task { if model.snapshot == nil { await model.load() } }
+        .refreshable { if model.savingKey == nil { await model.load() } }
         .tfSheet(item: $editing) { setting in
             ServerSettingEditor(setting: setting,
                 value: model.snapshot?.values[setting.key] ?? setting.defaultValue) {
@@ -147,6 +207,60 @@ struct ServerSettingsScreen: View {
             }
         }
     }
+    private var screenTitle: String {
+        switch scope {
+        case .server: "Параметры сервера"
+        case .group(let group): groupTitle(group)
+        case .linear: "Обмен с Linear"
+        case .essence: "Параметры журнала смыслов"
+        }
+    }
+
+    @ViewBuilder private func helpButton(_ group: String) -> some View {
+        if let help = groupHelp(group) {
+            TFInfoHint(help)
+                .accessibilityLabel("Что значит «" + groupTitle(group) + "»")
+                .accessibilityIdentifier("server-settings-help-" + group)
+        }
+    }
+
+    @ViewBuilder private func settingRow(_ setting: ServerSetting, value: JSONValue) -> some View {
+        if ServerSettingsScope.usesInlineToggle(setting), case .bool(let isOn) = value {
+            HStack(spacing: TFSpacing.md) {
+                Button { editing = setting } label: {
+                    TFListRow(title: displayLabel(setting), subtitle: "Подробнее и сброс",
+                              titleStyle: .body, horizontalPadding: 0)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("server-setting-" + setting.key)
+                if model.savingKey == setting.key { TFLoading(.inline) }
+                TFToggle(isOn: Binding(get: { isOn }, set: { next in
+                    Task { await model.setToggle(setting, next) }
+                }))
+                .accessibilityLabel(displayLabel(setting))
+                .accessibilityIdentifier("server-setting-toggle-" + setting.key)
+            }
+            .disabled(model.savingKey != nil || model.loading)
+            .tfSettingsListRow()
+            .hintAnchor("server.setting." + setting.key)
+        } else {
+            Button { editing = setting } label: {
+                TFListRow(
+                    title: displayLabel(setting),
+                    trailing: AnyView(
+                        Text(setting.displayText(value)).tfText(.body).foregroundStyle(Color.tfSub)
+                    ),
+                    titleStyle: .body, horizontalPadding: 0, chevron: .shown
+                )
+            }
+            .buttonStyle(.plain)
+            .disabled(model.savingKey != nil)
+            .tfSettingsListRow()
+            .accessibilityIdentifier("server-setting-" + setting.key)
+            .hintAnchor("server.setting." + setting.key)
+        }
+    }
+
     private func readableLogValue(_ raw: String?, key: String) -> String {
         guard let raw else { return "По умолчанию" }
         guard let data = raw.data(using: .utf8),
@@ -174,7 +288,7 @@ struct ServerSettingsScreen: View {
         case "режим_приёма":
             "Как новые задачи поступают в работу и начинать ли приём с проверки рецензентом."
         case "память":
-            "Наблюдатель сохраняет отдельные уроки и факты. Журнал смыслов выписывает тезисы и решения из чата. Сжатие истории для продолжения сессии настраивается отдельно, в «Лимитах»."
+            "Журнал выписывает тезисы и причины решений из чатов. Здесь настраивается сбор, сохранение в память и сколько тезисов подставлять в запрос. Это не сжатие истории чата."
         case "чаты":
             "Что делать с сообщениями, пока роль отвечает, и нужно ли сохранять очередь на случай перезапуска."
         case "интеграция":
@@ -186,17 +300,28 @@ struct ServerSettingsScreen: View {
 
     private func groupTitle(_ group: String) -> String {
         switch group {
-        case "linear": "Синхронизация Linear"
+        case "linear": "Из TaskFlow в Linear"
         case "режим_приёма": "Приём задач"
-        case "автоимпорт": "Автоимпорт"
-        case "память": "Память"
+        case "автоимпорт": "Из Linear в TaskFlow"
+        case "память": "Журнал смыслов"
+        case "интеграция": "Ветки и шлюз Pi"
         case "чаты": "Чаты"
         default: group.capitalized
         }
     }
 }
 
-private struct ServerSettingEditor: View {
+private func displayLabel(_ setting: ServerSetting) -> String {
+    switch setting.key {
+    case "linear_autoimport_enabled": "Разрешить автоимпорт на сервере"
+    case "linear_sync_enabled": "Отправлять статусы и комментарии"
+    case "essence_batch_enabled": "Собирать тезисы из чатов"
+    case "essence_sync_enabled": "Сохранять тезисы в память"
+    default: setting.label
+    }
+}
+
+struct ServerSettingEditor: View {
     let setting: ServerSetting
     let value: JSONValue
     let onSaved: () async -> Void
@@ -215,12 +340,12 @@ private struct ServerSettingEditor: View {
                 Section {
                     if setting.kind == "bool" {
                         HStack {
-                            Text(setting.label)
+                            Text(displayLabel(setting))
                             Spacer()
                             TFToggle(isOn: $enabled)
                         }
                     } else if setting.kind == "enum" {
-                        Picker(setting.label, selection: $option) {
+                        Picker(displayLabel(setting), selection: $option) {
                             ForEach(setting.options ?? [], id: \.self) { item in
                                 Text(JSONValue.string(item).serverSettingText).tag(item)
                             }
@@ -239,7 +364,7 @@ private struct ServerSettingEditor: View {
                             Text("От \(setting.displayNumber(min)) до \(setting.displayNumber(max))").foregroundStyle(Color.tfSub)
                         }
                     }
-                } header: { Text(setting.label) }
+                } header: { Text(displayLabel(setting)) }
                 footer: {
                     Text("По умолчанию: " + setting.displayText(setting.defaultValue))
                 }
