@@ -15,23 +15,31 @@
 
 set -euo pipefail
 cd "$(dirname "$0")"
-
-# Ставить можно только из основной папки. У каждой рабочей копии роли
-# (.worktrees/<id>) свой экземпляр этого скрипта и своя ветка — запуск
-# оттуда ставил на телефон чужую сборку (владелец 10.11.2026: «или вы все
-# со своих копий ставите мне приложение»).
-case "$(pwd -P)" in
-  */.worktrees/*)
-    echo "Это рабочая копия роли ($(pwd -P)). Сборка на телефон — только из ~/Проекты/TaskFlowNativeBuild."
-    exit 1
-    ;;
+ROOT="$(pwd -P)"
+SOURCE_ONLY=0
+case "${1:-}" in
+  "") ;;
+  --source-only) SOURCE_ONLY=1 ;;
+  *) echo "Использование: $0 [--source-only]" >&2; exit 2 ;;
 esac
+[ "$#" -le 1 ] || { echo "Лишние аргументы." >&2; exit 2; }
 
-# Служба на Маке запускает скрипт без PATH пользователя — xcodegen лежит в
-# homebrew, и без этого сборка падает «xcodegen: command not found».
-export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
+# Запуск только из основной копии; состояние её ветки и файлы не меняем.
+if [ "$(git rev-parse --show-toplevel)" != "$ROOT" ] ||
+   [ "$(git rev-parse --absolute-git-dir)" != "$(git rev-parse --path-format=absolute --git-common-dir)" ]; then
+  echo "Установщик нужно запускать из основной папки TaskFlowNativeBuild, не из worktree." >&2
+  exit 1
+fi
+
+# Включаем штатную обёртку xcodebuild и Homebrew также для запуска из пульта.
+export PATH="$HOME/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
 
 DEVICE_ID="00008150-001545400144401C"
+GITHUB_URL="https://github.com/papirosa3214/TaskFlowNativeBuild.git"
+GITHUB_REF="refs/taskflow/iphone-install/github-main"
+BUILD_DIR="$ROOT/build_device"
+RUN_DIR="$BUILD_DIR/.github-iphone-install"
+SOURCE="$RUN_DIR/source"
 
 # Конфигурация сборки — по умолчанию Release, то есть оптимизированная.
 #
@@ -47,46 +55,49 @@ CONFIGURATION="${CONFIG:-Release}"
 
 шаг() { printf '\n\033[1m▸ %s\033[0m\n' "$1"; }
 
+# Приватная папка одновременно служит блокировкой. Стабильный путь
+# исходников нужен для повторного использования инкрементального кэша Xcode.
+mkdir -p "$BUILD_DIR"
+if ! (umask 077; mkdir "$RUN_DIR"); then
+  echo "Установка уже идёт или осталась её папка после аварийного прерывания: $RUN_DIR" >&2
+  exit 1
+fi
+cleanup_source() {
+  cd "$ROOT"
+  rm -rf -- "$RUN_DIR"
+}
+trap cleanup_source EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+mkdir "$SOURCE"
+
 шаг "Забираю свежий main с GitHub"
-# Правки iOS публикуются прямо в main на GitHub — обновляем папку на Маке
-# только перемоткой вперёд, сохраняя чужие локальные коммиты.
-if [ "$(git branch --show-current)" != "main" ]; then
-  git switch main || { echo "Не могу перейти на main: в папке незакоммиченные правки агента. Сборка остановлена."; exit 1; }
+# Отдельный ref, не main, не origin/main и не общий FETCH_HEAD. Без сети
+# установка останавливается; ни локальная ветка, ни старый .app не подставляются.
+if ! git fetch --no-tags --no-recurse-submodules --no-write-fetch-head   "$GITHUB_URL" "+refs/heads/main:$GITHUB_REF"; then
+  echo "Не удалось получить main с GitHub. Ничего не установлено." >&2
+  exit 1
 fi
-# Код берётся прямо с GitHub (origin), а не из локального зеркала .git-mirror
-# (владелец 13.11.2026: «чтобы я прям с гитхабовского брал»).
-git pull --ff-only origin main || { echo "main на маке разошёлся с GitHub — нужен агент. Сборка остановлена."; exit 1; }
-# Что именно собирается — одной строкой, чтобы «каждый раз разное поведение»
-# не приходилось угадывать (владелец 10.11.2026). Сборка идёт из РАБОЧЕГО дерева,
-# а не из GitHub: локальные неопубликованные коммиты и правки вне коммита
-# попадают в приложение.
-SHA="$(git rev-parse --short HEAD)"
-git log -1 --format='Версия: %h %s'
-AHEAD="$(git rev-list --count origin/main..HEAD 2>/dev/null || echo 0)"
-if [ "$AHEAD" != "0" ]; then
-  printf '\033[33m! В дереве %s коммит(ов) сверх GitHub: там их ещё нет.\033[0m\n' "$AHEAD"
-fi
-DIRTY="$(git status --porcelain -- Sources Resources project.yml 2>/dev/null | wc -l | tr -d ' ')"
-if [ "$DIRTY" != "0" ]; then
-  printf '\033[33m! Правок вне коммита в коде: %s. Сборка НЕ равна коммиту %s:\033[0m\n' "$DIRTY" "$SHA"
-  git status --porcelain -- Sources Resources project.yml | head -8 | sed 's/^/    /'
-fi
-printf 'Источник кода: GitHub (%s). Приложение ставится из этого дерева.\n' "$(git log -1 --format=%h origin/main)" 
+SHA="$(git rev-parse --verify "$GITHUB_REF^{commit}")"
+git archive --format=tar "$SHA" | tar -xf - -C "$SOURCE"
+printf 'Источник сборки: GitHub main (%s)\n' "$SHA"
 
-шаг "Пересобираю проект из project.yml"
-# --use-cache: проект перегенерируется, только если project.yml изменился.
-# Иначе Xcode каждый раз заново переоценивал проект, и сборка грела Мак
-# (владелец 12.11.2026: «с нуля очень сильно грузятся, Мак кипяток»).
-xcodegen generate --use-cache
+if [ "$SOURCE_ONLY" = "1" ]; then
+  echo "Снимок готов и проверен; сборка и установка не запущены."
+  exit 0
+fi
 
-# Правила владельца: одна инкрементальная сборка, без clean и удаления DerivedData.
-# Владелец 03.12.2026 разрешил и поручил параллелизм `-jobs 4`.
 # Уже идёт xcodebuild или тестовый раннер — не начинаем вторую сборку.
 if pgrep -x xcodebuild >/dev/null || pgrep -f 'xctest|XCTRunner' >/dev/null; then
-  printf '\n\033[31m✗ Уже идёт сборка или тесты — вторую не запускаю:\033[0m\n'
+  printf '\033[31m✗ Уже идёт сборка или тесты — вторую не запускаю:\033[0m\n'
   pgrep -fl 'xcodebuild|xctest|XCTRunner' | grep -v xcodebuildmcp || true
   exit 1
 fi
+
+cd "$SOURCE"
+шаг "Пересобираю проект из GitHub-снимка"
+xcodegen generate --use-cache
+
 BUILD_STARTED=$SECONDS
 
 шаг "Собираю и подписываю ($CONFIGURATION)"
@@ -106,14 +117,14 @@ xcodebuild \
   -scheme TaskFlow \
   -configuration "$CONFIGURATION" \
   -destination "id=$DEVICE_ID" \
-  -derivedDataPath build_device \
+  -derivedDataPath "$BUILD_DIR" \
   -jobs 4 \
   -allowProvisioningUpdates \
   build
 printf '\n▸ Сборка: %s с (команда: xcodebuild -configuration %s -derivedDataPath build_device -jobs 4 build)\n' \
   "$((SECONDS - BUILD_STARTED))" "$CONFIGURATION"
 
-APP="build_device/Build/Products/$CONFIGURATION-iphoneos/TaskFlow.app"
+APP="$BUILD_DIR/Build/Products/$CONFIGURATION-iphoneos/TaskFlow.app"
 if [ ! -d "$APP" ]; then
   printf '\n\033[31m✗ Сборка не найдена: %s\033[0m\n' "$APP"
   exit 1
