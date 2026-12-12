@@ -54,6 +54,8 @@ with tempfile.TemporaryDirectory(prefix="tf-iphone-github-") as directory:
     exe("xcodebuild", '''
         test "$(cat Sources/version)" = github-v2
         test ! -e Sources/not-in-github
+        while [ "$1" != "-destination" ]; do shift; done
+        test "$2" = generic/platform=iOS
         while [ "$1" != "-derivedDataPath" ]; do shift; done
         test "$2" = "$FIXTURE_LOCAL/build_device"
         [ ! -e "$FIXTURE_LOCAL/fail-build" ] || exit 17
@@ -62,8 +64,9 @@ with tempfile.TemporaryDirectory(prefix="tf-iphone-github-") as directory:
     ''')
     exe("xcrun", '''
         printf '%s\n' "$*" >> "$FIXTURE_LOG"
-        if [ "$2" = install ]; then
-          test "$6" = "$FIXTURE_LOCAL/build_device/Build/Products/Release-iphoneos/TaskFlow.app"
+        if [ "$3" = install ]; then
+          test "$7" = "$FIXTURE_LOCAL/build_device/Build/Products/Release-iphoneos/TaskFlow.app"
+          [ ! -e "$FIXTURE_LOCAL/offline-iphone" ] || exit 32
         fi
     ''')
     result = run("bash", "./install-iphone.sh", cwd=local, check=False)
@@ -77,10 +80,17 @@ with tempfile.TemporaryDirectory(prefix="tf-iphone-github-") as directory:
     assert not (local / "build_device" / ".github-iphone-install").exists()
     preflight = run("bash", "./install-iphone.sh", "--source-only", cwd=local)
     assert github_head in preflight.stdout and (d / "build.log").read_text() == log
+    (local / "offline-iphone").touch()
+    offline = run("bash", "./install-iphone.sh", cwd=local, check=False)
+    assert offline.returncode == 32 and "Сборка готова" in offline.stdout, (offline.returncode, offline.stdout, offline.stderr)
+    assert "xcrun devicectl device install app" in offline.stdout
+    log = (d / "build.log").read_text()
+    assert log.count("device install app") == 2 and log.count("process launch") == 1, log
+    (local / "offline-iphone").unlink()
     (local / "fail-build").touch()
     failed_build = run("bash", "./install-iphone.sh", cwd=local, check=False)
     assert failed_build.returncode == 17 and "device install" not in failed_build.stdout
-    assert (d / "build.log").read_text().count("device install app") == 1
+    assert (d / "build.log").read_text().count("device install app") == 2
     assert not (local / "build_device" / ".github-iphone-install").exists()
     log = (d / "build.log").read_text()
     upstream.rename(d / "gone")

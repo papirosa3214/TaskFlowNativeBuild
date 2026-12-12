@@ -100,6 +100,8 @@ xcodegen generate --use-cache
 
 BUILD_STARTED=$SECONDS
 
+# Компиляция и подпись используют общий iOS destination; живое подключение
+# к конкретному телефону нужно только devicectl после успешной сборки.
 шаг "Собираю и подписываю ($CONFIGURATION)"
 # `-allowProvisioningUpdates` — чтобы xcodebuild мог САМ перевыпустить профиль
 # бесплатной подписи. Без флага, когда профиль истёк, сборка падает на
@@ -116,7 +118,7 @@ xcodebuild \
   -project TaskFlow.xcodeproj \
   -scheme TaskFlow \
   -configuration "$CONFIGURATION" \
-  -destination "id=$DEVICE_ID" \
+  -destination "generic/platform=iOS" \
   -derivedDataPath "$BUILD_DIR" \
   -jobs 4 \
   -allowProvisioningUpdates \
@@ -131,7 +133,15 @@ if [ ! -d "$APP" ]; then
 fi
 
 шаг "Ставлю на телефон"
-xcrun devicectl device install app --device "$DEVICE_ID" "$APP"
+if xcrun devicectl device install app --device "$DEVICE_ID" "$APP"; then
+  :
+else
+  INSTALL_STATUS=$?
+  printf '\nСборка готова (GitHub %s), но установка на iPhone не удалась.\n' "$SHA"
+  printf 'Когда телефон доступен, повтори только установку, без сборки:\n'
+  printf 'xcrun devicectl device install app --device %q %q\n' "$DEVICE_ID" "$APP"
+  exit "$INSTALL_STATUS"
+fi
 
 шаг "Запускаю на телефоне"
 # Телефон должен быть разблокирован и доверен: иначе запуск падает
