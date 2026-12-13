@@ -1,9 +1,85 @@
 import CryptoKit
 import Foundation
+import MapKit
 import NewChatCore
 import OpenUI
 import OpenUIIntelligentUI
 import SwiftUI
+
+// The official parser/renderer still owns the entire program. This is a
+// registered native component, not a second output format.
+private let taskFlowOpenUILibrary = IntelligentUI.library.extend(components: [TFOpenUIMap.self])
+
+@OpenUIModel
+@OpenUIName("MapMarker")
+struct TFOpenUIMapMarker {
+    var latitude: Double
+    var longitude: Double
+    var label: String
+}
+
+@OpenUIModel
+@OpenUIName("MapPoint")
+struct TFOpenUIMapPoint {
+    var latitude: Double
+    var longitude: Double
+}
+
+@OpenUIComponent
+@OpenUIName("Map")
+struct TFOpenUIMap: View {
+    var markers: [TFOpenUIMapMarker]
+    var route: [TFOpenUIMapPoint]?
+
+    var body: some View {
+        TFOpenUIMapContent(markers: markers, route: route ?? [])
+    }
+}
+
+private struct TFOpenUIMapContent: View {
+    private struct Pin: Identifiable {
+        let id: Int
+        let coordinate: CLLocationCoordinate2D
+        let label: String
+    }
+
+    private let pins: [Pin]
+    private let line: [CLLocationCoordinate2D]
+
+    init(markers: [TFOpenUIMapMarker], route: [TFOpenUIMapPoint]) {
+        pins = markers.prefix(24).enumerated().compactMap { index, marker in
+            guard let coordinate = Self.coordinate(marker.latitude, marker.longitude) else { return nil }
+            return Pin(id: index, coordinate: coordinate, label: String(marker.label.prefix(120)))
+        }
+        let bounded = route.prefix(512)
+        let coordinates = bounded.compactMap { Self.coordinate($0.latitude, $0.longitude) }
+        line = coordinates.count == bounded.count ? coordinates : []
+    }
+
+    private static func coordinate(_ latitude: Double, _ longitude: Double) -> CLLocationCoordinate2D? {
+        guard latitude.isFinite, longitude.isFinite,
+              (-90...90).contains(latitude), (-180...180).contains(longitude) else { return nil }
+        return CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
+    }
+
+    var body: some View {
+        if pins.isEmpty {
+            Text("Нет координат для карты").font(.caption).foregroundStyle(.secondary)
+        } else {
+            MapKit.Map(initialPosition: .automatic, interactionModes: [.zoom]) {
+                ForEach(pins) { pin in
+                    Marker(pin.label, coordinate: pin.coordinate)
+                }
+                if line.count >= 2 {
+                    MapPolyline(coordinates: line).stroke(.blue, lineWidth: 4)
+                }
+            }
+            .frame(height: 252)
+            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .accessibilityLabel("Карта маршрута")
+        }
+    }
+}
 
 // Strip only the transport fence. The SDK owns the entire language.
 struct PhoneProgram {
@@ -73,7 +149,7 @@ private struct PhoneOpenUISession: View {
                         } catch { failure = "Не удалось сохранить состояние формы" }
                     }
                 ))
-                .openUILibrary(IntelligentUI.library)
+                .openUILibrary(taskFlowOpenUILibrary)
                 .onOpenUIAction { handle($0) }
                 .disabled(sending)
             }
