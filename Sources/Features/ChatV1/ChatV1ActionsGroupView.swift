@@ -198,7 +198,7 @@ private struct ChatV1ActionsGroupBody: View {
             let hasDetail = !(step.detail ?? "").isEmpty
             Button { detail = .step(step) } label: {
                 VStack(alignment: .leading, spacing: TFSpacing.xs) {
-                    RoleLiveStepRow(step: step, showsDetail: !(expanded && hasDetail), readableAction: true)
+                    RoleLiveStepRow(step: step, showsDetail: !(expanded && hasDetail))
                     if expanded, hasDetail, RoleLiveStepRow.intentPhrase(step.detail) == nil, let text = step.detail {
                         // «Подробно»: команда или путь целиком, окошком с кодом.
                         Text(text)
@@ -210,7 +210,7 @@ private struct ChatV1ActionsGroupBody: View {
                             .background(Color.tfCard, in: RoundedRectangle(cornerRadius: TFRadius.md))
                     }
                 }
-                .frame(maxWidth: .infinity, minHeight: TFHitTarget.min, alignment: .leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
