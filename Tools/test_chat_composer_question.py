@@ -5,6 +5,16 @@ import subprocess
 import tempfile
 
 root = Path(__file__).resolve().parents[1]
+screen = (root / "Sources/Features/ChatV1/ChatV1ChatScreen.swift").read_text()
+arrival = screen.split("case let .roleChatMessage(chatID, message):", 1)[1].split(
+    "case let .roleChatLiveInterrupt(interrupt):", 1)[0]
+assert "message.question" in arrival and "scheduleComposerQuestionReload()" in arrival, (
+    "An incoming question row must wake its own composer even without a separate status event"
+)
+interrupt = screen.split("case let .roleChatLiveInterrupt(interrupt):", 1)[1].split(
+    "case .unknown", 1)[0]
+assert "guard interrupt.chatID == chat.id" in interrupt and "scheduleComposerQuestionReload()" in interrupt
+
 with tempfile.TemporaryDirectory(prefix="tf-composer-question-") as directory:
     main = Path(directory) / "main.swift"
     main.write_text("""

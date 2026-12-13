@@ -157,6 +157,7 @@ struct ChatV1ChatScreen: View {
     @State private var submittedQuestionIDs: Set<String> = []
     @State private var composerQuestionSnapshot: ChatV1ComposerQuestion.Snapshot?
     @State private var composerStatusRequestID: UUID?
+    @State private var composerQuestionReloadTask: Task<Void, Never>?
     @State private var workStartedAt: Date?
     @State private var workTurnID: String?
     /// Сообщение принято, `message.start` ещё не пришёл: пилюля «Отправлено».
@@ -301,6 +302,8 @@ struct ChatV1ChatScreen: View {
             #endif
             if let observer { realtime.removeObserver(observer) }
             observer = nil
+            composerQuestionReloadTask?.cancel()
+            composerQuestionReloadTask = nil
             feedTask?.cancel()
             feedTask = nil
             // Уход из чата не должен оставлять недописанный черновик в окне
@@ -1203,12 +1206,18 @@ struct ChatV1ChatScreen: View {
                     // (`chromeSignal` → `.workPlan`), а не на каждое сообщение:
                     // было `workPlanRevision += 1` на строку, и каждое
                     // сообщение тянуло GET work-plans (аудит 19.11.2026).
-                    if chatID == chat.id, let message { await adoptArrivedRow(message) }
+                    if chatID == chat.id, let message {
+                        // A question is its own wake-up, even if the status signal was missed.
+                        if message.question != nil { scheduleComposerQuestionReload() }
+                        await adoptArrivedRow(message)
+                    }
                     if chat.hasOwnSettings { await composerSession.controls.load(chat: chat) }
                 case let .roleChatLiveInterrupt(interrupt):
                     // Ответ со «Входящих» не меняет курсор старой строки.
                     // Освежаем именно её; пауза может закончиться и без ответа.
-                    if interrupt.chatID == chat.id, interrupt.kind == .resume,
+                    guard interrupt.chatID == chat.id else { break }
+                    scheduleComposerQuestionReload()
+                    if interrupt.kind == .resume,
                        !submittedQuestionIDs.contains(interrupt.questionID),
                        let pending = feedProjection.openQuestions.first(where: { $0.question.id == interrupt.questionID }) {
                         await refreshAnsweredQuestion(messageID: pending.messageID)
@@ -1224,7 +1233,7 @@ struct ChatV1ChatScreen: View {
                         eventType: type, payloadChatID: payloadChatID, chatID: chat.id
                     ) {
                     case .reloadStatus:
-                        await reloadComposerStatus()
+                        scheduleComposerQuestionReload()
                     case .reloadGoal:
                         await reloadChatGoal()
                     case .workPlan:
@@ -1412,6 +1421,18 @@ struct ChatV1ChatScreen: View {
             .windows ?? []
         let next = windows.map { ChatComposerRateWindow(id: $0.id, percent: $0.percent, resetsAt: $0.resetsAt) }
         if next != rateWindows { rateWindows = next }
+    }
+
+    /// Coalesce chat:new, composer_status and interrupt for the same question.
+    /// The actual pending card is still read from the server.
+    private func scheduleComposerQuestionReload() {
+        guard composerQuestionReloadTask == nil else { return }
+        composerQuestionReloadTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(40))
+            guard !Task.isCancelled else { return }
+            composerQuestionReloadTask = nil
+            await reloadComposerStatus()
+        }
     }
 
     private func reloadComposerStatus() async {
