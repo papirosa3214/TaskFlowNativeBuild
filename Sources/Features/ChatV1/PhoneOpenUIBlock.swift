@@ -64,7 +64,7 @@ private struct TFOpenUIMapContent: View {
 
     var body: some View {
         if pins.isEmpty {
-            Text("Нет координат для карты").font(.caption).foregroundStyle(.secondary)
+            Text("Нет координат для карты").tfText(.caption).foregroundStyle(Color.tfSub)
         } else {
             MapKit.Map(initialPosition: .automatic, interactionModes: [.zoom]) {
                 ForEach(pins) { pin in
