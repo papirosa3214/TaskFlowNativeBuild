@@ -93,6 +93,11 @@ struct ChatV1ChatScreen: View {
     /// По её приросту держим конец ленты на месте: панель растёт вверх и
     /// иначе поднимает весь видимый текст (владелец 11.12.2026).
     @State private var lastAccessoriesHeight: CGFloat = 0
+    /// Строка владельца, по которой он писал: при появлении клавиатуры лента
+    /// встаёт на неё, а не прыгает к концу. Владелец 13.12.2026: «когда
+    /// нажимаю на композер и печатаю, лента дёргается».
+    @State private var keyboardAnchorID: String?
+    @State private var keyboardAnchorTick = 0
     @State private var renamedTitle: String?
     @State private var isBranching = false
     /// Устойчивые строки окна базы. Источник — наблюдение базы; проекция
@@ -316,9 +321,12 @@ struct ChatV1ChatScreen: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
             keyboardUp = true
+            keyboardAnchorID = ownerAnchorMessageID
+            keyboardAnchorTick += 1
         }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
             keyboardUp = false
+            keyboardAnchorID = nil
         }
         .tfSheet(isPresented: $showsComposerCommands) {
             ChatCommandPicker(
@@ -484,6 +492,11 @@ struct ChatV1ChatScreen: View {
         .onChange(of: composerAccessoriesHeight) { _, height in
             keepFeedTailOnPanelChange(reader, height: height)
         }
+        // Клавиатура открылась: строка владельца остаётся на месте, а если она
+        // уехала под клавиатуру — встаёт чуть выше середины окна.
+        .onChange(of: keyboardAnchorTick) { _, _ in
+            keepKeyboardAnchor(reader)
+        }
     }
 
     // Reserve below the last line, with a marker on its last point. The
@@ -531,6 +544,25 @@ struct ChatV1ChatScreen: View {
         transaction.disablesAnimations = true
         withTransaction(transaction) {
             reader.scrollTo(Self.feedEndID, anchor: .bottom)
+        }
+    }
+
+    /// Последняя строка владельца в ленте: по ней и держим место при вводе.
+    private var ownerAnchorMessageID: String? {
+        guard let ownerID = session.currentUser?.id else { return nil }
+        return feedProjection.rows.last { $0.author?.isOwn(currentUserID: ownerID) ?? false }?.messageID
+    }
+
+    private func keepKeyboardAnchor(_ reader: ScrollViewProxy) {
+        guard let anchorID = keyboardAnchorID else { return }
+        // Лента теперь стоит не на конце: автоматическое следование за новым
+        // текстом здесь и давало рывок при каждом нажатии клавиши.
+        scrollFollower.hold()
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            reader.scrollTo(anchorID, anchor: UnitPoint(x: 0.5,
+                                                       y: ChatV1ScrollFollower.keyboardAnchorFraction))
         }
     }
 

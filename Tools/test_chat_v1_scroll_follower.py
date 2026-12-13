@@ -58,6 +58,20 @@ check(!ChatV1ScrollFollower.isNearEnd(estimated: clipped.isNearEnd, endMarkerVis
 check(visibleMarker.observe(sample(1_000, 440)), "user can reattach by actually reaching the last marker")
 
 
+// Клавиатура: якорь чуть выше середины, и после него лента не следует сама.
+check(ChatV1ScrollFollower.keyboardAnchorFraction > 0
+      && ChatV1ScrollFollower.keyboardAnchorFraction < 0.5,
+      "keyboard anchor stays above the middle, clear of the keyboard")
+let held = ChatV1ScrollFollower()
+_ = held.observe(sample(800))
+check(held.canFollow, "feed follows before the keyboard")
+held.hold()
+check(!held.canFollow, "after the keyboard anchor the feed no longer jumps by itself")
+check(!held.observe(sample(900, 440)), "new text under the keyboard does not move the anchor")
+held.userScrollBegan()
+held.userScrollEnded(at: sample(900, 460))
+check(held.canFollow, "owner can come back to the tail by hand")
+
 """
 with tempfile.TemporaryDirectory(prefix="v1-scroll-") as tmp:
     main = Path(tmp) / "main.swift"
