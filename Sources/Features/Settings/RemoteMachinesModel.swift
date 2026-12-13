@@ -44,7 +44,6 @@ struct RemoteMachine: Decodable, Identifiable, Sendable {
     var isLocalServer: Bool { id == "server-110" }
 
     var имяДляЧеловека: String {
-        if isLocalServer { return "Сервер TaskFlow" }
         let естьИмя = !name.trimmingCharacters(in: .whitespaces).isEmpty
         return естьИмя ? name : "Без имени"
     }
@@ -76,12 +75,12 @@ final class RemoteMachinesViewModel {
 
     private var таймерОбратногоОтсчёта: Task<Void, Never>?
 
-    var statusMachines: [RemoteMachine] {
-        machines.filter(\.isLocalServer) + machines.filter { !$0.isLocalServer }
+    var remoteMachines: [RemoteMachine] {
+        machines.filter { !$0.isLocalServer }
     }
 
     var hasRemoteMachineOnline: Bool {
-        machines.contains { !$0.isLocalServer && $0.online && $0.revokedAt == nil }
+        remoteMachines.contains { $0.online && $0.revokedAt == nil }
     }
 
     func load() async {

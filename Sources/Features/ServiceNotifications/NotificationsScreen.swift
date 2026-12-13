@@ -32,6 +32,7 @@ struct NotificationsScreen: View {
         let viewModel: TaskFormViewModel
     }
     @State private var serverStatus = ServerStatusViewModel()
+    @State private var isSystemOverviewVisible = false
 
     /// Какие поломки показать по тапу на счётчик (владелец 14.10.2026:
     /// цифры были некликабельные, провалиться было некуда).
@@ -51,6 +52,19 @@ struct NotificationsScreen: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: TFSpacing.sm) {
+                TFSectionHeader("Сервер TaskFlow", style: .inbox)
+                TFCard(padding: 0, surface: .grouped) {
+                    ServerStatusSection(
+                        viewModel: serverStatus,
+                        monitorsPing: isSystemOverviewVisible && !showsIncidentHistory && incidentFilter == nil && route == nil
+                    )
+                    if session.currentUser?.role == .owner {
+                        TFDivider()
+                        ServerRestartRow()
+                    }
+                }
+                .hintAnchor(HintAnchorID.systemSummary)
+
                 if session.currentUser?.role == .owner {
                     TFCard(padding: 0, surface: .grouped) {
                         NavigationLink(value: AppRoute.remoteMachines) {
@@ -59,20 +73,10 @@ struct NotificationsScreen: View {
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("system-remote-machines")
                     }
-                    .hintAnchor(HintAnchorID.systemSummary)
-                } else {
-                    TFSectionHeader("Сервер TaskFlow", style: .inbox)
-                    TFCard(padding: 0, surface: .grouped) {
-                        ServerStatusSection(
-                            viewModel: serverStatus,
-                            monitorsPing: !showsIncidentHistory && incidentFilter == nil && route == nil
-                        )
-                    }
-                    .hintAnchor(HintAnchorID.systemSummary)
                 }
 
                 TFCard(padding: 0, surface: .grouped) {
-                    TFListRow(icon: "clock.arrow.circlepath", iconStyle: .plain, title: "Сбои TaskFlow за сегодня") {
+                    TFListRow(icon: "clock.arrow.circlepath", iconStyle: .plain, title: "Сбой TaskFlow") {
                         showsIncidentHistory = true
                     }
                 }
@@ -81,9 +85,9 @@ struct NotificationsScreen: View {
             .padding(.top, TFSpacing.md)
             .padding(.bottom, TFSpacing.xl)
         }
-        .refreshable {
-            if session.currentUser?.role != .owner { await serverStatus.load() }
-        }
+        .refreshable { await serverStatus.load() }
+        .onAppear { isSystemOverviewVisible = true }
+        .onDisappear { isSystemOverviewVisible = false }
         .tfScreenBackground()
         .tfNativeHeader("Состояние системы", caps: true)
         .taskCardNavigation(route: $route)

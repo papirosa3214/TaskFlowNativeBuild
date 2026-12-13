@@ -1,13 +1,10 @@
 import SwiftUI
 import Observation
 
-/// Статусы зарегистрированных машин. Сервер в этом же списке, а его
-/// расширенная диагностика и перезапуск доступны отдельно. Назначение роли
-/// не меняется тапом по статусу машины.
+/// Статусы удалённых хостов; сводка основного сервера остаётся на экране
+/// «Состояние системы». Назначение роли здесь не меняется.
 struct RemoteMachinesScreen: View {
     @State private var viewModel = RemoteMachinesViewModel()
-    @State private var serverStatus = ServerStatusViewModel()
-    @State private var showsServerDiagnostics = false
 
     var body: some View {
         // Урок 2026-09-25 (чёрные треугольники в углах системной клавиатуры,
@@ -28,22 +25,6 @@ struct RemoteMachinesScreen: View {
         .accessibilityIdentifier("remote-machines-screen")
         .task { await viewModel.load() }
         .refreshable { await viewModel.load() }
-        .navigationDestination(isPresented: $showsServerDiagnostics) { serverDiagnostics }
-    }
-
-    private var serverDiagnostics: some View {
-        ScrollView {
-            TFCard(padding: 0, surface: .grouped) {
-                ServerStatusSection(viewModel: serverStatus, monitorsPing: showsServerDiagnostics)
-                TFDivider()
-                ServerRestartRow()
-            }
-            .padding(.horizontal, TFSpacing.screenHorizontal)
-            .padding(.top, TFSpacing.md)
-        }
-        .refreshable { await serverStatus.load() }
-        .tfScreenBackground()
-        .tfNativeHeader("Диагностика сервера")
     }
 
     @ViewBuilder
@@ -74,7 +55,7 @@ struct RemoteMachinesScreen: View {
             .tfText(.caption)
             .foregroundStyle(Color.tfSub)
 
-        if viewModel.machines.isEmpty {
+        if viewModel.remoteMachines.isEmpty {
             TFEmptyState(
                 text: "Машин пока нет",
                 description: "Поставьте taskflow-host на мак — он сам покажет код для сопряжения."
@@ -82,20 +63,13 @@ struct RemoteMachinesScreen: View {
         } else {
             TFCard(padding: 0, bordered: true) {
                 VStack(spacing: 0) {
-                    ForEach(Array(viewModel.statusMachines.enumerated()), id: \.element.id) { index, машина in
+                    ForEach(Array(viewModel.remoteMachines.enumerated()), id: \.element.id) { index, машина in
                         if index > 0 { TFDivider(inset: TFSpacing.lg + 40 + TFSpacing.md) }
-                        MachineRow(машина: машина, onRemove: машина.isLocalServer ? nil : {
+                        MachineRow(машина: машина, onRemove: {
                             Task { await viewModel.отключить(машина) }
                         })
                             .padding(.vertical, TFSpacing.xs)
                             .accessibilityIdentifier("remote-machines-row-\(машина.name)")
-                    }
-                }
-            }
-            if viewModel.statusMachines.contains(where: \.isLocalServer) {
-                TFCard(padding: 0, surface: .grouped) {
-                    TFListRow(icon: "stethoscope", iconStyle: .plain, title: "Диагностика сервера") {
-                        showsServerDiagnostics = true
                     }
                 }
             }
@@ -157,7 +131,7 @@ struct MachineRow: View {
 
     var body: some View {
         HStack(spacing: TFSpacing.md) {
-            Image(systemName: машина.isLocalServer ? "server.rack" : (машина.online ? "desktopcomputer" : "desktopcomputer.trianglebadge.exclamationmark"))
+            Image(systemName: машина.online ? "desktopcomputer" : "desktopcomputer.trianglebadge.exclamationmark")
                 .foregroundStyle(машина.online ? Color.green : Color.secondary)
                 .tfTypeFont(size: TFIconSize.md)
 
@@ -172,7 +146,7 @@ struct MachineRow: View {
 
             Spacer(minLength: TFSpacing.sm)
 
-            if !машина.isLocalServer, let префикс = машина.tokenPrefix {
+            if let префикс = машина.tokenPrefix {
                 Text(префикс)
                     .tfText(.caption)
                     .monospaced()
@@ -195,7 +169,7 @@ struct MachineRow: View {
     private var подпись: String {
         if машина.revokedAt != nil { return "отключено" }
         guard машина.online else { return "нет связи" }
-        guard !машина.isLocalServer, let префикс = машина.tokenPrefix else { return "на связи" }
+        guard let префикс = машина.tokenPrefix else { return "на связи" }
         return "на связи · ключ \(префикс)…"
     }
 }
