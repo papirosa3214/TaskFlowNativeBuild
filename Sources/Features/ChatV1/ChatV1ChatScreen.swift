@@ -163,7 +163,8 @@ struct ChatV1ChatScreen: View {
     @State private var workTurnID: String?
     /// Сообщение принято, `message.start` ещё не пришёл: пилюля «Отправлено».
     @State private var awaitingServerStart = false
-    @State private var pendingSecretInput: PendingSecretInput?
+    @State private var pendingSecretInputs: [PendingSecretInput] = []
+    @State private var secretInputsRevision = 0
     @State private var openedSecretInput: PendingSecretInput?
     private let api = APIClient()
 
@@ -207,19 +208,22 @@ struct ChatV1ChatScreen: View {
             // area оставляет место для конца ленты; её реальный маркер ниже
             // остаётся целью прокрутки, без расчёта высоты панели вручную.
             .chatComposerBar { composerChrome }
-            .task(id: secretInputPollingKey) {
+            .task(id: canUseSecretInput && scenePhase == .active ? chat.id : nil) {
                 guard canUseSecretInput else {
-                    pendingSecretInput = nil
+                    pendingSecretInputs = []
                     openedSecretInput = nil
                     return
                 }
-                guard let interval = secretInputPollingInterval else { return }
-                // Пока роль работает, поле должно появиться быстро; в простое
-                // оставляем редкое чтение для запроса с другого канала.
-                while !Task.isCancelled {
-                    await refreshPendingSecretInput()
-                    do { try await Task.sleep(for: .seconds(interval)) } catch { break }
-                }
+                guard scenePhase == .active else { return }
+                await refreshPendingSecretInput()
+            }
+            .task(id: pendingSecretInputs.first?.id) {
+                // Истечение срока — один локальный переход, а не новый GET.
+                guard let request = pendingSecretInputs.first, let expiry = request.expiryDate else { return }
+                do { try await Task.sleep(for: .seconds(max(0, expiry.timeIntervalSinceNow))) }
+                catch { return }
+                guard !Task.isCancelled, pendingSecretInputs.first?.id == request.id else { return }
+                pendingSecretInputs.removeFirst() // следующий запрос получит собственный task id
             }
             .hideComposerScrollEdgeEffect()
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { chatAvailableHeight = $0 }
@@ -231,6 +235,7 @@ struct ChatV1ChatScreen: View {
                     Task { await syncWorkStart() }
                 } else {
                     clearWorkStart()
+                    if scenePhase == .active { Task { await loadRateWindows(force: true) } }
                 }
             }
         .tfScreenBackground()
@@ -276,19 +281,13 @@ struct ChatV1ChatScreen: View {
             subscribe()
             watchFeed()
             await reloadHistory()
-            await loadRateWindows()
+            await loadRateWindows(force: true)
             // Вход в чат посреди хода: время пилюли продолжается с серверного
             // начала, а не с открытия экрана.
             await syncWorkStart()
         }
-        // Лимиты Go обновляем сами (владелец 06.12.2026): пока чат открыт,
-        // свежие проценты окон каждые 60 секунд.
-        .task {
-            while !Task.isCancelled {
-                await loadRateWindows(force: true)
-                try? await Task.sleep(for: .seconds(60))
-            }
-        }
+        // Лимиты Go (владелец 06.12.2026) обновляются при входе и завершении
+        // хода, а не по минутному таймеру открытого чата (13.12.2026).
         .task(id: chat.id) { await reloadChatGoal() }
         .task(id: chat.id) { await reloadComposerStatus() }
         // Настройки читаются с сервера при изменении участников.
@@ -571,20 +570,15 @@ struct ChatV1ChatScreen: View {
         session.currentUser?.role == .owner && !isReadOnlyDirectRoom
     }
 
-    private var secretInputPollingKey: String? {
-        secretInputPollingInterval.map { "\(chat.id):\($0)" }
-    }
-
-    private var secretInputPollingInterval: Int? {
-        guard canUseSecretInput, scenePhase == .active else { return nil }
-        return SecretInputRefreshPolicy.interval(isWorking: awaitingServerStart || feedProjection.isWorking)
-    }
-
     @MainActor private func refreshPendingSecretInput() async {
-        guard canUseSecretInput else { return }
+        guard canUseSecretInput, scenePhase == .active else { return }
+        secretInputsRevision += 1
+        let revision = secretInputsRevision
         guard let requests = try? await api.pendingSecretInputs(chatID: chat.id),
-              !Task.isCancelled, canUseSecretInput else { return }
-        pendingSecretInput = requests.first
+              !Task.isCancelled, canUseSecretInput, scenePhase == .active,
+              revision == secretInputsRevision else { return }
+        let now = Date()
+        pendingSecretInputs = requests.filter { $0.expiryDate.map { $0 > now } ?? true }
     }
 
     private var composerQuestion: ChatV1ComposerQuestion? {
@@ -597,7 +591,7 @@ struct ChatV1ChatScreen: View {
     }
 
     private var openSecretInputAction: (() -> Void)? {
-        guard canUseSecretInput, let request = pendingSecretInput else { return nil }
+        guard canUseSecretInput, let request = pendingSecretInputs.first else { return nil }
         return {
             dismissComposerKeyboard()
             openedSecretInput = request
@@ -619,7 +613,6 @@ struct ChatV1ChatScreen: View {
     private func closeSecretInput() {
         dismissComposerKeyboard()
         openedSecretInput = nil
-        Task { await refreshPendingSecretInput() }
     }
 
     private var composerQuestionContent: AnyView? {
@@ -1256,6 +1249,8 @@ struct ChatV1ChatScreen: View {
                     case nil:
                         break
                     }
+                case .chatSecretInputsChanged:
+                    await refreshPendingSecretInput()
                 case .connected:
                     // Переподключение: сервер не хранит пропущенное, историю
                     // перечитываем явно. Первое подключение идёт сразу за
@@ -1265,6 +1260,7 @@ struct ChatV1ChatScreen: View {
                         didConnect = true
                         return
                     }
+                    await refreshPendingSecretInput()
                     await reloadComposerStatus()
                     await reloadHistory()
                     await reloadChatGoal()
@@ -1714,8 +1710,4 @@ struct ChatV1ChatScreen: View {
             }
         }
     }
-}
-
-enum SecretInputRefreshPolicy {
-    static func interval(isWorking: Bool) -> Int { isWorking ? 5 : 30 }
 }

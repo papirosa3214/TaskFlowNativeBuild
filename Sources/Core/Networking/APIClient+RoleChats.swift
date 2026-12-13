@@ -599,6 +599,12 @@ struct PendingSecretInput: Decodable, Identifiable {
     let title: String
     let purpose: String
     let fields: [Field]
+    let expires_at: String?
+
+    var expiryDate: Date? {
+        guard let expires_at else { return nil }
+        return try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(expires_at)
+    }
 }
 
 struct SecretInputStatus: Decodable, Sendable {

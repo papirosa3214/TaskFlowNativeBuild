@@ -47,9 +47,12 @@ struct RoleChatsScreen: View {
     private var selectedScope: RoleSessionScope { RoleSessionScope(stored: selectedScopeRaw) }
     @AppStorage("chats.showClosed") private var showsClosed = false
     @State private var listRequestVersion = 0
+    @State private var sectionRequestVersion = 0
     /// Экран уже показывался: следующий `onAppear` — возврат из комнаты.
     @State private var hasAppeared = false
     @State private var isListVisible = false
+    @State private var catalogRefreshTask: Task<Void, Never>?
+    @State private var catalogRefreshIncludesSections = false
     @State private var isLoading = true
     @State private var errorMessage: String?
     @Environment(\.openRoute) private var openRoute
@@ -371,15 +374,6 @@ struct RoleChatsScreen: View {
                 }
             }
             .task(id: query) { await runSearch() }
-            .task(id: needsListPolling) {
-                guard needsListPolling else { return }
-                while !Task.isCancelled {
-                    do { try await Task.sleep(for: .seconds(30)) }
-                    catch { return }
-                    guard needsListPolling else { return }
-                    await reloadSilently(includeCatalog: false)
-                }
-            }
             .tfSheet(isPresented: $showingChatSectionEditor) { chatSectionEditor }
             .tfSheet(isPresented: $showingCreate, onDismiss: {
                 guard let id = createdGroupID else { return }
@@ -421,6 +415,9 @@ struct RoleChatsScreen: View {
             }
             .onDisappear {
                 isListVisible = false
+                catalogRefreshTask?.cancel()
+                catalogRefreshTask = nil
+                catalogRefreshIncludesSections = false
                 storiesMotion.isTracking = false
                 storiesMotion.remembersCurrentDrag = false
                 storiesMotion.dragStart = nil
@@ -445,12 +442,15 @@ struct RoleChatsScreen: View {
                     realtime.addObserver { event in
                         guard isListVisible, scenePhase == .active else { return }
                         switch event {
-                        case .roleChatMessage:
-                            Task { await reloadSilently() }
-                        case .chatNew:
-                            Task { await reloadSilently() }
+                        case .chatCatalogChanged, .roleChatMessage, .chatNew, .rolesChanged:
+                            scheduleCatalogRefresh()
+                        case .roleChatV1Event(_, _, let update)
+                            where update.type == .messageStart || update.type == .messageError:
+                            scheduleCatalogRefresh()
+                        case .chatSectionsChanged:
+                            scheduleCatalogRefresh(includeSections: true)
                         case .unknown(let type, _) where type == "chat:room_closed":
-                            Task { await reloadSilently() }
+                            scheduleCatalogRefresh()
                         default:
                             break
                         }
@@ -460,7 +460,10 @@ struct RoleChatsScreen: View {
             .onDisappear { realtimeObserver.clear(remove: realtime.removeObserver) }
             .onChange(of: realtime.connectionRevision) {
                 guard isListVisible, realtimeObserver.isActive else { return }
-                Task { await reloadSilently() }
+                scheduleCatalogRefresh(includeSections: true)
+            }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active { scheduleCatalogRefresh(includeSections: true) }
             }
             .onChange(of: showsClosed) { Task { await load() } }
             .alert("Не удалось загрузить чаты", isPresented: errorPresented) {
@@ -1313,9 +1316,12 @@ struct RoleChatsScreen: View {
     /// экрана: локальная таблица могла сохранить чаты, которых на сервере
     /// уже нет (закрытая или убранная сессия), и ответ 304 вернул бы их в
     /// список. Полный ответ заодно прячет такой хвост — `hideChats`.
-    private func refreshList(forceFull: Bool = false, includeCatalog: Bool = true) async throws {
+    private func refreshList(forceFull: Bool = false, includeSections: Bool = true) async throws {
         listRequestVersion += 1
         let version = listRequestVersion
+        let loadsSections = isOwner && includeSections
+        if loadsSections { sectionRequestVersion += 1 }
+        let sectionsVersion = sectionRequestVersion
         // С отпечатком: список чатов не менялся — сервер отвечает 304, и
         // список не качается заново. Отпечаток лежит в локальной базе,
         // поэтому перезапуск приложения его не теряет.
@@ -1324,8 +1330,13 @@ struct RoleChatsScreen: View {
             includeClosed: showsClosed,
             etag: etag
         )
-        let freshRooms: ChatRoomsSnapshot? = isOwner && includeCatalog ? try? await api.chatRooms() : nil
-        let freshSections: [ChatSection]? = isOwner && includeCatalog ? try? await api.chatSections() : nil
+        let freshRooms: ChatRoomsSnapshot? = isOwner ? try? await api.chatRooms() : nil
+        let freshSections: [ChatSection]? = loadsSections ? try? await api.chatSections() : nil
+        if let freshSections, sectionsVersion == sectionRequestVersion, !Task.isCancelled {
+            chatSections = freshSections
+            let resolved = ChatCatalogSection.selection(selectedChatSection, available: freshSections)
+            if resolved != selectedChatSection { selectedChatSection = resolved }
+        }
         let result = try await freshChats
         guard version == listRequestVersion, !Task.isCancelled else { return }
         if result.notModified {
@@ -1343,20 +1354,21 @@ struct RoleChatsScreen: View {
             await storeChats(result.data, keeping: Set(envelope.chats.map(\.id)), etag: result.etag)
         }
         if let freshRooms { rooms = freshRooms }
-        if let freshSections {
-            chatSections = freshSections
-            let resolved = ChatCatalogSection.selection(selectedChatSection, available: freshSections)
-            if resolved != selectedChatSection { selectedChatSection = resolved }
+    }
+
+    private func scheduleCatalogRefresh(includeSections: Bool = false) {
+        guard isListVisible, scenePhase == .active else { return }
+        catalogRefreshIncludesSections = catalogRefreshIncludesSections || includeSections
+        guard catalogRefreshTask == nil else { return }
+        catalogRefreshTask = Task { @MainActor in
+            // Несколько сигналов одной записи → одно чтение, без опроса.
+            do { try await Task.sleep(for: .milliseconds(120)) } catch { return }
+            let includeSections = catalogRefreshIncludesSections
+            catalogRefreshIncludesSections = false
+            catalogRefreshTask = nil
+            guard isListVisible, scenePhase == .active else { return }
+            try? await refreshList(includeSections: includeSections)
         }
-    }
-
-    private var needsListPolling: Bool {
-        ChatListRefreshPolicy.shouldPoll(visible: isListVisible, foreground: scenePhase == .active,
-                                         connected: realtime.isConnected)
-    }
-
-    private func reloadSilently(includeCatalog: Bool = true) async {
-        try? await refreshList(includeCatalog: includeCatalog)
     }
 
 }
@@ -1423,10 +1435,4 @@ private struct ChatStoriesGeometry: Equatable {
     var content: CGFloat
     /// На сколько список длиннее экрана.
     var spare: CGFloat
-}
-
-enum ChatListRefreshPolicy {
-    static func shouldPoll(visible: Bool, foreground: Bool, connected: Bool) -> Bool {
-        visible && foreground && !connected
-    }
 }

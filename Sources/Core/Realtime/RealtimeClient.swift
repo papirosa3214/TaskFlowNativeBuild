@@ -511,6 +511,7 @@ extension RealtimeEvent {
     /// Чат, к которому относится событие; `nil` — событие не чатовое.
     var chatScopeID: String? {
         switch self {
+        case .chatSecretInputsChanged(let chatId): return chatId
         case .roleChatMessage(let chatId, _): return chatId
         case .roleChatTyping(let chatId, _, _, _, _): return chatId
         case .roleChatLive(let chatId, _, _, _): return chatId

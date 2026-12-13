@@ -28,6 +28,9 @@ public enum RealtimeEvent: Sendable {
     case taskLive(TaskLiveTurn)
     case notificationNew(ApiNotification)
     case chatNew(ApiChatMessage)
+    case chatCatalogChanged
+    case chatSectionsChanged
+    case chatSecretInputsChanged(chatId: String)
     case chatTyping(raw: JSONValue)
     /// Новое сообщение в чате с ролями (`chat:new` с `chat_id`). `message` —
     /// готовое сообщение в формате истории (сервер с 01.10.2026 шлёт его
@@ -191,6 +194,13 @@ public enum RealtimeEvent: Sendable {
                 return .unknown(type: envelope.type, raw: rawValue())
             }
             return .notificationNew(n)
+        case "chat:catalog_changed": return .chatCatalogChanged
+        case "chat:sections_changed": return .chatSectionsChanged
+        case "chat:secret_inputs_changed":
+            struct SecretInputChange: Decodable { let chat_id: String }
+            guard let change = try? decoder.decode(SecretInputChange.self, from: data),
+                  !change.chat_id.isEmpty else { return nil }
+            return .chatSecretInputsChanged(chatId: change.chat_id)
         case "chat:new":
             // Сообщение чата с ролями — отдельное событие. Раньше оно
             // разбиралось как сообщение канала (у него тоже channel = chat)
