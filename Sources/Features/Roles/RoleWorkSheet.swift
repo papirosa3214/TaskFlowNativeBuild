@@ -120,8 +120,12 @@ struct RoleWorkSheet: View {
             .navigationTitle("Работа")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Готово") { dismiss() }
+                // «Как шла работа» (readableActions) закрывается свайпом.
+                // Другой вход, «Действия», сохраняет прежнюю кнопку.
+                if !readableActions {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Готово") { dismiss() }
+                    }
                 }
             }
         }
