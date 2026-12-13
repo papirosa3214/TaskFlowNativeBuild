@@ -19,6 +19,7 @@ struct ChatV1ChatScreen: View {
     let chat: RoleChat
 
     @Environment(RealtimeClient.self) private var realtime
+    @Environment(\.scenePhase) private var scenePhase
     /// Пилюля открывает чат работающей роли тем же маршрутом.
     @Environment(\.openRoute) private var openRoute
     /// Нужен для двух правил ввода: чья это личная переписка (чужую нельзя
@@ -206,16 +207,18 @@ struct ChatV1ChatScreen: View {
             // area оставляет место для конца ленты; её реальный маркер ниже
             // остаётся целью прокрутки, без расчёта высоты панели вручную.
             .chatComposerBar { composerChrome }
-            .task(id: canUseSecretInput ? chat.id : nil) {
+            .task(id: secretInputPollingKey) {
                 guard canUseSecretInput else {
                     pendingSecretInput = nil
                     openedSecretInput = nil
                     return
                 }
-                // Запрос должен стартовать до появления кнопки в панели.
+                guard let interval = secretInputPollingInterval else { return }
+                // Пока роль работает, поле должно появиться быстро; в простое
+                // оставляем редкое чтение для запроса с другого канала.
                 while !Task.isCancelled {
                     await refreshPendingSecretInput()
-                    do { try await Task.sleep(nanoseconds: 5_000_000_000) } catch { break }
+                    do { try await Task.sleep(for: .seconds(interval)) } catch { break }
                 }
             }
             .hideComposerScrollEdgeEffect()
@@ -568,11 +571,20 @@ struct ChatV1ChatScreen: View {
         session.currentUser?.role == .owner && !isReadOnlyDirectRoom
     }
 
+    private var secretInputPollingKey: String? {
+        secretInputPollingInterval.map { "\(chat.id):\($0)" }
+    }
+
+    private var secretInputPollingInterval: Int? {
+        guard canUseSecretInput, scenePhase == .active else { return nil }
+        return SecretInputRefreshPolicy.interval(isWorking: awaitingServerStart || feedProjection.isWorking)
+    }
+
     @MainActor private func refreshPendingSecretInput() async {
         guard canUseSecretInput else { return }
-        let requests = try? await api.pendingSecretInputs(chatID: chat.id)
-        guard !Task.isCancelled, canUseSecretInput else { return }
-        pendingSecretInput = requests?.first
+        guard let requests = try? await api.pendingSecretInputs(chatID: chat.id),
+              !Task.isCancelled, canUseSecretInput else { return }
+        pendingSecretInput = requests.first
     }
 
     private var composerQuestion: ChatV1ComposerQuestion? {
@@ -1702,4 +1714,8 @@ struct ChatV1ChatScreen: View {
             }
         }
     }
+}
+
+enum SecretInputRefreshPolicy {
+    static func interval(isWorking: Bool) -> Int { isWorking ? 5 : 30 }
 }

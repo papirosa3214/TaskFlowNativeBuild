@@ -16,21 +16,22 @@ public actor DeviceOpsChannel {
 
     private var socket: URLSessionWebSocketTask?
     private var session = URLSession(configuration: .default)
-    private var running = false
-    private var stopped = true
+    private var loop: Task<Void, Never>?
+    private var rejectedToken: String?
 
     /// Запустить канал (идемпотентно).
     public func start() {
-        guard !running else { return }
-        running = true
-        stopped = false
-        Task { await self.connectLoop() }
+        guard loop == nil else { return }
+        loop = Task {
+            await self.connectLoop()
+            if !Task.isCancelled { self.loop = nil }
+        }
     }
 
     /// Остановить канал (выход из аккаунта, фон приложения).
     public func stop() {
-        stopped = true
-        running = false
+        loop?.cancel()
+        loop = nil
         socket?.cancel(with: .goingAway, reason: nil)
         socket = nil
     }
@@ -53,35 +54,55 @@ public actor DeviceOpsChannel {
     // MARK: - Сокет
 
     private func connectLoop() async {
-        while !Task.isCancelled && !stopped {
+        var failures = 0
+        while !Task.isCancelled {
             guard let token = await DevicePairing.deviceToken() else {
                 // Токена устройства нет (нет сессии владельца или сервер не
                 // выдал) — пробуем позже.
-                try? await Task.sleep(nanoseconds: 20_000_000_000)
+                do { try await Task.sleep(for: .seconds(20)) } catch { return }
                 continue
             }
-            guard let url = Self.socketURL(token: token) else { return }
+            guard !Task.isCancelled, token != rejectedToken,
+                  let url = Self.socketURL(token: token) else { return }
             let task = session.webSocketTask(with: url)
             socket = task
             task.resume()
+            var rejected = false
+            var connectedAt: ContinuousClock.Instant?
             do {
-                while !Task.isCancelled && !stopped {
+                while !Task.isCancelled {
                     let message = try await task.receive()
-                    handle(message: message, socket: task)
+                    guard !Task.isCancelled else { break }
+                    guard case .string(let text) = message,
+                          let envelope = try? JSONDecoder().decode(DeviceOpEnvelope.self, from: Data(text.utf8)) else { continue }
+                    if envelope.type == "error", DeviceOpsRetryPolicy.rejected(error: envelope.error) {
+                        rejected = true
+                        break
+                    }
+                    if envelope.type == "connected", connectedAt == nil { connectedAt = .now }
+                    handle(envelope: envelope, socket: task)
                 }
             } catch {
-                // Обрыв сокета — переподключаемся ниже.
+                rejected = DeviceOpsRetryPolicy.rejected(error: nil, closeCode: task.closeCode.rawValue)
             }
             task.cancel(with: .goingAway, reason: nil)
-            socket = nil
-            if stopped { return }
-            try? await Task.sleep(nanoseconds: 8_000_000_000)
+            if socket === task { socket = nil }
+            guard !Task.isCancelled else { return }
+            if rejected {
+                // Не перевыпускаем пропуск автоматически после отказа сервера:
+                // это мог быть отзыв привязки владельцем.
+                rejectedToken = token
+                await ClientLog.shared.add("device-ws: authorization rejected; reconnect halted")
+                return
+            }
+            if let connectedAt, connectedAt.duration(to: .now) >= .seconds(30) { failures = 0 }
+            failures = min(failures + 1, 4)
+            do { try await Task.sleep(for: .seconds(DeviceOpsRetryPolicy.delay(after: failures))) }
+            catch { return }
         }
     }
 
-    private func handle(message: URLSessionWebSocketTask.Message, socket: URLSessionWebSocketTask) {
-        guard case .string(let text) = message, let data = text.data(using: .utf8) else { return }
-        guard let envelope = try? JSONDecoder().decode(DeviceOpEnvelope.self, from: data) else { return }
+    private func handle(envelope: DeviceOpEnvelope, socket: URLSessionWebSocketTask) {
         switch envelope.type {
         case "ping":
             // Keepalive сервера — ответ обязателен, иначе сокет сочтут мёртвым.
@@ -117,6 +138,7 @@ public actor DeviceOpsChannel {
     /// канала приложения.
     private struct DeviceOpEnvelope: Decodable {
         let type: String
+        let error: String?
         let v: Int?
         let opId: String?
         let op: String?
@@ -196,5 +218,15 @@ enum DevicePairing {
 
     private struct PairingExchangeResponse: Decodable {
         let token: String
+    }
+}
+
+enum DeviceOpsRetryPolicy {
+    static func delay(after failures: Int) -> Int {
+        min(60, 8 << (max(1, min(4, failures)) - 1))
+    }
+
+    static func rejected(error: String?, closeCode: Int = 0) -> Bool {
+        error == "unauthorized" || error == "device_revoked" || closeCode == 4401
     }
 }
