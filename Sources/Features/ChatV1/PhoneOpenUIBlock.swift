@@ -4,13 +4,22 @@ import MapKit
 import NewChatCore
 import OpenUI
 import OpenUIIntelligentUI
+import OSLog
 import SwiftUI
 
 // The official parser/renderer still owns the entire program. This is a
 // registered native component, not a second output format.
-private let taskFlowOpenUILibrary = IntelligentUI.library.extend(components: [TFOpenUIMap.self])
+private let taskFlowOpenUILibrary: OpenUILibrary = {
+    do {
+        return try IntelligentUI.library.validatedExtend(components: [TFOpenUIMap.self])
+    } catch {
+        Logger(subsystem: "com.maksim.taskflow.native", category: "OpenUI")
+            .error("Map extension registration failed: \(error.localizedDescription, privacy: .public)")
+        return IntelligentUI.library
+    }
+}()
 
-@OpenUIModel
+@OpenUIModel(.inline)
 @OpenUIName("MapMarker")
 struct TFOpenUIMapMarker {
     var latitude: Double
@@ -18,7 +27,7 @@ struct TFOpenUIMapMarker {
     var label: String
 }
 
-@OpenUIModel
+@OpenUIModel(.inline)
 @OpenUIName("MapPoint")
 struct TFOpenUIMapPoint {
     var latitude: Double
