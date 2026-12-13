@@ -64,6 +64,22 @@ struct ChatV1MessageQuestionMetadata: Equatable, Sendable {
 struct ChatV1ComposerQuestion: Decodable, Equatable, Sendable {
     struct Snapshot: Decodable, Equatable, Sendable {
         let pending: ChatV1ComposerQuestion?
+
+        // chat:new carries the committed server row; an older empty HTTP
+        // snapshot must not hide a newly opened question.
+        func afterLiveMessage(_ item: ChatV1ComposerQuestion,
+                              excluding submitted: Set<String>, canAnswer: Bool) -> Self {
+            guard canAnswer, !item.messageID.isEmpty else { return self }
+            let metadata = ChatV1MessageQuestionMetadata(question: item.question)
+            if metadata.isOpenAnswerable, !submitted.contains(item.question.id) {
+                return .init(pending: item)
+            }
+            if ["answered", "expired", "cancelled"].contains(item.question.status),
+               pending?.question.id == item.question.id, pending?.messageID == item.messageID {
+                return .init(pending: nil)
+            }
+            return self
+        }
     }
 
     enum CodingKeys: String, CodingKey {

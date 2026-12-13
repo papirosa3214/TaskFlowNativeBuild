@@ -1212,8 +1212,20 @@ struct ChatV1ChatScreen: View {
                     // было `workPlanRevision += 1` на строку, и каждое
                     // сообщение тянуло GET work-plans (аудит 19.11.2026).
                     if chatID == chat.id, let message {
-                        // A question is its own wake-up, even if the status signal was missed.
-                        if message.question != nil { scheduleComposerQuestionReload() }
+                        if let question = message.question {
+                            let snapshot = composerQuestionSnapshot ?? .init(pending: nil)
+                            let next = snapshot.afterLiveMessage(
+                                .init(messageID: message.id, question: question),
+                                excluding: submittedQuestionIDs,
+                                canAnswer: !isReadOnlyDirectRoom && session.currentUser?.role == .owner
+                            )
+                            if next != snapshot {
+                                // A GET started before this committed event may still be in flight.
+                                composerStatusRequestID = UUID()
+                                composerQuestionSnapshot = next
+                            }
+                            scheduleComposerQuestionReload()
+                        }
                         await adoptArrivedRow(message)
                     }
                     if chat.hasOwnSettings { await composerSession.controls.load(chat: chat) }
@@ -1432,7 +1444,7 @@ struct ChatV1ChatScreen: View {
     }
 
     /// Coalesce chat:new, composer_status and interrupt for the same question.
-    /// The actual pending card is still read from the server.
+    /// Reconcile the live question with current server status and the other pill sections.
     private func scheduleComposerQuestionReload() {
         guard composerQuestionReloadTask == nil else { return }
         composerQuestionReloadTask = Task { @MainActor in
