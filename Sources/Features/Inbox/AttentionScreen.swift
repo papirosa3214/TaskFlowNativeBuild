@@ -11,7 +11,6 @@ struct AttentionScreen: View {
     @Environment(AttentionInboxStore.self) private var inbox
     @State private var openedMail: PlannotatorMailRoute?
     @State private var answeringTicket: ApiAttentionTicket?
-    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         ScrollView {
@@ -62,15 +61,6 @@ struct AttentionScreen: View {
         .onAppear { Task { await inbox.load() } }
         // Ушёл со «Входящих» — всё показанное прочитано, красное число гаснет.
         .onDisappear { inbox.markAllSeen() }
-        .task {
-            while !Task.isCancelled {
-                do { try await Task.sleep(for: .seconds(30)) } catch { break }
-                if scenePhase == .active { await inbox.load() }
-            }
-        }
-        .onChange(of: scenePhase) { _, phase in
-            if phase == .active { Task { await inbox.load() } }
-        }
         .navigationDestination(item: $openedMail) { route in
             PlannotatorMailScreen(route: route) { await inbox.load() }
         }

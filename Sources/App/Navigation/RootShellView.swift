@@ -22,8 +22,9 @@ struct RootShellView: View {
         }
     }
 
-    /// Общий стор «Входящих» обновляется при возврате в приложение.
     @Environment(AttentionInboxStore.self) private var inboxStore
+    @Environment(RealtimeClient.self) private var inboxRealtime
+    @State private var inboxObserver: UUID?
     @Environment(SessionStore.self) private var session
     @State private var voiceSession = SecretaryVoiceViewModel()
     /// Главный экран — «Обзор» (владелец 07.12.2026): обычный корень стека,
@@ -161,12 +162,18 @@ struct RootShellView: View {
                 Task { await inboxStore.load() }
             }
         }
-        .task {
-            ChatLiveActivityService.restore()
-            // Входящие обновляются, даже когда список закрыт.
-            while !Task.isCancelled {
-                await inboxStore.load()
-                do { try await Task.sleep(for: .seconds(60)) } catch { break }
+        .task { ChatLiveActivityService.restore() }
+        .onAppear {
+            guard inboxObserver == nil else { return }
+            inboxObserver = inboxRealtime.addObserver { [inboxStore] event in
+                guard AttentionInboxStore.refreshes(for: event) else { return }
+                Task { await inboxStore.apply(event) }
+            }
+        }
+        .onDisappear {
+            if let inboxObserver {
+                inboxRealtime.removeObserver(inboxObserver)
+                self.inboxObserver = nil
             }
         }
         .onChange(of: session.currentUser?.id) { _, _ in

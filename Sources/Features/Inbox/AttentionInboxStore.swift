@@ -23,6 +23,7 @@ final class AttentionInboxStore {
 
     private let api: APIClient
     private let defaults: UserDefaults
+    @ObservationIgnored private var refreshPending = false
 
     init(api: APIClient = APIClient(), defaults: UserDefaults = .standard) {
         self.api = api
@@ -46,18 +47,37 @@ final class AttentionInboxStore {
         return section.filter { alive.contains($0.id) }
     }
 
+    static func refreshes(for event: RealtimeEvent) -> Bool {
+        switch event {
+        case .connected, .roleChatLiveInterrupt: true
+        default: false
+        }
+    }
+
+    func apply(_ event: RealtimeEvent) async {
+        guard Self.refreshes(for: event) else { return }
+        if isLoading {
+            refreshPending = true
+        } else {
+            await load()
+        }
+    }
+
     func load() async {
         guard !isLoading else { return }
         isLoading = true
         defer { isLoading = false }
-        errorMessage = nil
-        do {
-            data = try await api.request(.get, APIEndpoint.attention.list)
-        } catch is CancellationError {
-            // Уход с экрана не превращается в ошибку запроса.
-        } catch {
-            errorMessage = error.localizedDescription
-        }
+        repeat {
+            refreshPending = false
+            errorMessage = nil
+            do {
+                data = try await api.request(.get, APIEndpoint.attention.list)
+            } catch is CancellationError {
+                // Уход с экрана не превращается в ошибку запроса.
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+        } while refreshPending && !Task.isCancelled
     }
 
     /// Владелец открыл «Входящие» и ушёл с экрана: показанное перестаёт быть
