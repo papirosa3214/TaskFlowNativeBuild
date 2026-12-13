@@ -27,6 +27,7 @@ struct ChatVoiceComposer: View {
     let onAttachmentSource: (ChatAttachmentSource) -> Void
     let onSendText: () -> Void
     var workMode: Binding<RoleChatWorkMode>? = nil
+    var goalManagedMode: RoleChatWorkMode? = nil
     var availableModes: [RoleChatWorkMode] = [.work, .plan]
     var v1Controls: ChatComposerV1Controls? = nil
     var onOpenPromptLibrary: (() -> Void)? = nil
@@ -304,10 +305,20 @@ struct ChatVoiceComposer: View {
                 // Тип работы — сразу за спидометром, как было изначально:
                 // строка лимитов уходила вперёд и значок «уезжал» вправо
                 // (владелец 06.12.2026).
-                if let workMode {
+                if let goalManagedMode {
+                    HStack(spacing: 0) {
+                        TFActionIcon(name: goalManagedMode.actionIcon, size: 20)
+                            .frame(width: 44, height: 44)
+                        Text(goalManagedMode.title).tfText(.action).lineLimit(1)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityLabel("Этап цели")
+                    .accessibilityValue(goalManagedMode.title)
+                    .accessibilityIdentifier("chat.session.goalPhase")
+                } else if let workMode {
                     glyphModeMenu(workMode)
                 }
-                if workMode == nil {
+                if workMode == nil && goalManagedMode == nil {
                     Spacer(minLength: 12)
                 }
                 if let v1Controls {

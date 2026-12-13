@@ -362,7 +362,7 @@ struct ChatComposerPill: View {
                     .tfText(.meta)
                     .foregroundStyle(Color.tfChatText)
                     .lineLimit(1)
-                Text(goal.status.title)
+                Text(goal.statusTitle)
                     .tfText(.caption)
                     .foregroundStyle(Color.tfSub)
                     .lineLimit(1)
@@ -373,7 +373,7 @@ struct ChatComposerPill: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Цель: \(goal.text). \(goal.status.title)")
+        .accessibilityLabel("Цель: \(goal.text). \(goal.statusTitle)")
         .accessibilityHint("Показать цель и чек-лист")
         .accessibilityIdentifier("chat.composerPill.goal")
         .contextMenu { goalDismissAction(goal) }
@@ -626,7 +626,7 @@ struct ChatComposerPill: View {
         VStack(alignment: .leading, spacing: TFSpacing.xs) {
             Button(action: collapse) {
                 HStack {
-                    Text("Цель · " + goal.status.title)
+                    Text("Цель · " + goal.statusTitle)
                     Spacer(minLength: 0)
                     Image(systemName: "chevron.down") // design-system-guard: ignore — закрытие панели
                 }

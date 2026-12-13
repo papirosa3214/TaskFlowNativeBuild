@@ -32,6 +32,15 @@ for status in ChatGoal.Status.allCases {
     precondition(goal?.confirmsSend(messageID: "m-1", queued: false) == (status == .active))
 }
 
+let planning = try read(#"{"goal":{"id":"m-1","text":"Не меняй цель","status":"waiting","phase":"plan","updated_at":"2026-12-10T00:00:00Z"}}"#)
+let research = try read(#"{"goal":{"id":"m-1","text":"Не меняй цель","status":"active","phase":"deep_research","updated_at":"2026-12-10T00:00:00Z"}}"#)
+let acting = try read(#"{"goal":{"id":"m-1","text":"Не меняй цель","status":"active","phase":"work","updated_at":"2026-12-10T00:00:00Z"}}"#)
+let paused = try read(#"{"goal":{"id":"m-1","text":"Не меняй цель","status":"paused","phase":"plan","updated_at":"2026-12-10T00:00:00Z"}}"#)
+precondition(planning?.managedMode == .plan && planning?.statusTitle == "Планирование · ожидает")
+precondition(research?.managedMode == .deepResearch)
+precondition(acting?.managedMode == .work)
+precondition(paused?.managedMode == nil && active?.managedMode == nil)
+
 let oldDraft = try decoder.decode(ChatV1Outgoing.self, from: Data(#"{"id":"local-1","chatID":"c","text":"Цель","attachmentIDs":[],"mode":"goal","failed":false,"queued":false}"#.utf8))
 precondition(oldDraft.replaceGoalID == nil)
 var replacementDraft = oldDraft

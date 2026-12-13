@@ -22,13 +22,25 @@ struct ChatGoal: Decodable, Equatable, Sendable {
     let id: String
     let text: String
     let status: Status
+    let phase: String?
     let criterion: String?
     let detail: String?
     let updatedAt: String
 
     private enum CodingKeys: String, CodingKey {
-        case id, text, status, criterion, detail
+        case id, text, status, phase, criterion, detail
         case updatedAt = "updated_at"
+    }
+
+    var managedMode: RoleChatWorkMode? {
+        guard status == .active || status == .waiting, let phase,
+              let mode = RoleChatWorkMode(rawValue: phase), mode != .goal else { return nil }
+        return mode
+    }
+
+    var statusTitle: String {
+        guard let managedMode else { return status.title }
+        return status == .waiting ? managedMode.title + " · ожидает" : managedMode.title
     }
 
     func confirmsSend(messageID: String, queued: Bool) -> Bool {

@@ -817,6 +817,7 @@ struct ChatV1ChatScreen: View {
                     onAttachmentSource: presentAttachmentSource,
                     onSendText: send,
                     workMode: chat.hasOwnSettings ? $workMode : nil,
+                    goalManagedMode: replacementGoalID == nil ? chatGoal?.managedMode : nil,
                     availableModes: RoleChatWorkMode.available(in: chat),
                     v1Controls: ChatComposerV1Controls(
                         fraction: composerContextFraction,
@@ -1627,7 +1628,8 @@ struct ChatV1ChatScreen: View {
         }
         let pending = ChatV1Outgoing(
             id: "local-\(UUID().uuidString)", chatID: chat.id, text: text,
-            attachmentIDs: attachments.idsForSend(), mode: workMode.rawValue,
+            attachmentIDs: attachments.idsForSend(),
+            mode: (replacementGoalID == nil && chatGoal?.managedMode != nil ? RoleChatWorkMode.work : workMode).rawValue,
             executionMode: chat.composerExecutionMode.rawValue,
             model: chat.isAssistantOnly ? nil : composerSession.modelChoice.selected,
             replyToMessageID: replyTarget?.messageID,
