@@ -60,6 +60,8 @@
 	<string>Нужен, чтобы распознавать надиктованный текст задач прямо на телефоне, без отправки на сервер.</string>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
+	<key>TaskFlowChatGPTPlanOrigin</key>
+	<string>$(TASKFLOW_CHATGPT_PLAN_ORIGIN)</string>
 	<key>UIAppFonts</key>
 	<array>
 		<string>PT-Sans-Narrow-Bold.ttf</string>

@@ -52,6 +52,12 @@ SOURCE="$RUN_DIR/source"
 # Debug-сборка нужна только для отладки. Взять её можно так:
 #   CONFIG=Debug ./install-iphone.sh
 CONFIGURATION="${CONFIG:-Release}"
+CHATGPT_PLAN_ORIGIN="${TASKFLOW_CHATGPT_PLAN_ORIGIN:-}"
+if [ -n "$CHATGPT_PLAN_ORIGIN" ] && [[ ! "$CHATGPT_PLAN_ORIGIN" =~ ^https://[a-z0-9.-]+\.ts\.net(:[0-9]{1,5})?$ ]]; then
+  echo "Нужен защищённый адрес входа ChatGPT внутри Tailnet." >&2
+  exit 2
+fi
+
 
 шаг() { printf '\n\033[1m▸ %s\033[0m\n' "$1"; }
 
@@ -122,6 +128,7 @@ xcodebuild \
   -derivedDataPath "$BUILD_DIR" \
   -jobs 4 \
   -allowProvisioningUpdates \
+  "TASKFLOW_CHATGPT_PLAN_ORIGIN=$CHATGPT_PLAN_ORIGIN" \
   build
 printf '\n▸ Сборка: %s с (команда: xcodebuild -configuration %s -derivedDataPath build_device -jobs 4 build)\n' \
   "$((SECONDS - BUILD_STARTED))" "$CONFIGURATION"

@@ -20,7 +20,7 @@ public struct RoleModelOption: Decodable, Identifiable, Hashable {
     }
     static let providerNames: [String: String] = [
         "opencode-go": "OpenCode Go", "opencode": "OpenCode", "anthropic": "Anthropic",
-        "openai": "OpenAI", "openai-codex": "OpenAI Codex", "minimax": "MiniMax",
+        "openai": "OpenAI", "openai-codex": "OpenAI Codex", "chatgpt-plan": "ChatGPT · подписка", "minimax": "MiniMax",
         "google": "Google", "deepseek": "DeepSeek", "openrouter": "OpenRouter", "ollama": "Ollama",
     ]
     struct ProviderGroup: Identifiable {

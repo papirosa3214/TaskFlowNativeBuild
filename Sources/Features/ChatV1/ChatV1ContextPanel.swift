@@ -19,18 +19,21 @@ struct ChatV1ContextSheet: View {
     @State private var modelPicker: ModelPickerPresentation?
     private enum QuotaTab: String, CaseIterable {
         case go, codex
-        var title: String { self == .go ? "OpenCode Go" : "Work / Codex" }
+        var title: String { self == .go ? "OpenCode Go" : "ChatGPT" }
         var image: String { self == .go ? "QuotaOpenCode" : "QuotaOpenAI" }
         var tint: Color { self == .go ? .tfGreen : .tfBlue }
     }
     private struct CodexQuotaSnapshot: Decodable { let windows: [QuotaWindowState] }
     @State private var quotaTab = QuotaTab.go
+    @State private var isConnectingChatGPT = false
+    @State private var chatGPTPlanConnected = false
+    @State private var chatGPTPlanNotice: String?
     @State private var codexWindows: [ChatComposerRateWindow]?
     @State private var assembly: ChatContextAssembly?
     @State private var assemblyError: String?
     @State private var assemblyLoading = false
     private var selectedWindows: [ChatComposerRateWindow] {
-        quotaTab == .go ? rateWindows : codexWindows ?? []
+        quotaTab == .go ? rateWindows : (chatGPTPlanConnected ? [] : codexWindows ?? [])
     }
 
 
@@ -185,7 +188,7 @@ struct ChatV1ContextSheet: View {
             .task(id: selectedRoleID) { await loadAssembly() }
             .task(id: quotaTab) {
                 guard quotaTab == .codex else { return }
-                await observeCodexQuota()
+                await loadGPTPanel()
             }
         }
         // Первый замер обновляет секции списка. Не привязываем к ним уже
@@ -198,7 +201,19 @@ struct ChatV1ContextSheet: View {
     }
     private var subscriptionQuotaSection: some View {
         Section {
-            if selectedWindows.isEmpty {
+            if quotaTab == .codex {
+                if chatGPTPlanConnected {
+                    Text("Подписка ChatGPT подключена").tfText(.body)
+                    Link("Открыть лимиты в ChatGPT", destination: URL(string: "https://chatgpt.com/settings/usage")!)
+                } else {
+                    Button("Войти через ChatGPT") { Task { await connectChatGPTPlan() } }
+                        .disabled(isConnectingChatGPT)
+                        .accessibilityIdentifier("context.quota.chatgpt.signin")
+                }
+                if isConnectingChatGPT { TFLoading(.inline) }
+                if let chatGPTPlanNotice { Text(chatGPTPlanNotice).tfText(.meta) }
+            }
+            if selectedWindows.isEmpty && !(quotaTab == .codex && chatGPTPlanConnected) {
                 let loading = quotaTab == .codex && codexWindows == nil
                 Text(loading ? "Загрузка…" : "Лимиты не получены")
                     .tfText(.meta)
@@ -250,18 +265,41 @@ struct ChatV1ContextSheet: View {
         }
     }
 
-    private func observeCodexQuota() async {
-        let api = APIClient()
-        while !Task.isCancelled {
-            let snapshot: CodexQuotaSnapshot? = try? await api.request(
-                .get, "/runtime/subscription-quota/codex", timeout: 15, caching: false
-            )
-            guard !Task.isCancelled else { return }
-            codexWindows = snapshot?.windows.map {
-                ChatComposerRateWindow(id: $0.id, percent: $0.percent, resetsAt: $0.resetsAt)
-            } ?? []
-            do { try await Task.sleep(for: .seconds(60)) } catch { return }
+    private func connectChatGPTPlan() async {
+        guard !isConnectingChatGPT else { return }
+        isConnectingChatGPT = true
+        chatGPTPlanNotice = nil
+        defer { isConnectingChatGPT = false }
+        do {
+            let result = try await ChatGPTPlanSignIn().connect()
+            chatGPTPlanConnected = result.connected
+            if let count = result.modelCount, count > 0 {
+                await modelChoice?.refresh(chat: chat)
+                chatGPTPlanNotice = "Выбери модель в группе «ChatGPT · подписка» в этой шторке."
+            } else {
+                chatGPTPlanNotice = "Вход подтверждён, но каталог подписки недоступен."
+            }
+        } catch {
+            if (error as NSError).domain != "com.apple.AuthenticationServices.WebAuthenticationSession" ||
+                (error as NSError).code != 1 {
+                chatGPTPlanNotice = error.localizedDescription
+            }
         }
+    }
+
+    private func loadGPTPanel() async {
+        if let plan = try? await ChatGPTPlanSignIn().status(), !Task.isCancelled {
+            chatGPTPlanConnected = plan.connected
+            if plan.connected { return }
+        }
+        let api = APIClient()
+        let snapshot: CodexQuotaSnapshot? = try? await api.request(
+            .get, "/runtime/subscription-quota/codex", timeout: 15, caching: false
+        )
+        guard !Task.isCancelled else { return }
+        codexWindows = snapshot?.windows.map {
+            ChatComposerRateWindow(id: $0.id, percent: $0.percent, resetsAt: $0.resetsAt)
+        } ?? []
     }
 
     private func metric(_ title: String, _ value: Int) -> some View {
