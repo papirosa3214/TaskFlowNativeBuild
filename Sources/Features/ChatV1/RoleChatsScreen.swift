@@ -1035,6 +1035,8 @@ struct RoleChatsScreen: View {
                     Label("Переименовать", systemImage: "pencil")
                 }
                 .accessibilityIdentifier("chats.row.rename")
+            }
+            if isOwner && !chat.isArchived && (!chat.isPermanentRoom || chat.roomKind == "personal") {
                 Button { Task { await moveToArchive(chat) } } label: {
                     Label("Архивировать чат", systemImage: "archivebox")
                 }

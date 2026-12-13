@@ -125,7 +125,7 @@ private struct ChatV1ThreadMenuModifier: ViewModifier {
             }
             if isOwner {
                 Section {
-                    if canEdit { archiveButton }
+                    if !chat.isArchived && (canEdit || chat.roomKind == "personal") { archiveButton }
                     deleteButton
                 }
             }
