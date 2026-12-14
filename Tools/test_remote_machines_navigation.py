@@ -33,7 +33,8 @@ class RemoteMachinesNavigation(unittest.TestCase):
         for marker in ("ServerStatusSection(", "ServerRestartRow()", "AppRoute.remoteMachines", 'title: "Сбой TaskFlow"'):
             self.assertIn(marker, card)
             self.assertNotIn(marker, rest)
-        self.assertRegex(card, r'(?s)if session\.currentUser\?\.role == \.owner \{\s+TFDivider\(\)\s+ServerRestartRow\(\)\s+TFDivider\(\)\s+NavigationLink\(value: AppRoute\.remoteMachines\).*?\.accessibilityIdentifier\("system-remote-machines"\)\s+\}\s+TFDivider\(\)\s+TFListRow\(icon: "clock\.arrow\.circlepath"')
+        self.assertNotIn("TFDivider()", card)
+        self.assertRegex(card, r'(?s)if session\.currentUser\?\.role == \.owner \{\s+ServerRestartRow\(\)\s+NavigationLink\(value: AppRoute\.remoteMachines\).*?\.accessibilityIdentifier\("system-remote-machines"\)\s+\}\s+TFListRow\(icon: "clock\.arrow\.circlepath"')
 
     def test_both_links_have_separate_destinations(self):
         self.assertNotIn(".remoteMachines", read("Sources/Features/Settings/SettingsScreen.swift"))

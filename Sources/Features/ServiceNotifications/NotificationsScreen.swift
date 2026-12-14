@@ -59,16 +59,13 @@ struct NotificationsScreen: View {
                         monitorsPing: isSystemOverviewVisible && !showsIncidentHistory && incidentFilter == nil && route == nil
                     )
                     if session.currentUser?.role == .owner {
-                        TFDivider()
                         ServerRestartRow()
-                        TFDivider()
                         NavigationLink(value: AppRoute.remoteMachines) {
                             TFListRow(icon: "desktopcomputer", iconStyle: .plain, title: "Удалённые машины", chevron: .shown)
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("system-remote-machines")
                     }
-                    TFDivider()
                     TFListRow(icon: "clock.arrow.circlepath", iconStyle: .plain, title: "Сбой TaskFlow") {
                         showsIncidentHistory = true
                     }
