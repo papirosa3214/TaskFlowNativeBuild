@@ -160,9 +160,10 @@ struct JevSettingsScreen: View {
                              description: "У ролей с числом навыков больше шести JEV отбирает нужные карточке и текущему шагу. Если ничего не выбрал или не ответил, роль получает все навыки.") { .init(skillsEnabled: $0) }
                     if let chatIntent = settings.chatIntentEnabled {
                         TFDivider(inset: rowDividerInset)
-                        scenario("Намерение в чате", id: "chat-intent",
+                        scenario("Уточнения перед запуском", id: "chat-intent",
                                  enabled: chatIntent,
-                                 description: "JEV отличает вопрос от поручения. Для оценки получает последнее сообщение и фрагмент переписки. Если не уверен, чат работает как обычно.") { .init(chatIntentEnabled: $0) }
+                                 description: "В обычном личном чате сервер проверяет, не хватает ли важного условия. При необходимости задаёт один вопрос и ждёт ответа. Текст сообщения не меняется. Ключ JEV не нужен.",
+                                 requiresApiKey: false) { .init(chatIntentEnabled: $0) }
                     }
                     if let reportReview = settings.reportReviewEnabled {
                         TFDivider(inset: rowDividerInset)
@@ -188,7 +189,7 @@ struct JevSettingsScreen: View {
     /// пояснение — абзацем под ней у левого края. `TFListRow` здесь не годится:
     /// его подпись обрезается одной строкой, а пояснения сценариев длинные.
     private func scenario(_ title: String, id: String, enabled: Bool, description: String,
-                          patch: @escaping (Bool) -> JevSettingsPatch) -> some View {
+                          requiresApiKey: Bool = true, patch: @escaping (Bool) -> JevSettingsPatch) -> some View {
         VStack(alignment: .leading, spacing: TFSpacing.xs) {
             HStack(spacing: TFSpacing.md) {
                 Text(title).tfText(.action).foregroundStyle(Color.tfText)
@@ -207,7 +208,7 @@ struct JevSettingsScreen: View {
         .padding(.vertical, TFSpacing.md)
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
-        .disabled(busy || settings?.hasApiKey != true)
+        .disabled(busy || (requiresApiKey && settings?.hasApiKey != true))
     }
 
     private var rowDividerInset: CGFloat { TFSpacing.lg }
