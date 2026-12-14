@@ -25,10 +25,19 @@ class RemoteMachinesNavigation(unittest.TestCase):
         self.assertIn('.refreshable { await serverStatus.load() }', self.overview)
         self.assertIn('monitorsPing: isSystemOverviewVisible', self.overview)
 
+    def test_one_card_contains_metrics_and_actions_with_unchanged_access(self):
+        group = self.overview.split('TFSectionHeader("Сервер TaskFlow", style: .inbox)', 1)[1]
+        group = group.split('.padding(.horizontal, TFSpacing.screenHorizontal)', 1)[0]
+        self.assertEqual(group.count("TFCard("), 1)
+        card, rest = group.split(".hintAnchor(HintAnchorID.systemSummary)", 1)
+        for marker in ("ServerStatusSection(", "ServerRestartRow()", "AppRoute.remoteMachines", 'title: "Сбой TaskFlow"'):
+            self.assertIn(marker, card)
+            self.assertNotIn(marker, rest)
+        self.assertRegex(card, r'(?s)if session\.currentUser\?\.role == \.owner \{\s+TFDivider\(\)\s+ServerRestartRow\(\)\s+TFDivider\(\)\s+NavigationLink\(value: AppRoute\.remoteMachines\).*?\.accessibilityIdentifier\("system-remote-machines"\)\s+\}\s+TFDivider\(\)\s+TFListRow\(icon: "clock\.arrow\.circlepath"')
+
     def test_both_links_have_separate_destinations(self):
         self.assertNotIn(".remoteMachines", read("Sources/Features/Settings/SettingsScreen.swift"))
         self.assertEqual(self.overview.count('NavigationLink(value: AppRoute.remoteMachines)'), 1)
-        self.assertRegex(self.overview, r'if session\.currentUser\?\.role == \.owner \{\s+TFCard\(padding: 0, surface: \.grouped\) \{\s+NavigationLink\(value: AppRoute\.remoteMachines\)')
         destination = read("Sources/App/Navigation/RouteDestinationView.swift")
         self.assertRegex(destination, r"case \.remoteMachines:\s+RemoteMachinesScreen\(\)")
         self.assertIn('route: .notifications, title: "Состояние системы"', read("Sources/Features/Overview/OverviewScreen.swift"))

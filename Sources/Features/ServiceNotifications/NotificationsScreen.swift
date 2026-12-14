@@ -61,25 +61,19 @@ struct NotificationsScreen: View {
                     if session.currentUser?.role == .owner {
                         TFDivider()
                         ServerRestartRow()
-                    }
-                }
-                .hintAnchor(HintAnchorID.systemSummary)
-
-                if session.currentUser?.role == .owner {
-                    TFCard(padding: 0, surface: .grouped) {
+                        TFDivider()
                         NavigationLink(value: AppRoute.remoteMachines) {
                             TFListRow(icon: "desktopcomputer", iconStyle: .plain, title: "Удалённые машины", chevron: .shown)
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("system-remote-machines")
                     }
-                }
-
-                TFCard(padding: 0, surface: .grouped) {
+                    TFDivider()
                     TFListRow(icon: "clock.arrow.circlepath", iconStyle: .plain, title: "Сбой TaskFlow") {
                         showsIncidentHistory = true
                     }
                 }
+                .hintAnchor(HintAnchorID.systemSummary)
             }
             .padding(.horizontal, TFSpacing.screenHorizontal)
             .padding(.top, TFSpacing.md)
