@@ -182,16 +182,9 @@ struct TFRolePortrait: View {
         return budget.allows(budgetID)
     }
 
-    private var shape: AvatarCrop.Shape {
-        crop.shape
-    }
-
-    @ViewBuilder private var inner: some View {
-        if playsLoopOverCustomPhoto, showsLoop, let loopName {
-            TFLoopingAvatarVideo(resourceName: loopName)
-        } else if crop.photo != nil, let url = crop.photo.map(AvatarCrop.photoURL),
-           let img = UIImage(contentsOfFile: url.path) {
-            Image(uiImage: img).resizable().scaledToFill()
+    @ViewBuilder private func inner(photo: UIImage?) -> some View {
+        if let photo {
+            Image(uiImage: photo).resizable().scaledToFill()
         } else if showsLoop, let loopName {
             TFLoopingAvatarVideo(resourceName: loopName)
         } else {
@@ -200,11 +193,16 @@ struct TFRolePortrait: View {
     }
 
     var body: some View {
-        inner
+        let crop = self.crop
+        let photo = playsLoopOverCustomPhoto && showsLoop ? nil : crop.photo
+            .map(AvatarCrop.photoURL)
+            .flatMap { UIImage(contentsOfFile: $0.path) }
+        let offset = crop.offset(in: side, role: role, showsCustomPhoto: photo != nil)
+        inner(photo: photo)
             .frame(width: side, height: side)
             .scaleEffect(crop.scale)
-            .offset(x: crop.dx, y: crop.dy)
-            .clipShape(shape == .circle ? AnyShape(Circle()) : AnyShape(RoundedRectangle(cornerRadius: TFRadius.md)))
+            .offset(offset)
+            .clipShape(crop.shape == .circle ? AnyShape(Circle()) : AnyShape(RoundedRectangle(cornerRadius: TFRadius.md)))
             .frame(width: side, height: side)
             .accessibilityHidden(true)
             .onAppear {

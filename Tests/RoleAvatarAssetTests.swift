@@ -45,6 +45,28 @@ final class RoleAvatarAssetTests: XCTestCase {
         XCTAssertNil(RoleAvatarAsset.imageName(forUserID: "role_architect_extra"))
     }
 
+    func testExternalPhotoCropKeepsTheEditorFramingAtEverySize() throws {
+        let saved = Data(#"{"scale":2,"dx":30,"dy":-60,"photo":"owned.jpg","shape":"circle"}"#.utf8)
+        let crop = try JSONDecoder().decode(AvatarCrop.Value.self, from: saved)
+
+        for (role, side) in [("pi", CGFloat(52)), ("hermes", 68), ("codex", 48), ("pi", 300)] {
+            let offset = crop.offset(in: side, role: role, showsCustomPhoto: true)
+            XCTAssertEqual(offset.width / side, 0.1, accuracy: 0.000001)
+            XCTAssertEqual(offset.height / side, -0.2, accuracy: 0.000001)
+        }
+        XCTAssertEqual(crop.scale, 2)
+    }
+
+    func testCropKeepsExistingOffsetsForStaffAndNonPhotoPortraits() {
+        let crop = AvatarCrop.Value(dx: 30, dy: -60, photo: "owned.jpg")
+        let original = CGSize(width: 30, height: -60)
+
+        XCTAssertEqual(crop.offset(in: 52, role: "secretary", showsCustomPhoto: true), original)
+        XCTAssertEqual(crop.offset(in: 52, role: "architect", showsCustomPhoto: true), original)
+        XCTAssertEqual(crop.offset(in: 52, role: nil, showsCustomPhoto: true), original)
+        XCTAssertEqual(crop.offset(in: 52, role: "hermes", showsCustomPhoto: false), original)
+    }
+
     private func alpha(in image: UIImage, x: Int, y: Int) -> UInt8 {
         guard let cgImage = image.cgImage,
               let pixel = cgImage.cropping(to: CGRect(x: x, y: y, width: 1, height: 1))

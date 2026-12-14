@@ -35,7 +35,7 @@ struct AvatarCropEditor: View {
     /// Ошибка сервера — говорим словами, а не молчим.
     @State private var errorText: String?
 
-    private let circle: CGFloat = 300
+    private let circle = AvatarCrop.editorSide
 
     private var photoURL: URL? {
         photo.map(AvatarCrop.photoURL)

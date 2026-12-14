@@ -35,8 +35,17 @@ enum AvatarCrop {
         /// Своё фото вместо вшитого портрета; `nil` — портрет роли.
         var photo: String?
         var shape: Shape = .circle
+
+        /// Сохранённые dx/dy — пункты рамки редактора, а не маленького аватара.
+        /// Только своё фото внешнего агента переводим в размер отображения.
+        func offset(in side: CGFloat, role: String?, showsCustomPhoto: Bool) -> CGSize {
+            let ratio = showsCustomPhoto && RoleAvatarAsset.isExternalChatRole(roleKey: role, userID: nil)
+                ? side / AvatarCrop.editorSide : 1
+            return CGSize(width: CGFloat(dx) * ratio, height: CGFloat(dy) * ratio)
+        }
     }
 
+    static let editorSide: CGFloat = 300
     static let defaultValue = Value()
 
     private static func key(_ role: String) -> String {
