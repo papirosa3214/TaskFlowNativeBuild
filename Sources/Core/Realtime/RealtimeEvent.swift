@@ -1,6 +1,28 @@
 import Foundation
 import NewChatCore
 
+public struct ChatQuickRepliesNotice: Decodable, Sendable {
+    public let chatID: String
+    public let messageID: String
+    public let after: Int
+
+    private enum CodingKeys: String, CodingKey {
+        case chatID = "chat_id", messageID = "message_id", sequence
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        chatID = try c.decode(String.self, forKey: .chatID)
+        messageID = try c.decode(String.self, forKey: .messageID)
+        let sequence = try c.decode(Int.self, forKey: .sequence)
+        guard !chatID.isEmpty, !messageID.isEmpty, sequence > 0 else {
+            throw DecodingError.dataCorruptedError(forKey: .sequence, in: c,
+                                                    debugDescription: "Invalid quick reply address")
+        }
+        after = sequence - 1
+    }
+}
+
 /// Событие реалтайм-канала — spec/API.md §4/§4.1. Хендшейк `{"type":"connected"}`
 /// подтверждён живым подключением к `ws://192.168.1.110:3001/ws` 31.08.2026
 /// (Node-скрипт поверх `ws`, свой агентский токен) — сервер шлёт его сразу
@@ -31,6 +53,7 @@ public enum RealtimeEvent: Sendable {
     case chatCatalogChanged
     case chatSectionsChanged
     case chatSecretInputsChanged(chatId: String)
+    case chatQuickReplies(ChatQuickRepliesNotice)
     case chatTyping(raw: JSONValue)
     /// Новое сообщение в чате с ролями (`chat:new` с `chat_id`). `message` —
     /// готовое сообщение в формате истории (сервер с 01.10.2026 шлёт его
@@ -201,6 +224,9 @@ public enum RealtimeEvent: Sendable {
             guard let change = try? decoder.decode(SecretInputChange.self, from: data),
                   !change.chat_id.isEmpty else { return nil }
             return .chatSecretInputsChanged(chatId: change.chat_id)
+        case "chat:quick_replies":
+            return (try? decoder.decode(ChatQuickRepliesNotice.self, from: data))
+                .map(RealtimeEvent.chatQuickReplies)
         case "chat:new":
             // Сообщение чата с ролями — отдельное событие. Раньше оно
             // разбиралось как сообщение канала (у него тоже channel = chat)

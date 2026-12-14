@@ -1281,6 +1281,9 @@ struct ChatV1ChatScreen: View {
                         await adoptArrivedRow(message)
                     }
                     if chat.hasOwnSettings { await composerSession.controls.load(chat: chat) }
+                case let .chatQuickReplies(notice):
+                    guard notice.chatID == chat.id else { break }
+                    Task { await adoptQuickReplies(notice) }
                 case let .roleChatLiveInterrupt(interrupt):
                     // Ответ со «Входящих» не меняет курсор старой строки.
                     // Освежаем именно её; пауза может закончиться и без ответа.
@@ -1445,6 +1448,22 @@ struct ChatV1ChatScreen: View {
             try store.commitSaved(row, messageID: messageID)
         } catch {
             // Порядок догонит обычный путь: страница истории и SyncEngine.
+        }
+    }
+
+    /// Сервер добавил быстрые варианты к уже видимому ответу. Обычная
+    /// синхронизация смотрит после общего курсора, поэтому читаем ровно эту
+    /// строку через её порядковый номер, не опрашивая историю.
+    private func adoptQuickReplies(_ notice: ChatQuickRepliesNotice) async {
+        do {
+            let page = try await api.roleChatMessagesPage(id: chat.id, after: notice.after, limit: 1)
+            guard !Task.isCancelled,
+                  let row = ChatV1HistoryLoading.rawRow(messageID: notice.messageID, pageData: page.data),
+                  ChatV1ComposerMessage.decode(row)?.quickReplies?.isEmpty == false
+            else { return }
+            try store.commitSaved(row, messageID: notice.messageID)
+        } catch {
+            // Следующее обычное чтение строки получит варианты из истории.
         }
     }
 
