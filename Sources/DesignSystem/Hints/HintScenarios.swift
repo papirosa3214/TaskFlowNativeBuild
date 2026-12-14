@@ -20,10 +20,10 @@ enum HintAnchorID {
     static let routinePlanTemplate = "routine.planTemplate"
     static let routineHistory = "routine.history"
     static let taskCoordination = "task.coordination"
-    /// Строка «Mission Control» в разделе «Контракт миссии» координации.
-    static let missionControl = "task.mission-control"
-    /// Сам экран Mission Control.
-    static let missionControlScreen = "task.mission-control.screen"
+    /// Окно плана в карточке: превью на треть экрана.
+    static let planWindow = "task.plan-window"
+    /// Полноэкранный рабочий стол плана.
+    static let planWindowScreen = "task.plan-window.screen"
     static let chatItemBudget = "server.setting.chat_item_max_actions"
     static let chatOwnMessageCopy = "chat.own-message.copy"
     static let unifiedPlanner = "planner.all-tasks"
@@ -175,18 +175,16 @@ enum HintScenarios {
         ]
     )
 
-    /// Единая «Координация» (12.11.2026): бывшие «Координация» и Mission Control
-    /// одним экраном. Новая функция — новая подсказка (правило владельца
-    /// 16.10.2026).
-    static let missionControl = HintScenario(
-        id: "mission-control", title: "Координация", start: "mission",
+    /// План в карточке (14.12.2026): отдельного экрана «Координация» нет.
+    /// Новая функция — новая подсказка (правило владельца 16.10.2026).
+    static let planWindow = HintScenario(
+        id: "plan-window", title: "План в карточке", start: "window",
         steps: [
-            "mission": HintStep(anchor: HintAnchorID.missionControl, title: "Откройте «Координацию»",
-                                text: "Одна кнопка для любого плана: и командного, и когда руководит оркестратор. Здесь ход работы, план, переписка по задаче и миссия."),
-            "screen": HintStep(anchor: HintAnchorID.missionControlScreen, title: "Что здесь видно",
-                               text: "«Ход» — что делает каждая роль, ей можно написать. «План» — этапы, их можно менять на ходу. «Лента» — переписка по задаче: служебное свёрнуто, на виду ваши сообщения и ответы ролей. «Миссия» — контракт, модели и журнал; видна, когда у задачи есть контракт."),
-        ]
-    )
+            "window": HintStep(anchor: HintAnchorID.planWindow, title: "План на виду",
+                text: "Схема этапов прямо в карточке: что идёт сейчас, что кого ждёт. Окно — предпросмотр; работать нужно на весь экран."),
+            "screen": HintStep(anchor: HintAnchorID.planWindowScreen, title: "Рабочий стол",
+                text: "Иконка развернуть открывает граф на весь экран: этапы можно двигать масштабом, добавлять и убирать, ставить миссию на паузу."),
+        ])
 
     /// Привязка телефона по QR (08.11.2026): домашний вход без пароля
     /// выключен, и потерянный токен устройства возвращается кодом с сервера.
@@ -200,7 +198,7 @@ enum HintScenarios {
                                  text: "Если приложение просит войти, а пароль набирать не хочется: на сервере выполните npx tsx scripts/pairing-code.ts в папке server — он напечатает QR-код. Нажмите здесь и наведите камеру. Код одноразовый и живёт 5 минут; после привязки телефон входит своим ключом. Внутри приложения та же кнопка есть в «Настройках → Сервер».", next: nil)]
     )
 
-    static let all: [HintScenario] = [serverInterventions, chatLiveActivity, chatSections, sessionChildCall, voiceModes, inboxTickets, allTasks, voiceScreenShare, assistantSession, routineEditing, chatDiscussionDelivery, chatComposerControls, agentPromptSettings, taskCoordination, missionControl, chatItemBudget, chatOwnMessageCopy, unifiedPlanner, taskNumberCopy, aiUsage, roleLoadRows, voiceConversation, externalApps, changedetection, webhooks, taskPlan, taskLinks, chatMembers, chatWorkPlan, chatDeliveryBadge, roleActions, chatDictation, jev, memoryObserver, systemSummary, chatCoordination, contextObservability, jevUsage, noteMarkdownEditing, chatQuestion, chatRoleStart, roleSession, tasksWorkCards, taskflowMemory, devicePairing, externalAgentAvatar]
+    static let all: [HintScenario] = [serverInterventions,chatLiveActivity,chatSections,sessionChildCall,voiceModes,inboxTickets,allTasks,voiceScreenShare,assistantSession,routineEditing, chatDiscussionDelivery, chatComposerControls, agentPromptSettings, taskCoordination, planWindow, chatItemBudget, chatOwnMessageCopy, unifiedPlanner, taskNumberCopy, aiUsage, roleLoadRows, voiceConversation, externalApps, changedetection, webhooks, taskPlan, taskLinks, chatMembers, chatWorkPlan, chatDeliveryBadge, roleActions, chatDictation, jev, memoryObserver, systemSummary, chatCoordination, contextObservability, jevUsage, noteMarkdownEditing, chatQuestion, chatComposerStyle, chatRoleStart, roleSession, tasksWorkCards, taskflowMemory, devicePairing, externalAgentAvatar]
 
     static let allTasks = HintScenario(
         id: "projects-all-tasks", title: "Задачи и статусы", start: "entry",

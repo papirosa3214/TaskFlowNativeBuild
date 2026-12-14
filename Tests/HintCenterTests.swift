@@ -220,18 +220,19 @@ final class HintCenterTests: XCTestCase {
         XCTAssertTrue(center.completed.contains("task-coordination"))
     }
 
-    /// Mission Control открывается с карточки, а не из «Координации» (05.11.2026).
-    func testMissionControlHintWalksCardButtonToScreen() throws {
-        let scenario = try XCTUnwrap(HintScenarios.all.first { $0.id == "mission-control" })
+    /// Окно плана живёт в карточке, а рабочий стол открывается из него
+    /// (владелец 14.12.2026: отдельного экрана «Координация» нет).
+    func testPlanWindowHintWalksCardWindowToWorkbench() throws {
+        let scenario = try XCTUnwrap(HintScenarios.all.first { $0.id == "plan-window" })
         let center = HintCenter(defaults: defaults, scenarios: [scenario])
         center.isEnabled = true
-        center.report(anchor: HintAnchorID.missionControl, frame: frame)
-        XCTAssertEqual(center.active?.step, "mission")
+        center.report(anchor: HintAnchorID.planWindow, frame: frame)
+        XCTAssertEqual(center.active?.step, "window")
         center.next()
         XCTAssertEqual(center.active?.step, "screen")
-        XCTAssertEqual(center.currentStep?.anchor, HintAnchorID.missionControlScreen)
+        XCTAssertEqual(center.currentStep?.anchor, HintAnchorID.planWindowScreen)
         center.next()
-        XCTAssertTrue(center.completed.contains("mission-control"))
+        XCTAssertTrue(center.completed.contains("plan-window"))
     }
 
     /// Схема подсказок: у каждого сценария есть стартовый шаг, а каждый

@@ -7,8 +7,8 @@ struct CoordinationStageSheet: View {
     let taskID: String
     let slot: String
     let model: CoordinationBoardModel
-    /// Менять план. Из вкладки «План» Mission Control панель редактируемая
-    /// для владельца; из «Хода» открывается с `editable: false`.
+    /// Менять план. С рабочего стола плана панель редактируемая для
+    /// владельца; в превью карточки открывается с `editable: false`.
     let editable: Bool
     var resolution: APIClient.CoordinationResolution? = nil
     var compatible = true
@@ -208,16 +208,25 @@ struct CoordinationStageSheet: View {
                     }
                     .disabled(!compatible || restarting)
                     .listRowSeparator(.hidden)
-                } else {
-                    ActionBar(resolution: r, blockedByVersionMismatch: !compatible, enabled: !restarting) { _ in
-                        if r.canRestartStep {
-                            restartReason = ""
-                            showRestart = true
-                        } else {
-                            onOpenTaskControls()
-                        }
+                } else if !compatible {
+                    Text("Версия сервера изменилась. Действия недоступны.")
+                        .tfText(.meta)
+                        .foregroundStyle(Color.tfSub)
+                        .listRowSeparator(.hidden)
+                } else if r.canRestartStep {
+                    // Одна честная кнопка вместо панели из 14 несуществующих
+                    // действий: сервер сегодня умеет только перезапуск шага.
+                    TFActionRow(title: "Перезапустить этап", icon: "arrow.clockwise",
+                                isEnabled: !restarting) {
+                        restartReason = ""
+                        showRestart = true
                     }
-                    .listRowInsets(EdgeInsets())
+                    .listRowSeparator(.hidden)
+                    .accessibilityIdentifier("coord.action.btn")
+                } else {
+                    TFActionRow(title: "Открыть управление задачей", icon: "slider.horizontal.3") {
+                        onOpenTaskControls()
+                    }
                     .listRowSeparator(.hidden)
                 }
                 TFActionRow(title: "Подробности состояния", icon: "info.circle") { showDetails = true }
@@ -403,5 +412,43 @@ private struct CoordinationAppendSheet: View {
         }
         .presentationDetents([.medium])
         .presentationDragIndicator(.hidden)
+    }
+}
+
+public struct ResolutionDetailsSheet: View {
+    public let resolution: APIClient.CoordinationResolution?
+    @Environment(\.dismiss) private var dismiss
+    public init(resolution: APIClient.CoordinationResolution?) { self.resolution = resolution }
+    public var body: some View {
+        NavigationStack {
+            List {
+                if let r = resolution {
+                    TFPlainSection(r.displayTitle) {
+                        Text(r.displayStatus).tfText(.body).foregroundStyle(Color.tfText)
+                        if let notes = r.notes {
+                            Text(notes).tfText(.body).foregroundStyle(Color.tfText).textSelection(.enabled)
+                        }
+                    }
+                    if !r.evidence.isEmpty {
+                        TFPlainSection("Основания") {
+                            ForEach(Array(r.evidence.enumerated()), id: \.offset) { _, item in
+                                Text(item.ref).tfText(.action).foregroundStyle(Color.tfSub).textSelection(.enabled)
+                            }
+                        }
+                    }
+                    TFPlainSection("Данные") {
+                        TFInfoRow(label: "Версия", value: r.contractVersion)
+                        TFInfoRow(label: "Обновлено сервером", value: r.generatedAt)
+                    }
+                } else {
+                    Text("Нет данных").tfText(.body).foregroundStyle(Color.tfSub)
+                }
+            }
+            .listStyle(.plain)
+            .tfScreenBackground()
+            .navigationTitle("Состояние шага")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Готово") { dismiss() } } }
+        }
     }
 }

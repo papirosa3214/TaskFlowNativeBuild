@@ -35,10 +35,13 @@ struct CoordinationStage: Identifiable {
     }
 }
 
-/// Данные полотна: план, подзадачи и правки. Общие у «Координации» и Mission Control.
+/// Данные полотна: план, подзадачи и правки. Общие у окна в карточке и
+/// полноэкранного рабочего стола.
 @MainActor @Observable
 final class CoordinationBoardModel {
-    let planState = CollaborationPlanState()
+    /// Карточка уже держит один снимок плана — окно плана берёт его же,
+    /// чтобы не грузить тот же план вторым запросом.
+    let planState: CollaborationPlanState
     var applying = false
     var errorMessage: String?
     /// Шаги дочерних карточек: в плане ветки у узлов чужие подзадачи.
@@ -49,6 +52,10 @@ final class CoordinationBoardModel {
     var context: TaskContextObservability?
     private var codeChangesLoadedAt: Date?
     private let api = APIClient()
+
+    init(planState: CollaborationPlanState = CollaborationPlanState()) {
+        self.planState = planState
+    }
 
     var plan: ApiCollaborationPlan? { planState.plan }
 
@@ -154,10 +161,16 @@ struct CoordinationBoardView: View {
     let plan: ApiCollaborationPlan
     let model: CoordinationBoardModel
     /// Показывать плюсы вставки этапа. `editable` = `canEdit`: для владельца
-    /// во вкладке «План» Mission Control; без прав — только просмотр.
+    /// на рабочем столе плана; без прав — только просмотр.
     let editable: Bool
     let onSelect: (String) -> Void
     let onAdd: (CoordinationBoard.StepPreset) -> Void
+    /// Масштаб рабочего стола: владелец зумит полотно пальцами, а не
+    /// двигает карточки (полноэкранный режим из окна-превью карточки).
+    var zoom: CGFloat = 1
+    /// Полноэкранному столу мало горизонтали: этапы высокого плана уходят
+    /// вниз, поэтому там прокрутка в обе стороны.
+    var scrollsVertically = false
 
     @ScaledMetric(relativeTo: .body) private var cardHeight: CGFloat = 72
     @ScaledMetric(relativeTo: .body) private var cardWidth: CGFloat = 264
@@ -176,23 +189,36 @@ struct CoordinationBoardView: View {
             minWidth: max(0, availableWidth - TFSpacing.screenHorizontal * 2)
         )
         let links = CoordinationBoard.visibleLinks(of: plan)
-        ScrollView(.horizontal, showsIndicators: false) {
-            ZStack(alignment: .topLeading) {
-                CoordinationLinks(links: links, centers: layout.centers, cardHeight: cardHeight)
-                    .stroke(Color.tfDim.opacity(0.5), lineWidth: 1)
-                ForEach(levels.flatMap { $0 }, id: \.self) { slot in
-                    if let stage = model.stage(slot), let center = layout.centers[slot] {
-                        card(stage).position(center)
-                    }
-                }
-                if canGrow { pluses(levels: levels, links: links, layout: layout) }
+        Group {
+            if scrollsVertically {
+                ScrollView([.horizontal, .vertical], showsIndicators: false) { canvas(levels: levels, links: links, layout: layout, canGrow: canGrow) }
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) { canvas(levels: levels, links: links, layout: layout, canGrow: canGrow) }
             }
-            .frame(width: layout.size.width, height: layout.size.height)
-            .padding(.horizontal, TFSpacing.screenHorizontal)
-            .padding(.vertical, TFSpacing.xs)
         }
         .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { availableWidth = $0 }
         .accessibilityIdentifier("coord.board")
+    }
+
+    /// Полотно одним куском. При `zoom` ≠ 1 рамка растягивается вместе с
+    /// содержимым, иначе прокрутка не знала бы про увеличенный размер.
+    private func canvas(levels: [[String]], links: [CoordinationBoard.Link],
+                        layout: CoordinationBoard.Layout, canGrow: Bool) -> some View {
+        ZStack(alignment: .topLeading) {
+            CoordinationLinks(links: links, centers: layout.centers, cardHeight: cardHeight)
+                .stroke(Color.tfDim.opacity(0.5), lineWidth: 1)
+            ForEach(levels.flatMap { $0 }, id: \.self) { slot in
+                if let stage = model.stage(slot), let center = layout.centers[slot] {
+                    card(stage).position(center)
+                }
+            }
+            if canGrow { pluses(levels: levels, links: links, layout: layout) }
+        }
+        .frame(width: layout.size.width, height: layout.size.height)
+        .scaleEffect(zoom, anchor: .topLeading)
+        .frame(width: layout.size.width * zoom, height: layout.size.height * zoom, alignment: .topLeading)
+        .padding(.horizontal, TFSpacing.screenHorizontal)
+        .padding(.vertical, TFSpacing.xs)
     }
 
     private func card(_ stage: CoordinationStage) -> some View {
@@ -275,7 +301,7 @@ struct CoordinationBoardView: View {
 }
 
 /// Связи между этапами: плавная линия от низа карточки к верху следующей.
-private struct CoordinationLinks: Shape {
+struct CoordinationLinks: Shape {
     let links: [CoordinationBoard.Link]
     let centers: [String: CGPoint]
     let cardHeight: CGFloat

@@ -62,13 +62,9 @@ struct TaskCardContent: View {
     /// Задача, чей план показан в разделе «План совместной работы»:
     /// координация открывает именно этот план (у дочерней ветки — план
     /// родителя, а не свой).
-    /// Mission Control прямо из карточки (владелец 02.11.2026): панель
-    /// управления миссией не должна прятаться за шторкой координации.
-    @State private var isMissionControlPresented = false
-    /// Карточка, чей план открыт в Mission Control; nil — текущая.
-    @State private var missionControlPlanTaskID: String?
-    /// С какой вкладки открыть «Координацию» (из ленты карточки — «Лента»).
-    @State private var coordinationTab: MissionControlScreen.Tab?
+    /// Окно плана: превью на треть экрана и полноэкранный рабочий стол.
+    /// Одна модель на оба режима — переход не перезагружает план.
+    @State private var planWindow = PlanWindowModel()
     @State private var replyingSubtask: ApiSubtask?
     @State private var subtaskReplyText = ""
     @State private var toast: TaskToastMessage?
@@ -416,20 +412,6 @@ struct TaskCardContent: View {
         .modifier(TFSoftTopScrollEdge())
         .navigationBarBackButtonHidden(true)
         .toolbar { if !preview { formToolbarContent } }
-        // Одна «Координация» вместо «Координации» и Mission Control
-        // (владелец 12.11.2026): ход, план, лента-переписка и миссия.
-        .tfSheet(isPresented: $isMissionControlPresented, onDismiss: {
-            missionControlPlanTaskID = nil
-            coordinationTab = nil
-        }) {
-            if let id = missionControlPlanTaskID ?? viewModel.taskID {
-                NavigationStack {
-                    MissionControlScreen(taskID: id, feed: viewModel, allowsPlanChanges: viewModel.canUsePlan,
-                                         initialTab: coordinationTab, stepsContent: AnyView(stepsEditorContent))
-                        .navigationDestination(for: AppRoute.self) { routeDestination($0) }
-                }
-            }
-        }
         .tfSheet(isPresented: $isDueEditorExpanded) {
             NavigationStack {
                 Form {
@@ -990,26 +972,26 @@ struct TaskCardContent: View {
         if let parentID = viewModel.executionStatus?.branchRootTaskId, parentID != taskID {
             collapsibleSection(.collaborationPlan, title: "План совместной работы") {
                 childBranchPlan(parentID)
-                coordinationRow(for: parentID)
-                    .listRowSeparator(.hidden)
             } preview: {
                 childBranchPlan(parentID)
             }
         } else if let taskID = viewModel.taskID {
+            // План совместной работы — окно на треть экрана (владелец
+            // 14.12.2026): схема этапов на виду, полноэкранный рабочий стол
+            // открывается иконкой развернуть. Отдельного экрана
+            // «Координация» больше нет.
             if hasCollaborationPlan {
-                collapsibleSection(.collaborationPlan, title: "План совместной работы") {
-                    CollaborationPlanView(taskId: taskID, state: viewModel.collaborationPlanState, reloadToken: collaborationPlanReloadToken, subtasks: viewModel.subtasks, allowsPlanChanges: viewModel.canUsePlan, hasApprovedPlan: $hasCollaborationPlan, pendingApprovalPlanId: $pendingPlanApprovalId, pendingBranchSnapshot: $pendingBranchPlanSnapshot)
-                        .listRowSeparator(.hidden)
-                    coordinationRow(for: taskID)
-                        .listRowSeparator(.hidden)
-                } preview: {
-                    ForEach(runningSubtasks.filter { $0.collaborationPlanId != nil }) { subtask in
-                        planNodeInWorkRow(subtask)
-                    }
+                Section {
+                    PlanWindowCard(taskID: taskID, model: planWindow,
+                                   allowsPlanChanges: viewModel.canUsePlan,
+                                   planState: viewModel.collaborationPlanState)
                 }
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+                .listSectionSeparator(.hidden)
             } else {
                 collapsibleSection(.collaborationPlan, title: "План совместной работы") {
-                    coordinationRow(for: taskID)
+                    planDraftRow
                         .listRowSeparator(.hidden)
                 }
             }
@@ -1064,22 +1046,12 @@ struct TaskCardContent: View {
         }
 
         // Лента идёт сразу после связанных задач — это завершающий блок
-        // основного сценария карточки.
-        // Полная лента с полем ввода — во вкладке «Лента» «Координации»
-        // (владелец 12.11.2026: «перенести ленту активности в координацию»).
-        // Здесь — последние записи на виду и переход туда.
+        // основного сценария карточки. Она вернулась сюда целиком вместе с
+        // полем ввода: вкладки «Лента» в «Координации» больше нет
+        // (владелец 14.12.2026).
         collapsibleSection(.journal, title: "Лента активности") {
-            TaskActivityFeed(viewModel: viewModel, mode: .preview(count: 3))
+            TaskActivityFeed(viewModel: viewModel, mode: .full)
                 .listRowSeparator(.hidden)
-            if viewModel.taskID != nil {
-                Button("Вся лента и переписка") {
-                    missionControlPlanTaskID = nil
-                    coordinationTab = .feed
-                    isMissionControlPresented = true
-                }
-                .buttonStyle(.borderless)
-                .accessibilityIdentifier("card.feed.open")
-            }
         }
 
         if !viewModel.attachments.uploaded.isEmpty || !viewModel.attachments.pending.isEmpty {
@@ -1278,33 +1250,8 @@ struct TaskCardContent: View {
 
     /// Шаги, над которыми сейчас работают, — видны и под свёрнутым
     /// заголовком (LOCK-272).
-    private var runningSubtasks: [ApiSubtask] {
-        viewModel.subtasks.filter { $0.isActivelyRunning }
-    }
-
     private static func isInWork(_ task: ApiTask) -> Bool {
         task.status != .completed && task.agentState == .inProgress
-    }
-
-    /// Узел плана в работе под свёрнутым «Планом совместной работы»: роль и
-    /// что она делает.
-    private func planNodeInWorkRow(_ subtask: ApiSubtask) -> some View {
-        let role = viewModel.roles.first { "role_\($0.role)" == subtask.agentId }?.title ?? "Роль"
-        return HStack(alignment: .firstTextBaseline, spacing: TFSpacing.sm) {
-            Image(systemName: "play.circle.fill")
-                .tfText(.meta)
-                .foregroundStyle(Color.tfReadableSecondary)
-                .symbolEffect(.pulse, options: .repeating)
-            Text(role)
-                .tfText(.action)
-                .foregroundStyle(Color.tfText)
-            Text(subtask.title)
-                .tfText(.meta)
-                .foregroundStyle(Color.tfSub)
-                .lineLimit(1)
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(role) в работе: \(subtask.title)")
     }
 
     private func linkedTaskRow(_ task: ApiTask, relation: String) -> some View {
@@ -1442,24 +1389,12 @@ struct TaskCardContent: View {
         }
     }
 
-    /// Вход в управление планом — под планом, в том же разделе (владелец
-    /// 02.11.2026). Появляется вместе с разделом, то есть после утверждения
-    /// плана. Командный план открывает «Координацию», а план из одного
-    /// оркестратора на этом же месте — Mission Control (владелец 05.11.2026).
-    @ViewBuilder
-    private func coordinationRow(for planTaskID: String) -> some View {
-        VStack(alignment: .leading, spacing: TFSpacing.xs) {
-            TFButton("Координация", icon: "point.3.connected.trianglepath.dotted", variant: .secondary) {
-                missionControlPlanTaskID = planTaskID
-                coordinationTab = nil
-                isMissionControlPresented = true
-            }
-            .hintAnchor(HintAnchorID.missionControl)
-            .accessibilityIdentifier("card.plan.coordination")
-            Text("Ход работы, план, переписка по задаче и миссия")
-                .tfText(.meta)
-        }
-        .padding(.vertical, TFSpacing.xs)
+    /// Плана ещё нет: вместо окна этапов — одна строка, почему пусто.
+    private var planDraftRow: some View {
+        Text("План ещё не утверждён — этапы появятся здесь после утверждения.")
+            .tfText(.meta)
+            .foregroundStyle(Color.tfSub)
+            .padding(.vertical, TFSpacing.xs)
     }
 
     /// Есть ли у карточки шаги в загруженном плане: свой план карточки — это уже

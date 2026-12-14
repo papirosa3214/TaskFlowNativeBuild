@@ -32,21 +32,42 @@ final class CoordinationBoardTests: XCTestCase {
              [edge("a", "b"), edge("a", "c"), edge("b", "d"), edge("c", "d")])
     }
 
-    // MARK: - Какая кнопка на карточке
+    // MARK: - Превью плана в карточке
 
-    func testOrchestratedProfileOpensMissionControl() {
+    /// План выше окна ужимается, а не обрезается: окно обязано показывать
+    /// весь этапный граф целиком (владелец 14.12.2026).
+    func testPreviewScaleFitsWholePlanIntoWindow() {
+        let tall = CoordinationBoard.previewScale(size: CGSize(width: 300, height: 420),
+                                                  free: CGSize(width: 340, height: 220))
+        XCTAssertLessThan(tall, 1)
+        XCTAssertEqual(Double(tall), 220.0 / 420.0, accuracy: 0.001)
+
+        // План меньше окна не раздуваем: мелкий план читается как есть.
+        let small = CoordinationBoard.previewScale(size: CGSize(width: 300, height: 120),
+                                                   free: CGSize(width: 340, height: 220))
+        XCTAssertEqual(small, 1)
+
+        // Совсем высокий план не превращаем в точку — есть нижняя граница.
+        let huge = CoordinationBoard.previewScale(size: CGSize(width: 300, height: 4000),
+                                                  free: CGSize(width: 340, height: 220))
+        XCTAssertEqual(huge, 0.35)
+    }
+
+    // MARK: - Профиль плана: команда или один оркестратор
+
+    func testOrchestratedProfileIsOrchestratorOnly() {
         let solo = plan([node("orchestrate", role: "code_orchestrator"), node("assemble", role: "code_orchestrator")],
                         profile: "orchestrated")
         XCTAssertTrue(CoordinationBoard.isOrchestratorOnly(solo))
     }
 
-    func testOrchestratorProfileStaysMissionControlAfterHeHiredRoles() {
+    func testOrchestratorProfileStaysOrchestratorOnlyAfterHeHiredRoles() {
         let grown = plan([node("orchestrate", role: "code_orchestrator"), node("work", role: "builder")],
                          profile: "orchestrated")
         XCTAssertTrue(CoordinationBoard.isOrchestratorOnly(grown))
     }
 
-    func testPlanWhereOnlyTheOrchestratorWorksOpensMissionControl() {
+    func testPlanWhereOnlyTheOrchestratorWorksIsOrchestratorOnly() {
         let solo = plan([node("orchestrate", role: "code_orchestrator")], profile: "single_executor")
         XCTAssertTrue(CoordinationBoard.isOrchestratorOnly(solo))
     }

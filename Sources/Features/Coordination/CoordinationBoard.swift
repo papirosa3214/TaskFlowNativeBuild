@@ -1,6 +1,6 @@
 import Foundation
 
-/// Логика полотна «Координации»: уровни этапов, видимые связи, раскладка и то,
+/// Логика полотна плана: уровни этапов, видимые связи, раскладка и то,
 /// какую правку плана собирает каждый плюс. Без интерфейса, чтобы проверяться
 /// без симулятора (`Tests/CoordinationBoardTests.swift`).
 enum CoordinationBoard {
@@ -38,8 +38,8 @@ enum CoordinationBoard {
 
     private static let orchestratorRoles: Set<String> = ["code_orchestrator", "orchestrator"]
 
-    /// План из одного оркестратора: на карточке вместо «Координации» открывается
-    /// Mission Control. Профиль решает и после того, как оркестратор позвал роли.
+    /// План из одного оркестратора: команды в нём нет, роли зовёт сам
+    /// оркестратор. Профиль решает и после того, как он позвал роли.
     static func isOrchestratorOnly(_ plan: ApiCollaborationPlan) -> Bool {
         if plan.profile == "orchestrated" { return true }
         return !plan.nodes.isEmpty && plan.nodes.allSatisfy { orchestratorRoles.contains($0.roleKey) }
@@ -161,9 +161,17 @@ enum CoordinationBoard {
         layout.size = CGSize(width: width, height: height)
         return layout
     }
+
+    /// Масштаб превью в окне карточки: план выше окна не обрезается, а
+    /// ужимается — треть экрана обязана показывать план целиком.
+    static func previewScale(size: CGSize, free: CGSize) -> CGFloat {
+        guard size.width > 0, size.height > 0, free.width > 0, free.height > 0 else { return 1 }
+        let fit = min(free.width / size.width, free.height / size.height)
+        return min(1, max(0.35, fit))
+    }
 }
 
-/// Что показывает шапка Mission Control. Оркестратор на экране — одна сессия, хотя в плане
+/// Что показывает шапка плана. Оркестратор на экране — одна сессия, хотя в плане
 /// у него два шага: разложить работу и собрать итог.
 enum MissionProgress {
     struct Slot: Equatable {
