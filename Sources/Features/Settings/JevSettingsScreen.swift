@@ -133,7 +133,7 @@ struct JevSettingsScreen: View {
         VStack(alignment: .leading, spacing: TFSpacing.sm) {
             TFSectionHeader("Где использовать")
             if !settings.hasApiKey {
-                Text("Сначала сохраните ключ — без него галочки не включаются.")
+                Text("Ключ нужен для сценариев JEV. Уточнения перед запуском работают без него.")
                     .tfText(.action).foregroundStyle(Color.tfSub)
                     .padding(.horizontal, TFSpacing.screenHorizontal)
             }
