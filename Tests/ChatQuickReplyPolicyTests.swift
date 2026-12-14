@@ -103,6 +103,25 @@ final class ChatQuickReplyPolicyTests: XCTestCase {
         }
     }
 
+    func testComposerTakesNewestUnansweredSetAndKeepsOriginalLabels() {
+        let older = message("older", "role_secretary", ["Старый"])
+        let newest = message("newest", "role_hermes", ["Первый длинный ответ", "Второй", "Третий", "Четвёртый"])
+        let progress = message("progress", "role_hermes", nil)
+        let feed = [older, newest, progress]
+        let active = ChatQuickReplyPolicy.repliesByMessage(in: feed, ownerID: "u1")
+        let selection = ChatQuickReplyPolicy.latest(inNewestFirst: feed.reversed().map(\.id), active: active)
+        XCTAssertEqual(selection?.messageID, "newest")
+        XCTAssertEqual(selection?.replies, ["Первый длинный ответ", "Второй", "Третий"])
+    }
+
+    func testComposerDoesNotBringBackEarlierSetsAfterOwnReply() {
+        let question = message("q", "role_hermes", ["Да", "Нет"])
+        let owner = message("answer", "u1", nil)
+        let feed = [question, owner]
+        let active = ChatQuickReplyPolicy.repliesByMessage(in: feed, ownerID: "u1")
+        XCTAssertNil(ChatQuickReplyPolicy.latest(inNewestFirst: feed.reversed().map(\.id), active: active))
+    }
+
     /// Без владельца (неизвестный пользователь) правило то же, что в одиночной
     /// проверке: сообщение «ни от кого» своё и вариантов не даёт.
     func testMapWithoutOwnerMatchesSingleRule() {

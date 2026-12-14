@@ -376,7 +376,6 @@ struct ChatV1ChatScreen: View {
                         isReadOnly: isReadOnlyDirectRoom,
                         isSending: isSending,
                         onReply: { replyTarget = $0; composerFocused = true },
-                        onQuickReply: { draft = $0; send() },
                         onRetry: { pending in
                             guard !isSending else { return }
                             isSending = true
@@ -634,8 +633,53 @@ struct ChatV1ChatScreen: View {
         )
     }
 
+    private var composerQuickReplies: (messageID: String, replies: [String])? {
+        guard let ownerID = session.currentUser?.id, !isReadOnlyDirectRoom,
+              !feedProjection.isWorking, !isSending, !awaitingServerStart,
+              composerStatus.queued.isEmpty else { return nil }
+        return feedProjection.latestQuickReplies(ownerID: ownerID)
+    }
+
+    private func quickReplyCarousel(_ replies: [String], messageID: String) -> some View {
+        ScrollView(.horizontal) {
+            TFGlassGroup(spacing: 0) {
+                HStack(spacing: TFSpacing.sm) {
+                    ForEach(replies.indices, id: \.self) { index in
+                        let reply = replies[index]
+                        Button {
+                            guard !attachments.isUploading,
+                                  let current = composerQuickReplies,
+                                  current.messageID == messageID, current.replies.contains(reply) else { return }
+                            draft = reply
+                            send()
+                        } label: {
+                            Text(reply)
+                                .tfText(.action)
+                                .foregroundStyle(Color.tfText)
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
+                                .padding(.horizontal, TFSpacing.md)
+                                .frame(height: ChatComposerPill.segmentHeight)
+                                .voiceCapsuleSurface()
+                                .frame(minWidth: TFHitTarget.min, minHeight: TFHitTarget.min)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(attachments.isUploading)
+                        .accessibilityIdentifier("chat.quickReply.\(index)")
+                    }
+                }
+            }
+        }
+        .contentMargins(.horizontal, TFSpacing.lg, for: .scrollContent)
+        .frame(height: TFHitTarget.min)
+        .scrollIndicators(.hidden)
+        .accessibilityIdentifier("chat.quickReplies")
+    }
+
     private var composerAccessories: some View {
-        VStack(spacing: 0) {
+        let quickReplies = composerQuickReplies
+        return VStack(spacing: 0) {
             ChatWorkPlanStrip(
                 chatID: chat.id,
                 members: chat.members,
@@ -709,7 +753,14 @@ struct ChatV1ChatScreen: View {
                 .padding(.horizontal, TFSpacing.lg)
                 .accessibilityIdentifier("chat.replyDraft")
             }
+            if let quickReplies {
+                quickReplyCarousel(quickReplies.replies, messageID: quickReplies.messageID)
+                    .id(quickReplies.messageID)
+                    .transition(.opacity)
+            }
         }
+        .animation(TFMotion.animation(TFMotion.standard, reduceMotion: reduceMotion),
+                   value: quickReplies?.messageID)
         .animation(TFMotion.animation(TFMotion.standard, reduceMotion: reduceMotion),
                    value: composerQuestion?.question.id)
     }

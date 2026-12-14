@@ -29,6 +29,18 @@ public enum ChatQuickReplyPolicy {
     /// (владелец 26.09.2026).
     public static let maxReplies = 3
 
+    /// Выбрать один актуальный набор для композера, не меняя правила
+    /// актуальности отдельного сообщения. Порядок задаёт видимая лента.
+    public static func latest(
+        inNewestFirst ids: some Sequence<String>,
+        active: [String: [String]]
+    ) -> (messageID: String, replies: [String])? {
+        for id in ids {
+            if let replies = active[id], !replies.isEmpty { return (id, replies) }
+        }
+        return nil
+    }
+
     /// Варианты для сообщения `message` или nil, если показывать нечего.
     ///
     /// - Parameters:

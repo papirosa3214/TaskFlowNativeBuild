@@ -18,7 +18,6 @@ struct ChatV1ProjectedMessageRow: View {
     var isReadOnly = false
     var isSending = false
     var onReply: (ChatOwnerReply.Target) -> Void
-    var onQuickReply: (String) -> Void
     var onRetry: (ChatV1Outgoing) -> Void
     var hidesQuestionText = false
     var workStartedAt: Date? = nil
@@ -131,12 +130,6 @@ struct ChatV1ProjectedMessageRow: View {
                 }
                 .tfText(.meta)
                 .frame(maxWidth: .infinity, alignment: .trailing)
-            }
-            // Готовый набор снимка ленты: строка не просматривает всю
-            // ленту на каждый проход (аудит 19.11.2026).
-            if !isReadOnly, row.composerMessage != nil,
-               let replies = feed.quickReplies(for: row.messageID, ownerID: currentUserID) {
-                quickReplyRow(replies)
             }
             if showFooter, let saved {
                 savedReplyDetails(saved, items: footerItems)
@@ -344,26 +337,6 @@ struct ChatV1ProjectedMessageRow: View {
         guard row.outgoing == nil, !isReadOnly, let metadata = row.composerMessage else { return nil }
         return ChatOwnerReply.target(id: metadata.id, text: metadata.text ?? "",
                                      isSessionMarker: metadata.isSessionMarker ?? false)
-    }
-
-    /// Быстрые ответы в строке `FlowLayout`.
-    private func quickReplyRow(_ replies: [String]) -> some View {
-        FlowLayout(spacing: TFSpacing.sm) {
-            ForEach(replies, id: \.self) { reply in
-                Button { onQuickReply(reply) } label: { // design-system-guard: ignore — прежняя quickReplyRow, вид скопирован без изменений
-                    Text(reply)
-                        .font(.body) // design-system-guard: ignore — копия quickReplyPillStyle старой комнаты, без смены вида
-                        .foregroundStyle(Color.tfText)
-                        .padding(.horizontal, TFSpacing.md)
-                        .padding(.vertical, TFSpacing.sm)
-                        .background(Color.tfRed.opacity(0.18), in: Capsule())
-                        .overlay { Capsule().strokeBorder(Color.tfButtonEdge, lineWidth: TFBorder.width) }
-                }
-                .buttonStyle(.plain)
-                .disabled(isSending)
-            }
-        }
-        .padding(.vertical, TFSpacing.xs)
     }
 }
 

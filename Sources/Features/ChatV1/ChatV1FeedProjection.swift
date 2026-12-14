@@ -136,12 +136,25 @@ final class ChatV1FeedProjection {
     /// Быстрые варианты ответа для строки. Набор готовится один раз на
     /// снимок ленты и владельца, а не в каждой строке.
     func quickReplies(for messageID: String, ownerID: String?) -> [String]? {
+        activeQuickReplies(ownerID: ownerID)[messageID]
+    }
+
+    /// Отдельный ряд композера читает только метаданные видимых строк, не
+    /// подписываясь на текстовые блоки живых сообщений.
+    func latestQuickReplies(ownerID: String) -> (messageID: String, replies: [String])? {
+        let ids = rows.reversed().lazy.compactMap { row in
+            row.composerMessage == nil ? nil : row.messageID
+        }
+        return ChatQuickReplyPolicy.latest(inNewestFirst: ids, active: activeQuickReplies(ownerID: ownerID))
+    }
+
+    private func activeQuickReplies(ownerID: String?) -> [String: [String]] {
         if quickReplyGeneration != snapshotGeneration || quickReplyOwner != ownerID {
             quickReplyMap = decoding.quickReplies(rows.compactMap(\.composerMessage), ownerID)
             quickReplyOwner = ownerID
             quickReplyGeneration = snapshotGeneration
         }
-        return quickReplyMap[messageID]
+        return quickReplyMap
     }
 
     /// Применить снимок окна базы. Порядок — только входной snapshot.
