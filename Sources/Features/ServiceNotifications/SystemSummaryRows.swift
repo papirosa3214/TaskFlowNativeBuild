@@ -59,13 +59,16 @@ struct SystemSummaryRows: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: TFSpacing.lg) {
-            HStack(spacing: TFSpacing.lg) {
+            HStack(spacing: TFSpacing.sm) {
                 ForEach(SystemSummaryItem.Kind.allCases, id: \.self) { kind in
                     Label("\(items.filter { $0.kind == kind }.count)", systemImage: kind.icon)
                         .foregroundStyle(kind.color)
+                        .frame(maxWidth: .infinity)
                         .accessibilityLabel("\(kind.title): \(items.filter { $0.kind == kind }.count)")
                 }
-            }.tfText(.row)
+            }
+            .frame(maxWidth: .infinity)
+            .tfText(.row)
             ForEach(SystemSummaryItem.Kind.allCases, id: \.self) { kind in
                 VStack(alignment: .leading, spacing: TFSpacing.md) {
                     Text(kind.title).tfText(.title).foregroundStyle(Color.tfText)
@@ -81,7 +84,7 @@ struct SystemSummaryRows: View {
                 }
             }
         }
-        .padding(TFSpacing.lg)
+        .padding(.vertical, TFSpacing.lg)
     }
 }
 

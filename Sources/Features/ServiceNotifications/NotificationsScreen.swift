@@ -104,11 +104,9 @@ struct NotificationsScreen: View {
                 if isLoadingSystemState && systemState == nil {
                     TFLoading(.block).frame(maxWidth: .infinity)
                 } else if systemState != nil {
-                    TFCard(padding: 0, surface: .grouped) {
-                        SystemSummaryRows(items: summaryItems) { id in
-                            guard let incident = systemState?.incidents.first(where: { $0.id == id }) else { return }
-                            openIncident(incident)
-                        }
+                    SystemSummaryRows(items: summaryItems) { id in
+                        guard let incident = systemState?.incidents.first(where: { $0.id == id }) else { return }
+                        openIncident(incident)
                     }
                     .accessibilityIdentifier("system-state.summary")
                 }
