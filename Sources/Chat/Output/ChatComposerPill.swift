@@ -226,7 +226,8 @@ struct ChatComposerPill: View {
                             if let tail = job.tail, !tail.isEmpty {
                                 ScrollView {
                                     Text(tail)
-                                        .font(.system(.caption, design: .monospaced))
+                                        .tfText(.meta)
+                                        .monospaced()
                                         .textSelection(.enabled)
                                         .frame(maxWidth: .infinity, alignment: .leading)
                                 }
