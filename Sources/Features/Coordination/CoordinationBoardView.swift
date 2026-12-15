@@ -53,7 +53,11 @@ final class CoordinationBoardModel {
     private var codeChangesLoadedAt: Date?
     private let api = APIClient()
 
-    init(planState: CollaborationPlanState = CollaborationPlanState()) {
+    convenience init() {
+        self.init(planState: CollaborationPlanState())
+    }
+
+    init(planState: CollaborationPlanState) {
         self.planState = planState
     }
 

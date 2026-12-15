@@ -44,7 +44,7 @@ final class PlanWindowModel {
             error = nil
         } catch {
             // Причины ожидания — украшение, план важнее: держим последние.
-            if resolutions.isEmpty { error = error.localizedDescription }
+            if resolutions.isEmpty { self.error = error.localizedDescription }
         }
     }
 
