@@ -221,6 +221,9 @@ struct ChatComposerPill: View {
                             }
                             if let percent = job.progressPercent {
                                 ProgressView(value: Double(percent), total: 100)
+                                    .animation(.easeInOut(duration: 0.6), value: percent)
+                            } else if job.state == "running" {
+                                ProgressView().progressViewStyle(.linear)
                             }
                             Text(job.command).tfText(.body).textSelection(.enabled).lineLimit(4)
                             if let tail = job.tail, !tail.isEmpty {
