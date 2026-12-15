@@ -235,7 +235,12 @@ struct ChatV1ChatScreen: View {
                     Task { await syncWorkStart() }
                 } else {
                     clearWorkStart()
-                    if scenePhase == .active { Task { await loadRateWindows(force: true) } }
+                    if scenePhase == .active {
+                        Task {
+                            await loadRateWindows(force: true)
+                            if chat.hasOwnSettings { await composerSession.controls.load(chat: chat) }
+                        }
+                    }
                 }
             }
         .tfScreenBackground()
@@ -296,7 +301,10 @@ struct ChatV1ChatScreen: View {
         }
         // Комната открыта — всё в ней прочитано (владелец 20.11.2026: красные
         // кружки чатов копились). Новая последняя строка обновляет отметку.
-        .task(id: feedProjection.rows.last?.messageID) { await markRoomRead() }
+        .task(id: feedProjection.rows.last?.messageID) {
+            await markRoomRead()
+            if chat.hasOwnSettings { await composerSession.controls.load(chat: chat) }
+        }
         .onDisappear {
             ChatSectionState.shared.release("chat-v1." + chat.id)
             #if DEBUG
