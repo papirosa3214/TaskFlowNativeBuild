@@ -213,7 +213,27 @@ struct ChatComposerPill: View {
                                 Spacer()
                                 Text(job.role).tfText(.meta).foregroundStyle(Color.tfSub)
                             }
-                            Text(job.command).tfText(.body).textSelection(.enabled)
+                            if let description = job.description, !description.isEmpty {
+                                Text(description).tfText(.body)
+                            }
+                            if let stage = job.stage, !stage.isEmpty {
+                                Text(stage).tfText(.meta).foregroundStyle(Color.tfSub)
+                            }
+                            if let percent = job.progressPercent {
+                                ProgressView(value: Double(percent), total: 100)
+                            }
+                            Text(job.command).tfText(.body).textSelection(.enabled).lineLimit(4)
+                            if let tail = job.tail, !tail.isEmpty {
+                                ScrollView {
+                                    Text(tail)
+                                        .font(.system(.caption, design: .monospaced))
+                                        .textSelection(.enabled)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                }
+                                .frame(maxHeight: 160)
+                            } else if job.state == "running" {
+                                Text("Вывода пока нет").tfText(.meta).foregroundStyle(Color.tfSub)
+                            }
                             TimelineView(.periodic(from: .now, by: 1)) { context in
                                 let seconds = Int(max(0, job.durationMs ?? (context.date.timeIntervalSince1970 * 1000 - job.startedAt)) / 1000)
                                 Text("\(seconds) с" + (job.exitCode.map { " · код \($0)" } ?? ""))

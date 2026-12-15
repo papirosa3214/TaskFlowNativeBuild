@@ -61,6 +61,16 @@ struct ChatComposerStatus: Decodable, Sendable, Equatable {
         let startedAt: Double
         let durationMs: Double?
         let exitCode: Int?
+        let description: String?
+        let stage: String?
+        let machineId: String?
+        let cwd: String?
+        let bytes: Int?
+        let truncated: Bool?
+        let tail: String?
+        let lastLine: String?
+        let lastActivityAt: Double?
+        let progressPercent: Int?
 
         var title: String {
             switch state {
