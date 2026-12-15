@@ -306,6 +306,7 @@ struct ServerSettingsScreen: View {
         case "память": "Журнал смыслов"
         case "интеграция": "Ветки и шлюз Pi"
         case "чаты": "Чаты"
+        case "цикл_ролей": "Контроль цикла ролей (Pi SDK)"
         default: group.capitalized
         }
     }
