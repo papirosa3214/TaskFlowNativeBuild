@@ -1,4 +1,5 @@
 import Foundation
+import LocalAuthentication
 import Observation
 
 /// Сессия пользователя — вход/выход, автоподхват при запуске.
@@ -65,6 +66,7 @@ public final class SessionStore {
             // домашней сети. Снаружи сервер отвечает 404, тогда просто
             // покажем форму входа.
             await tryLanLogin()
+            if currentUser == nil { await tryBiometricOnLaunch() }
             return
         }
         do {
@@ -82,7 +84,67 @@ public final class SessionStore {
             // форму с паролем, из которой уже не выбраться. Снаружи дома
             // сервер отвечает 404, и форма остаётся — это не сбой.
             await tryLanLogin()
+            if currentUser == nil { await tryBiometricOnLaunch() }
         }
+    }
+
+    /// Есть ли сохранённые в Keychain учётные данные для Face ID/Touch ID.
+    public var canUseBiometricLogin: Bool {
+        KeychainService.shared.biometryEnabled && KeychainService.shared.biometryCredentials != nil
+    }
+
+    private func biometryAvailable() -> Bool {
+        let context = LAContext()
+        var error: NSError?
+        return context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error)
+    }
+
+    /// Проверить биометрию и войти сохранёнными учётными данными.
+    /// silent — при отмене/ошибке в фоне при старте не показывать баннер.
+    @discardableResult
+    private func authenticateWithBiometrics(silent: Bool) async -> Bool {
+        guard let credentials = KeychainService.shared.biometryCredentials else { return false }
+        let context = LAContext()
+        context.localizedCancelTitle = "Ввести пароль"
+        var evalError: NSError?
+        guard context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &evalError) else {
+            if !silent { errorMessage = "Face ID недоступен на этом устройстве" }
+            return false
+        }
+        do {
+            let ok = try await context.evaluatePolicy(
+                .deviceOwnerAuthenticationWithBiometrics,
+                localizedReason: "Вход в TaskFlow"
+            )
+            guard ok else { return false }
+            let response = try await apiClient.login(email: credentials.login, password: credentials.password)
+            KeychainService.shared.token = response.token
+            currentUser = response.user
+            errorMessage = nil
+            return true
+        } catch let error as LAError where error.code == .userCancel || error.code == .systemCancel || error.code == .appCancel {
+            return false
+        } catch {
+            if !silent { errorMessage = (error as? APIError)?.errorDescription ?? error.localizedDescription }
+            return false
+        }
+    }
+
+    /// Автоматическая попытка входа по Face ID при запуске, когда токен
+    /// пропал (например, после переустановки приложения).
+    private func tryBiometricOnLaunch() async {
+        guard canUseBiometricLogin else { return }
+        await authenticateWithBiometrics(silent: true)
+    }
+
+    /// Явный вход по Face ID с экрана входа.
+    public func loginWithBiometrics() async {
+        errorMessage = nil
+        guard canUseBiometricLogin else {
+            errorMessage = "Вход по Face ID не настроен — войдите по логину и паролю."
+            return
+        }
+        await authenticateWithBiometrics(silent: false)
     }
 
     /// Вход без пароля из домашней сети. Молчаливый: не удалось — просто
@@ -104,6 +166,11 @@ public final class SessionStore {
             let response = try await apiClient.login(email: email, password: password)
             KeychainService.shared.token = response.token
             currentUser = response.user
+            // Сохраняем учётные данные для Face ID в Keychain: тогда после
+            // переустановки приложения вход по лицу сработает без пароля.
+            if KeychainService.shared.biometryEnabled && biometryAvailable() {
+                KeychainService.shared.saveBiometryCredentials(login: email, password: password)
+            }
         } catch {
             errorMessage = (error as? APIError)?.errorDescription ?? error.localizedDescription
         }

@@ -22,7 +22,10 @@ final class SettingsViewModel {
         biometryKind == .faceID ? "Вход по Face ID" : "Вход по Touch ID"
     }
     var isBiometryEnabled: Bool {
-        didSet { UserDefaults.standard.set(isBiometryEnabled, forKey: Self.biometryKey) }
+        didSet {
+            KeychainService.shared.biometryEnabled = isBiometryEnabled
+            if !isBiometryEnabled { KeychainService.shared.clearBiometryCredentials() }
+        }
     }
 
     /// Своя экранная клавиатура (`Sources/Keyboard/`, пишет другой
@@ -47,7 +50,13 @@ final class SettingsViewModel {
 
     init(apiClient: APIClient = APIClient()) {
         self.apiClient = apiClient
-        isBiometryEnabled = UserDefaults.standard.bool(forKey: Self.biometryKey)
+        // Раньше тумблер жил в UserDefaults и сбрасывался при переустановке.
+        // Переносим выключенное состояние в Keychain, а по умолчанию Face ID
+        // включён (учётные данные сохранятся после первого входа по паролю).
+        if let legacy = UserDefaults.standard.object(forKey: Self.biometryKey) as? Bool, legacy == false {
+            KeychainService.shared.biometryEnabled = false
+        }
+        isBiometryEnabled = KeychainService.shared.biometryEnabled
         // Своя клавиатура по умолчанию выключена: пока она не проверена на
         // живом телефоне, системная остаётся основной.
         isCustomKeyboardEnabled = UserDefaults.standard.bool(forKey: Self.customKeyboardKey)

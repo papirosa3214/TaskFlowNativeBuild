@@ -22,6 +22,11 @@ public final class KeychainService: @unchecked Sendable {
     /// Токен УСТРОЙСТВА лежит отдельной записью: по нему телефон заходит на
     /// сокет команд `device_op`, и отзывается он отдельно от сессии.
     private let deviceAccount = "device-token"
+    /// Учётные данные для входа по Face ID/Touch ID. Лежат в Keychain, а не
+    /// в UserDefaults: переживают переустановку приложения, как и токен.
+    private let biometryLoginAccount = "biometry-login"
+    private let biometryPasswordAccount = "biometry-password"
+    private let biometryEnabledAccount = "biometry-enabled"
 
     /// Чтение и запись в хранилище — подменяются в тестах (в тестовом наборе
     /// Keychain без entitlement недоступен).
@@ -74,6 +79,39 @@ public final class KeychainService: @unchecked Sendable {
     public var deviceToken: String? {
         get { readValue(deviceAccount) }
         set { writeValue(newValue, deviceAccount) }
+    }
+
+    public struct BiometryCredentials: Sendable {
+        public let login: String
+        public let password: String
+    }
+
+    /// Сохранённые логин и пароль для входа по биометрии. nil — ещё не
+    /// сохраняли или пользователь выключил Face ID в настройках.
+    public var biometryCredentials: BiometryCredentials? {
+        guard
+            let login = readValue(biometryLoginAccount), !login.isEmpty,
+            let password = readValue(biometryPasswordAccount), !password.isEmpty
+        else { return nil }
+        return BiometryCredentials(login: login, password: password)
+    }
+
+    public func saveBiometryCredentials(login: String, password: String) {
+        writeValue(login, biometryLoginAccount)
+        writeValue(password, biometryPasswordAccount)
+    }
+
+    public func clearBiometryCredentials() {
+        writeValue(nil, biometryLoginAccount)
+        writeValue(nil, biometryPasswordAccount)
+    }
+
+    /// Включён ли вход по биометрии. Хранится в Keychain, чтобы настройка
+    /// пережила переустановку; по умолчанию включён, пока пользователь сам
+    /// не выключил его в настройках.
+    public var biometryEnabled: Bool {
+        get { readValue(biometryEnabledAccount) != "0" }
+        set { writeValue(newValue ? "1" : "0", biometryEnabledAccount) }
     }
 
     private static func readKeychain(_ account: String) -> String? {

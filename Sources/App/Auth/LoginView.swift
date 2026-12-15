@@ -52,7 +52,18 @@ struct LoginView: View {
             // Владелец 08.11.2026: «при входе сразу же — либо по QR-коду,
             // либо по логину и паролю».
             VStack(spacing: TFSpacing.sm) {
-                TFButton("Войти по QR-коду", icon: "qrcode.viewfinder", variant: .primary) {
+                if session.canUseBiometricLogin {
+                    TFButton("Войти по Face ID", icon: "faceid", variant: .primary) {
+                        Task {
+                            isSubmitting = true
+                            await session.loginWithBiometrics()
+                            isSubmitting = false
+                        }
+                    }
+                    .disabled(isSubmitting)
+                    .accessibilityIdentifier("login-biometric")
+                }
+                TFButton("Войти по QR-коду", icon: "qrcode.viewfinder", variant: session.canUseBiometricLogin ? .secondary : .primary) {
                     showPairing = true
                 }
                 .accessibilityIdentifier("login-device-pairing")
