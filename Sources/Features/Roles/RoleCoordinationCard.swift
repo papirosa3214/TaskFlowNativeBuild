@@ -51,9 +51,15 @@ enum RoleCoordinationState {
 /// Чип состояния обращения: значок, слово, у закрытого — сколько шло.
 struct RoleCoordinationChip: View {
     let coordination: RoleChatCoordination
+    /// Рабочий статус вызова субагента — синий, как и заголовок карточки.
+    var workingTint: Color = Color.tfPurple
 
     var body: some View {
         let state = RoleCoordinationState(coordination)
+        let tint: Color = switch state {
+        case .working: workingTint
+        default: state.color
+        }
         HStack(spacing: TFSpacing.xs) {
             Image(systemName: state.icon) // design-system-guard: ignore — значок состояния в чипе
                 .tfTypeFont(size: 9, weight: .bold)
@@ -61,10 +67,10 @@ struct RoleCoordinationChip: View {
                 .tfText(.caption)
                 .lineLimit(1)
         }
-        .foregroundStyle(state.color)
+        .foregroundStyle(tint)
         .padding(.horizontal, TFSpacing.sm)
         .padding(.vertical, 2)
-        .background(state.color.opacity(0.14), in: Capsule())
+        .background(tint.opacity(0.14), in: Capsule())
         .accessibilityLabel(state.title + durationSuffix)
     }
 
@@ -138,13 +144,15 @@ struct RoleCoordinationCard: View {
         // Различаем по серверному call_kind, не по наличию child_chat_id.
         // subagent — отдельная дочерняя сессия; role_message — сообщение роли.
         case "subagent":
-            return ("Вызов субагента", "bolt.horizontal.circle", Color.tfPurple)
+            return ("Вызов субагента", "bolt.horizontal.circle", Color.tfBlue)
         case "plan_help": return ("Помощь по карточке", "person.badge.shield.checkmark", Color.tfTeal)
         case "topic_meeting": return ("Совещание в теме", "bubble.left.and.bubble.right", Color.tfCoral)
         case "role_message": return ("Сообщение роли", "envelope", Color.tfDim)
         default: return ("Обращение", "person.2", Color.tfDim)
         }
     }
+
+    private var isSubagentCall: Bool { coordination.callKind == "subagent" }
 
     /// Ключ роли получателя — из `recipient_id` (`role_builder` → `builder`).
     /// Своего `role_key` в карточке нет: сервер присылает только id.
@@ -189,17 +197,20 @@ struct RoleCoordinationCard: View {
             } else {
                 header(showsChevron: false)
             }
-            // Вопрос — самостоятельный блок, не обрезанная служебная строка.
-            if isExpanded || !showsDisclosure {
-                RoleReplyMarkdown(text: coordination.question, serverBlocks: coordination.questionBlocks)
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            } else {
-                Text(coordination.question)
-                    .tfText(.body)
-                    .foregroundStyle(Color.tfDim)
-                    .lineLimit(3)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+            // Запрос субагента не показываем: он живёт в его сессии, а в карточке
+            // нужны только имя, статус, ответ и переход в сессию (владелец 16.12.2026).
+            if !isSubagentCall {
+                if isExpanded || !showsDisclosure {
+                    RoleReplyMarkdown(text: coordination.question, serverBlocks: coordination.questionBlocks)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                } else {
+                    Text(coordination.question)
+                        .tfText(.body)
+                        .foregroundStyle(Color.tfDim)
+                        .lineLimit(3)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
             }
             if let answer = coordination.answer, !answer.isEmpty {
                 VStack(alignment: .leading, spacing: 10) {
@@ -221,7 +232,7 @@ struct RoleCoordinationCard: View {
                 .background(Color.tfDim.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
             }
             childSessionRow
-            if !coordination.terminal, showsDisclosure {
+            if !coordination.terminal, showsDisclosure, !isSubagentCall {
                 TimelineView(.periodic(from: .now, by: 1)) { timeline in
                     if let seconds = RoleCoordinationTime.seconds(since: coordination.createdAt, now: timeline.date) {
                         Text("Ожидание: \(seconds) с").tfText(.meta)
@@ -283,11 +294,23 @@ struct RoleCoordinationCard: View {
                 )
                 .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(coordination.recipientName)
-                        .tfText(.body)
-                        .fontWeight(.semibold)
-                        .foregroundStyle(Color.tfText)
-                        .fixedSize(horizontal: false, vertical: true)
+                    if isSubagentCall {
+                        HStack(alignment: .center, spacing: TFSpacing.sm) {
+                            Text(coordination.recipientName)
+                                .tfText(.body)
+                                .fontWeight(.semibold)
+                                .foregroundStyle(Color.tfText)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Spacer(minLength: TFSpacing.xs)
+                            RoleCoordinationChip(coordination: coordination, workingTint: Color.tfBlue)
+                        }
+                    } else {
+                        Text(coordination.recipientName)
+                            .tfText(.body)
+                            .fontWeight(.semibold)
+                            .foregroundStyle(Color.tfText)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                     Text(callPresentation.title)
                         .tfText(.meta)
                         .foregroundStyle(callPresentation.tint)
@@ -299,10 +322,12 @@ struct RoleCoordinationCard: View {
                         .foregroundStyle(Color.tfDim)
                 }
             }
-            // Статус не конкурирует с именем за ширину узкого экрана.
-            RoleCoordinationChip(coordination: coordination)
-            if !coordination.terminal {
-                RoleCoordinationStatusLine(coordination: coordination)
+            if !isSubagentCall {
+                // Статус не конкурирует с именем за ширину узкого экрана.
+                RoleCoordinationChip(coordination: coordination)
+                if !coordination.terminal {
+                    RoleCoordinationStatusLine(coordination: coordination)
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
