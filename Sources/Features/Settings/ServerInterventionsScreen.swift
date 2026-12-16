@@ -52,7 +52,7 @@ struct ServerInterventionsScreen: View {
                         .textSelection(.enabled)
                 }
                 if let limits = snapshot.limits, !limits.isEmpty {
-                    Section("Ограничения и лимиты") {
+                    Section {
                         ForEach(limits) { limit in
                             DisclosureGroup {
                                 VStack(alignment: .leading, spacing: TFSpacing.sm) {
@@ -63,6 +63,16 @@ struct ServerInterventionsScreen: View {
                                     if let related = limit.relatedMechanisms, !related.isEmpty {
                                         Text("Связанные подсказки: " + related.map(\.title).joined(separator: ", "))
                                             .tfText(.meta).foregroundStyle(Color.tfSub)
+                                    }
+                                    if let group = limit.group {
+                                        NavigationLink {
+                                            ServerSettingsScreen(scope: .group(group))
+                                        } label: {
+                                            Text("Изменить в параметрах сервера")
+                                                .tfText(.body)
+                                                .foregroundStyle(Color.tfText)
+                                        }
+                                        .accessibilityIdentifier("server-intervention-limit-edit-" + limit.id)
                                     }
                                 }
                                 .textSelection(.enabled)
@@ -78,6 +88,17 @@ struct ServerInterventionsScreen: View {
                             }
                             .tfSettingsListRow()
                         }
+                    } header: {
+                        Text("Ограничения и лимиты")
+                            .tfText(.action)
+                            .foregroundStyle(Color.tfSub)
+                            .accessibilityAddTraits(.isHeader)
+                            .textCase(nil)
+                    } footer: {
+                        Text("Значения берутся из «Параметров сервера». Откройте ограничение, чтобы перейти к изменению.")
+                            .tfText(.action)
+                            .foregroundStyle(Color.tfSub)
+                            .textCase(nil)
                     }
                 }
                 Section("Журнал подсказок") {

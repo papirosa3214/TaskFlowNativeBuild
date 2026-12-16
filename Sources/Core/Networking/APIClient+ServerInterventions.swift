@@ -22,6 +22,7 @@ struct ServerInterventionsSnapshot: Decodable, Sendable {
         let scope: String
         let description: String
         let settingKeys: [String]?
+        let group: String?
         let current: String
         let relatedMechanisms: [Related]?
     }
