@@ -51,6 +51,35 @@ struct ServerInterventionsScreen: View {
                     Text(snapshot.coverage).tfText(.caption).foregroundStyle(Color.tfSub)
                         .textSelection(.enabled)
                 }
+                if let limits = snapshot.limits, !limits.isEmpty {
+                    Section("Ограничения и лимиты") {
+                        ForEach(limits) { limit in
+                            DisclosureGroup {
+                                VStack(alignment: .leading, spacing: TFSpacing.sm) {
+                                    Text(limit.scope).tfText(.meta).foregroundStyle(Color.tfSub)
+                                    if !limit.description.isEmpty {
+                                        Text(limit.description).tfText(.body).foregroundStyle(Color.tfSub)
+                                    }
+                                    if let related = limit.relatedMechanisms, !related.isEmpty {
+                                        Text("Связанные подсказки: " + related.map(\.title).joined(separator: ", "))
+                                            .tfText(.meta).foregroundStyle(Color.tfSub)
+                                    }
+                                }
+                                .textSelection(.enabled)
+                            } label: {
+                                HStack(spacing: TFSpacing.sm) {
+                                    Text(limit.title).tfText(.body)
+                                    Spacer()
+                                    Text(limit.current)
+                                        .tfText(.meta)
+                                        .foregroundStyle(Color.tfSub)
+                                        .multilineTextAlignment(.trailing)
+                                }
+                            }
+                            .tfSettingsListRow()
+                        }
+                    }
+                }
                 Section("Журнал подсказок") {
                     if snapshot.events.isEmpty {
                         Text("В этой области записей пока нет").tfText(.body).foregroundStyle(Color.tfSub)

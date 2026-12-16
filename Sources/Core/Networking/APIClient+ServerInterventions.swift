@@ -12,6 +12,19 @@ struct ServerInterventionsSnapshot: Decodable, Sendable {
         let toggleable: Bool?
         let enabled: Bool?
     }
+    struct Limit: Decodable, Identifiable, Sendable {
+        struct Related: Decodable, Identifiable, Sendable {
+            let id: String
+            let title: String
+        }
+        let id: String
+        let title: String
+        let scope: String
+        let description: String
+        let settingKeys: [String]?
+        let current: String
+        let relatedMechanisms: [Related]?
+    }
     struct Event: Decodable, Identifiable, Sendable {
         let id: String
         let title: String
@@ -24,6 +37,7 @@ struct ServerInterventionsSnapshot: Decodable, Sendable {
         let text: String
     }
     let mechanisms: [Mechanism]
+    let limits: [Limit]?
     let events: [Event]
     let coverage: String
 }
