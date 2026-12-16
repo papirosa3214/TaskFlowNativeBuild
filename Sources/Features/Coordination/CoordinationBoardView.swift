@@ -160,6 +160,19 @@ final class CoordinationBoardModel {
     }
 }
 
+/// Заголовок узла — само действие этапа, а не роль: на полотне видны
+/// узлы процесса, исполнитель остаётся в шторке этапа.
+extension CoordinationStage {
+    var nodeTitle: String {
+        if let title = subtask?.title.trimmingCharacters(in: .whitespacesAndNewlines), !title.isEmpty {
+            return title
+        }
+        let expected = node.expectedResult.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !expected.isEmpty { return expected }
+        return node.instructions ?? ""
+    }
+}
+
 /// Полотно этапов: сверху вниз, параллельные рядом. Раскладку считает
 /// `CoordinationBoard`, владелец меняет план, а не двигает карточки.
 struct CoordinationBoardView: View {
@@ -171,15 +184,15 @@ struct CoordinationBoardView: View {
     let onSelect: (String) -> Void
     let onAdd: (CoordinationBoard.StepPreset) -> Void
     /// Масштаб рабочего стола: владелец зумит полотно пальцами, а не
-    /// двигает карточки (полноэкранный режим из окна-превью карточки).
-    var zoom: CGFloat = 1
-    /// Полноэкранному столу мало горизонтали: этапы высокого плана уходят
-    /// вниз, поэтому там прокрутка в обе стороны.
-    var scrollsVertically = false
+    /// двигает карточки; сдвиг и масштаб живут в родителе, чтобы кнопка
+    /// «По размеру» возвращала и то и другое.
+    @Binding var zoom: CGFloat
+    @Binding var pan: CGSize
 
-    @ScaledMetric(relativeTo: .body) private var cardHeight: CGFloat = 72
-    @ScaledMetric(relativeTo: .body) private var cardWidth: CGFloat = 264
-    @State private var availableWidth: CGFloat = 0
+    @ScaledMetric(relativeTo: .body) private var cardHeight: CGFloat = 64
+    @ScaledMetric(relativeTo: .body) private var cardWidth: CGFloat = 240
+    @State private var dragStart: CGSize?
+    @State private var pinchStart: (zoom: CGFloat, pan: CGSize)?
 
     private var metrics: CoordinationBoard.Metrics {
         CoordinationBoard.Metrics(cardWidth: cardWidth, cardHeight: cardHeight, columnGap: TFSpacing.md,
@@ -187,32 +200,42 @@ struct CoordinationBoardView: View {
     }
 
     var body: some View {
-        let levels = CoordinationBoard.levels(of: plan)
-        let canGrow = editable && CoordinationBoard.canGrow(plan)
-        let layout = CoordinationBoard.layout(
-            levels: levels, metrics: metrics, editable: canGrow,
-            minWidth: max(0, availableWidth - TFSpacing.screenHorizontal * 2)
-        )
-        let links = CoordinationBoard.visibleLinks(of: plan)
-        ZStack {
-            WorkflowGridBackground()
-            Group {
-                if scrollsVertically {
-                    ScrollView([.horizontal, .vertical], showsIndicators: false) { canvas(levels: levels, links: links, layout: layout, canGrow: canGrow) }
-                } else {
-                    ScrollView(.horizontal, showsIndicators: false) { canvas(levels: levels, links: links, layout: layout, canGrow: canGrow) }
-                }
+        GeometryReader { proxy in
+            let viewport = proxy.size
+            let levels = CoordinationBoard.levels(of: plan)
+            let canGrow = editable && CoordinationBoard.canGrow(plan)
+            let layout = CoordinationBoard.layout(
+                levels: levels, metrics: metrics, editable: canGrow,
+                minWidth: max(0, viewport.width - TFSpacing.screenHorizontal * 2),
+                trigger: true
+            )
+            let links = CoordinationBoard.visibleLinks(of: plan)
+            ZStack(alignment: .topLeading) {
+                WorkflowGridBackground()
+                canvas(levels: levels, links: links, layout: layout, canGrow: canGrow)
+                    .frame(width: layout.size.width, height: layout.size.height, alignment: .topLeading)
+                    .scaleEffect(zoom, anchor: .topLeading)
+                    .offset(x: pan.width, y: pan.height)
             }
+            .frame(width: viewport.width, height: viewport.height, alignment: .topLeading)
+            .clipped()
+            .contentShape(Rectangle())
+            .simultaneousGesture(dragGesture)
+            .simultaneousGesture(magnifyGesture(in: viewport))
         }
-        .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { availableWidth = $0 }
         .accessibilityIdentifier("coord.board")
     }
 
-    /// Полотно одним куском. При `zoom` ≠ 1 рамка растягивается вместе с
-    /// содержимым, иначе прокрутка не знала бы про увеличенный размер.
+    /// Полотно одним куском: узлы этапов и входной узел «Триггер».
     private func canvas(levels: [[String]], links: [CoordinationBoard.Link],
                         layout: CoordinationBoard.Layout, canGrow: Bool) -> some View {
         ZStack(alignment: .topLeading) {
+            if let trigger = layout.triggerCenter {
+                CoordinationTriggerLinks(roots: layout.rootSlots, centers: layout.centers,
+                                         triggerCenter: trigger, cardHeight: cardHeight)
+                    .stroke(Color.tfDim.opacity(0.5), lineWidth: 1)
+                triggerNode.position(trigger)
+            }
             CoordinationLinks(links: links, centers: layout.centers, cardHeight: cardHeight)
                 .stroke(Color.tfDim.opacity(0.5), lineWidth: 1)
             ForEach(levels.flatMap { $0 }, id: \.self) { slot in
@@ -222,38 +245,62 @@ struct CoordinationBoardView: View {
             }
             if canGrow { pluses(levels: levels, links: links, layout: layout) }
         }
-        .frame(width: layout.size.width, height: layout.size.height)
-        .scaleEffect(zoom, anchor: .topLeading)
-        .frame(width: layout.size.width * zoom, height: layout.size.height * zoom, alignment: .topLeading)
-        .padding(.horizontal, TFSpacing.screenHorizontal)
-        .padding(.vertical, TFSpacing.xs)
+    }
+
+    private var triggerNode: some View {
+        HStack(spacing: TFSpacing.sm) {
+            Image(systemName: "bolt.fill")
+                .tfTypeFont(size: 13, weight: .semibold)
+                .foregroundStyle(Color.tfTeal)
+                .frame(width: 24, height: 24)
+                .background(Color.tfTeal.opacity(0.14), in: RoundedRectangle(cornerRadius: TFRadius.sm, style: .continuous))
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Триггер").tfText(.action).foregroundStyle(Color.tfText)
+                Text("Запуск задачи").tfText(.caption).foregroundStyle(Color.tfSub)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, TFSpacing.sm)
+        .frame(width: CoordinationBoard.triggerSize.width, height: CoordinationBoard.triggerSize.height)
+        .background(Color.tfCard2, in: RoundedRectangle(cornerRadius: TFRadius.lg, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: TFRadius.lg, style: .continuous)
+                .strokeBorder(Color.tfTeal.opacity(0.45), lineWidth: 1)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("coord.trigger")
     }
 
     private func card(_ stage: CoordinationStage) -> some View {
         Button { onSelect(stage.id) } label: {
             HStack(spacing: TFSpacing.sm) {
-                RoleAvatarView(
-                    initials: String(model.roleTitle(stage.node.roleKey).prefix(1)),
-                    tint: stage.tint,
-                    size: cardHeight,
-                    role: stage.node.roleKey
-                )
-                .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: TFSpacing.xs) {
-                    Text(stage.subtask?.title ?? stage.node.instructions.flatMap { $0.isEmpty ? nil : $0 } ?? stage.node.expectedResult)
+                Image(systemName: stage.isDone ? "checkmark" : "gearshape.fill")
+                    .tfTypeFont(size: 13, weight: .semibold)
+                    .foregroundStyle(stage.tint)
+                    .frame(width: 24, height: 24)
+                    .background(stage.tint.opacity(0.14), in: RoundedRectangle(cornerRadius: TFRadius.sm, style: .continuous))
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(stage.nodeTitle)
                         .tfText(.body)
                         .foregroundStyle(Color.tfText)
                         .lineLimit(2)
-                    Text("\(model.roleTitle(stage.node.roleKey)) · \(stage.label)")
+                        .multilineTextAlignment(.leading)
+                    Text(stage.label)
                         .tfText(.caption)
                         .foregroundStyle(stage.tint)
                         .lineLimit(1)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.trailing, TFSpacing.md)
+                Spacer(minLength: 0)
             }
-            .frame(width: cardWidth, height: cardHeight)
-            .background(Color.tfCard, in: Capsule())
+            .padding(.horizontal, TFSpacing.sm)
+            .frame(width: cardWidth, height: cardHeight, alignment: .leading)
+            .background(Color.tfCard2, in: RoundedRectangle(cornerRadius: TFRadius.lg, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: TFRadius.lg, style: .continuous)
+                    .strokeBorder(stage.isActive ? stage.tint.opacity(0.7) : Color.tfDim.opacity(0.25),
+                                  lineWidth: stage.isActive ? 1.5 : 1)
+            }
             .opacity(stage.isSkipped ? 0.5 : 1)
         }
         .buttonStyle(.plain)
@@ -295,16 +342,69 @@ struct CoordinationBoardView: View {
     private func plus(label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: "plus")
-                .tfTypeFont(size: 13, weight: .semibold)
-                .foregroundStyle(Color.tfSub)
+                .tfTypeFont(size: 14, weight: .semibold)
+                .foregroundStyle(Color.tfText)
                 .frame(width: 28, height: 28)
-                .background(Color.tfFixedNeutralRaised, in: Circle())
+                .background(Color.tfCard2, in: Circle())
+                .overlay { Circle().strokeBorder(Color.tfDim.opacity(0.45), lineWidth: 1) }
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .disabled(model.applying)
         .accessibilityLabel(label)
+    }
+
+    private var dragGesture: some Gesture {
+        DragGesture(minimumDistance: 8)
+            .onChanged { value in
+                guard pinchStart == nil else { return }
+                if dragStart == nil { dragStart = pan }
+                let start = dragStart ?? pan
+                pan = CGSize(width: start.width + value.translation.width,
+                             height: start.height + value.translation.height)
+            }
+            .onEnded { _ in dragStart = nil }
+    }
+
+    private func magnifyGesture(in viewport: CGSize) -> some Gesture {
+        MagnifyGesture(minimumScaleDelta: 0.01)
+            .onChanged { value in
+                if pinchStart == nil { pinchStart = (zoom, pan) }
+                guard let start = pinchStart else { return }
+                let newZoom = min(2, max(0.35, start.zoom * value.magnification))
+                let anchor = CGPoint(x: value.startAnchor.x * viewport.width,
+                                     y: value.startAnchor.y * viewport.height)
+                let ratio = newZoom / max(start.zoom, 0.001)
+                pan = CGSize(width: anchor.x - (anchor.x - start.pan.width) * ratio,
+                             height: anchor.y - (anchor.y - start.pan.height) * ratio)
+                zoom = newZoom
+            }
+            .onEnded { _ in pinchStart = nil }
+    }
+}
+
+/// Связи от входного узла «Триггер» к корневым этапам плана.
+struct CoordinationTriggerLinks: Shape {
+    let roots: [String]
+    let centers: [String: CGPoint]
+    let triggerCenter: CGPoint
+    let cardHeight: CGFloat
+    var triggerHeight: CGFloat = CoordinationBoard.triggerSize.height
+
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        let start = CGPoint(x: triggerCenter.x, y: triggerCenter.y + triggerHeight / 2)
+        for root in roots {
+            guard let to = centers[root] else { continue }
+            let end = CGPoint(x: to.x, y: to.y - cardHeight / 2)
+            let bend = max(10, (end.y - start.y) / 2)
+            path.move(to: start)
+            path.addCurve(to: end,
+                          control1: CGPoint(x: start.x, y: start.y + bend),
+                          control2: CGPoint(x: end.x, y: end.y - bend))
+        }
+        return path
     }
 }
 

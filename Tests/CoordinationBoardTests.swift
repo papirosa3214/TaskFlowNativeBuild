@@ -260,4 +260,26 @@ final class CoordinationBoardTests: XCTestCase {
         XCTAssertEqual(layout.size.width, 400, accuracy: 0.5)
         XCTAssertEqual(layout.centers["a"]?.x ?? 0, 200, accuracy: 0.5)
     }
+
+    func testTriggerSitsAboveRootStages() {
+        let plain = CoordinationBoard.layout(levels: [["a"], ["b"]], metrics: metrics,
+                                             editable: false, minWidth: 0)
+        let withTrigger = CoordinationBoard.layout(levels: [["a"], ["b"]], metrics: metrics,
+                                                   editable: false, minWidth: 0, trigger: true)
+        XCTAssertNil(plain.triggerCenter)
+        XCTAssertEqual(withTrigger.rootSlots, ["a"])
+        let trigger = withTrigger.triggerCenter
+        XCTAssertEqual(trigger?.x ?? 0, withTrigger.size.width / 2, accuracy: 0.5)
+        XCTAssertEqual((withTrigger.centers["a"]?.y ?? 0) - (trigger?.y ?? 0),
+                       CoordinationBoard.triggerSize.height / 2 + CoordinationBoard.triggerGap + metrics.cardHeight / 2,
+                       accuracy: 0.5)
+        XCTAssertGreaterThan(withTrigger.size.height, plain.size.height)
+    }
+
+    func testTriggerIsHiddenForEmptyPlan() {
+        let layout = CoordinationBoard.layout(levels: [], metrics: metrics,
+                                             editable: false, minWidth: 0, trigger: true)
+        XCTAssertNil(layout.triggerCenter)
+        XCTAssertTrue(layout.rootSlots.isEmpty)
+    }
 }

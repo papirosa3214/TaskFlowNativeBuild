@@ -31,10 +31,18 @@ enum CoordinationBoard {
         /// По одному плюсу на уровень, в том же порядке, что уровни.
         var besidePlus: [CGPoint] = []
         var endPlus: CGPoint? = nil
+        /// Точка входного узла «Триггер» над первым уровнем, если он показан.
+        var triggerCenter: CGPoint? = nil
+        /// Корневые этапы, к которым тянется связь от триггера.
+        var rootSlots: [String] = []
     }
 
     /// Потолок сервера, `MAX_PLAN_NODES` в `planMutations.ts`.
     static let maxStages = 16
+    /// Размер входного узла «Триггер» на полотне.
+    static let triggerSize = CGSize(width: 150, height: 44)
+    /// Зазор между триггером и первым уровнем этапов.
+    static let triggerGap: CGFloat = 32
 
     private static let orchestratorRoles: Set<String> = ["code_orchestrator", "orchestrator"]
 
@@ -132,14 +140,21 @@ enum CoordinationBoard {
     }
 
     /// Раскладка считается сама: владелец не двигает карточки, он меняет план.
-    static func layout(levels: [[String]], metrics: Metrics, editable: Bool, minWidth: CGFloat) -> Layout {
+    /// При `trigger` над первым уровнем резервируется место под входной узел.
+    static func layout(levels: [[String]], metrics: Metrics, editable: Bool, minWidth: CGFloat,
+                       trigger: Bool = false) -> Layout {
         let side = editable ? metrics.columnGap + metrics.plusSize : 0
         func rowWidth(_ level: [String]) -> CGFloat {
             CGFloat(level.count) * metrics.cardWidth + CGFloat(max(0, level.count - 1)) * metrics.columnGap + side
         }
-        let width = max(levels.map(rowWidth).max() ?? 0, minWidth)
+        let hasTrigger = trigger && !levels.isEmpty
+        let width = max(levels.map(rowWidth).max() ?? 0, minWidth, hasTrigger ? triggerSize.width : 0)
         var layout = Layout()
-        var top: CGFloat = 0
+        if hasTrigger {
+            layout.triggerCenter = CGPoint(x: width / 2, y: triggerSize.height / 2)
+            layout.rootSlots = levels.first ?? []
+        }
+        var top: CGFloat = hasTrigger ? triggerSize.height + triggerGap : 0
         for level in levels {
             var x = (width - rowWidth(level)) / 2
             for slot in level {

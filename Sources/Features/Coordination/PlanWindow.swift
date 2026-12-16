@@ -249,7 +249,7 @@ struct PlanWindowCard: View {
         HStack(spacing: TFSpacing.sm) {
             Text(progressText).tfText(.meta).foregroundStyle(Color.tfSub).monospacedDigit()
             if let waiting = model.stages.first(where: \.needsOwner) {
-                Text("· ждёт вас: \(model.board.roleTitle(waiting.node.roleKey))")
+                Text("· ждёт вас: \(waiting.nodeTitle)")
                     .tfText(.meta)
                     .foregroundStyle(Color.tfOrange)
                     .lineLimit(1)
@@ -288,13 +288,19 @@ private struct PlanMiniCanvas: View {
         GeometryReader { proxy in
             let levels = model.plan.map { CoordinationBoard.levels(of: $0) } ?? []
             let layout = CoordinationBoard.layout(levels: levels, metrics: metrics, editable: false,
-                                                  minWidth: max(0, proxy.size.width))
+                                                  minWidth: max(0, proxy.size.width), trigger: true)
             let links = model.plan.map { CoordinationBoard.visibleLinks(of: $0) } ?? []
             // План выше окна — не обрезаем, а ужимаем: превью показывает
             // весь план, детали читаются на весь экран.
             let free = CGSize(width: proxy.size.width, height: proxy.size.height)
             let scale = CoordinationBoard.previewScale(size: layout.size, free: free)
             ZStack(alignment: .topLeading) {
+                if let trigger = layout.triggerCenter {
+                    CoordinationTriggerLinks(roots: layout.rootSlots, centers: layout.centers,
+                                             triggerCenter: trigger, cardHeight: metrics.cardHeight)
+                        .stroke(Color.tfDim.opacity(0.5), lineWidth: 1)
+                    miniTrigger.position(trigger)
+                }
                 CoordinationLinks(links: links, centers: layout.centers, cardHeight: metrics.cardHeight)
                     .stroke(Color.tfDim.opacity(0.5), lineWidth: 1)
                 ForEach(levels.flatMap { $0 }, id: \.self) { slot in
@@ -314,23 +320,49 @@ private struct PlanMiniCanvas: View {
         .accessibilityLabel("Превью рабочего процесса")
     }
 
-    private func node(_ stage: CoordinationStage) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(model.board.roleTitle(stage.node.roleKey))
+    private var miniTrigger: some View {
+        HStack(spacing: TFSpacing.xs) {
+            Image(systemName: "bolt.fill")
+                .tfTypeFont(size: 10, weight: .semibold)
+                .foregroundStyle(Color.tfTeal)
+            Text("Триггер")
                 .tfText(.caption)
                 .foregroundStyle(Color.tfText)
                 .lineLimit(1)
-            Text(waitingNote(stage))
-                .tfText(.caption)
-                .foregroundStyle(stage.tint)
-                .lineLimit(1)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, TFSpacing.xs)
+        .frame(width: CoordinationBoard.triggerSize.width, height: CoordinationBoard.triggerSize.height,
+               alignment: .leading)
+        .background(Color.tfCard2, in: RoundedRectangle(cornerRadius: TFRadius.md, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: TFRadius.md, style: .continuous)
+                .strokeBorder(Color.tfTeal.opacity(0.45), lineWidth: 1)
+        }
+    }
+
+    private func node(_ stage: CoordinationStage) -> some View {
+        HStack(alignment: .center, spacing: TFSpacing.xs) {
+            Circle().fill(stage.tint).frame(width: 6, height: 6)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(stage.nodeTitle)
+                    .tfText(.caption)
+                    .foregroundStyle(Color.tfText)
+                    .lineLimit(1)
+                Text(waitingNote(stage))
+                    .tfText(.caption)
+                    .foregroundStyle(stage.tint)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 0)
         }
         .padding(.horizontal, TFSpacing.xs)
         .frame(width: metrics.cardWidth, height: metrics.cardHeight, alignment: .leading)
-        .background(stage.tint.opacity(0.10), in: RoundedRectangle(cornerRadius: TFRadius.md, style: .continuous))
+        .background(Color.tfCard2, in: RoundedRectangle(cornerRadius: TFRadius.md, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: TFRadius.md, style: .continuous)
-                .strokeBorder(stage.tint.opacity(0.55), lineWidth: stage.isActive ? 1.5 : 1)
+                .strokeBorder(stage.isActive ? stage.tint.opacity(0.75) : stage.tint.opacity(0.45),
+                              lineWidth: stage.isActive ? 1.5 : 1)
         }
     }
 
@@ -356,7 +388,7 @@ struct PlanWorkbenchSheet: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(RealtimeClient.self) private var realtime
     @State private var zoom: CGFloat = 1
-    @State private var committedZoom: CGFloat = 1
+    @State private var pan = CGSize(width: TFSpacing.screenHorizontal, height: TFSpacing.md)
     @State private var sheet: Sheet?
     @State private var showPauseConfirm = false
     @State private var pauseError: String?
@@ -397,14 +429,7 @@ struct PlanWorkbenchSheet: View {
                     CoordinationBoardView(plan: plan, model: model.board, editable: editable,
                                           onSelect: { sheet = .stage($0) },
                                           onAdd: { sheet = .add($0) },
-                                          zoom: zoom, scrollsVertically: true)
-                        .simultaneousGesture(
-                            MagnifyGesture()
-                                .onChanged { value in
-                                    zoom = min(1.8, max(0.4, committedZoom * value.magnification))
-                                }
-                                .onEnded { _ in committedZoom = zoom }
-                        )
+                                          zoom: $zoom, pan: $pan)
                 } else if model.loaded {
                     TFEmptyState(icon: "point.3.connected.trianglepath.dotted",
                                  text: "Нет утверждённого плана",
@@ -416,7 +441,9 @@ struct PlanWorkbenchSheet: View {
                 }
             }
             .tfScreenBackground(Color.tfCard)
+            .background(Color.tfCard.ignoresSafeArea())
             .toolbarBackground(Color.tfCard, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
             .tint(Color.tfText)
             .hintAnchor(HintAnchorID.planWindowScreen)
             .tfNativeHeader("Рабочий процесс")
@@ -426,9 +453,14 @@ struct PlanWorkbenchSheet: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("По размеру") {
-                        withAnimation(.snappy(duration: 0.2)) { zoom = 1; committedZoom = 1 }
+                        withAnimation(.snappy(duration: 0.2)) {
+                            zoom = 1
+                            pan = CGSize(width: TFSpacing.screenHorizontal, height: TFSpacing.md)
+                        }
                     }
-                    .disabled(abs(zoom - 1) < 0.01)
+                    .disabled(abs(zoom - 1) < 0.01
+                        && abs(pan.width - TFSpacing.screenHorizontal) < 0.5
+                        && abs(pan.height - TFSpacing.md) < 0.5)
                 }
             }
             .navigationDestination(for: AppRoute.self) { routeDestination($0) }
@@ -447,6 +479,7 @@ struct PlanWorkbenchSheet: View {
                                  reloadToken: reloadToken, trigger: loadTrigger)
             }
         }
+        .background(Color.tfCard.ignoresSafeArea())
     }
 
     private var statusBar: some View {
