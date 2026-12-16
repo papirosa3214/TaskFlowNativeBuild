@@ -2,6 +2,12 @@ import SwiftUI
 import UIKit
 import Observation
 
+/// Текст правил для шторки по кнопке «i» во «Входящих».
+private struct InboxInfoSheet: Identifiable {
+    let id = UUID()
+    let text: String
+}
+
 /// Only actionable owner requests. Opening a ticket never approves its action.
 ///
 /// Данные и «что новое» держит общий `AttentionInboxStore` в корне приложения:
@@ -11,6 +17,7 @@ struct AttentionScreen: View {
     @Environment(AttentionInboxStore.self) private var inbox
     @State private var openedMail: PlannotatorMailRoute?
     @State private var answeringTicket: ApiAttentionTicket?
+    @State private var infoSheet: InboxInfoSheet?
 
     var body: some View {
         ScrollView {
@@ -68,6 +75,19 @@ struct AttentionScreen: View {
             if let question = ticket.question {
                 NavigationStack {
                     ScrollView {
+                        if let info = question.info, !info.isEmpty {
+                            Button {
+                                infoSheet = InboxInfoSheet(text: info)
+                            } label: {
+                                Label("Правила ответа", systemImage: "info.circle")
+                            }
+                            .buttonStyle(.plain)
+                            .tfText(.meta)
+                            .foregroundStyle(Color.tfSub)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, TFSpacing.screenHorizontal)
+                            .padding(.top, TFSpacing.sm)
+                        }
                         RoleQuestionCard(question: question, nativePresentation: true) { answers, note in
                             if let chatID = ticket.chat_id, !chatID.isEmpty {
                                 _ = try await APIClient().answerChatQuestion(
@@ -94,17 +114,54 @@ struct AttentionScreen: View {
                 .presentationDragIndicator(.hidden)
             }
         }
+        .tfSheet(item: $infoSheet) { item in
+            NavigationStack {
+                ScrollView {
+                    Text(item.text)
+                        .tfChatText(.body)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(TFSpacing.screenHorizontal)
+                        .padding(.vertical, TFSpacing.md)
+                }
+                .navigationTitle("Правила ответа")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Закрыть") { infoSheet = nil }
+                    }
+                }
+            }
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.hidden)
+        }
     }
 
     @ViewBuilder
     private func ticketLink(_ ticket: ApiAttentionTicket) -> some View {
         switch ticket.action {
         case .answer:
-            Button {
-                inbox.markSeen(ticket.id)
-                answeringTicket = ticket
-            } label: { ticketCard(ticket) }
-                .buttonStyle(TFTapRowStyle())
+            HStack(alignment: .center, spacing: TFSpacing.xs) {
+                Button {
+                    inbox.markSeen(ticket.id)
+                    answeringTicket = ticket
+                } label: { ticketCard(ticket) }
+                    .buttonStyle(TFTapRowStyle())
+                if let info = ticket.question?.info, !info.isEmpty {
+                    Button {
+                        inbox.markSeen(ticket.id)
+                        infoSheet = InboxInfoSheet(text: info)
+                    } label: {
+                        Image(systemName: "info.circle")
+                            .font(.system(size: 18, weight: .medium))
+                            .foregroundStyle(Color.tfDim)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Правила ответа")
+                    .accessibilityIdentifier("inbox.info." + ticket.id)
+                }
+            }
         case .task(let id):
             TaskCardLink(taskID: id) { ticketCard(ticket) }
                 .buttonStyle(.plain)

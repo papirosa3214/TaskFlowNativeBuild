@@ -20,22 +20,27 @@ public struct ChatQuestion: Decodable, Sendable, Equatable {
     public let answer: [ChatQuestionAnswerEntry]?
     /// Когда вопрос задан (для подписи «ждём ответа с …»).
     public let createdAt: String?
+    /// Правила ответа (необязательно): что означают варианты и как обрабатывается
+    /// свой текст. Показываются по кнопке «i» во «Входящих».
+    public let info: String?
 
     /// Ответ получен — карточка показывает выбранное и не даёт ответить снова.
     public var isAnswered: Bool { status == "answered" }
 
     enum CodingKeys: String, CodingKey {
-        case id, status, questions, answer
+        case id, status, questions, answer, info
         case createdAt = "created_at"
     }
 
     public init(id: String, status: String, questions: [ChatQuestionItem],
-                answer: [ChatQuestionAnswerEntry]? = nil, createdAt: String? = nil) {
+                answer: [ChatQuestionAnswerEntry]? = nil, createdAt: String? = nil,
+                info: String? = nil) {
         self.id = id
         self.status = status
         self.questions = questions
         self.answer = answer
         self.createdAt = createdAt
+        self.info = info
     }
 
     /// Разбор не бросает: битый вопрос не должен рушить всё сообщение —
@@ -48,6 +53,7 @@ public struct ChatQuestion: Decodable, Sendable, Equatable {
         questions = (try? c.decode([ChatQuestionItem].self, forKey: .questions)) ?? []
         answer = try? c.decode([ChatQuestionAnswerEntry].self, forKey: .answer)
         createdAt = try? c.decode(String.self, forKey: .createdAt)
+        info = try? c.decodeIfPresent(String.self, forKey: .info)
     }
 }
 
