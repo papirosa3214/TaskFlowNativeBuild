@@ -209,6 +209,8 @@ struct CoordinationBoardView: View {
     private func canvas(levels: [[String]], links: [CoordinationBoard.Link],
                         layout: CoordinationBoard.Layout, canGrow: Bool) -> some View {
         ZStack(alignment: .topLeading) {
+            WorkflowGridBackground()
+                .frame(width: layout.size.width, height: layout.size.height)
             CoordinationLinks(links: links, centers: layout.centers, cardHeight: cardHeight)
                 .stroke(Color.tfDim.opacity(0.5), lineWidth: 1)
             ForEach(levels.flatMap { $0 }, id: \.self) { slot in
