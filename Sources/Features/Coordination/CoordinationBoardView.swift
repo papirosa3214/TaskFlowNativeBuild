@@ -70,8 +70,8 @@ final class CoordinationBoardModel {
         return plan.branchSnapshot == nil && plan.branchTeam == nil
     }
 
-    func load(taskID: String, isOwner: Bool) async {
-        await planState.load(taskID: taskID, reloadToken: 0, force: true, isOwner: isOwner)
+    func load(taskID: String, isOwner: Bool, reloadToken: Int = 0, force: Bool = false) async {
+        await planState.load(taskID: taskID, reloadToken: reloadToken, force: force, isOwner: isOwner)
         guard let plan, plan.branchTeam != nil else {
             childSubtasks = []
             return
@@ -133,14 +133,15 @@ final class CoordinationBoardModel {
     func apply(_ ops: [ApiPlanOp], taskID: String, isOwner: Bool) async -> Bool {
         guard let plan, !applying else { return false }
         applying = true
+        errorMessage = nil
         defer { applying = false }
         do {
             try await api.applyCollaborationPlanOps(taskId: taskID, planId: plan.id, baseVersion: plan.version, ops: ops)
-            await load(taskID: taskID, isOwner: isOwner)
+            await load(taskID: taskID, isOwner: isOwner, force: true)
             return true
         } catch {
             errorMessage = error.localizedDescription
-            await load(taskID: taskID, isOwner: isOwner)
+            await load(taskID: taskID, isOwner: isOwner, force: true)
             return false
         }
     }
@@ -193,11 +194,14 @@ struct CoordinationBoardView: View {
             minWidth: max(0, availableWidth - TFSpacing.screenHorizontal * 2)
         )
         let links = CoordinationBoard.visibleLinks(of: plan)
-        Group {
-            if scrollsVertically {
-                ScrollView([.horizontal, .vertical], showsIndicators: false) { canvas(levels: levels, links: links, layout: layout, canGrow: canGrow) }
-            } else {
-                ScrollView(.horizontal, showsIndicators: false) { canvas(levels: levels, links: links, layout: layout, canGrow: canGrow) }
+        ZStack {
+            WorkflowGridBackground()
+            Group {
+                if scrollsVertically {
+                    ScrollView([.horizontal, .vertical], showsIndicators: false) { canvas(levels: levels, links: links, layout: layout, canGrow: canGrow) }
+                } else {
+                    ScrollView(.horizontal, showsIndicators: false) { canvas(levels: levels, links: links, layout: layout, canGrow: canGrow) }
+                }
             }
         }
         .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { availableWidth = $0 }
@@ -209,8 +213,6 @@ struct CoordinationBoardView: View {
     private func canvas(levels: [[String]], links: [CoordinationBoard.Link],
                         layout: CoordinationBoard.Layout, canGrow: Bool) -> some View {
         ZStack(alignment: .topLeading) {
-            WorkflowGridBackground()
-                .frame(width: layout.size.width, height: layout.size.height)
             CoordinationLinks(links: links, centers: layout.centers, cardHeight: cardHeight)
                 .stroke(Color.tfDim.opacity(0.5), lineWidth: 1)
             ForEach(levels.flatMap { $0 }, id: \.self) { slot in

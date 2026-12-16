@@ -299,7 +299,7 @@ struct CoordinationStageSheet: View {
         PlanStepEditorSheet(
             mode: mode, plan: plan, roles: model.roleOptions, pendingSlots: model.pendingSlots,
             roleTitle: model.roleTitle(_:),
-            onSave: { op in run([op]) },
+            onSave: { op in await apply([op]) },
             preset: preset
         )
     }
@@ -311,13 +311,22 @@ struct CoordinationStageSheet: View {
     }
 
     private func run(_ ops: [ApiPlanOp], thenClose: Bool = false) {
-        Task {
-            let done = await model.apply(ops, taskID: taskID, isOwner: isOwner)
-            if done {
-                onChanged()
-                if thenClose { dismiss() }
-            }
+        Task { _ = await apply(ops, thenClose: thenClose) }
+    }
+
+    /// `nil` — правка применена; строка — причина для формы или баннера.
+    @discardableResult
+    private func apply(_ ops: [ApiPlanOp], thenClose: Bool = false) async -> String? {
+        actionError = nil
+        let done = await model.apply(ops, taskID: taskID, isOwner: isOwner)
+        guard done else {
+            let message = model.errorMessage ?? "Не удалось сохранить изменения"
+            actionError = message
+            return message
         }
+        onChanged()
+        if thenClose { dismiss() }
+        return nil
     }
 
     private func remove() {

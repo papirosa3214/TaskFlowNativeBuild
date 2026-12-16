@@ -19,7 +19,6 @@ enum HintAnchorID {
     static let routineInstructions = "routine.instructions"
     static let routinePlanTemplate = "routine.planTemplate"
     static let routineHistory = "routine.history"
-    static let taskCoordination = "task.coordination"
     /// Окно плана в карточке: превью на треть экрана.
     static let planWindow = "task.plan-window"
     /// Полноэкранный рабочий стол плана.
@@ -167,14 +166,6 @@ enum HintScenarios {
                                   text: "Пока в чате нет сообщений, здесь приветствие роли и четыре быстрые команды — типичные для неё задачи. Нажмите команду: текст подставится в поле ввода, его можно дописать своим или отправить сразу. Команды подсказывают направление, а не ограничивают: обычное сообщение работает так же.", next: nil)]
     )
 
-    static let taskCoordination = HintScenario(
-        id: "task-coordination", title: "Координация плана", start: "step",
-        steps: [
-            "step": HintStep(anchor: HintAnchorID.taskCoordination, title: "Нажмите этап",
-                             text: "В разделе «Рабочий процесс» нажмите «Координация» и откройте вкладку «План». Этапы идут сверху вниз, параллельные стоят рядом. Нажмите этап: откроются его итог или ожидаемый результат, разговор с ролью и правка. Плюс на связи вставляет этап, плюс сбоку добавляет параллельный."),
-        ]
-    )
-
     /// План в карточке (14.12.2026): отдельного экрана «Координация» нет.
     /// Новая функция — новая подсказка (правило владельца 16.10.2026).
     static let planWindow = HintScenario(
@@ -198,7 +189,7 @@ enum HintScenarios {
                                  text: "Если приложение просит войти, а пароль набирать не хочется: на сервере выполните npx tsx scripts/pairing-code.ts в папке server — он напечатает QR-код. Нажмите здесь и наведите камеру. Код одноразовый и живёт 5 минут; после привязки телефон входит своим ключом. Внутри приложения та же кнопка есть в «Настройках → Сервер».", next: nil)]
     )
 
-    static let all: [HintScenario] = [serverInterventions,chatLiveActivity,chatSections,sessionChildCall,voiceModes,inboxTickets,allTasks,voiceScreenShare,assistantSession,routineEditing, chatDiscussionDelivery, chatComposerControls, agentPromptSettings, taskCoordination, planWindow, chatItemBudget, chatOwnMessageCopy, unifiedPlanner, taskNumberCopy, aiUsage, roleLoadRows, voiceConversation, externalApps, changedetection, webhooks, taskPlan, taskLinks, chatMembers, chatWorkPlan, chatDeliveryBadge, roleActions, chatDictation, jev, memoryObserver, systemSummary, chatCoordination, contextObservability, jevUsage, noteMarkdownEditing, chatQuestion, chatRoleStart, roleSession, tasksWorkCards, taskflowMemory, devicePairing, externalAgentAvatar]
+    static let all: [HintScenario] = [serverInterventions,chatLiveActivity,chatSections,sessionChildCall,voiceModes,inboxTickets,allTasks,voiceScreenShare,assistantSession,routineEditing, chatDiscussionDelivery, chatComposerControls, agentPromptSettings, planWindow, chatItemBudget, chatOwnMessageCopy, unifiedPlanner, taskNumberCopy, aiUsage, roleLoadRows, voiceConversation, externalApps, changedetection, webhooks, taskPlan, taskLinks, chatMembers, chatWorkPlan, chatDeliveryBadge, roleActions, chatDictation, jev, memoryObserver, systemSummary, chatCoordination, contextObservability, jevUsage, noteMarkdownEditing, chatQuestion, chatRoleStart, roleSession, tasksWorkCards, taskflowMemory, devicePairing, externalAgentAvatar]
 
     static let allTasks = HintScenario(
         id: "projects-all-tasks", title: "Задачи и статусы", start: "entry",

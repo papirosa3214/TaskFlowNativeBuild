@@ -405,7 +405,8 @@ struct PlanStepEditorSheet: View {
     /// Шаги, которые ещё не начаты, — только перед ними можно вставить новый.
     let pendingSlots: Set<String>
     let roleTitle: (String) -> String
-    let onSave: (ApiPlanOp) -> Void
+    /// `nil` — сохранено; строка — причина, почему форма остаётся открытой.
+    let onSave: (ApiPlanOp) async -> String?
     /// Куда новый этап поставил плюс на полотне «Координации».
     var preset: CoordinationBoard.StepPreset? = nil
 
@@ -415,6 +416,8 @@ struct PlanStepEditorSheet: View {
     @State private var instructions = ""
     @State private var after: Set<String> = []
     @State private var before: Set<String> = []
+    @State private var isSaving = false
+    @State private var saveError: String?
 
     private var editedSlot: String? {
         if case .edit(let node) = mode { return node.slotKey }
@@ -432,6 +435,12 @@ struct PlanStepEditorSheet: View {
     var body: some View {
         NavigationStack {
             Form {
+                if let saveError {
+                    Section {
+                        TFErrorBanner(saveError, variant: .block)
+                    }
+                    .listRowBackground(Color.clear)
+                }
                 Section {
                     Picker("Роль", selection: $roleKey) {
                         ForEach(roles) { role in
@@ -497,8 +506,8 @@ struct PlanStepEditorSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Отмена") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Сохранить") { save() }
-                        .disabled(!canSave)
+                    Button("Сохранить") { Task { await save() } }
+                        .disabled(!canSave || isSaving)
                         .accessibilityIdentifier("plan-step-save")
                 }
             }
@@ -540,19 +549,28 @@ struct PlanStepEditorSheet: View {
         }
     }
 
-    private func save() {
+    private func save() async {
+        guard canSave, !isSaving else { return }
+        isSaving = true
+        saveError = nil
+        defer { isSaving = false }
         let expected = expectedResult.trimmingCharacters(in: .whitespacesAndNewlines)
         let task = instructions.trimmingCharacters(in: .whitespacesAndNewlines)
         let orderedAfter = plan.nodes.map(\.slotKey).filter { after.contains($0) }
+        let op: ApiPlanOp
         switch mode {
         case .add:
-            onSave(ApiPlanOp(op: "add_step", roleKey: roleKey, expectedResult: expected,
-                             instructions: task.isEmpty ? nil : task, after: orderedAfter,
-                             before: plan.nodes.map(\.slotKey).filter { before.contains($0) }))
+            op = ApiPlanOp(op: "add_step", roleKey: roleKey, expectedResult: expected,
+                           instructions: task.isEmpty ? nil : task, after: orderedAfter,
+                           before: plan.nodes.map(\.slotKey).filter { before.contains($0) })
         case .edit(let node):
-            onSave(ApiPlanOp(op: "update_step", slotKey: node.slotKey, roleKey: roleKey, expectedResult: expected,
-                             instructions: task, after: orderedAfter))
+            op = ApiPlanOp(op: "update_step", slotKey: node.slotKey, roleKey: roleKey, expectedResult: expected,
+                           instructions: task, after: orderedAfter)
         }
-        dismiss()
+        if let error = await onSave(op) {
+            saveError = error
+        } else {
+            dismiss()
+        }
     }
 }

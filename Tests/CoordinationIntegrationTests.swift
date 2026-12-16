@@ -66,19 +66,6 @@ final class CoordinationIntegrationTests: XCTestCase {
             XCTAssertEqual(state.nodes.count, 1)
         }
     }
-    func testTaskCoordinationHintCompletes() throws {
-        MainActor.assumeIsolated {
-            let defaults = UserDefaults(suiteName: "coordination-hint-test")!
-            defaults.removePersistentDomain(forName: "coordination-hint-test")
-            let center = HintCenter(defaults: defaults, scenarios: [HintScenarios.taskCoordination])
-            center.isEnabled = true
-            center.report(anchor: HintAnchorID.taskCoordination, frame: CGRect(x: 1, y: 1, width: 44, height: 44))
-            XCTAssertEqual(center.active?.step, "step")
-            center.next()
-            XCTAssertTrue(center.completed.contains("task-coordination"))
-            defaults.removePersistentDomain(forName: "coordination-hint-test")
-        }
-    }
 
 }
 

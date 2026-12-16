@@ -38,13 +38,24 @@ final class PlanWindowModel {
     /// Причины ожидания по подзадачам: одна строка на узел превью.
     /// Словарь, а не стор V2: экран больше не рисует граф по `subtask_id`.
     private(set) var resolutions: [String: APIClient.CoordinationResolution] = [:]
+    private(set) var contractVersion: String?
     var loaded = false
     var error: String?
+    @ObservationIgnored private var loadedTrigger: String?
+    @ObservationIgnored private var inFlightLoad: (trigger: String, task: Task<Void, Never>)?
 
     private let api = APIClient()
+    private static let expectedContractVersion = "2.0.0"
 
     var plan: ApiCollaborationPlan? { board.plan }
     var stages: [CoordinationStage] { board.orderedStages }
+    var displayError: String? { error ?? board.errorMessage }
+    var compatible: Bool {
+        let version = contractVersion ?? resolutions.values.first?.contractVersion
+        guard let version else { return true }
+        return version == Self.expectedContractVersion
+            && resolutions.values.allSatisfy { $0.contractVersion == Self.expectedContractVersion }
+    }
 
     func resolution(for stage: CoordinationStage) -> APIClient.CoordinationResolution? {
         guard let id = stage.subtask?.id else { return nil }
@@ -57,10 +68,38 @@ final class PlanWindowModel {
         board = CoordinationBoardModel(planState: planState)
     }
 
-    func load(taskID: String, isOwner: Bool) async {
-        await board.load(taskID: taskID, isOwner: isOwner)
+    func load(taskID: String, isOwner: Bool, reloadToken: Int = 0, trigger: String) async {
+        await runLoad(taskID: taskID, isOwner: isOwner, reloadToken: reloadToken, trigger: trigger, force: false)
+    }
+
+    func reload(taskID: String, isOwner: Bool, reloadToken: Int = 0, trigger: String) async {
+        await runLoad(taskID: taskID, isOwner: isOwner, reloadToken: reloadToken, trigger: trigger, force: true)
+    }
+
+    private func runLoad(taskID: String, isOwner: Bool, reloadToken: Int,
+                         trigger: String, force: Bool) async {
+        if let inFlightLoad {
+            if inFlightLoad.trigger == trigger, !force {
+                await inFlightLoad.task.value
+                return
+            }
+            await inFlightLoad.task.value
+        }
+        if !force, loadedTrigger == trigger { return }
+        let task = Task { @MainActor [weak self] in
+            guard let self else { return }
+            await self.board.load(taskID: taskID, isOwner: isOwner, reloadToken: reloadToken, force: force)
+            await self.loadCauses(taskID: taskID)
+            self.loaded = true
+            self.loadedTrigger = trigger
+        }
+        inFlightLoad = (trigger, task)
+        await task.value
+        if inFlightLoad?.trigger == trigger { inFlightLoad = nil }
+    }
+
+    func reloadCauses(taskID: String) async {
         await loadCauses(taskID: taskID)
-        loaded = true
     }
 
     /// Только причины ожидания: правка плана уже перечитала сам план.
@@ -68,6 +107,7 @@ final class PlanWindowModel {
         do {
             let items = try await api.fetchTaskResolutions(taskId: taskID)
             resolutions = Dictionary(items.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
+            if let version = items.first?.contractVersion { contractVersion = version }
             error = nil
         } catch {
             // Причины ожидания — украшение, план важнее: держим последние.
@@ -81,6 +121,13 @@ final class PlanWindowModel {
         await loadCauses(taskID: taskID)
         return ok
     }
+
+    /// Для формы шага: `nil` — сохранено, строка — причина, почему нет.
+    func applyResult(_ ops: [ApiPlanOp], taskID: String, isOwner: Bool) async -> String? {
+        let ok = await apply(ops, taskID: taskID, isOwner: isOwner)
+        guard !ok else { return nil }
+        return board.errorMessage ?? "Не удалось сохранить изменения"
+    }
 }
 
 /// Окно плана в карточке задачи: треть экрана, компактные узлы ролей и
@@ -91,6 +138,7 @@ struct PlanWindowCard: View {
     let allowsPlanChanges: Bool
     /// Снимок плана карточки: окно не грузит тот же план вторым запросом.
     var planState: CollaborationPlanState? = nil
+    var reloadToken: Int = 0
 
     @Environment(SessionStore.self) private var session
     @Environment(\.scenePhase) private var scenePhase
@@ -103,6 +151,9 @@ struct PlanWindowCard: View {
 
     private var isOwner: Bool { session.currentUser?.role == .owner }
     private var editable: Bool { isOwner && allowsPlanChanges && model.board.ownsStructure }
+    private var loadTrigger: String {
+        "\(taskID):\(scenePhase):\(realtime.revision(for: taskID)):\(reloadToken)"
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: TFSpacing.sm) {
@@ -127,14 +178,18 @@ struct PlanWindowCard: View {
                 }
                 footer
             }
+            if let message = model.displayError {
+                TFErrorBanner(message)
+            }
         }
-        .task(id: "\(taskID):\(scenePhase):\(realtime.revision(for: taskID))") {
+        .task(id: loadTrigger) {
             guard scenePhase == .active else { return }
             if let planState { model.adopt(planState) }
-            await model.load(taskID: taskID, isOwner: isOwner)
+            await model.load(taskID: taskID, isOwner: isOwner, reloadToken: reloadToken, trigger: loadTrigger)
         }
         .fullScreenCover(isPresented: $isFullScreen) {
-            PlanWorkbenchSheet(taskID: taskID, model: model, editable: editable)
+            PlanWorkbenchSheet(taskID: taskID, model: model, editable: editable,
+                               reloadToken: reloadToken)
         }
         .accessibilityIdentifier("card.plan.window")
         .hintAnchor(HintAnchorID.planWindow)
@@ -148,6 +203,8 @@ struct PlanWindowCard: View {
                 .foregroundStyle(Color.tfText)
                 .frame(width: 32, height: 32)
                 .background(.regularMaterial, in: Circle())
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Открыть план на весь экран")
@@ -162,6 +219,8 @@ struct PlanWindowCard: View {
                 withAnimation(.snappy(duration: 0.2)) { collapsed = true }
             } label: {
                 Image(systemName: "chevron.up").tfText(.meta).foregroundStyle(Color.tfSub)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Свернуть план")
@@ -229,16 +288,13 @@ private struct PlanMiniCanvas: View {
         GeometryReader { proxy in
             let levels = model.plan.map { CoordinationBoard.levels(of: $0) } ?? []
             let layout = CoordinationBoard.layout(levels: levels, metrics: metrics, editable: false,
-                                                  minWidth: max(0, proxy.size.width - TFSpacing.md * 2))
+                                                  minWidth: max(0, proxy.size.width))
             let links = model.plan.map { CoordinationBoard.visibleLinks(of: $0) } ?? []
             // План выше окна — не обрезаем, а ужимаем: превью показывает
             // весь план, детали читаются на весь экран.
-            let free = CGSize(width: proxy.size.width - TFSpacing.md * 2,
-                              height: proxy.size.height - TFSpacing.md * 2)
+            let free = CGSize(width: proxy.size.width, height: proxy.size.height)
             let scale = CoordinationBoard.previewScale(size: layout.size, free: free)
             ZStack(alignment: .topLeading) {
-                WorkflowGridBackground()
-                    .frame(width: layout.size.width, height: layout.size.height)
                 CoordinationLinks(links: links, centers: layout.centers, cardHeight: metrics.cardHeight)
                     .stroke(Color.tfDim.opacity(0.5), lineWidth: 1)
                 ForEach(levels.flatMap { $0 }, id: \.self) { slot in
@@ -293,6 +349,7 @@ struct PlanWorkbenchSheet: View {
     let taskID: String
     var model: PlanWindowModel
     let editable: Bool
+    var reloadToken: Int = 0
 
     @Environment(SessionStore.self) private var session
     @Environment(\.dismiss) private var dismiss
@@ -302,6 +359,7 @@ struct PlanWorkbenchSheet: View {
     @State private var committedZoom: CGFloat = 1
     @State private var sheet: Sheet?
     @State private var showPauseConfirm = false
+    @State private var pauseError: String?
 
     private enum Sheet: Identifiable {
         case stage(String)
@@ -316,6 +374,9 @@ struct PlanWorkbenchSheet: View {
 
     private var isOwner: Bool { session.currentUser?.role == .owner }
     private var paused: Bool { model.plan?.pausedAt != nil }
+    private var loadTrigger: String {
+        "\(taskID):\(scenePhase):\(realtime.revision(for: taskID)):\(reloadToken)"
+    }
     private var slots: [MissionProgress.Slot] {
         model.stages.map {
             MissionProgress.Slot(key: $0.id, roleKey: $0.node.roleKey, isDone: $0.isDone,
@@ -327,6 +388,11 @@ struct PlanWorkbenchSheet: View {
         NavigationStack {
             VStack(spacing: 0) {
                 statusBar
+                if let message = model.displayError ?? pauseError {
+                    TFErrorBanner(message, variant: .block)
+                        .padding(.horizontal, TFSpacing.screenHorizontal)
+                        .padding(.bottom, TFSpacing.xs)
+                }
                 if let plan = model.plan {
                     CoordinationBoardView(plan: plan, model: model.board, editable: editable,
                                           onSelect: { sheet = .stage($0) },
@@ -351,9 +417,9 @@ struct PlanWorkbenchSheet: View {
             }
             .tfScreenBackground(Color.tfCard)
             .toolbarBackground(Color.tfCard, for: .navigationBar)
+            .tint(Color.tfText)
             .hintAnchor(HintAnchorID.planWindowScreen)
-            .navigationTitle("Рабочий процесс")
-            .navigationBarTitleDisplayMode(.inline)
+            .tfNativeHeader("Рабочий процесс")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Закрыть") { dismiss() }
@@ -375,9 +441,10 @@ struct PlanWorkbenchSheet: View {
             } message: {
                 Text("Идущие этапы будут прерваны, новые не стартуют. Сделанное сохранится.")
             }
-            .task(id: "\(taskID):\(scenePhase):\(realtime.revision(for: taskID))") {
+            .task(id: loadTrigger) {
                 guard scenePhase == .active else { return }
-                await model.load(taskID: taskID, isOwner: isOwner)
+                await model.load(taskID: taskID, isOwner: isOwner,
+                                 reloadToken: reloadToken, trigger: loadTrigger)
             }
         }
     }
@@ -412,8 +479,14 @@ struct PlanWorkbenchSheet: View {
 
     private func setPaused(_ value: Bool) async {
         guard let plan = model.plan else { return }
-        _ = try? await APIClient().setCollaborationPlanPaused(taskId: taskID, planId: plan.id, paused: value)
-        await model.load(taskID: taskID, isOwner: isOwner)
+        do {
+            _ = try await APIClient().setCollaborationPlanPaused(taskId: taskID, planId: plan.id, paused: value)
+            pauseError = nil
+        } catch {
+            pauseError = error.localizedDescription
+        }
+        await model.reload(taskID: taskID, isOwner: isOwner,
+                           reloadToken: reloadToken, trigger: loadTrigger)
     }
 
     @ViewBuilder
@@ -423,7 +496,9 @@ struct PlanWorkbenchSheet: View {
             CoordinationStageSheet(
                 taskID: taskID, slot: slot, model: model.board, editable: editable,
                 resolution: model.board.stage(slot).flatMap { model.resolution(for: $0) },
-                onChanged: { Task { await model.load(taskID: taskID, isOwner: isOwner) } }
+                compatible: model.compatible,
+                onOpenTaskControls: { dismiss() },
+                onChanged: { Task { await model.reloadCauses(taskID: taskID) } }
             )
         case .add(let preset):
             if let plan = model.plan {
@@ -432,7 +507,7 @@ struct PlanWorkbenchSheet: View {
                     pendingSlots: model.board.pendingSlots,
                     roleTitle: model.board.roleTitle(_:),
                     onSave: { op in
-                        Task { await model.apply([op], taskID: taskID, isOwner: isOwner) }
+                        await model.applyResult([op], taskID: taskID, isOwner: isOwner)
                     },
                     preset: preset
                 )

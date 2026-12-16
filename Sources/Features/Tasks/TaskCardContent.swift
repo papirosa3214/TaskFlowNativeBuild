@@ -296,7 +296,7 @@ struct TaskCardContent: View {
                 await viewModel.refresh(activityRevision: snapshot.activityRevision)
                 collaborationPlanReloadToken += 1
                 if let taskID, !viewModel.childTasks.isEmpty, viewModel.parentTask == nil {
-                    await viewModel.collaborationPlanState.load(taskID: taskID, reloadToken: collaborationPlanReloadToken, force: true, isOwner: isOwner)
+                    await viewModel.collaborationPlanState.load(taskID: taskID, reloadToken: collaborationPlanReloadToken, force: false, isOwner: isOwner)
                 }
                 refreshDynamicIslandState()
             }
@@ -980,11 +980,20 @@ struct TaskCardContent: View {
             // 14.12.2026): схема этапов на виду, полноэкранный рабочий стол
             // открывается иконкой развернуть. Отдельного экрана
             // «Координация» больше нет.
-            if hasCollaborationPlan {
+            if hasCollaborationPlan, viewModel.collaborationPlanState.plan == nil {
+                collapsibleSection(.collaborationPlan, title: "Рабочий процесс") {
+                    collaborationPlanView(taskID)
+                        .listRowSeparator(.hidden)
+                } preview: {
+                    collaborationPlanView(taskID)
+                        .listRowSeparator(.hidden)
+                }
+            } else if hasCollaborationPlan {
                 Section {
                     PlanWindowCard(taskID: taskID, model: planWindow,
                                    allowsPlanChanges: viewModel.canUsePlan,
-                                   planState: viewModel.collaborationPlanState)
+                                   planState: viewModel.collaborationPlanState,
+                                   reloadToken: collaborationPlanReloadToken)
                 }
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
@@ -1147,8 +1156,8 @@ struct TaskCardContent: View {
         // между «Сведения» и «Итог» на всех карточках без плана (владелец
         // 02.10.2026, кадр). Теперь он вне списка.
         .background {
-            if let taskID = viewModel.taskID, !hasCollaborationPlan {
-                CollaborationPlanView(taskId: taskID, state: viewModel.collaborationPlanState, reloadToken: collaborationPlanReloadToken, subtasks: viewModel.subtasks, allowsPlanChanges: viewModel.canUsePlan, hasApprovedPlan: $hasCollaborationPlan, pendingApprovalPlanId: $pendingPlanApprovalId, pendingBranchSnapshot: $pendingBranchPlanSnapshot)
+            if let taskID = viewModel.taskID, showsHiddenPlanLoader {
+                collaborationPlanView(taskID)
                     .frame(width: 0, height: 0)
                     .opacity(0)
                     .allowsHitTesting(false)
@@ -1347,6 +1356,31 @@ struct TaskCardContent: View {
                 .accessibilityIdentifier("branch-plan.childNotice")
             parentLinkButton(id)
         }
+    }
+
+    @ViewBuilder
+    private func collaborationPlanView(_ taskID: String) -> some View {
+        CollaborationPlanView(taskId: taskID, state: viewModel.collaborationPlanState,
+                              reloadToken: collaborationPlanReloadToken, subtasks: viewModel.subtasks,
+                              allowsPlanChanges: viewModel.canUsePlan,
+                              hasApprovedPlan: $hasCollaborationPlan,
+                              pendingApprovalPlanId: $pendingPlanApprovalId,
+                              pendingBranchSnapshot: $pendingBranchPlanSnapshot)
+    }
+
+    private var showsBranchPlanSection: Bool {
+        guard let taskID,
+              let rootID = viewModel.executionStatus?.branchRootTaskId else { return false }
+        return rootID != taskID
+    }
+
+    /// Черновик владельца рисует видимый CollaborationPlanView, утверждённый
+    /// план — PlanWindowCard; скрытый загрузчик нужен только когда ни один из
+    /// них ещё не держит снимок состояния в дереве.
+    private var showsHiddenPlanLoader: Bool {
+        guard !showsBranchPlanSection else { return false }
+        if hasCollaborationPlan, viewModel.collaborationPlanState.plan == nil { return false }
+        return true
     }
 
     /// Секция «План совместной работы» на дочерней карточке: граф ролей этой

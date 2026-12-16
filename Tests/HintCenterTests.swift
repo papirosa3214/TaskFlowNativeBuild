@@ -211,15 +211,6 @@ final class HintCenterTests: XCTestCase {
         XCTAssertTrue(center.completed.contains(scenario.id))
     }
 
-    func testTaskCoordinationHintCompletes() throws {
-        let center = HintCenter(defaults: defaults, scenarios: [HintScenarios.taskCoordination])
-        center.isEnabled = true
-        center.report(anchor: HintAnchorID.taskCoordination, frame: frame)
-        XCTAssertEqual(center.active?.step, "step")
-        center.next()
-        XCTAssertTrue(center.completed.contains("task-coordination"))
-    }
-
     /// Окно плана живёт в карточке, а рабочий стол открывается из него
     /// (владелец 14.12.2026: отдельного экрана «Координация» нет).
     func testPlanWindowHintWalksCardWindowToWorkbench() throws {

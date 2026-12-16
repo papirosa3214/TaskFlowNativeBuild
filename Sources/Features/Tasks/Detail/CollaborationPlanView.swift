@@ -112,7 +112,7 @@ public struct CollaborationPlanView: View {
         }
         .task(id: "\(taskId):\(reloadToken):\(scenePhase):\(realtime.revision(for: taskId))") {
             guard scenePhase == .active else { return }
-            await load()
+            await load(force: false)
         }
         .onChange(of: subtasks.map { "\($0.id):\($0.done):\($0.agentState?.rawValue ?? "")" }.joined(separator: "|")) { _, _ in
             Task { await load() }
@@ -207,7 +207,7 @@ public struct CollaborationPlanView: View {
                 : roleOptions,
             pendingSlots: Set(plan.nodes.filter { isEditable($0, in: plan) }.map(\.slotKey)),
             roleTitle: graphTitle(for:),
-            onSave: { op in Task { await apply(op, to: plan) } }
+            onSave: { op in await apply(op, to: plan) }
         )
     }
 
@@ -263,8 +263,9 @@ public struct CollaborationPlanView: View {
         await load()
     }
 
-    private func apply(_ op: ApiPlanOp, to plan: ApiCollaborationPlan) async {
-        guard !isApplying else { return }
+    @discardableResult
+    private func apply(_ op: ApiPlanOp, to plan: ApiCollaborationPlan) async -> String? {
+        guard !isApplying else { return "Операция уже выполняется" }
         isApplying = true
         defer { isApplying = false }
         do {
@@ -272,9 +273,11 @@ public struct CollaborationPlanView: View {
                                                                   baseVersion: plan.version, ops: [op], branchSnapshot: plan.branchSnapshot)
             replace(updated)
             await reloadSubtasks()
+            return nil
         } catch {
             errorMessage = error.localizedDescription
             await load()
+            return error.localizedDescription
         }
     }
 
