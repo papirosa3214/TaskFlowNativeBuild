@@ -7,6 +7,10 @@ struct ServerInterventionsSnapshot: Decodable, Sendable {
         let condition: String
         let scope: String
         let effect: String
+        let category: String?
+        let settingKey: String?
+        let toggleable: Bool?
+        let enabled: Bool?
     }
     struct Event: Decodable, Identifiable, Sendable {
         let id: String

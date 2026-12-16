@@ -5,6 +5,7 @@ struct ServerInterventionsScreen: View {
     @State private var scope = "all"
     @State private var loadedScope: String?
     @State private var loading = false
+    @State private var savingId: String?
     @State private var error: String?
 
     var body: some View {
@@ -28,13 +29,20 @@ struct ServerInterventionsScreen: View {
             if let snapshot, loadedScope == scope {
                 Section("Что влияет на работу ролей") {
                     ForEach(snapshot.mechanisms) { mechanism in
-                        DisclosureGroup(mechanism.title) {
-                            VStack(alignment: .leading, spacing: TFSpacing.sm) {
-                                Text(mechanism.scope).tfText(.meta).foregroundStyle(Color.tfSub)
-                                Text(mechanism.condition).tfText(.body)
-                                Text(mechanism.effect).tfText(.body).foregroundStyle(Color.tfSub)
+                        HStack(alignment: .firstTextBaseline, spacing: TFSpacing.sm) {
+                            DisclosureGroup(mechanism.title) {
+                                VStack(alignment: .leading, spacing: TFSpacing.sm) {
+                                    Text(mechanism.scope).tfText(.meta).foregroundStyle(Color.tfSub)
+                                    Text(mechanism.condition).tfText(.body)
+                                    Text(mechanism.effect).tfText(.body).foregroundStyle(Color.tfSub)
+                                    if mechanism.settingKey == nil, let enabled = mechanism.enabled {
+                                        Text(enabled ? "Действует всегда" : "Выключено").tfText(.meta).foregroundStyle(Color.tfSub)
+                                    }
+                                }
+                                .textSelection(.enabled)
                             }
-                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            mechanismControl(mechanism)
                         }
                         .tfSettingsListRow()
                     }
@@ -69,6 +77,38 @@ struct ServerInterventionsScreen: View {
         .accessibilityIdentifier("server-interventions-screen")
         .task(id: scope) { await load() }
         .refreshable { await load() }
+    }
+
+    @ViewBuilder
+    private func mechanismControl(_ mechanism: ServerInterventionsSnapshot.Mechanism) -> some View {
+        if mechanism.toggleable == true, mechanism.settingKey != nil {
+            if savingId == mechanism.id {
+                TFLoading(.inline)
+            }
+            TFToggle(isOn: Binding(
+                get: { mechanism.enabled ?? false },
+                set: { next in Task { await setMechanism(mechanism, next) } }
+            ))
+            .labelsHidden()
+            .disabled(savingId != nil || loading)
+            .accessibilityLabel(mechanism.title)
+            .accessibilityIdentifier("server-intervention-toggle-" + mechanism.id)
+        } else if let enabled = mechanism.enabled {
+            Text(enabled ? "вкл" : "выкл").tfText(.meta).foregroundStyle(Color.tfSub)
+        }
+    }
+
+    @MainActor
+    private func setMechanism(_ mechanism: ServerInterventionsSnapshot.Mechanism, _ enabled: Bool) async {
+        guard let key = mechanism.settingKey, savingId == nil else { return }
+        savingId = mechanism.id
+        defer { savingId = nil }
+        do {
+            try await APIClient().updateServerSetting(key: key, value: .bool(enabled))
+            await load()
+        } catch {
+            self.error = "Не удалось переключить «" + mechanism.title + "»: " + error.localizedDescription
+        }
     }
 
     private func eventDetails(_ event: ServerInterventionsSnapshot.Event) -> some View {

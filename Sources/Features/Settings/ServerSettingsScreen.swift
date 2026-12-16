@@ -6,6 +6,8 @@ enum ServerSettingsScope: Equatable {
 
     func contains(_ setting: ServerSetting) -> Bool {
         guard !["chat_short_limit", "memory_duplicate_similarity"].contains(setting.key) else { return false }
+        // Переключатели подсказок живут на отдельном экране «Подсказки и автозапуски».
+        guard setting.group != "подсказки" else { return false }
         let external = ["автоимпорт", "linear", "память"].contains(setting.group)
         switch self {
         case .server: return !external
