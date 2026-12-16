@@ -223,7 +223,8 @@ struct ChatComposerPill: View {
                                 ProgressView(value: Double(percent), total: 100)
                                     .animation(.easeInOut(duration: 0.6), value: percent)
                             } else if job.state == "running" {
-                                ProgressView().progressViewStyle(.linear)
+                                // Полоса без процента — осознанно indeterminate (не спиннер загрузки).
+                                ProgressView().progressViewStyle(.linear) // design-system-guard: ignore
                             }
                             Text(job.command).tfText(.body).textSelection(.enabled).lineLimit(4)
                             if let tail = job.tail, !tail.isEmpty {
