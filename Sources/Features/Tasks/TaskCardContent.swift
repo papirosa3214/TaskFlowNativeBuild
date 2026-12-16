@@ -970,7 +970,7 @@ struct TaskCardContent: View {
         // он есть, иначе её шаги из общего плана корня (сужение делает сам
         // граф по `task_id`). Под графом — переход к родителю.
         if let parentID = viewModel.executionStatus?.branchRootTaskId, parentID != taskID {
-            collapsibleSection(.collaborationPlan, title: "План совместной работы") {
+            collapsibleSection(.collaborationPlan, title: "Рабочий процесс") {
                 childBranchPlan(parentID)
             } preview: {
                 childBranchPlan(parentID)
@@ -990,7 +990,7 @@ struct TaskCardContent: View {
                 .listRowSeparator(.hidden)
                 .listSectionSeparator(.hidden)
             } else {
-                collapsibleSection(.collaborationPlan, title: "План совместной работы") {
+                collapsibleSection(.collaborationPlan, title: "Рабочий процесс") {
                     planDraftRow
                         .listRowSeparator(.hidden)
                 }
@@ -2144,7 +2144,7 @@ struct TaskCardContent: View {
                                 if orphanSubtaskCount > 0 {
                                     Label("Утвердить план подготовки — \(orphanSubtaskCount) подзадач без исполнителей", systemImage: "checkmark.circle")
                                 } else {
-                                    Label("Утвердить план совместной работы", systemImage: "checkmark.circle")
+                                    Label("Утвердить рабочий процесс", systemImage: "checkmark.circle")
                                 }
                             }
                             .disabled(isApprovingCollaborationPlan || !viewModel.canUsePlan || viewModel.collaborationPlanState.draftPlan?.nodes.contains(where: { $0.requiresChoice == true && $0.workChoice == nil }) == true)
@@ -2168,7 +2168,7 @@ struct TaskCardContent: View {
                                     Task { await proposeCollaborationPlan(taskId: taskID, profile: profile) }
                                 }
                             } label: {
-                                Label("Предложить план по шаблону", systemImage: "list.bullet.rectangle")
+                                Label("Предложить рабочий процесс по шаблону", systemImage: "list.bullet.rectangle")
                             }
                             .disabled(isProposingCollaborationPlan || !viewModel.canUsePlan)
                         }
@@ -2180,7 +2180,7 @@ struct TaskCardContent: View {
                         Button {
                             Task { await suggestCollaborationPlanFromSubtasks(taskId: taskID) }
                         } label: {
-                            Label("Предложить план из подзадач", systemImage: "wand.and.stars")
+                            Label("Предложить рабочий процесс из подзадач", systemImage: "wand.and.stars")
                         }
                         .disabled(isSuggestingCollaborationPlan || !viewModel.canUsePlan)
                         // Вместо «Обновить подготовку» (владелец 06.10.2026): перечитать план.
@@ -2188,7 +2188,7 @@ struct TaskCardContent: View {
                             collaborationPlanReloadToken += 1
                             Task { await viewModel.refresh() }
                         } label: {
-                            Label("Обновить план совместной работы", systemImage: "arrow.clockwise")
+                            Label("Обновить рабочий процесс", systemImage: "arrow.clockwise")
                         }
                     }
             Divider()

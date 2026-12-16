@@ -1073,7 +1073,7 @@ private struct CollaborationPlanGraph: View {
             }
             .frame(height: graphHeight)
             .accessibilityElement(children: .contain)
-            .accessibilityLabel("Граф зависимостей плана совместной работы")
+            .accessibilityLabel("Граф зависимостей рабочего процесса")
         }
     }
 

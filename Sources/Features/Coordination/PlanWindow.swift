@@ -123,7 +123,7 @@ struct PlanWindowCard: View {
 
     private var header: some View {
         HStack(alignment: .firstTextBaseline, spacing: TFSpacing.sm) {
-            TFPlainSectionTitle("План совместной работы")
+            TFPlainSectionTitle("Рабочий процесс")
             Spacer(minLength: 0)
             Button {
                 withAnimation(.snappy(duration: 0.2)) { collapsed = true }
@@ -143,7 +143,7 @@ struct PlanWindowCard: View {
                 Image(systemName: "point.3.connected.trianglepath.dotted")
                     .tfText(.meta)
                     .foregroundStyle(Color.tfSub)
-                Text("План совместной работы").tfText(.action).foregroundStyle(Color.tfText)
+                Text("Рабочий процесс").tfText(.action).foregroundStyle(Color.tfText)
                 Spacer(minLength: 0)
                 Text(progressText).tfText(.meta).foregroundStyle(Color.tfSub).monospacedDigit()
                 Image(systemName: "chevron.down").tfText(.meta).foregroundStyle(Color.tfSub)
@@ -220,7 +220,7 @@ private struct PlanMiniCanvas: View {
         }
         .padding(TFSpacing.md)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Превью плана совместной работы")
+        .accessibilityLabel("Превью рабочего процесса")
     }
 
     private func node(_ stage: CoordinationStage) -> some View {
@@ -316,7 +316,7 @@ struct PlanWorkbenchSheet: View {
             }
             .tfScreenBackground()
             .hintAnchor(HintAnchorID.planWindowScreen)
-            .navigationTitle("План совместной работы")
+            .navigationTitle("Рабочий процесс")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
