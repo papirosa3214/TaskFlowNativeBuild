@@ -2,9 +2,10 @@ import SwiftUI
 import Observation
 
 enum ServerSettingsScope: Equatable {
-    case server, group(String), linear, essence
+    case server, group(String), linear, essence, keys([String], String)
 
     func contains(_ setting: ServerSetting) -> Bool {
+        if case .keys(let keys, _) = self { return keys.contains(setting.key) }
         guard !["chat_short_limit", "memory_duplicate_similarity"].contains(setting.key) else { return false }
         // Переключатели подсказок живут на отдельном экране «Подсказки и автозапуски».
         guard setting.group != "подсказки" else { return false }
@@ -14,6 +15,7 @@ enum ServerSettingsScope: Equatable {
         case .group(let group): return !external && setting.group == group
         case .linear: return ["автоимпорт", "linear"].contains(setting.group)
         case .essence: return setting.group == "память" && setting.key.hasPrefix("essence_")
+        case .keys(let keys, _): return keys.contains(setting.key)
         }
     }
 
@@ -215,6 +217,7 @@ struct ServerSettingsScreen: View {
         case .group(let group): groupTitle(group)
         case .linear: "Обмен с Linear"
         case .essence: "Параметры журнала смыслов"
+        case .keys(_, let title): title
         }
     }
 
