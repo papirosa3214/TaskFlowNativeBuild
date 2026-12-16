@@ -64,11 +64,11 @@ struct ServerInterventionsScreen: View {
                                         Text("Связанные подсказки: " + related.map(\.title).joined(separator: ", "))
                                             .tfText(.meta).foregroundStyle(Color.tfSub)
                                     }
-                                    if let group = limit.group {
+                                    if let keys = limit.settingKeys, !keys.isEmpty {
                                         NavigationLink {
-                                            ServerSettingsScreen(scope: .group(group))
+                                            ServerSettingsScreen(scope: .keys(keys, limit.title))
                                         } label: {
-                                            Text("Изменить в параметрах сервера")
+                                            Text("Настроить")
                                                 .tfText(.body)
                                                 .foregroundStyle(Color.tfText)
                                         }
@@ -95,7 +95,7 @@ struct ServerInterventionsScreen: View {
                             .accessibilityAddTraits(.isHeader)
                             .textCase(nil)
                     } footer: {
-                        Text("Значения берутся из «Параметров сервера». Откройте ограничение, чтобы перейти к изменению.")
+                        Text("Значения меняются здесь: откройте ограничение и нажмите «Настроить».")
                             .tfText(.action)
                             .foregroundStyle(Color.tfSub)
                             .textCase(nil)
