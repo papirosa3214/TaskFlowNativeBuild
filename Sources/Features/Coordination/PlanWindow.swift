@@ -1,41 +1,35 @@
 import SwiftUI
 import Observation
 
-/// Клетчатое полотно рабочего процесса: стандартный тёмно-серый фон и шаг
-/// сетки, чтобы на глаз читались расстояния между блоками.
+/// Точечная сетка полотна, как в n8n: точки едут вместе с графом
+/// при панораме и зуме (рисуется внутри канваса, не под окном).
 struct WorkflowGridBackground: View {
     var step: CGFloat = 24
 
     var body: some View {
         Canvas { context, size in
-            var path = Path()
-            var x: CGFloat = 0
+            var x: CGFloat = step / 2
             while x <= size.width {
-                path.move(to: CGPoint(x: x, y: 0))
-                path.addLine(to: CGPoint(x: x, y: size.height))
+                var y: CGFloat = step / 2
+                while y <= size.height {
+                    let dot = Path(ellipseIn: CGRect(x: x - 1, y: y - 1, width: 2, height: 2))
+                    context.fill(dot, with: .color(Color.tfDim.opacity(0.2)))
+                    y += step
+                }
                 x += step
             }
-            var y: CGFloat = 0
-            while y <= size.height {
-                path.move(to: CGPoint(x: 0, y: y))
-                path.addLine(to: CGPoint(x: y, y: size.height))
-                y += step
-            }
-            context.stroke(path, with: .color(Color.tfDim.opacity(0.12)), lineWidth: 0.5)
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
 }
 
-/// Один фон полотна для превью и полного экрана: глубокий тёмно-серый
-/// тон карточек (Color.tfCardDeep следует настройке тона карточек) и сетка поверх.
+/// Фон полотна для превью и полного экрана: глубокий тёмно-серый тон
+/// карточек (Color.tfCardDeep следует настройке тона карточек).
+/// Сетка живёт внутри канваса (`WorkflowGridBackground` в полотне).
 struct WorkflowCanvasBackground: View {
     var body: some View {
-        ZStack {
-            Color.tfCardDeep
-            WorkflowGridBackground()
-        }
+        Color.tfCardDeep
     }
 }
 
@@ -429,7 +423,7 @@ struct PlanWindowCard: View {
                 Task { await model.factory.start(taskID: taskID) }
             }
             .buttonStyle(.borderedProminent)
-            .tint(Color.tfBlue)
+            .tint(Color.tfRed)
             .controlSize(.small)
             .accessibilityIdentifier("factory.start")
         }
@@ -603,7 +597,7 @@ struct PlanWorkbenchSheet: View {
             if isOwner, !model.factory.runActive, model.factory.template != nil {
                 Button("Запустить") { Task { await model.factory.start(taskID: taskID) } }
                     .buttonStyle(.borderedProminent)
-                    .tint(Color.tfBlue)
+                    .tint(Color.tfRed)
                     .controlSize(.small)
                     .accessibilityIdentifier("factory.start")
             }

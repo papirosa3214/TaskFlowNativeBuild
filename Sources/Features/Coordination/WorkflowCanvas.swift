@@ -40,14 +40,16 @@ struct WorkflowCanvasNode: Identifiable, Hashable {
         return stateLabel
     }
 
-    var tint: Color {
-        switch status {
-        case "succeeded": .tfGreen
-        case "running": .tfBlue
-        case "blocked", "failed": .tfOrange
-        case "waiting", "queued": .tfTeal
-        default: .tfDim
-        }
+    /// Акцент приложения — красный: иконка вида всегда акцентная,
+    /// статус пишется текстом, тревожные состояния — оранжевым/красным.
+    var iconTint: Color {
+        isSkipped ? .tfDim : .tfRed
+    }
+
+    var subtitleTint: Color {
+        if needsOwner { return .tfOrange }
+        if status == "failed" { return .tfRed }
+        return .tfSub
     }
 }
 
@@ -74,6 +76,10 @@ struct WorkflowGraphCanvas: View {
     @State private var dragStart: CGSize?
     @State private var pinchStart: (zoom: CGFloat, pan: CGSize)?
     @State private var fitKey: String?
+    /// «По размеру» при первой загрузке графа — один раз. Дальше полотно
+    /// не перефиттится от каждой правки (как в n8n: вид двигает владелец,
+    /// кнопка «По размеру» возвращает вручную), иначе граф прыгает.
+    @State private var didFitContent = false
 
     private var nodeByKey: [String: WorkflowCanvasNode] {
         Dictionary(nodes.map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first })
@@ -112,7 +118,12 @@ struct WorkflowGraphCanvas: View {
             .onAppear { fitIfNeeded(size: layout.size, viewport: viewport) }
             .onChange(of: fitRequest) { _, _ in applyFit(size: layout.size, viewport: viewport, animated: true) }
             .onChange(of: viewport) { _, _ in fitIfNeeded(size: layout.size, viewport: viewport) }
-            .onChange(of: layout.size) { _, _ in fitIfNeeded(size: layout.size, viewport: viewport) }
+            .onChange(of: nodes.isEmpty) { _, empty in
+                if !empty && !didFitContent {
+                    didFitContent = true
+                    applyFit(size: layout.size, viewport: viewport, animated: false)
+                }
+            }
             .onChange(of: fitTopInset) { _, _ in fitIfNeeded(size: layout.size, viewport: viewport) }
             .onChange(of: fitBottomInset) { _, _ in fitIfNeeded(size: layout.size, viewport: viewport) }
             .onChange(of: fitHorizontalInset) { _, _ in fitIfNeeded(size: layout.size, viewport: viewport) }
@@ -127,7 +138,7 @@ struct WorkflowGraphCanvas: View {
     }
 
     private func fitIfNeeded(size: CGSize, viewport: CGSize) {
-        let key = "\(Int(viewport.width.rounded()))x\(Int(viewport.height.rounded())):\(Int(size.width.rounded()))x\(Int(size.height.rounded())):\(Int(fitTopInset.rounded())):\(Int(fitHorizontalInset.rounded())):\(Int(fitBottomInset.rounded()))"
+        let key = "\(Int(viewport.width.rounded()))x\(Int(viewport.height.rounded())):\(Int(fitTopInset.rounded())):\(Int(fitHorizontalInset.rounded())):\(Int(fitBottomInset.rounded()))"
         guard fitKey != key else { return }
         fitKey = key
         applyFit(size: size, viewport: viewport, animated: false)
@@ -143,6 +154,10 @@ struct WorkflowGraphCanvas: View {
     private func canvas(levels: [[String]], links: [CoordinationBoard.Link],
                         layout: CoordinationBoard.Layout) -> some View {
         ZStack(alignment: .topLeading) {
+            // Сетка — часть полотна (как в n8n): едет вместе с узлами
+            // при панораме и зуме, а не висит неподвижно под окном.
+            WorkflowGridBackground()
+                .frame(width: layout.size.width, height: layout.size.height)
             if let trigger = layout.triggerCenter {
                 CoordinationTriggerLinks(roots: layout.rootSlots, centers: layout.centers,
                                          triggerCenter: trigger, cardHeight: cardHeight)
@@ -163,9 +178,9 @@ struct WorkflowGraphCanvas: View {
         HStack(spacing: TFSpacing.sm) {
             Image(systemName: "bolt.fill")
                 .tfTypeFont(size: 13, weight: .semibold)
-                .foregroundStyle(Color.tfTeal)
+                .foregroundStyle(Color.tfRed)
                 .frame(width: 24, height: 24)
-                .background(Color.tfTeal.opacity(0.14), in: RoundedRectangle(cornerRadius: TFRadius.sm, style: .continuous))
+                .background(Color.tfRed.opacity(0.14), in: RoundedRectangle(cornerRadius: TFRadius.sm, style: .continuous))
             VStack(alignment: .leading, spacing: 1) {
                 Text("Триггер").tfText(.action).foregroundStyle(Color.tfText)
                 Text("Запуск задачи").tfText(.caption).foregroundStyle(Color.tfSub)
@@ -177,7 +192,7 @@ struct WorkflowGraphCanvas: View {
         .background(Color.tfCard2, in: RoundedRectangle(cornerRadius: TFRadius.lg, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: TFRadius.lg, style: .continuous)
-                .strokeBorder(Color.tfTeal.opacity(0.45), lineWidth: 1)
+                .strokeBorder(Color.tfRed.opacity(0.45), lineWidth: 1)
         }
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("coord.trigger")
@@ -188,9 +203,9 @@ struct WorkflowGraphCanvas: View {
             HStack(spacing: TFSpacing.sm) {
                 Image(systemName: node.isDone ? "checkmark" : (node.kind?.symbol ?? "gearshape.fill"))
                     .tfTypeFont(size: 13, weight: .semibold)
-                    .foregroundStyle(node.tint)
+                    .foregroundStyle(node.iconTint)
                     .frame(width: 24, height: 24)
-                    .background(node.tint.opacity(0.14), in: RoundedRectangle(cornerRadius: TFRadius.sm, style: .continuous))
+                    .background(node.iconTint.opacity(0.14), in: RoundedRectangle(cornerRadius: TFRadius.sm, style: .continuous))
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(node.title)
@@ -200,7 +215,7 @@ struct WorkflowGraphCanvas: View {
                         .multilineTextAlignment(.leading)
                     Text(node.subtitle)
                         .tfText(.caption)
-                        .foregroundStyle(node.tint)
+                        .foregroundStyle(node.subtitleTint)
                         .lineLimit(1)
                 }
                 Spacer(minLength: 0)
@@ -210,7 +225,7 @@ struct WorkflowGraphCanvas: View {
             .background(Color.tfCard2, in: RoundedRectangle(cornerRadius: TFRadius.lg, style: .continuous))
             .overlay {
                 RoundedRectangle(cornerRadius: TFRadius.lg, style: .continuous)
-                    .strokeBorder(node.isActive ? node.tint.opacity(0.7) : Color.tfDim.opacity(0.25),
+                    .strokeBorder(node.isActive ? node.iconTint.opacity(0.7) : Color.tfDim.opacity(0.25),
                                   lineWidth: node.isActive ? 1.5 : 1)
             }
             .opacity(node.isSkipped ? 0.5 : 1)
@@ -371,9 +386,11 @@ struct FactoryConfigFields: View {
                 field(key: "builtin", placeholder: "Скрипт цикла (builtin)")
                 field(key: "max_iterations", placeholder: "Макс. итераций", isNumber: true)
             case .condition:
-                field(key: "path", placeholder: "Поле (path)")
-                field(key: "op", placeholder: "Операция: exists, equals, non_empty…")
-                field(key: "expected", placeholder: "Ожидаемое значение")
+                field(key: "path", placeholder: "Поле результата, например status")
+                conditionOperatorMenu
+                if conditionNeedsValue {
+                    field(key: "expected", placeholder: "Значение")
+                }
             case .skill:
                 field(key: "skill_id", placeholder: "Навык (skill_id)")
             case .worker:
@@ -384,6 +401,49 @@ struct FactoryConfigFields: View {
             case .trigger, .context, .merge, .attachment:
                 EmptyView()
             }
+        }
+    }
+
+    /// Операторы условия как в n8n: выбирается человеческим списком,
+    /// в конфиг пишется сырой op серверного исполнителя.
+    private static let conditionOperators: [(raw: String, label: String)] = [
+        ("exists", "Заполнено"),
+        ("not_exists", "Не заполнено"),
+        ("empty", "Пустое"),
+        ("non_empty", "Не пустое"),
+        ("equals", "Равно"),
+        ("not_equals", "Не равно"),
+        ("contains", "Содержит"),
+        ("gt", "Больше"),
+        ("gte", "Больше или равно"),
+        ("lt", "Меньше"),
+        ("lte", "Меньше или равно"),
+        ("matches", "Совпадает с шаблоном"),
+    ]
+
+    private var conditionOp: String {
+        if case .string(let value) = config["op"] { return value }
+        return "exists"
+    }
+
+    private var conditionNeedsValue: Bool {
+        !["exists", "not_exists", "empty", "non_empty"].contains(conditionOp)
+    }
+
+    private var conditionOperatorMenu: some View {
+        HStack(spacing: TFSpacing.sm) {
+            Text("Условие:").tfText(.meta).foregroundStyle(Color.tfSub)
+            Menu {
+                ForEach(Self.conditionOperators, id: \.raw) { entry in
+                    Button(entry.label) { config["op"] = .string(entry.raw) }
+                }
+            } label: {
+                Text(Self.conditionOperators.first(where: { $0.raw == conditionOp })?.label ?? conditionOp)
+                    .tfText(.meta)
+                    .foregroundStyle(Color.tfText)
+            }
+            .accessibilityIdentifier("factory.editor.config.\(nodeKey).op")
+            Spacer()
         }
     }
 
@@ -597,7 +657,7 @@ struct FactoryAddNodeSheet: View {
             ForEach(FactoryNodeKind.allCases, id: \.self) { candidate in
                 TFListRow(
                     icon: candidate.symbol,
-                    iconTint: .tfBlue,
+                    iconTint: .tfRed,
                     content: AnyView(
                         VStack(alignment: .leading, spacing: 2) {
                             Text(candidate.title).tfText(.body).foregroundStyle(Color.tfText)
@@ -611,6 +671,7 @@ struct FactoryAddNodeSheet: View {
                     chevron: .shown
                 ) {
                     kind = candidate
+                    if title.isEmpty { title = candidate.title }
                 }
                 .background(Color.tfCard2, in: RoundedRectangle(cornerRadius: TFRadius.md, style: .continuous))
                 .accessibilityIdentifier("factory.add.kindpick.\(candidate.rawValue)")
@@ -634,7 +695,10 @@ struct FactoryAddNodeSheet: View {
                             Image(systemName: selectedKind.symbol).foregroundStyle(Color.tfSub)
                             Menu {
                                 ForEach(FactoryNodeKind.allCases, id: \.self) { candidate in
-                                    Button(candidate.title) { kind = candidate }
+                                    Button(candidate.title) {
+                                        if title == selectedKind.title { title = candidate.title }
+                                        kind = candidate
+                                    }
                                 }
                             } label: {
                                 Text("Вид: \(selectedKind.title)").tfText(.meta).foregroundStyle(Color.tfText)
@@ -643,7 +707,7 @@ struct FactoryAddNodeSheet: View {
                             Spacer()
                             Button("Выбрать другой вид") { kind = nil }
                                 .tfText(.meta)
-                                .foregroundStyle(Color.tfBlue)
+                                .foregroundStyle(Color.tfRed)
                         }
                         Text(selectedKind.nodeDescription).tfText(.caption).foregroundStyle(Color.tfSub)
                         FactoryConfigFields(config: $config, nodeKey: "new", kind: selectedKind)
