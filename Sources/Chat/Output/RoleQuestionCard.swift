@@ -109,6 +109,7 @@ struct RoleQuestionCard: View {
                                         .fixedSize(horizontal: false, vertical: true)
                                     if let description = option.description, !description.isEmpty {
                                         Text(description).tfChatText(.body)
+                                            .fixedSize(horizontal: false, vertical: true)
                                     }
                                 }
                                 .multilineTextAlignment(.leading)
@@ -118,12 +119,12 @@ struct RoleQuestionCard: View {
                         }
                         .buttonStyle(.plain)
                     }
-                    TFTextField("Свой вариант", text: customBinding(index: draft.page), surface: .glass)
+                    TFTextField("Свой вариант", text: customBinding(index: draft.page), surface: .tile)
                     pageControls
                 }
             }
             if isOnLastPage {
-                TFTextField("Заметка для роли (необязательно)", text: $draft.note, surface: .glass)
+                TFTextField("Заметка для роли (необязательно)", text: $draft.note, surface: .tile)
                 sendButton
             }
             if let failure { Text(failure) }
@@ -218,17 +219,15 @@ struct RoleQuestionCard: View {
         if question.questions.count > 1 && !question.isAnswered {
             HStack(spacing: TFSpacing.sm) {
                 if draft.page > 0 {
-                    TFButton("Назад", variant: .glass) {
-                        draft.previous()
-                    }
-                    .accessibilityIdentifier("chat.question.previous")
+                    Button("Назад") { draft.previous() }
+                        .buttonStyle(.bordered)
+                        .accessibilityIdentifier("chat.question.previous")
                 }
                 if !isOnLastPage {
-                    TFButton("Далее", variant: .glass,
-                             isEnabled: draft.isAnswered(draft.page)) {
-                        draft.next()
-                    }
-                    .accessibilityIdentifier("chat.question.next")
+                    Button("Далее") { draft.next() }
+                        .buttonStyle(.bordered)
+                        .disabled(!draft.isAnswered(draft.page))
+                        .accessibilityIdentifier("chat.question.next")
                 }
             }
             .opacity(1)
@@ -290,12 +289,16 @@ struct RoleQuestionCard: View {
     }
 
     private var sendButton: some View {
-        TFButton(isSending ? "Отправляю…" : "Отправить ответ",
-                 icon: "paperplane.fill",
-                 variant: .glass,
-                 isEnabled: draft.canSend && !isSending) {
+        // Кнопка как в секретной пилюле: системный prominent на всю ширину,
+        // а не капсула TFButton (17.12.2026).
+        Button {
             Task { await send() }
+        } label: {
+            Text(isSending ? "Отправляю…" : "Отправить ответ")
+                .frame(maxWidth: .infinity)
         }
+        .buttonStyle(.borderedProminent)
+        .disabled(!(draft.canSend && !isSending))
         .accessibilityIdentifier("chat.question.send")
     }
 

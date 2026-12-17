@@ -7,27 +7,24 @@ struct ChatV1QuestionCardView: View {
     let question: ChatQuestion
     let maxHeight: CGFloat
     var onAnswered: () -> Void
-    @State private var contentHeight: CGFloat?
 
     private let api = APIClient()
 
     var body: some View {
-        ScrollView {
-            // В пилюле композера — бесхромный вид: тёмная TFCard глушит
-            // стекло пилюли, и форма читалась карточкой ленты (17.12.2026).
-            RoleQuestionCard(question: question, nativePresentation: true) { answers, note in
-                _ = try await api.answerChatQuestion(chatID: chatID,
-                                                     questionID: question.id,
-                                                     answers: answers,
-                                                     note: note)
-                onAnswered()
-            }
-            .fixedSize(horizontal: false, vertical: true)
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
+        // Как секретная панель пилюли: форма вписана в карточку пилюли,
+        // места не хватает — карточка растёт по высоте, а не режет текст
+        // внутренним скроллом с потолком (17.12.2026).
+        RoleQuestionCard(question: question, nativePresentation: true) { answers, note in
+            _ = try await api.answerChatQuestion(chatID: chatID,
+                                                 questionID: question.id,
+                                                 answers: answers,
+                                                 note: note)
+            onAnswered()
         }
-        .frame(height: min(contentHeight ?? maxHeight, maxHeight))
-        .scrollBounceBehavior(.basedOnSize)
+        .fixedSize(horizontal: false, vertical: true)
         .padding(.horizontal, TFSpacing.lg)
+        .padding(.vertical, TFSpacing.md)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .voiceRoundedSurface(cornerRadius: TFRadius.xl)
         .accessibilityIdentifier("chat.composerQuestion")
     }

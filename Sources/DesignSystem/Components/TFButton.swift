@@ -10,9 +10,6 @@ public enum TFButtonVariant {
     case primary
     case secondary
     case outline
-    /// Нейтральная кнопка на стекле пилюли композера (17.12.2026):
-    /// без красной заливки и кромки остальных вариантов.
-    case glass
 }
 
 /// Кнопка-капсула по размеру подписи. Иконка опциональна — используется,
@@ -39,10 +36,6 @@ public struct TFButton: View {
         self.action = action
     }
 
-    private var backgroundFill: AnyShapeStyle {
-        variant == .glass ? AnyShapeStyle(.ultraThinMaterial) : AnyShapeStyle(Color.tfRed.opacity(0.18))
-    }
-
     public var body: some View {
         // Неактивная — та же кнопка, но бледнее; нажатие отключено.
         Button(action: {
@@ -63,12 +56,9 @@ public struct TFButton: View {
             .multilineTextAlignment(.center)
             .padding(.horizontal, TFSpacing.lg)
             .frame(maxWidth: .infinity, minHeight: TFHitTarget.min)
-            .background(backgroundFill, in: RoundedRectangle(cornerRadius: TFRadius.lg, style: .continuous))
+            .background(Color.tfRed.opacity(0.18), in: RoundedRectangle(cornerRadius: TFRadius.lg, style: .continuous))
             .overlay {
-                if variant == .glass {
-                    RoundedRectangle(cornerRadius: TFRadius.lg, style: .continuous)
-                        .strokeBorder(Color.white.opacity(0.22), lineWidth: TFBorder.width)
-                } else if !suppressRedOutline {
+                if !suppressRedOutline {
                     RoundedRectangle(cornerRadius: TFRadius.lg, style: .continuous)
                         .strokeBorder(Color.tfButtonEdge, lineWidth: TFBorder.width)
                 }

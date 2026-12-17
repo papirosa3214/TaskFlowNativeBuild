@@ -9,9 +9,6 @@ public enum TFFieldSurface {
     case dark
     /// Плитка без рамки — поле внутри карточки чата (`tfTile`).
     case tile
-    /// Стеклянное поле на пилюле композера (17.12.2026): материал вместо
-    /// плотной заливки карточки.
-    case glass
 }
 
 public struct TFTextField: View {
@@ -36,15 +33,6 @@ public struct TFTextField: View {
         self.surface = surface
     }
 
-    private var fieldFill: AnyShapeStyle {
-        switch surface {
-        case .dark: return AnyShapeStyle(Color.tfFieldDark)
-        case .tile: return AnyShapeStyle(Color.tfTile)
-        case .glass: return AnyShapeStyle(.ultraThinMaterial)
-        case .card: return AnyShapeStyle(Color.tfFieldOnCard)
-        }
-    }
-
     public var body: some View {
         HStack(spacing: TFField.iconTextGap) {
             if let icon {
@@ -58,7 +46,7 @@ public struct TFTextField: View {
         }
         .padding(.horizontal, TFSpacing.lg)
         .frame(minHeight: minHeight)
-        .background(fieldFill, in: RoundedRectangle(cornerRadius: TFRadius.lg, style: .continuous))
+        .background(surface == .dark ? Color.tfFieldDark : surface == .tile ? Color.tfTile : Color.tfFieldOnCard)
         .clipShape(RoundedRectangle(cornerRadius: TFRadius.lg))
         .overlay {
             if surface == .dark {
