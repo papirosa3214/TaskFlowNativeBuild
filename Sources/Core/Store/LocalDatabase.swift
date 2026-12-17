@@ -34,6 +34,22 @@ final class LocalDatabase {
         }
     }
 
+    /// Хранилище одной открытой защищённой комнаты. Не открывает общий
+    /// файл приложения и не делает запасной записи на диск.
+    private init(volatileQueue: DatabaseQueue) throws {
+        queue = volatileQueue
+        try Self.migrator.migrate(queue)
+        isReady = true
+    }
+
+    static func volatile() throws -> LocalDatabase {
+        var configuration = Configuration()
+        configuration.prepareDatabase { db in
+            try db.execute(sql: "PRAGMA temp_store = MEMORY")
+        }
+        return try LocalDatabase(volatileQueue: DatabaseQueue(configuration: configuration))
+    }
+
     // MARK: - Файл базы
 
     private static func makeQueue() -> any DatabaseWriter {

@@ -356,19 +356,72 @@ public extension APIClient {
     /// `recipientSubtaskID` — шаг плана, которому адресовано сообщение: сервер
     /// доставляет его роли этого шага, а не всем участникам чата.
     func sendRoleChatMessage(chatID: String, text: String, attachmentIDs: [String] = [], mode: RoleChatWorkMode = .work, executionMode: ChatExecutionMode? = nil,
-                             model: String? = nil, recipientSubtaskID: String? = nil, replyToMessageID: String? = nil, replaceGoalID: String? = nil, receiveSaved: ((Data) -> Void)? = nil) async throws -> RoleChatMessage {
+                             model: String? = nil, recipientSubtaskID: String? = nil, replyToMessageID: String? = nil, replaceGoalID: String? = nil, clientSendID: String? = nil, receiveSaved: ((Data) -> Void)? = nil) async throws -> RoleChatMessage {
         struct Body: Encodable { let text: String; let attachment_ids: [String]; let work_mode: RoleChatWorkMode; let execution_mode: ChatExecutionMode?; let model: String?; let recipient_subtask_id: String?; let reply_to_message_id: String?; let replace_goal_id: String? }
         let body = Body(text: text, attachment_ids: attachmentIDs, work_mode: mode, execution_mode: executionMode, model: model, recipient_subtask_id: recipientSubtaskID, reply_to_message_id: replyToMessageID, replace_goal_id: replaceGoalID)
+        let headers = clientSendID.map { ["Idempotency-Key": $0] } ?? [:]
         // v1 сохраняет исходный ответ целиком, включая blocks_v1. Остальные
         // вызывающие остаются на прежнем request и прежнем декодере ошибок.
         if let receiveSaved {
-            let (data, _) = try await requestRaw(.post, "/chats/\(chatID)/messages", body: body)
+            let (data, _) = try await requestRaw(.post, "/chats/\(chatID)/messages", body: body, headers: headers)
             let response = try decode(RoleChatMessageEnvelope.self, from: data)
             receiveSaved(data)
             return response.message
         }
-        let response: RoleChatMessageEnvelope = try await request(.post, "/chats/\(chatID)/messages", body: body)
+        let response: RoleChatMessageEnvelope = try await request(.post, "/chats/\(chatID)/messages", body: body, headers: headers)
         return response.message
+    }
+
+    func unlockBuzzRoleChat(_ client: BuzzPrivateChatClient, chatID: String, password: String) async throws -> ContinuousClock.Instant {
+        guard let bearer = KeychainService.shared.token else { throw BuzzPrivateError.unlockRequired }
+        return try await client.unlock(chatID: chatID, bearer: bearer, password: password)
+    }
+
+    func discoverBuzzRoleChat(_ client: BuzzPrivateChatClient, password: String, create: Bool = false) async throws
+        -> (chat: RoleChat, expires: ContinuousClock.Instant) {
+        struct Descriptor: Decodable { let chat: RoleChat }
+        guard let bearer = KeychainService.shared.token else { throw BuzzPrivateError.unlockRequired }
+        let result = try await client.discoverAndUnlock(bearer: bearer, password: password, create: create)
+        return (try decode(Descriptor.self, from: result.data).chat, result.expires)
+    }
+
+    func sendBuzzRoleChatMessage(_ client: BuzzPrivateChatClient, chatID: String, text: String, clientSendID: String,
+                                receiveSaved: ((Data) -> Void)? = nil) async throws -> RoleChatMessage {
+        guard let bearer = KeychainService.shared.token else { throw BuzzPrivateError.unlockRequired }
+        let data = try await client.send(chatID: chatID, bearer: bearer, text: text, draftID: clientSendID)
+        let response = try decode(RoleChatMessageEnvelope.self, from: data)
+        receiveSaved?(data)
+        return response.message
+    }
+
+    func buzzRoleChatHistory(_ client: BuzzPrivateChatClient, chatID: String, after: Int? = nil,
+                            before: Int? = nil, limit: Int = 50) async throws
+        -> (messages: [RoleChatMessage], cursor: Int, hasMore: Bool, data: Data) {
+        struct Page: Decodable { let messages: [RoleChatMessage]; let cursor: Int; let has_more: Bool }
+        guard let bearer = KeychainService.shared.token else { throw BuzzPrivateError.unlockRequired }
+        let data = try await client.history(chatID: chatID, bearer: bearer, after: after, before: before, limit: limit)
+        let page = try decode(Page.self, from: data)
+        return (page.messages, page.cursor, page.has_more, data)
+    }
+
+    func buzzRoleChatChanges(_ client: BuzzPrivateChatClient, chatID: String, after: String?) async throws
+        -> (cursor: String, changed: Bool) {
+        guard let bearer = KeychainService.shared.token else { throw BuzzPrivateError.unlockRequired }
+        return try await client.changes(chatID: chatID, bearer: bearer, after: after)
+    }
+
+    internal func buzzRoleChatStatus(_ client: BuzzPrivateChatClient, chatID: String) async throws -> ChatComposerStatus {
+        guard let bearer = KeychainService.shared.token else { throw BuzzPrivateError.unlockRequired }
+        let data = try await client.composerStatus(chatID: chatID, bearer: bearer)
+        return try decode(ChatComposerStatus.self, from: data)
+    }
+
+    func stopBuzzRoleChat(_ client: BuzzPrivateChatClient, chatID: String) async throws -> (stopped: Int, alreadySending: Int) {
+        struct Result: Decodable { let stopped: Int; let already_sending: Int? }
+        guard let bearer = KeychainService.shared.token else { throw BuzzPrivateError.unlockRequired }
+        let data = try await client.stop(chatID: chatID, bearer: bearer)
+        let result = try decode(Result.self, from: data)
+        return (result.stopped, result.already_sending ?? 0)
     }
 
     /// Новая сессия без удаления истории (владелец 25.09.2026, docs/ПЛАН
@@ -394,10 +447,18 @@ public extension APIClient {
     /// Написанное ролью до остановки сервер кладёт в чат обычным ответом.
     @discardableResult
     func stopRoleChat(chatID: String, roleID: String? = nil) async throws -> Int {
+        try await stopRoleChatWithStatus(chatID: chatID, roleID: roleID).stopped
+    }
+
+    internal func stopRoleChatWithStatus(chatID: String, roleID: String? = nil) async throws
+        -> (stopped: Int, alreadySending: Int) {
         let body: [String: JSONValue] = roleID.map { ["role_id": .string($0)] } ?? [:]
-        struct Result: Decodable { let stopped: Int }
+        struct Result: Decodable {
+            let stopped: Int
+            let already_sending: Int?
+        }
         let response: Result = try await request(.post, "/chats/\(chatID)/stop", body: body)
-        return response.stopped
+        return (response.stopped, response.already_sending ?? 0)
     }
 
     func stopRoleCoordination(chatID: String, messageID: String) async throws {

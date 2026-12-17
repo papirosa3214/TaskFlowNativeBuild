@@ -64,6 +64,7 @@ struct RoleChatsScreen: View {
     /// даёт личную комнату, несколько — групповую (прежняя логика, владелец
     /// 14.11.2026).
     @State private var showingCreate = false
+    @State private var showingProtectedChat = false
     @State private var createdGroupID: String?
     /// Свёрнутые папки проектов в каталоге «Групповые чаты»: свернул — комнаты
     /// задач этого проекта убраны, развернул — снова видны.
@@ -261,6 +262,14 @@ struct RoleChatsScreen: View {
     }
     private var isOwner: Bool { session.currentUser?.role == .owner }
 
+    /// Задаётся только сборкой, не ссылкой из переписки или внешним URL.
+    private var protectedChatOrigin: BuzzPrivateOrigin? {
+        guard isOwner,
+              let value = Bundle.main.object(forInfoDictionaryKey: "TaskFlowBuzzOwnerOrigin") as? String,
+              let url = URL(string: value) else { return nil }
+        return try? BuzzPrivateOrigin(url)
+    }
+
     var body: some View {
         chatScroll
             .navigationTitle("")
@@ -304,6 +313,11 @@ struct RoleChatsScreen: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
+                        if isHome, protectedChatOrigin != nil {
+                            Button { showingProtectedChat = true } label: {
+                                Label("Закрытый чат", systemImage: "lock")
+                            }
+                        }
                         if isOwner, isHome {
                             Button { showingCreate = true } label: {
                                 Label("Новая группа", systemImage: "person.2")
@@ -374,6 +388,11 @@ struct RoleChatsScreen: View {
                 }
             }
             .task(id: query) { await runSearch() }
+            .tfSheet(isPresented: $showingProtectedChat) {
+                if let origin = protectedChatOrigin {
+                    ChatV1ProtectedRoomLoader(origin: origin).tfChatTypography()
+                }
+            }
             .tfSheet(isPresented: $showingChatSectionEditor) { chatSectionEditor }
             .tfSheet(isPresented: $showingCreate, onDismiss: {
                 guard let id = createdGroupID else { return }

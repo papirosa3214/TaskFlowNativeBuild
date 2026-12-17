@@ -136,6 +136,7 @@ targets:
       properties:
         CFBundleDisplayName: Задачи
         TaskFlowChatGPTPlanOrigin: "$(TASKFLOW_CHATGPT_PLAN_ORIGIN)"
+        TaskFlowBuzzOwnerOrigin: "$(TASKFLOW_BUZZ_OWNER_ORIGIN)"
         CFBundleURLTypes:
           - CFBundleURLName: com.maksim.taskflow.native
             CFBundleURLSchemes: [taskflow]

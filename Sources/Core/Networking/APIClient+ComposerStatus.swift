@@ -84,6 +84,18 @@ struct ChatComposerStatus: Decodable, Sendable, Equatable {
             }
         }
     }
+    struct BuzzWork: Decodable, Sendable, Equatable {
+        let queued: Int
+        let running: Bool
+        let canStop: Bool
+
+        enum CodingKeys: String, CodingKey {
+            case queued, running
+            case canStop = "can_stop"
+        }
+    }
+
+    var buzzWork: BuzzWork?
     var questionState: ChatV1ComposerQuestion.Snapshot?
     var background: [BackgroundJob] = []
     var queued: [Queued] = []
@@ -92,6 +104,7 @@ struct ChatComposerStatus: Decodable, Sendable, Equatable {
     static let empty = ChatComposerStatus()
 
     init(queued: [Queued] = [], running: [Running] = [], background: [BackgroundJob] = []) {
+        self.buzzWork = nil
         self.questionState = nil
         self.background = background
         self.queued = queued
@@ -100,6 +113,7 @@ struct ChatComposerStatus: Decodable, Sendable, Equatable {
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        buzzWork = try? c.decodeIfPresent(BuzzWork.self, forKey: .buzzWork)
         questionState = try? c.decodeIfPresent(ChatV1ComposerQuestion.Snapshot.self, forKey: .questionState)
         background = try c.decodeIfPresent([BackgroundJob].self, forKey: .background) ?? []
         queued = try c.decodeIfPresent([Queued].self, forKey: .queued) ?? []
@@ -108,8 +122,11 @@ struct ChatComposerStatus: Decodable, Sendable, Equatable {
 
     enum CodingKeys: String, CodingKey {
         case queued, running, background
+        case buzzWork = "buzz_work"
         case questionState = "question_state"
     }
+
+    func canStopTurn(streaming: Bool) -> Bool { buzzWork?.canStop ?? streaming }
 
     /// Роли, у которых сейчас идёт работа или которые ждут (готовые не показываем).
     var activeRunning: [Running] { running.filter { $0.state != .done } }

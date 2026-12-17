@@ -158,6 +158,7 @@ struct ChatV1ChatScreen: View {
     @State private var submittedQuestionIDs: Set<String> = []
     @State private var composerQuestionSnapshot: ChatV1ComposerQuestion.Snapshot?
     @State private var composerStatusRequestID: UUID?
+    @State private var buzzHistoryCursor: Int?
     @State private var composerQuestionReloadTask: Task<Void, Never>?
     @State private var workStartedAt: Date?
     @State private var workTurnID: String?
@@ -167,10 +168,23 @@ struct ChatV1ChatScreen: View {
     @State private var secretInputsRevision = 0
     @State private var openedSecretInput: PendingSecretInput?
     private let api = APIClient()
+    private let feedDatabase: LocalStore
+    private let buzzClient: BuzzPrivateChatClient?
 
     init(chat: RoleChat) {
+        self.init(chat: chat, feedDatabase: .shared, buzzClient: nil)
+    }
+
+    /// Открывает защищённый чат с отдельной базой только после unlock.
+    init(chat: RoleChat, unlockedBuzzClient: BuzzPrivateChatClient, privateFeed: LocalStore) {
+        self.init(chat: chat, feedDatabase: privateFeed, buzzClient: unlockedBuzzClient)
+    }
+
+    private init(chat: RoleChat, feedDatabase: LocalStore, buzzClient: BuzzPrivateChatClient?) {
         self.chat = chat
-        _store = State(initialValue: ChatV1LiveStore(conversationID: chat.id))
+        self.feedDatabase = feedDatabase
+        self.buzzClient = buzzClient
+        _store = State(initialValue: ChatV1LiveStore(conversationID: chat.id, drafts: feedDatabase))
         // Восстанавливаем сохранённый режим этого чата.
         let saved = UserDefaults.standard.string(
             forKey: ChatV1ComposerPolicy.modeStorageKey(createdBy: chat.createdBy, chatID: chat.id))
@@ -238,7 +252,7 @@ struct ChatV1ChatScreen: View {
                     if scenePhase == .active {
                         Task {
                             await loadRateWindows(force: true)
-                            if chat.hasOwnSettings { await composerSession.controls.load(chat: chat) }
+                            if buzzClient == nil, chat.hasOwnSettings { await composerSession.controls.load(chat: chat) }
                         }
                     }
                 }
@@ -283,8 +297,12 @@ struct ChatV1ChatScreen: View {
         }
         .onAppear { ChatSectionState.shared.hold("chat-v1." + chat.id) }
         .task {
-            subscribe()
+            if buzzClient == nil { subscribe() }
             watchFeed()
+            if let buzzClient {
+                await observeBuzzChanges(buzzClient)
+                return
+            }
             await reloadHistory()
             await loadRateWindows(force: true)
             // Вход в чат посреди хода: время пилюли продолжается с серверного
@@ -297,13 +315,13 @@ struct ChatV1ChatScreen: View {
         .task(id: chat.id) { await reloadComposerStatus() }
         // Настройки читаются с сервера при изменении участников.
         .task(id: chat.members.map(\.id)) {
-            await composerSession.load(chat: chat)
+            if buzzClient == nil { await composerSession.load(chat: chat) }
         }
         // Комната открыта — всё в ней прочитано (владелец 20.11.2026: красные
         // кружки чатов копились). Новая последняя строка обновляет отметку.
         .task(id: feedProjection.rows.last?.messageID) {
             await markRoomRead()
-            if chat.hasOwnSettings { await composerSession.controls.load(chat: chat) }
+            if buzzClient == nil, chat.hasOwnSettings { await composerSession.controls.load(chat: chat) }
         }
         .onDisappear {
             ChatSectionState.shared.release("chat-v1." + chat.id)
@@ -574,7 +592,7 @@ struct ChatV1ChatScreen: View {
     }
 
     private var canUseSecretInput: Bool {
-        session.currentUser?.role == .owner && !isReadOnlyDirectRoom
+        buzzClient == nil && session.currentUser?.role == .owner && !isReadOnlyDirectRoom
     }
 
     @MainActor private func refreshPendingSecretInput() async {
@@ -687,6 +705,8 @@ struct ChatV1ChatScreen: View {
 
     private var composerAccessories: some View {
         let quickReplies = composerQuickReplies
+        let composerWorking = composerStatus.buzzWork?.running ?? feedProjection.isWorking
+        let canStop = composerStatus.canStopTurn(streaming: feedProjection.isWorking)
         return VStack(spacing: 0) {
             ChatWorkPlanStrip(
                 chatID: chat.id,
@@ -706,14 +726,14 @@ struct ChatV1ChatScreen: View {
                     onRemove: { item in
                         Task { await reloadComposerStatus { try await api.removeQueued(chatID: chat.id, messageID: item.messageID) } }
                     },
-                    onStop: feedProjection.isWorking ? { Task { await stopTurn() } } : nil,
+                    onStop: canStop ? { Task { await stopTurn() } } : nil,
                     showsScrollDown: !isNearBottom,
                     onScrollDown: { scrollDownTick += 1 },
                     showsSent: ChatV1ComposerPolicy.turnChrome(
-                        isWorking: feedProjection.isWorking,
+                        isWorking: composerWorking,
                         queued: !composerStatus.queued.isEmpty,
                         awaitingServerStart: awaitingServerStart) == .sent,
-                    isWorking: feedProjection.isWorking,
+                    isWorking: composerWorking,
                     // Владелец 04.12.2026: зазор до поля уменьшен вдвое.
                     bottomGap: (TFSpacing.xs - 1) / 2,
                     showsPlanTrailingDivider: false,
@@ -949,7 +969,7 @@ struct ChatV1ChatScreen: View {
     /// Годен ли ввод к отправке: правило экрана — `ChatV1ComposerPolicy`,
     /// второе такое же не пишется.
     private var canSend: Bool {
-        composerSession.modelIsReadyToSend(in: chat)
+        (buzzClient != nil || composerSession.modelIsReadyToSend(in: chat))
             && ChatV1ComposerPolicy.canSend(
                 text: draft,
                 attachmentCount: attachments.count,
@@ -1061,6 +1081,7 @@ struct ChatV1ChatScreen: View {
 
     /// Отправка значения одноразового секретного ввода: только этот чат.
     private var secretInputEndpoint: SecretInputEndpoint? {
+        guard buzzClient == nil else { return nil }
         let chatID = chat.id
         guard !chatID.isEmpty else { return nil }
         return SecretInputEndpoint(chatID: chatID,
@@ -1073,6 +1094,7 @@ struct ChatV1ChatScreen: View {
 
     /// Серверное действие интеграции: тот же чат, тот же APIClient.
     private var actionFormEndpoint: ActionFormEndpoint? {
+        guard buzzClient == nil else { return nil }
         let chatID = chat.id
         guard !chatID.isEmpty else { return nil }
         return ActionFormEndpoint(
@@ -1086,6 +1108,7 @@ struct ChatV1ChatScreen: View {
     /// Отправка из формы и кнопок ленты — обычная реплика владельца в этот
     /// чат. Нового маршрута нет: тот же `sendRoleChatMessage`, что у композера.
     private var formEndpoint: FormEndpoint? {
+        guard buzzClient == nil else { return nil }
         let chatID = chat.id
         guard !chatID.isEmpty else { return nil }
         return FormEndpoint(chatID: chatID) { text in
@@ -1098,6 +1121,7 @@ struct ChatV1ChatScreen: View {
     /// нового на сервере: тот же ключ виджета, тот же ответ `checklist_state`.
     /// Отметку ставит любой участник чата — отдельного ограничения нет.
     private func checklistContext(messageID: String) -> ChecklistSyncContext? {
+        guard buzzClient == nil else { return nil }
         let chatID = chat.id
         guard !chatID.isEmpty, !messageID.isEmpty else { return nil }
         return checklist.context(chatID: chatID, messageID: messageID) { item in
@@ -1117,7 +1141,7 @@ struct ChatV1ChatScreen: View {
         NSLog("[ChatV1Feed] start chat=%@ limit=%d", chat.id, feedWindowLimit)
         #endif
         feedTask?.cancel()
-        let observation = LocalStore.shared.v1FeedUpdates(chatID: chat.id, limit: feedWindowLimit)
+        let observation = feedDatabase.v1FeedUpdates(chatID: chat.id, limit: feedWindowLimit)
         let chatID = chat.id
         let roleMemberIDs = roleMemberIDs
         feedReadFailed = false
@@ -1185,12 +1209,17 @@ struct ChatV1ChatScreen: View {
             // Страница пишется в базу тем же путём, что и первая (§4.1), и
             // показывается наблюдением, а не напрямую.
             do {
-                let facts = try await ChatV1HistoryLoading.loadOlderAndSave(
-                    chatID: chat.id,
-                    before: cursor,
-                    api: api,
-                    store: LocalStore.shared
-                )
+                let facts: ChatV1OlderPage.Facts
+                if let buzzClient {
+                    let page = try await api.buzzRoleChatHistory(
+                        buzzClient, chatID: chat.id, before: cursor, limit: ChatV1HistoryLoading.pageSize)
+                    try Task.checkCancellation()
+                    facts = try ChatV1OlderPage.save(
+                        page: page.data, hasMore: page.hasMore, chatID: chat.id, store: feedDatabase)
+                } else {
+                    facts = try await ChatV1HistoryLoading.loadOlderAndSave(
+                        chatID: chat.id, before: cursor, api: api, store: feedDatabase)
+                }
                 // Признак от сервера может прийти пустым (`nil`) — тогда
                 // прежнее знание не затираем: `nil` не значит «старше нет».
                 serverHasOlder = facts.hasMore ?? serverHasOlder
@@ -1238,7 +1267,7 @@ struct ChatV1ChatScreen: View {
     /// нельзя (границу решает `ChatV1FeedWindow.olderOutcome`).
     private func olderPage(before cursor: Int) async -> [LocalStore.FeedRow]? {
         do {
-            return try await LocalStore.shared.v1OlderMessages(
+            return try await feedDatabase.v1OlderMessages(
                 chatID: chat.id,
                 beforeSequence: cursor,
                 limit: ChatV1FeedWindow.pageSize
@@ -1288,7 +1317,7 @@ struct ChatV1ChatScreen: View {
                         }
                         await adoptArrivedRow(message)
                     }
-                    if chat.hasOwnSettings { await composerSession.controls.load(chat: chat) }
+                    if buzzClient == nil, chat.hasOwnSettings { await composerSession.controls.load(chat: chat) }
                 case let .chatQuickReplies(notice):
                     guard notice.chatID == chat.id else { break }
                     Task { await adoptQuickReplies(notice) }
@@ -1349,6 +1378,7 @@ struct ChatV1ChatScreen: View {
     /// Отметить комнату прочитанной до последнего сообщения в ленте. Повторно
     /// для того же сообщения запрос не шлём.
     private func markRoomRead() async {
+        guard buzzClient == nil else { return }
         guard let last = feedProjection.rows.last?.messageID, last != markedReadMessageID else { return }
         if (try? await api.markRoleChatRead(id: chat.id)) != nil { markedReadMessageID = last }
     }
@@ -1360,11 +1390,18 @@ struct ChatV1ChatScreen: View {
         do {
             // Страница истории пишется в базу, а не отдаётся ленте напрямую:
             // у ленты один источник (§4.1).
-            let hasMore = try await ChatV1HistoryLoading.loadAndSave(
-                chatID: chat.id,
-                api: api,
-                store: LocalStore.shared
-            )
+            let hasMore: Bool?
+            if let buzzClient {
+                let page = try await api.buzzRoleChatHistory(
+                    buzzClient, chatID: chat.id, limit: ChatV1HistoryLoading.pageSize)
+                try Task.checkCancellation()
+                try feedDatabase.upsertMessages(chatID: chat.id, payload: page.data)
+                buzzHistoryCursor = max(buzzHistoryCursor ?? 0, page.cursor)
+                hasMore = page.hasMore
+            } else {
+                hasMore = try await ChatV1HistoryLoading.loadAndSave(
+                    chatID: chat.id, api: api, store: feedDatabase)
+            }
             // Признак «старше окна ещё есть» приходит с первой страницей:
             // длинный чат догружается курсом `before:`, а не считается
             // закончившимся на 200 строках.
@@ -1382,6 +1419,42 @@ struct ChatV1ChatScreen: View {
             // должно оставлять старый текст ошибки.
             refreshError = "Лента не обновилась: история не прочиталась. Нажмите «Обновить»."
             return false
+        }
+    }
+
+    /// Сигнал не содержит переписки и не использует общий сокет, история
+    /// читается только после изменения или восстановления соединения.
+    private func observeBuzzChanges(_ client: BuzzPrivateChatClient) async {
+        var eventCursor: String?
+        var failures = 0
+        while !Task.isCancelled {
+            do {
+                let event = try await api.buzzRoleChatChanges(client, chatID: chat.id, after: eventCursor)
+                try Task.checkCancellation()
+                if event.changed {
+                    if let after = buzzHistoryCursor, eventCursor != nil {
+                        let page = try await api.buzzRoleChatHistory(
+                            client, chatID: chat.id, after: after, limit: ChatV1HistoryLoading.pageSize)
+                        try Task.checkCancellation()
+                        try feedDatabase.upsertMessages(chatID: chat.id, payload: page.data)
+                        buzzHistoryCursor = max(after, page.cursor)
+                        if page.hasMore { _ = await reloadHistory() }
+                    } else {
+                        guard await reloadHistory() else { throw BuzzPrivateError.invalidResponse }
+                    }
+                    await reloadComposerStatus()
+                }
+                eventCursor = event.cursor
+                failures = 0
+            } catch BuzzPrivateError.unlockRequired {
+                return
+            } catch {
+                guard !Task.isCancelled, failures < 3 else { return }
+                failures += 1
+                do { try await Task.sleep(for: .seconds(failures * 2)) }
+                catch { return }
+                eventCursor = nil
+            }
         }
     }
 
@@ -1441,7 +1514,7 @@ struct ChatV1ChatScreen: View {
         // Живой ответ ещё пишется: его строку заберём по концу хода, иначе
         // записанный черновик вернулся бы в конец ленты.
         if let status = store.message(id: messageID)?.status, status == .streaming { return }
-        let isDraft = (try? LocalStore.shared.v1Drafts(chatID: chat.id))?
+        let isDraft = (try? feedDatabase.v1Drafts(chatID: chat.id))?
             .contains(where: { $0.messageID == messageID }) ?? false
         // Только то, что ждёт замены: своё сообщение владельца уже легло
         // номером ответа на отправку, чужие строки пишет история и SyncEngine.
@@ -1506,6 +1579,7 @@ struct ChatV1ChatScreen: View {
 
     /// Лимиты подписки: их читает сервер у OpenCode Go и отдаёт окнами.
     private func loadRateWindows(force: Bool = false) async {
+        guard buzzClient == nil else { return }
         let status: FailoverStatus?
         if force {
             status = try? await api.failoverStatus()
@@ -1537,9 +1611,15 @@ struct ChatV1ChatScreen: View {
     private func reloadComposerStatus() async {
         let requestID = UUID()
         composerStatusRequestID = requestID
-        guard let next = try? await api.chatComposerStatus(chatID: chat.id),
-              !Task.isCancelled, composerStatusRequestID == requestID else { return }
+        let next: ChatComposerStatus?
+        if let buzzClient {
+            next = try? await api.buzzRoleChatStatus(buzzClient, chatID: chat.id)
+        } else {
+            next = try? await api.chatComposerStatus(chatID: chat.id)
+        }
+        guard let next, !Task.isCancelled, composerStatusRequestID == requestID else { return }
         composerQuestionSnapshot = next.questionState
+        if next.buzzWork != nil { awaitingServerStart = false }
         if next != composerStatus { composerStatus = next }
     }
 
@@ -1554,6 +1634,7 @@ struct ChatV1ChatScreen: View {
     /// придумывает: он показывает ответ сервера и снимает счётчик, когда
     /// работа кончилась.
     private func syncWorkStart() async {
+        guard buzzClient == nil else { return }
         let response: LiveActivityEnvelope? = try? await api.request(
             .get, "/chats/\(chat.id)/live-activity", timeout: 10)
         guard let activity = response?.activity else { return }
@@ -1577,8 +1658,16 @@ struct ChatV1ChatScreen: View {
         guard !isStopping else { return }
         isStopping = true
         defer { isStopping = false }
-        do { try await api.stopRoleChat(chatID: chat.id) }
-        catch { sendError = error.localizedDescription }
+        do {
+            let alreadySending: Int
+            if let buzzClient {
+                alreadySending = try await api.stopBuzzRoleChat(buzzClient, chatID: chat.id).alreadySending
+            } else {
+                alreadySending = try await api.stopRoleChatWithStatus(chatID: chat.id).alreadySending
+            }
+            if alreadySending > 0 { sendError = "Ответ уже передан в Buzz. Его нельзя отозвать кнопкой «Стоп»." }
+            if composerStatus.buzzWork != nil { await reloadComposerStatus() }
+        } catch { sendError = error.localizedDescription }
     }
 
     private func dismissComposerKeyboard() {
@@ -1589,6 +1678,7 @@ struct ChatV1ChatScreen: View {
 
     @discardableResult
     private func reloadChatGoal() async -> ChatGoal? {
+        guard buzzClient == nil else { return nil }
         let reloadID = UUID()
         goalReloadID = reloadID
         do {
@@ -1697,10 +1787,15 @@ struct ChatV1ChatScreen: View {
 
     private func send(replacingGoalID: String?) {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        if buzzClient != nil, (!attachments.idsForSend().isEmpty || replyTarget != nil ||
+                              replacingGoalID != nil || text.hasPrefix("/") || text.utf8.count > 2000) {
+            sendError = "В закрытом чате пока доступен только обычный текст до 2 000 байт."
+            return
+        }
         guard !isReadOnlyDirectRoom, ChatV1ComposerPolicy.canSend(
             text: text, attachmentCount: attachments.count,
             isSending: isSending, isUploading: attachments.isUploading) else { return }
-        guard composerSession.modelIsReadyToSend(in: chat) else {
+        guard buzzClient != nil || composerSession.modelIsReadyToSend(in: chat) else {
             sendError = composerSession.modelChoice.errorText ?? "Дождитесь сохранения настроек сессии."
             return
         }
@@ -1716,7 +1811,7 @@ struct ChatV1ChatScreen: View {
         do {
             // До очистки поля и до первого await: только наблюдение базы
             // показывает собственную строку, включая ошибку и повтор.
-            try LocalStore.shared.upsertV1Draft(chatID: chat.id, messageID: pending.id, payload: try pending.payload())
+            try feedDatabase.upsertV1Draft(chatID: chat.id, messageID: pending.id, payload: try pending.payload())
         } catch {
             sendError = "Не удалось сохранить сообщение для отправки. Текст остался в поле."
             return
@@ -1738,19 +1833,32 @@ struct ChatV1ChatScreen: View {
         defer { isSending = false }
         pending.failed = false
         do {
-            try LocalStore.shared.upsertV1Draft(chatID: chat.id, messageID: pending.id, payload: try pending.payload())
+            try feedDatabase.upsertV1Draft(chatID: chat.id, messageID: pending.id, payload: try pending.payload())
             if pending.acceptedPayload == nil {
                 var raw: Data?
-                let message = try await api.sendRoleChatMessage(
-                    chatID: chat.id, text: pending.text, attachmentIDs: pending.attachmentIDs,
-                    mode: RoleChatWorkMode(rawValue: pending.mode) ?? .work,
-                    executionMode: pending.executionMode.flatMap(ChatExecutionMode.init(rawValue:)),
-                    model: pending.model, replyToMessageID: pending.replyToMessageID,
-                    replaceGoalID: pending.replaceGoalID,
-                    receiveSaved: { raw = $0 })
+                let message: RoleChatMessage
+                if let buzzClient {
+                    guard pending.attachmentIDs.isEmpty, pending.replyToMessageID == nil,
+                          pending.replaceGoalID == nil else {
+                        sendError = "В закрытом чате пока можно отправлять только текст."
+                        return
+                    }
+                    message = try await api.sendBuzzRoleChatMessage(
+                        buzzClient, chatID: chat.id, text: pending.text,
+                        clientSendID: pending.id, receiveSaved: { raw = $0 })
+                } else {
+                    message = try await api.sendRoleChatMessage(
+                        chatID: chat.id, text: pending.text, attachmentIDs: pending.attachmentIDs,
+                        mode: RoleChatWorkMode(rawValue: pending.mode) ?? .work,
+                        executionMode: pending.executionMode.flatMap(ChatExecutionMode.init(rawValue:)),
+                        model: pending.model, replyToMessageID: pending.replyToMessageID,
+                        replaceGoalID: pending.replaceGoalID,
+                        clientSendID: pending.id,
+                        receiveSaved: { raw = $0 })
+                }
                 pending.acceptedPayload = raw
                 pending.queued = message.queued == true
-                awaitingServerStart = !pending.queued && !feedProjection.isWorking
+                awaitingServerStart = composerStatus.buzzWork == nil && !pending.queued && !feedProjection.isWorking
                 if pending.mode == RoleChatWorkMode.goal.rawValue, !pending.queued {
                     goalReceipt = (message.id, raw)
                 }
@@ -1763,17 +1871,17 @@ struct ChatV1ChatScreen: View {
                 }
                 // Сокет мог уже заменить local-id. Не возвращаем его в
                 // базу после подтверждённой строки, даже на один кадр.
-                if try LocalStore.shared.v1Drafts(chatID: chat.id).contains(where: { $0.messageID == pending.id }) {
-                    try LocalStore.shared.upsertV1Draft(chatID: chat.id, messageID: pending.id, payload: try pending.payload())
+                if try feedDatabase.v1Drafts(chatID: chat.id).contains(where: { $0.messageID == pending.id }) {
+                    try feedDatabase.upsertV1Draft(chatID: chat.id, messageID: pending.id, payload: try pending.payload())
                 }
             }
             guard let payload = pending.acceptedPayload else { throw LocalStoreError.unexpectedPayload }
-            try LocalStore.shared.completeV1Outgoing(
+            try feedDatabase.completeV1Outgoing(
                 chatID: chat.id, localID: pending.id, payload: payload, queued: pending.queued)
             if let goalReceipt {
                 await applyGoalReceipt(messageID: goalReceipt.messageID, raw: goalReceipt.raw)
             }
-            if pending.queued { await reloadComposerStatus() }
+            if buzzClient != nil || pending.queued || composerStatus.buzzWork != nil { await reloadComposerStatus() }
         } catch {
             awaitingServerStart = false
             if let goalReceipt {
@@ -1792,11 +1900,11 @@ struct ChatV1ChatScreen: View {
             }
             // Строка уже пришла сокетом: сетевой timeout не превращает
             // подтверждённую доставку обратно в ошибку с повторным POST.
-            if let drafts = try? LocalStore.shared.v1Drafts(chatID: chat.id),
+            if let drafts = try? feedDatabase.v1Drafts(chatID: chat.id),
                !drafts.contains(where: { $0.messageID == pending.id }) { return }
             pending.failed = true
             do {
-                try LocalStore.shared.upsertV1Draft(chatID: chat.id, messageID: pending.id, payload: try pending.payload())
+                try feedDatabase.upsertV1Draft(chatID: chat.id, messageID: pending.id, payload: try pending.payload())
             } catch {
                 sendError = "Не удалось обновить состояние отправки. Сообщение сохранено в ленте."
             }

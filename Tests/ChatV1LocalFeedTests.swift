@@ -81,6 +81,32 @@ final class ChatV1LocalFeedTests: XCTestCase {
 
     // MARK: - Черновик в ленте
 
+    func testBuzzHistoryClearsOnlyItsExactOutgoingDraftAfterTimeout() throws {
+        let first = outgoingDraft("local-first")
+        let second = outgoingDraft("local-second", failed: true)
+        for draft in [first, second] {
+            try LocalStore.shared.upsertV1Draft(chatID: conversation, messageID: draft.id, payload: draft.payload())
+        }
+        var row = savedRow(id: "message-b", text: second.text, sequence: 2)
+        row["from_user_id"] = "owner"
+        row["client_send_id"] = second.id
+        try writeSaved([row])
+        XCTAssertEqual(try LocalStore.shared.v1Drafts(chatID: conversation).map(\.messageID), [first.id])
+
+        row["id"] = "message-a"
+        row["sequence"] = 1
+        row["client_send_id"] = first.id
+        try writeSaved([row])
+        XCTAssertTrue(try LocalStore.shared.v1Drafts(chatID: conversation).isEmpty)
+        XCTAssertEqual(Set(try feed().map(\.id)), Set(["message-a", "message-b"]))
+    }
+
+    private func outgoingDraft(_ id: String, failed: Bool = false) -> ChatV1Outgoing {
+        .init(id: id, chatID: conversation, text: "Одинаково", attachmentIDs: [],
+              mode: "work", executionMode: "chat", model: nil, replyToMessageID: nil,
+              userID: "owner", userName: nil, failed: failed)
+    }
+
     func testDraftAppearsInFeed() throws {
         try writeSaved([
             savedRow(id: "msg-q1", text: "Вопрос", sequence: 1)

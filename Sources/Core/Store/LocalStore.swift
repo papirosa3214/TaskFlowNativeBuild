@@ -18,15 +18,21 @@ import GRDB
 /// Класс не `@MainActor`: база общая для фоновой синхронизации и экранов.
 /// GRDB сам разрулит доступ — `DatabaseQueue` безопасна из любых потоков.
 final class LocalStore: @unchecked Sendable {
-    static let shared = LocalStore()
+    static let shared = LocalStore(database: .shared)
 
-    private let database = LocalDatabase.shared
+    private let database: LocalDatabase
 
-    /// Через протокол `DatabaseWriter`: переход `LocalDatabase` на
-    /// `DatabasePool` (WAL) не потребует правок стора.
+    /// Общая база и защищённая лента используют один код чтения/записи.
     private var queue: any DatabaseWriter { database.queue }
 
-    private init() {}
+    private init(database: LocalDatabase) {
+        self.database = database
+    }
+
+    /// Не переиспользовать между открытиями. Не подменять на shared при ошибке.
+    static func volatileChatFeed() throws -> LocalStore {
+        try LocalStore(database: LocalDatabase.volatile())
+    }
 
     // MARK: - Чаты
 

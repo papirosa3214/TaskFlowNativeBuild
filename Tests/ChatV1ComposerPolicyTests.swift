@@ -12,6 +12,19 @@ import XCTest
 final class ChatV1ComposerPolicyTests: XCTestCase {
     // MARK: - Ключ режима работы
 
+    func testStopUsesBuzzWorkWithoutAStreamingRow() throws {
+        func status(_ json: String) throws -> ChatComposerStatus {
+            try JSONDecoder().decode(ChatComposerStatus.self, from: Data(json.utf8))
+        }
+        XCTAssertTrue(try status(#"{"buzz_work":{"queued":0,"running":true,"can_stop":true}}"#)
+            .canStopTurn(streaming: false))
+        XCTAssertTrue(try status(#"{"buzz_work":{"queued":1,"running":false,"can_stop":true}}"#)
+            .canStopTurn(streaming: false))
+        XCTAssertFalse(try status(#"{"buzz_work":{"queued":0,"running":true,"can_stop":false}}"#)
+            .canStopTurn(streaming: true))
+        XCTAssertTrue(try status("{}").canStopTurn(streaming: true))
+    }
+
     func testModeStorageKeyIsTheSameAsOldScreen() {
         XCTAssertEqual(
             ChatV1ComposerPolicy.modeStorageKey(createdBy: "u-owner", chatID: "chat-42"),

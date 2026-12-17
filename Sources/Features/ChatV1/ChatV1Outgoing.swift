@@ -33,19 +33,26 @@ struct ChatV1Outgoing: Codable, Equatable {
         return try JSONSerialization.data(withJSONObject: json)
     }
 
-    /// До HTTP ack сокет уже может сохранить ту же реплику. Прежняя
-    /// комната сопоставляла своё сообщение по тексту; здесь дополнительно
-    /// совпадают вложения и цель ответа. В пути одновременно одна отправка.
+    /// История может прийти до ответа POST или после его таймаута.
+    /// Buzz подтверждает точную отправку; прежний чат сохраняет старое
+    /// сопоставление для строк без ID отправки.
     func matchesSaved(_ payload: Data) -> Bool {
         struct Attachment: Decodable { let id: String }
         struct Saved: Decodable {
             let id: String
+            let client_send_id: String?
+            let chat_id: String?
             let text: String?
             let from_user_id: String?
             let reply_to_message_id: String?
             let attachments: [Attachment]?
         }
-        guard !failed, let saved = try? JSONDecoder().decode(Saved.self, from: payload) else { return false }
+        guard let saved = try? JSONDecoder().decode(Saved.self, from: payload) else { return false }
+        if let clientSendID = saved.client_send_id {
+            guard let userID, !userID.isEmpty else { return false }
+            return clientSendID == id && saved.from_user_id == userID && saved.chat_id == chatID
+        }
+        guard !failed else { return false }
         if let acceptedPayload {
             struct Accepted: Decodable { let message: Saved }
             return (try? JSONDecoder().decode(Accepted.self, from: acceptedPayload))?.message.id == saved.id

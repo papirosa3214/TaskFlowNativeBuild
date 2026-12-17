@@ -53,6 +53,12 @@ SOURCE="$RUN_DIR/source"
 #   CONFIG=Debug ./install-iphone.sh
 CONFIGURATION="${CONFIG:-Release}"
 CHATGPT_PLAN_ORIGIN="${TASKFLOW_CHATGPT_PLAN_ORIGIN:-}"
+BUZZ_OWNER_ORIGIN="${TASKFLOW_BUZZ_OWNER_ORIGIN:-}"
+if [ -n "$BUZZ_OWNER_ORIGIN" ] && [[ ! "$BUZZ_OWNER_ORIGIN" =~ ^https://[a-z0-9.-]+\.ts\.net(:[0-9]{1,5})?$ ]]; then
+  echo "Нужен защищённый адрес Buzz внутри Tailnet." >&2
+  exit 2
+fi
+
 if [ -n "$CHATGPT_PLAN_ORIGIN" ] && [[ ! "$CHATGPT_PLAN_ORIGIN" =~ ^https://[a-z0-9.-]+\.ts\.net(:[0-9]{1,5})?$ ]]; then
   echo "Нужен защищённый адрес входа ChatGPT внутри Tailnet." >&2
   exit 2
@@ -129,6 +135,7 @@ xcodebuild \
   -jobs 4 \
   -allowProvisioningUpdates \
   "TASKFLOW_CHATGPT_PLAN_ORIGIN=$CHATGPT_PLAN_ORIGIN" \
+  "TASKFLOW_BUZZ_OWNER_ORIGIN=$BUZZ_OWNER_ORIGIN" \
   build
 printf '\n▸ Сборка: %s с (команда: xcodebuild -configuration %s -derivedDataPath build_device -jobs 4 build)\n' \
   "$((SECONDS - BUILD_STARTED))" "$CONFIGURATION"
