@@ -389,9 +389,11 @@ private struct FactoryTemplateEditorSheet: View {
         let key: String
         var kind: FactoryNodeKind
         var title: String
+        var config: [String: JSONValue]
         let existed: Bool
         let originalKind: FactoryNodeKind
         let originalTitle: String
+        let originalConfig: [String: JSONValue]
     }
 
     @State private var nodes: [DraftNode] = []
@@ -438,6 +440,7 @@ private struct FactoryTemplateEditorSheet: View {
                                     }
                                     .accessibilityLabel("Удалить узел \(node.title)")
                                 }
+                                kindFields($node)
                             }
                             .padding(TFSpacing.sm)
                             .background(Color.tfCard2, in: RoundedRectangle(cornerRadius: TFRadius.md, style: .continuous))
@@ -445,8 +448,8 @@ private struct FactoryTemplateEditorSheet: View {
                         Button("Добавить узел") {
                             let key = "node_\(nextKey)"
                             nextKey += 1
-                            nodes.append(DraftNode(key: key, kind: .worker, title: "Новый этап", existed: false,
-                                                   originalKind: .worker, originalTitle: "Новый этап"))
+                            nodes.append(DraftNode(key: key, kind: .worker, title: "Новый этап", config: [:], existed: false,
+                                                   originalKind: .worker, originalTitle: "Новый этап", originalConfig: [:]))
                         }
                         .buttonStyle(.bordered)
                         .tint(Color.tfBlue)
@@ -479,8 +482,10 @@ private struct FactoryTemplateEditorSheet: View {
         defer { loading = false }
         guard let template = await model.loadTemplate(slug: slug) else { return }
         baseVersion = template.version
-        nodes = template.nodes.map { DraftNode(key: $0.key, kind: $0.kind, title: $0.title, existed: true,
-                                               originalKind: $0.kind, originalTitle: $0.title) }
+        nodes = template.nodes.map { DraftNode(key: $0.key, kind: $0.kind, title: $0.title,
+                                               config: configDict($0.config), existed: true,
+                                               originalKind: $0.kind, originalTitle: $0.title,
+                                               originalConfig: configDict($0.config)) }
         originalNodes = template.nodes.map { (key: $0.key, kind: $0.kind, title: $0.title) }
     }
 
@@ -499,18 +504,20 @@ private struct FactoryTemplateEditorSheet: View {
                         "key": .string(node.key),
                         "kind": .string(node.kind.rawValue),
                         "title": .string(node.title),
-                        "config": .object([:]),
+                        "config": .object(node.config),
                         "output_contract": .object([:]),
                     ]),
                 ]))
-            } else if node.kind != node.originalKind || node.title != node.originalTitle {
+            } else if node.kind != node.originalKind || node.title != node.originalTitle || node.config != node.originalConfig {
+                var patch: [String: JSONValue] = [
+                    "kind": .string(node.kind.rawValue),
+                    "title": .string(node.title),
+                ]
+                if node.config != node.originalConfig { patch["config"] = .object(node.config) }
                 ops.append(.object([
                     "op": .string("update_node"),
                     "key": .string(node.key),
-                    "patch": .object([
-                        "kind": .string(node.kind.rawValue),
-                        "title": .string(node.title),
-                    ]),
+                    "patch": .object(patch),
                 ]))
             }
         }
@@ -520,6 +527,80 @@ private struct FactoryTemplateEditorSheet: View {
         if ops.isEmpty { onClose(); return }
         let ok = await model.saveTemplate(slug: slug, baseVersion: baseVersion, ops: ops)
         if ok { onClose() } else { error = model.error }
+    }
+
+    /// Поля конфига под вид узла. Остальные ключи конфига не трогаются и уходят на сервер как есть.
+    @ViewBuilder
+    private func kindFields(_ node: Binding<DraftNode>) -> some View {
+        VStack(alignment: .leading, spacing: TFSpacing.xs) {
+            switch node.wrappedValue.kind {
+            case .script:
+                configField(node, key: "builtin", placeholder: "Встроенный скрипт (builtin)")
+                configField(node, key: "command", placeholder: "Команда: git log -1", isCommand: true)
+            case .wait:
+                configField(node, key: "seconds", placeholder: "Секунды паузы (0–300)", isNumber: true)
+            case .loop:
+                configField(node, key: "builtin", placeholder: "Скрипт цикла (builtin)")
+                configField(node, key: "max_iterations", placeholder: "Макс. итераций", isNumber: true)
+            case .condition:
+                configField(node, key: "path", placeholder: "Поле (path)")
+                configField(node, key: "op", placeholder: "Операция: exists, equals, non_empty…")
+                configField(node, key: "expected", placeholder: "Ожидаемое значение")
+            case .skill:
+                configField(node, key: "skill_id", placeholder: "Навык (skill_id)")
+            case .worker:
+                configField(node, key: "skill_id", placeholder: "Навык (skill_id)")
+                configField(node, key: "instruction", placeholder: "Инструкция")
+            case .text:
+                configField(node, key: "text", placeholder: "Текст узла")
+            case .trigger, .context, .merge, .attachment:
+                EmptyView()
+            }
+        }
+    }
+
+    private func configField(_ node: Binding<DraftNode>, key: String, placeholder: String,
+                             isNumber: Bool = false, isCommand: Bool = false) -> some View {
+        TextField(placeholder, text: configBinding(node, key: key, isNumber: isNumber, isCommand: isCommand))
+            .tfText(.body)
+            .foregroundStyle(Color.tfText)
+            .padding(TFSpacing.sm)
+            .background(Color.tfFieldDark, in: RoundedRectangle(cornerRadius: TFRadius.md, style: .continuous))
+            .accessibilityIdentifier("factory.editor.config.\(node.wrappedValue.key).\(key)")
+    }
+
+    private func configBinding(_ node: Binding<DraftNode>, key: String, isNumber: Bool, isCommand: Bool) -> Binding<String> {
+        Binding(
+            get: {
+                switch node.wrappedValue.config[key] {
+                case .string(let value): return value
+                case .number(let value): return String(Int(value))
+                case .array(let parts):
+                    return parts.compactMap { part -> String? in
+                        if case .string(let value) = part { return value }
+                        return nil
+                    }.joined(separator: " ")
+                default: return ""
+                }
+            },
+            set: { raw in
+                let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+                if value.isEmpty {
+                    node.wrappedValue.config[key] = nil
+                } else if isCommand {
+                    node.wrappedValue.config[key] = .array(
+                        value.split(whereSeparator: { $0.isWhitespace }).map { .string(String($0)) })
+                } else if isNumber, let number = Double(value) {
+                    node.wrappedValue.config[key] = .number(number)
+                } else {
+                    node.wrappedValue.config[key] = .string(value)
+                }
+            })
+    }
+
+    private func configDict(_ value: JSONValue) -> [String: JSONValue] {
+        if case .object(let dict) = value { return dict }
+        return [:]
     }
 
     @State private var originalNodes: [(key: String, kind: FactoryNodeKind, title: String)] = []
