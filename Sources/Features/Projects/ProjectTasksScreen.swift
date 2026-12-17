@@ -235,6 +235,10 @@ struct ProjectTasksScreen: View {
         // соседним «+» (тот самый наезд текста на кнопку, LOCK-060/061,
         // здесь в принципе невозможен на системном toolbar).
         .tfNativeHeader(screenTitle, caps: showsAllProjects)
+        // Системное мягкое затухание под прозрачной шапкой (владелец 18.12.2026:
+        // искусственная тёмная полоса у заголовка колонки канбана смотрелась
+        // странно рядом с полностью прозрачным навбаром).
+        .tfSoftTopScrollEdge()
         .toolbar {
             if !showsAllProjects {
                 ToolbarItem(placement: .principal) {
@@ -343,7 +347,7 @@ struct ProjectTasksScreen: View {
                         }
                     }
                     .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
-                    .kanbanCustomTopEdge()
+                    .kanbanHideNestedTopEdge()
                     .scrollTargetBehavior(.viewAligned(limitBehavior: .alwaysByOne))
                     .accessibilityIdentifier("tasks.kanban")
                 }
@@ -381,23 +385,24 @@ struct ProjectTasksScreen: View {
             }
         }
         .scrollBounceBehavior(.basedOnSize, axes: .vertical)
-        .kanbanCustomTopEdge()
+        // Вложенная колонка без своего scroll-edge: затухание только у шапки экрана.
+        .kanbanHideNestedTopEdge()
         .frame(width: width, height: height, alignment: .topLeading)
     }
 
     private func kanbanColumnHeader(_ column: ProjectTaskFilter, count: Int) -> some View {
+        // Сплошной фон экрана без градиентной «тёмной полосы» (18.12.2026).
         TFSectionHeader(column.title, style: .inbox, leading: AnyView(
             Image(systemName: column.icon)
                 .imageScale(.large)
                 .foregroundStyle(column == .agentLost ? Color.tfCoral : Color.tfSub)
                 .accessibilityHidden(true)
-        ), fillsBackground: false, trailing: {
+        ), fillsBackground: true, trailing: {
             AnyView(Text("\(count)")
                 .tfText(.meta)
                 .foregroundStyle(Color.tfSub))
         })
         .padding(.horizontal, TFSpacing.lg)
-        .background { KanbanColumnHeaderBackdrop() }
         .accessibilityElement(children: .combine)
     }
 
@@ -600,43 +605,14 @@ private enum TaskDirectoryPresentation: String, Hashable {
 
 
 private extension View {
-    @ViewBuilder func kanbanCustomTopEdge() -> some View {
+    /// У вложенных ScrollView канбана гасим свой top scroll-edge, чтобы не
+    /// дублировать системное затухание шапки экрана.
+    @ViewBuilder func kanbanHideNestedTopEdge() -> some View {
         if #available(iOS 26.0, *) {
             scrollEdgeEffectHidden(true, for: .top)
         } else {
             self
         }
-    }
-}
-
-/// Переход ограничен самой шапкой. Текст и счётчик остаются резкими.
-private struct KanbanColumnHeaderBackdrop: View {
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-
-    var body: some View {
-        ZStack {
-            if reduceTransparency {
-                Color.tfBackground
-            } else {
-                Rectangle()
-                    .fill(.ultraThinMaterial)
-                    .mask {
-                        LinearGradient(
-                            stops: [.init(color: .white, location: 0.48),
-                                    .init(color: .clear, location: 1)],
-                            startPoint: .top, endPoint: .bottom
-                        )
-                    }
-                LinearGradient(
-                    stops: [.init(color: .tfBackground, location: 0.48),
-                            .init(color: .tfBackground.opacity(0.65), location: 0.72),
-                            .init(color: .clear, location: 1)],
-                    startPoint: .top, endPoint: .bottom
-                )
-            }
-        }
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
     }
 }
 
