@@ -96,6 +96,7 @@ struct TaskCardContent: View {
     /// Окно плана: превью на треть экрана и полноэкранный рабочий стол.
     /// Одна модель на оба режима — переход не перезагружает план.
     @State private var planWindow = PlanWindowModel()
+    @State private var factoryWorkflow = FactoryWorkflowModel()
     @State private var replyingSubtask: ApiSubtask?
     @State private var subtaskReplyText = ""
     @State private var toast: TaskToastMessage?
@@ -1021,7 +1022,7 @@ struct TaskCardContent: View {
                 .listSectionSeparator(.hidden)
             } else {
                 collapsibleSection(.collaborationPlan, title: "Рабочий процесс") {
-                    planDraftRow
+                    FactoryWorkflowView(taskID: taskID, model: factoryWorkflow)
                         .listRowSeparator(.hidden)
                 }
             }
