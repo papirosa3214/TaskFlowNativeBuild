@@ -96,7 +96,6 @@ struct TaskCardContent: View {
     /// Окно плана: превью на треть экрана и полноэкранный рабочий стол.
     /// Одна модель на оба режима — переход не перезагружает план.
     @State private var planWindow = PlanWindowModel()
-    @State private var factoryWorkflow = FactoryWorkflowModel()
     @State private var replyingSubtask: ApiSubtask?
     @State private var subtaskReplyText = ""
     @State private var toast: TaskToastMessage?
@@ -1008,24 +1007,15 @@ struct TaskCardContent: View {
                 childBranchPlan(parentID)
             }
         } else if let taskID = viewModel.taskID {
-            // Черновик и утверждённый рабочий процесс — одно полотно в
-            // карточке: старое окно «Плана совместной работы» вырезано.
-            if hasCollaborationPlan {
-                Section {
-                    PlanWindowCard(taskID: taskID, model: planWindow,
-                                   allowsPlanChanges: { viewModel.canUsePlan },
-                                   planState: viewModel.collaborationPlanState,
-                                   reloadToken: collaborationPlanReloadToken)
-                }
-                .listRowBackground(Color.clear)
-                .listRowSeparator(.hidden)
-                .listSectionSeparator(.hidden)
-            } else {
-                collapsibleSection(.collaborationPlan, title: "Рабочий процесс") {
-                    FactoryWorkflowView(taskID: taskID, model: factoryWorkflow)
-                        .listRowSeparator(.hidden)
-                }
+            // Полотно рабочего процесса — фабричный граф узлов с видами
+            // (раньше здесь рисовался план совместной работы).
+            Section {
+                PlanWindowCard(taskID: taskID, model: planWindow,
+                               allowsPlanChanges: { viewModel.canUsePlan })
             }
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+            .listSectionSeparator(.hidden)
         }
     }
 
@@ -1378,15 +1368,6 @@ struct TaskCardContent: View {
         .accessibilityIdentifier("branch-plan.parentLink")
     }
 
-    private func parentPlanNotice(_ id: String) -> some View {
-        VStack(alignment: .leading, spacing: TFSpacing.sm) {
-            Text("Общий рабочий процесс и запуск в родительской задаче")
-                .tfText(.action).foregroundStyle(Color.tfDim)
-                .accessibilityIdentifier("branch-plan.childNotice")
-            parentLinkButton(id)
-        }
-    }
-
     private var showsBranchPlanSection: Bool {
         guard let taskID,
               let rootID = viewModel.executionStatus?.branchRootTaskId else { return false }
@@ -1399,57 +1380,22 @@ struct TaskCardContent: View {
         !showsBranchPlanSection && viewModel.taskID != nil
     }
 
-    /// Секция «План совместной работы» на дочерней карточке: граф ролей этой
-    /// карточки (линейной цепочкой, как у одиночной задачи), под ним — переход
-    /// к родителю. Если у карточки нет ни своего плана, ни шагов в плане корня,
-    /// остаётся прежняя строка со ссылкой.
+    /// Секция рабочего процесса на дочерней карточке: фабричный граф самой
+    /// карточки (как у одиночной задачи), под ним — переход к родителю.
     @ViewBuilder
     private func childBranchPlan(_ parentID: String) -> some View {
         if let cardID = taskID {
-            let state = viewModel.collaborationPlanState
-            let isOwner = session.currentUser?.role == .owner
-            // Строка про родителя нужна только когда показывать нечего: ни
-            // утверждённых шагов, ни черновика, который видит владелец.
-            let showsGraph = hasSteps(of: cardID, in: state.plan)
-                || (isOwner && hasSteps(of: cardID, in: state.draftPlan))
-            // Лимит доработок исчерпан — сервер ставит карточке эту причину
-            // блокировки на третьем возврате.
-            let limitExhausted = (viewModel.loadedTask?.blockedReason ?? "").contains("лимит доработок")
             VStack(alignment: .leading, spacing: TFSpacing.sm) {
                 PlanWindowCard(
-                    taskID: parentID,
+                    taskID: cardID,
                     model: planWindow,
-                    allowsPlanChanges: { viewModel.canUsePlan },
-                    planState: state,
-                    reloadToken: collaborationPlanReloadToken,
-                    focusTaskID: cardID,
-                    limitExhausted: limitExhausted
+                    allowsPlanChanges: { viewModel.canUsePlan }
                 )
                 .listRowSeparator(.hidden)
                 .accessibilityIdentifier("branch-plan.childGraph")
-                if showsGraph {
-                    parentLinkButton(parentID)
-                } else {
-                    parentPlanNotice(parentID)
-                }
+                parentLinkButton(parentID)
             }
         }
-    }
-
-    /// Плана ещё нет: вместо окна этапов — одна строка, почему пусто.
-    private var planDraftRow: some View {
-        Text("Рабочий процесс ещё не запущен — этапы появятся здесь после утверждения.")
-            .tfText(.meta)
-            .foregroundStyle(Color.tfSub)
-            .padding(.vertical, TFSpacing.xs)
-    }
-
-    /// Есть ли у карточки шаги в загруженном плане: свой план карточки — это уже
-    /// её шаги; у агрегата ветки ищем узлы с её `task_id`.
-    private func hasSteps(of cardID: String, in plan: ApiCollaborationPlan?) -> Bool {
-        guard let plan else { return false }
-        guard plan.branchTeam != nil else { return !plan.nodes.isEmpty }
-        return plan.nodes.contains { $0.taskId == cardID }
     }
 
     private var linkedTaskQuickAddPresented: Binding<Bool> {

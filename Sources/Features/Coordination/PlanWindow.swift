@@ -18,7 +18,7 @@ struct WorkflowGridBackground: View {
             var y: CGFloat = 0
             while y <= size.height {
                 path.move(to: CGPoint(x: 0, y: y))
-                path.addLine(to: CGPoint(x: size.width, y: y))
+                path.addLine(to: CGPoint(x: y, y: size.height))
                 y += step
             }
             context.stroke(path, with: .color(Color.tfDim.opacity(0.12)), lineWidth: 0.5)
@@ -41,10 +41,10 @@ struct WorkflowCanvasBackground: View {
 
 /// Что открыто шторкой поверх полотна. Состояние живёт в `PlanWindowModel`,
 /// поэтому перерисовка карточки или смена размера окна не закрывает редактор.
+/// У нового узла свой стабильный UUID: id шторки не меняется от пересчёта
+/// подсказок о месте в графе.
 enum PlanWindowSheet: Identifiable, Equatable {
     case stage(String)
-    /// У нового этапа свой стабильный UUID: id шторки не меняется от
-    /// пересчёта подсказок о месте в графе.
     case add(id: UUID, preset: CoordinationBoard.StepPreset)
 
     var id: String {
@@ -55,86 +55,37 @@ enum PlanWindowSheet: Identifiable, Equatable {
     }
 }
 
-/// Данные окна плана в карточке: план этапов и разбор причин ожидания.
-/// Одна модель на превью и на полноэкранный стол — переход не перезагружает
-/// план и не теряет место (владелец 14.12.2026: окно — предпросмотр,
-/// работать нужно на весь экран).
+/// Данные окна рабочего процесса в карточке: фабричный граф (шаблон или
+/// снимок запущенного процесса) с видами узлов. Одна модель на превью
+/// и на полноэкранный стол — переход не перезагружает граф и не теряет место.
+/// Раньше источником был план совместной работы (`ApiCollaborationPlanNode`);
+/// сервер перевёл новые запуски на фабрику (MAK-410), и полотно переехало
+/// на те же узлы с видами.
 @MainActor @Observable
 final class PlanWindowModel {
-    private(set) var board = CoordinationBoardModel()
-    /// Причины ожидания по подзадачам: одна строка на узел превью.
-    /// Словарь, а не стор V2: экран больше не рисует граф по `subtask_id`.
-    private(set) var resolutions: [String: APIClient.CoordinationResolution] = [:]
-    private(set) var contractVersion: String?
-    var loaded = false
-    var error: String?
-    /// Открытая шторка этапа или редактора нового этапа — общая для превью
-    /// и полного экрана. Живёт в модели, а не во вью, чтобы её не сбрасывала
-    /// перерисовка строки карточки (владелец 17.12.2026: редактор закрывался
-    /// сразу после нажатия на плюс).
+    let factory = FactoryWorkflowModel()
     var sheet: PlanWindowSheet?
+    private(set) var loaded = false
+    private(set) var taskID: String?
     @ObservationIgnored private var loadedTrigger: String?
-    @ObservationIgnored private var inFlightLoad: (trigger: String, task: Task<Void, Never>)?
+    @ObservationIgnored private var inFlightLoad: (trigger: String?, task: Task<Void, Never>)?
 
-    private let api = APIClient()
-    private static let expectedContractVersion = "2.0.0"
+    var displayError: String? { factory.error }
+    var runActive: Bool { factory.runActive }
 
-    var plan: ApiCollaborationPlan? { board.plan }
-    var stages: [CoordinationStage] { board.orderedStages }
-    var displayError: String? { error ?? board.errorMessage }
-    var compatible: Bool {
-        let version = contractVersion ?? resolutions.values.first?.contractVersion
-        guard let version else { return true }
-        return version == Self.expectedContractVersion
-            && resolutions.values.allSatisfy { $0.contractVersion == Self.expectedContractVersion }
-    }
-
-    private(set) var focusTaskID: String?
-    var displayPlan: ApiCollaborationPlan? { board.displayPlan }
-    var isDraft: Bool { board.isDraft }
-
-    func resolution(for stage: CoordinationStage) -> APIClient.CoordinationResolution? {
-        guard let id = stage.subtask?.id else { return nil }
-        return resolutions[id]
-    }
-
-    /// Взять снимок плана у карточки: один план — один запрос на экран.
-    func adopt(_ planState: CollaborationPlanState, focusTaskID: String? = nil) {
-        self.focusTaskID = focusTaskID
-        if board.planState === planState {
-            board.focusTaskID = focusTaskID
-            return
+    /// Загрузка — отдельной задачей: смена триггера (realtime revision)
+    /// отменяет ожидание в `.task`, но не саму загрузку, иначе шаблон
+    /// не успевает подгрузиться до отмены.
+    func load(taskID: String, trigger: String? = nil) async {
+        if let trigger, loadedTrigger == trigger, loaded { return }
+        if let inFlight = inFlightLoad {
+            await inFlight.task.value
+            if inFlight.trigger == trigger, loaded { return }
         }
-        board = CoordinationBoardModel(planState: planState, focusTaskID: focusTaskID)
-    }
-
-    func load(taskID: String, isOwner: Bool, reloadToken: Int = 0, trigger: String,
-              focusChildID: String? = nil) async {
-        await runLoad(taskID: taskID, isOwner: isOwner, reloadToken: reloadToken,
-                      trigger: trigger, focusChildID: focusChildID, force: false)
-    }
-
-    func reload(taskID: String, isOwner: Bool, reloadToken: Int = 0, trigger: String,
-                focusChildID: String? = nil) async {
-        await runLoad(taskID: taskID, isOwner: isOwner, reloadToken: reloadToken,
-                      trigger: trigger, focusChildID: focusChildID, force: true)
-    }
-
-    private func runLoad(taskID: String, isOwner: Bool, reloadToken: Int,
-                         trigger: String, focusChildID: String?, force: Bool) async {
-        if let inFlightLoad {
-            if inFlightLoad.trigger == trigger, !force {
-                await inFlightLoad.task.value
-                return
-            }
-            await inFlightLoad.task.value
-        }
-        if !force, loadedTrigger == trigger { return }
         let task = Task { @MainActor [weak self] in
             guard let self else { return }
-            await self.board.load(taskID: taskID, isOwner: isOwner, reloadToken: reloadToken,
-                                  force: force, focusChildID: focusChildID)
-            await self.loadCauses(taskID: taskID)
+            self.taskID = taskID
+            await self.factory.load(taskID: taskID)
             self.loaded = true
             self.loadedTrigger = trigger
         }
@@ -143,67 +94,150 @@ final class PlanWindowModel {
         if inFlightLoad?.trigger == trigger { inFlightLoad = nil }
     }
 
-    func reloadCauses(taskID: String) async {
-        await loadCauses(taskID: taskID)
-    }
-
-    /// Только причины ожидания: правка плана уже перечитала сам план.
-    private func loadCauses(taskID: String) async {
-        do {
-            let items = try await api.fetchTaskResolutions(taskId: taskID)
-            resolutions = Dictionary(items.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
-            if let version = items.first?.contractVersion { contractVersion = version }
-            error = nil
-        } catch {
-            // Причины ожидания — украшение, план важнее: держим последние.
-            if resolutions.isEmpty { self.error = error.localizedDescription }
+    /// Последняя попытка по каждому узлу снимка запуска.
+    private var latestNodeRuns: [String: ApiFactoryNodeRun] {
+        var result: [String: ApiFactoryNodeRun] = [:]
+        for run in factory.detail?.nodeRuns ?? [] where run.attempt >= (result[run.nodeKey]?.attempt ?? -1) {
+            result[run.nodeKey] = run
         }
+        return result
     }
 
-    @discardableResult
-    func apply(_ ops: [ApiPlanOp], taskID: String, isOwner: Bool) async -> Bool {
-        let ok = await board.apply(ops, taskID: taskID, isOwner: isOwner)
-        await loadCauses(taskID: taskID)
-        return ok
+    /// Узлы активного запуска — снимок; иначе шаблон (новый запуск покажет
+    /// его же снимок); иначе последний завершённый запуск.
+    var canvasNodes: [WorkflowCanvasNode] {
+        let runs = latestNodeRuns
+        if factory.runActive, let detail = factory.detail {
+            return detail.nodes.map {
+                WorkflowCanvasNode(key: $0.nodeKey, title: $0.title, kind: $0.kind,
+                                   status: runs[$0.nodeKey]?.status ?? "queued")
+            }
+        }
+        if let template = factory.template {
+            let sameRun = factory.detail?.run.templateSlug == template.slug
+            return template.nodes.map {
+                WorkflowCanvasNode(key: $0.key, title: $0.title, kind: $0.kind,
+                                   status: sameRun ? (runs[$0.key]?.status ?? "pending") : "pending")
+            }
+        }
+        if let detail = factory.detail {
+            return detail.nodes.map {
+                WorkflowCanvasNode(key: $0.nodeKey, title: $0.title, kind: $0.kind,
+                                   status: runs[$0.nodeKey]?.status ?? "pending")
+            }
+        }
+        return []
     }
 
-    /// Для формы шага: `nil` — сохранено, строка — причина, почему нет.
-    func applyResult(_ ops: [ApiPlanOp], taskID: String, isOwner: Bool) async -> String? {
-        let ok = await apply(ops, taskID: taskID, isOwner: isOwner)
-        guard !ok else { return nil }
-        return board.errorMessage ?? "Не удалось сохранить изменения"
+    var canvasEdges: [CoordinationBoard.Link] {
+        if factory.runActive, let detail = factory.detail {
+            return detail.edges.map { CoordinationBoard.Link(from: $0.fromNodeKey, to: $0.toNodeKey) }
+        }
+        if let template = factory.template {
+            return (template.edges ?? []).map { CoordinationBoard.Link(from: $0.from, to: $0.to) }
+        }
+        if let detail = factory.detail {
+            return detail.edges.map { CoordinationBoard.Link(from: $0.fromNodeKey, to: $0.toNodeKey) }
+        }
+        return []
+    }
+
+    /// Определение узла для шторки: название, вид, конфиг.
+    func nodeDef(for key: String) -> (title: String, kind: FactoryNodeKind, config: [String: JSONValue])? {
+        if let template = factory.template, let node = template.nodes.first(where: { $0.key == key }) {
+            return (node.title, node.kind, Self.configDict(node.config))
+        }
+        if let detail = factory.detail, let node = detail.nodes.first(where: { $0.nodeKey == key }) {
+            return (node.title, node.kind, Self.configDict(node.config))
+        }
+        return nil
+    }
+
+    /// Статус попытки, ошибка, выход и артефакты узла из снимка запуска.
+    func runInfo(for key: String) -> (label: String?, error: String?, output: JSONValue?, artifacts: [ApiFactoryArtifact]) {
+        guard let run = latestNodeRuns[key] else { return (nil, nil, nil, []) }
+        let node = WorkflowCanvasNode(key: key, title: "", kind: nil, status: run.status)
+        let artifacts = (factory.detail?.artifacts ?? []).filter { $0.nodeKey == key }
+        return (node.stateLabel, run.error, run.output, artifacts)
+    }
+
+    private static func configDict(_ value: JSONValue) -> [String: JSONValue] {
+        if case .object(let dict) = value { return dict }
+        return [:]
+    }
+
+    /// Добавить узел по плюсу полотна: узел с видом и конфигом плюс рёбра
+    /// из заготовки места. Сохраняется новой версией шаблона.
+    func addNode(preset: CoordinationBoard.StepPreset, key: String, title: String,
+                 kind: FactoryNodeKind, config: [String: JSONValue]) async -> String? {
+        guard let taskID else { return "Задача ещё не загружена" }
+        var ops: [JSONValue] = [.object([
+            "op": .string("add_node"),
+            "node": .object([
+                "key": .string(key),
+                "kind": .string(kind.rawValue),
+                "title": .string(title),
+                "config": .object(config),
+                "output_contract": .object([:]),
+            ]),
+        ])]
+        for from in preset.after {
+            ops.append(.object(["op": .string("add_edge"),
+                                "edge": .object(["from": .string(from), "to": .string(key), "when": .string("on_success")])]))
+        }
+        for to in preset.before {
+            ops.append(.object(["op": .string("add_edge"),
+                                "edge": .object(["from": .string(key), "to": .string(to), "when": .string("on_success")])]))
+        }
+        return await factory.applyOps(ops, taskID: taskID)
+    }
+
+    func updateNode(key: String, title: String, kind: FactoryNodeKind, config: [String: JSONValue]) async -> String? {
+        guard let taskID else { return "Задача ещё не загружена" }
+        let ops: [JSONValue] = [.object([
+            "op": .string("update_node"),
+            "key": .string(key),
+            "patch": .object([
+                "kind": .string(kind.rawValue),
+                "title": .string(title),
+                "config": .object(config),
+            ]),
+        ])]
+        return await factory.applyOps(ops, taskID: taskID)
+    }
+
+    func removeNode(key: String) async -> String? {
+        guard let taskID else { return "Задача ещё не загружена" }
+        let ops: [JSONValue] = [.object(["op": .string("remove_node"), "key": .string(key)])]
+        return await factory.applyOps(ops, taskID: taskID)
     }
 }
 
-/// Окно плана в карточке задачи: треть экрана, но то же живое полотно, что на
-/// весь экран — двигать, зумить, открывать этап и добавлять узлы можно прямо
-/// здесь. Разворот — только иконкой, тап по полотну его не открывает.
+/// Окно рабочего процесса в карточке задачи: полотно фабричного графа,
+/// превью на треть экрана и полный экран — то же живое полотно.
 struct PlanWindowCard: View {
     let taskID: String
     var model: PlanWindowModel
     let allowsPlanChanges: () -> Bool
-    /// Снимок плана карточки: окно не грузит тот же план вторым запросом.
-    var planState: CollaborationPlanState? = nil
-    var reloadToken: Int = 0
-    var focusTaskID: String? = nil
-    var limitExhausted: Bool = false
 
     @Environment(SessionStore.self) private var session
     @Environment(\.scenePhase) private var scenePhase
     @Environment(RealtimeClient.self) private var realtime
     @State private var isFullScreen = false
     @State private var collapsed = false
+    @State private var showImport = false
     @State private var zoom: CGFloat = 1
     @State private var pan = CGSize.zero
-    /// 260 pt — треть короткого экрана; от модели устройства не зависит,
-    /// чтобы карточка не прыгала при прокрутке.
     private let previewHeight: CGFloat = 260
 
     private var isOwner: Bool { session.currentUser?.role == .owner }
-    private var editable: Bool { isOwner && allowsPlanChanges() && model.board.ownsStructure }
-    private var loadTrigger: String {
-        "\(taskID):\(scenePhase):\(realtime.revision(for: taskID)):\(reloadToken)"
+    private var editable: Bool {
+        isOwner && allowsPlanChanges() && !model.factory.runActive && model.factory.template != nil
     }
+    private var loadTrigger: String {
+        "\(taskID):\(scenePhase):\(realtime.revision(for: taskID))"
+    }
+    private var nodes: [WorkflowCanvasNode] { model.canvasNodes }
 
     private var sheetBinding: Binding<PlanWindowSheet?> {
         Binding(
@@ -220,11 +254,12 @@ struct PlanWindowCard: View {
                 collapsedRow
             } else {
                 header
+                if isOwner { controlsRow }
                 ZStack(alignment: .bottomTrailing) {
                     WorkflowCanvasBackground()
-                    if let plan = model.displayPlan {
-                        CoordinationBoardView(
-                            plan: plan, model: model.board, editable: editable,
+                    if !nodes.isEmpty {
+                        WorkflowGraphCanvas(
+                            nodes: nodes, edges: model.canvasEdges, editable: editable,
                             onSelect: { model.sheet = .stage($0) },
                             onAdd: { model.sheet = .add(id: UUID(), preset: $0) },
                             zoom: $zoom, pan: $pan,
@@ -233,7 +268,7 @@ struct PlanWindowCard: View {
                             fitBottomInset: TFSpacing.sm
                         )
                     } else if model.loaded {
-                        Text("Рабочего процесса ещё нет")
+                        Text("Рабочего процесса ещё нет. Выберите шаблон или импортируйте схему.")
                             .tfText(.meta)
                             .foregroundStyle(Color.tfSub)
                             .multilineTextAlignment(.center)
@@ -250,40 +285,29 @@ struct PlanWindowCard: View {
                 .contentShape(RoundedRectangle(cornerRadius: TFRadius.lg, style: .continuous))
                 footer
             }
-            if isOwner, let plan = model.plan, !(plan.pendingProposals ?? []).isEmpty {
-                WorkflowProposalsPanel(taskID: taskID, plan: plan,
-                                       model: model.board, isOwner: isOwner)
-            }
-            if limitExhausted {
-                Text("Лимит доработок исчерпан")
-                    .tfText(.meta)
-                    .foregroundStyle(Color.tfOrange)
-            }
             if let message = model.displayError {
                 TFErrorBanner(message)
             }
         }
         .task(id: loadTrigger) {
             guard scenePhase == .active else { return }
-            if let planState { model.adopt(planState, focusTaskID: focusTaskID) }
-            await model.load(taskID: taskID, isOwner: isOwner, reloadToken: reloadToken,
-                             trigger: loadTrigger, focusChildID: focusTaskID)
+            await model.load(taskID: taskID, trigger: loadTrigger)
         }
         .fullScreenCover(isPresented: $isFullScreen) {
-            PlanWorkbenchSheet(taskID: taskID, model: model, editable: editable,
-                               reloadToken: reloadToken, focusTaskID: focusTaskID)
+            PlanWorkbenchSheet(taskID: taskID, model: model, editable: editable)
         }
         .tfSheet(item: sheetBinding) { sheet in
-            PlanWindowSheetContent(
-                sheet: sheet, taskID: taskID, model: model, editable: editable,
-                onOpenTaskControls: { model.sheet = nil }
-            )
+            PlanWindowSheetContent(sheet: sheet, taskID: taskID, model: model, editable: editable)
+        }
+        .tfSheet(isPresented: $showImport) {
+            FactoryImportSheet { text in
+                await model.factory.importSchema(text, taskID: taskID)
+            }
         }
         .accessibilityIdentifier("card.plan.window")
         .hintAnchor(HintAnchorID.planWindow)
     }
 
-    /// Развернуть на весь экран: сразу рабочий стол с графом, без шторки.
     private var expandButton: some View {
         Button { isFullScreen = true } label: {
             Image(systemName: "arrow.up.left.and.arrow.down.right")
@@ -315,6 +339,34 @@ struct PlanWindowCard: View {
         }
     }
 
+    private var controlsRow: some View {
+        HStack(spacing: TFSpacing.sm) {
+            Menu {
+                ForEach(model.factory.publishedTemplates) { template in
+                    Button("\(template.name) · v\(template.version)") {
+                        Task { await model.factory.chooseTemplate(template.slug) }
+                    }
+                }
+            } label: {
+                HStack(spacing: 4) {
+                    Text(model.factory.currentTemplateName)
+                    Image(systemName: "chevron.down")
+                }
+                .tfText(.meta)
+                .foregroundStyle(Color.tfText)
+                .padding(.horizontal, TFSpacing.sm)
+                .padding(.vertical, 6)
+                .background(Color.tfCard2, in: Capsule())
+            }
+            .accessibilityIdentifier("factory.template.pick")
+            Spacer(minLength: 0)
+            TFIconButton("square.and.arrow.down", label: "Импорт схемы") {
+                showImport = true
+            }
+            .accessibilityIdentifier("factory.import")
+        }
+    }
+
     private var collapsedRow: some View {
         Button {
             withAnimation(.snappy(duration: 0.2)) { collapsed = false }
@@ -334,41 +386,68 @@ struct PlanWindowCard: View {
     }
 
     private var footer: some View {
-        HStack(spacing: TFSpacing.sm) {
-            Text(progressText).tfText(.meta).foregroundStyle(Color.tfSub).monospacedDigit()
-            if let waiting = model.stages.first(where: \.needsOwner) {
-                Text("· ждёт вас: \(waiting.nodeTitle)")
-                    .tfText(.meta)
-                    .foregroundStyle(Color.tfOrange)
-                    .lineLimit(1)
+        VStack(alignment: .leading, spacing: TFSpacing.xs) {
+            HStack(spacing: TFSpacing.sm) {
+                Text(progressText).tfText(.meta).foregroundStyle(Color.tfSub).monospacedDigit()
+                if let waiting = nodes.first(where: \.needsOwner) {
+                    Text("· ждёт вас: \(waiting.title)")
+                        .tfText(.meta)
+                        .foregroundStyle(Color.tfOrange)
+                        .lineLimit(1)
+                }
+                if let status = model.factory.detail?.run.status, status == "waiting_owner" {
+                    Text("· нужно одобрение")
+                        .tfText(.meta)
+                        .foregroundStyle(Color.tfOrange)
+                }
+                Spacer(minLength: 0)
+                runControls
             }
-            if model.board.isDraft {
-                Text("· черновик")
-                    .tfText(.meta)
-                    .foregroundStyle(Color.tfOrange)
+        }
+    }
+
+    @ViewBuilder
+    private var runControls: some View {
+        if isOwner, let run = model.factory.detail?.run {
+            if run.status == "waiting_owner" {
+                Button("Отклонить") { Task { await model.factory.decide(run, approve: false, taskID: taskID) } }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                Button("Одобрить") { Task { await model.factory.decide(run, approve: true, taskID: taskID) } }
+                    .buttonStyle(.borderedProminent)
+                    .tint(Color.tfGreen)
+                    .controlSize(.small)
             }
-            Spacer(minLength: 0)
+            if model.factory.runActive {
+                Button("Отменить") { Task { await model.factory.cancelRun(run, taskID: taskID) } }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+            }
+        }
+        if isOwner, !model.factory.runActive, model.factory.template != nil {
+            Button("Запустить «\(model.factory.currentTemplateName)»") {
+                Task { await model.factory.start(taskID: taskID) }
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(Color.tfBlue)
+            .controlSize(.small)
+            .accessibilityIdentifier("factory.start")
         }
     }
 
     private var progressText: String {
-        let progress = MissionProgress.progress(slots: model.stages.map {
-            MissionProgress.Slot(key: $0.id, roleKey: $0.node.roleKey, isDone: $0.isDone,
-                                 isActive: $0.isActive, needsOwner: $0.needsOwner, isSkipped: $0.isSkipped)
-        })
-        guard progress.total > 0 else { return "Этапов нет" }
-        return "\(progress.done) из \(progress.total)"
+        let done = nodes.filter(\.isDone).count
+        guard !nodes.isEmpty else { return "Этапов нет" }
+        return "\(done) из \(nodes.count)"
     }
 }
 
 /// Полноэкранный рабочий стол: граф на всё пространство, зум пальцами,
-/// правка структуры плана — здесь же.
+/// правка узлов — здесь же.
 struct PlanWorkbenchSheet: View {
     let taskID: String
     var model: PlanWindowModel
     let editable: Bool
-    var reloadToken: Int = 0
-    var focusTaskID: String? = nil
 
     @Environment(SessionStore.self) private var session
     @Environment(\.dismiss) private var dismiss
@@ -376,28 +455,16 @@ struct PlanWorkbenchSheet: View {
     @Environment(RealtimeClient.self) private var realtime
     @State private var zoom: CGFloat = 1
     @State private var pan = CGSize.zero
-    @State private var showPauseConfirm = false
-    @State private var pauseError: String?
     @State private var fitRequest = 0
     @State private var fitTarget: CoordinationBoard.Fit?
-    /// Высота верхней служебной строки (прогресс/пауза и баннер ошибки),
-    /// чтобы «по размеру» не ставило «Триггер» под неё.
     @State private var chromeHeight: CGFloat = 0
 
-    /// Высота строки прогресса: кнопка-иконка 44 плюс вертикальные отступы.
     private let statusBarHeight: CGFloat = TFHitTarget.min + TFSpacing.xs * 2
-
     private var isOwner: Bool { session.currentUser?.role == .owner }
-    private var paused: Bool { model.plan?.pausedAt != nil }
     private var loadTrigger: String {
-        "\(taskID):\(scenePhase):\(realtime.revision(for: taskID)):\(reloadToken)"
+        "\(taskID):\(scenePhase):\(realtime.revision(for: taskID))"
     }
-    private var slots: [MissionProgress.Slot] {
-        model.stages.map {
-            MissionProgress.Slot(key: $0.id, roleKey: $0.node.roleKey, isDone: $0.isDone,
-                                 isActive: $0.isActive, needsOwner: $0.needsOwner, isSkipped: $0.isSkipped)
-        }
-    }
+    private var nodes: [WorkflowCanvasNode] { model.canvasNodes }
 
     private var sheetBinding: Binding<PlanWindowSheet?> {
         Binding(
@@ -426,9 +493,9 @@ struct PlanWorkbenchSheet: View {
                     let topInset = safeTop + currentChromeHeight + TFSpacing.xs
                     ScrollView(.vertical) {
                         ZStack(alignment: .top) {
-                            if let plan = model.displayPlan {
-                                CoordinationBoardView(
-                                    plan: plan, model: model.board, editable: editable,
+                            if !nodes.isEmpty {
+                                WorkflowGraphCanvas(
+                                    nodes: nodes, edges: model.canvasEdges, editable: editable,
                                     onSelect: { model.sheet = .stage($0) },
                                     onAdd: { model.sheet = .add(id: UUID(), preset: $0) },
                                     zoom: $zoom, pan: $pan,
@@ -456,14 +523,7 @@ struct PlanWorkbenchSheet: View {
                             VStack(spacing: 0) {
                                 VStack(spacing: 0) {
                                     statusBar
-                                    if let plan = model.plan, isOwner,
-                                       !(plan.pendingProposals ?? []).isEmpty {
-                                        WorkflowProposalsPanel(taskID: taskID, plan: plan,
-                                                               model: model.board, isOwner: isOwner)
-                                            .padding(.horizontal, TFSpacing.screenHorizontal)
-                                            .padding(.bottom, TFSpacing.xs)
-                                    }
-                                    if let message = model.displayError ?? pauseError {
+                                    if let message = model.displayError {
                                         TFErrorBanner(message, variant: .block)
                                             .padding(.horizontal, TFSpacing.screenHorizontal)
                                             .padding(.bottom, TFSpacing.xs)
@@ -500,172 +560,108 @@ struct PlanWorkbenchSheet: View {
                     .accessibilityIdentifier("plan.fit")
                 }
             }
-            .navigationDestination(for: AppRoute.self) { routeDestination($0) }
-            .confirmationDialog("Поставить рабочий процесс на паузу?", isPresented: $showPauseConfirm,
-                                titleVisibility: .visible) {
-                Button("На паузу", role: .destructive) {
-                    Task { await setPaused(true) }
-                }
-            } message: {
-                Text("Идущие этапы будут прерваны, новые не стартуют. Сделанное сохранится.")
-            }
             .task(id: loadTrigger) {
                 guard scenePhase == .active else { return }
-                await model.load(taskID: taskID, isOwner: isOwner,
-                                 reloadToken: reloadToken, trigger: loadTrigger,
-                                 focusChildID: focusTaskID)
+                await model.load(taskID: taskID, trigger: loadTrigger)
             }
         }
         .tfSheet(item: sheetBinding) { sheet in
-            PlanWindowSheetContent(
-                sheet: sheet, taskID: taskID, model: model, editable: editable,
-                onOpenTaskControls: {
-                    model.sheet = nil
-                    dismiss()
-                }
-            )
+            PlanWindowSheetContent(sheet: sheet, taskID: taskID, model: model, editable: editable)
         }
     }
 
     private var statusBar: some View {
         HStack(spacing: TFSpacing.sm) {
-            let progress = MissionProgress.progress(slots: slots)
-            Text(progress.total > 0 ? "\(progress.done) из \(progress.total)" : "Этапов нет")
+            let done = nodes.filter(\.isDone).count
+            Text(nodes.isEmpty ? "Этапов нет" : "\(done) из \(nodes.count)")
                 .tfText(.meta)
                 .foregroundStyle(Color.tfSub)
                 .monospacedDigit()
-            Text(model.board.isDraft ? "Черновик" : MissionProgress.status(slots: slots, paused: paused))
-                .tfText(.meta)
-                .foregroundStyle(model.board.isDraft || paused ? Color.tfOrange : Color.tfSub)
-                .lineLimit(1)
+            if let status = model.factory.detail?.run.status {
+                Text(factoryRunStatusTitle(status))
+                    .tfText(.meta)
+                    .foregroundStyle(status == "waiting_owner" ? Color.tfOrange : Color.tfSub)
+                    .lineLimit(1)
+            }
             Spacer(minLength: 0)
-            if editable, let plan = model.plan, plan.status == "approved",
-               MissionProgress.canPause(slots: slots, paused: paused) {
-                TFIconButton(paused ? "play.fill" : "pause.fill",
-                             label: paused ? "Продолжить рабочий процесс" : "Поставить на паузу") {
-                    if paused {
-                        Task { await setPaused(false) }
-                    } else {
-                        showPauseConfirm = true
-                    }
+            if isOwner, let run = model.factory.detail?.run {
+                if run.status == "waiting_owner" {
+                    Button("Отклонить") { Task { await model.factory.decide(run, approve: false, taskID: taskID) } }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                    Button("Одобрить") { Task { await model.factory.decide(run, approve: true, taskID: taskID) } }
+                        .buttonStyle(.borderedProminent)
+                        .tint(Color.tfGreen)
+                        .controlSize(.small)
                 }
+                if model.factory.runActive {
+                    Button("Отменить") { Task { await model.factory.cancelRun(run, taskID: taskID) } }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                }
+            }
+            if isOwner, !model.factory.runActive, model.factory.template != nil {
+                Button("Запустить") { Task { await model.factory.start(taskID: taskID) } }
+                    .buttonStyle(.borderedProminent)
+                    .tint(Color.tfBlue)
+                    .controlSize(.small)
+                    .accessibilityIdentifier("factory.start")
             }
         }
         .padding(.horizontal, TFSpacing.screenHorizontal)
         .padding(.vertical, TFSpacing.xs)
     }
+}
 
-    private func setPaused(_ value: Bool) async {
-        guard let plan = model.plan, plan.status == "approved" else { return }
-        do {
-            _ = try await APIClient().setCollaborationPlanPaused(taskId: taskID, planId: plan.id, paused: value)
-            pauseError = nil
-        } catch {
-            pauseError = error.localizedDescription
-        }
-        await model.reload(taskID: taskID, isOwner: isOwner,
-                           reloadToken: reloadToken, trigger: loadTrigger,
-                           focusChildID: focusTaskID)
+func factoryRunStatusTitle(_ status: String) -> String {
+    switch status {
+    case "queued": "В очереди"
+    case "running": "В работе"
+    case "blocked": "Заблокирован"
+    case "waiting_owner": "Ждёт одобрения"
+    case "succeeded": "Завершён"
+    case "failed": "Ошибка"
+    case "cancelled": "Отменён"
+    default: status
     }
 }
 
-/// Предложения ролей изменить рабочий процесс: одобрить или отклонить.
-private struct WorkflowProposalsPanel: View {
-    let taskID: String
-    let plan: ApiCollaborationPlan?
-    let model: CoordinationBoardModel
-    let isOwner: Bool
-    @State private var busy = false
-    @State private var error: String?
-
-    var body: some View {
-        if let plan, isOwner, let proposals = plan.pendingProposals, !proposals.isEmpty {
-            VStack(alignment: .leading, spacing: TFSpacing.xs) {
-                ForEach(proposals) { proposal in
-                    VStack(alignment: .leading, spacing: TFSpacing.xs) {
-                        Text("Предложение изменить рабочий процесс")
-                            .tfText(.action)
-                            .fontWeight(.semibold)
-                            .foregroundStyle(Color.tfText)
-                        ForEach(Array(proposal.ops.enumerated()), id: \.offset) { _, op in
-                            Text(WorkflowStepText.describe(op, title: model.roleTitle))
-                                .tfText(.caption)
-                                .foregroundStyle(Color.tfSub)
-                        }
-                        if let reason = proposal.reason, !reason.isEmpty {
-                            Text(reason).tfText(.caption).foregroundStyle(Color.tfSub)
-                        }
-                        HStack(spacing: TFSpacing.sm) {
-                            Button("Одобрить") {
-                                Task { await decide(proposal, approve: true, plan: plan) }
-                            }
-                            .buttonStyle(.borderedProminent)
-                            .tint(Color.tfGreen)
-                            Button("Отклонить", role: .destructive) {
-                                Task { await decide(proposal, approve: false, plan: plan) }
-                            }
-                            .buttonStyle(.bordered)
-                        }
-                        .controlSize(.small)
-                        .disabled(busy)
-                        .accessibilityIdentifier("plan-proposal")
-                    }
-                    .padding(TFSpacing.sm)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color.tfOrange.opacity(0.08), in: RoundedRectangle(cornerRadius: TFRadius.lg))
-                    .accessibilityElement(children: .contain)
-                }
-                if let error { TFErrorBanner(error) }
-            }
-            .padding(.bottom, TFSpacing.xs)
-        }
-    }
-
-    private func decide(_ proposal: ApiPlanProposal, approve: Bool, plan: ApiCollaborationPlan) async {
-        guard !busy else { return }
-        busy = true
-        defer { busy = false }
-        error = await model.decideProposal(proposal, approve: approve, taskID: taskID,
-                                           planID: plan.id, isOwner: isOwner)
-    }
-}
-
-/// Содержимое шторки полотна: этап или редактор нового этапа. Одинаково
-/// открывается из превью и из полного экрана — логика одна.
+/// Содержимое шторки полотна: узел графа или редактор нового узла.
+/// Одинаково открывается из превью и из полного экрана.
 private struct PlanWindowSheetContent: View {
     let sheet: PlanWindowSheet
     let taskID: String
     let model: PlanWindowModel
     let editable: Bool
-    let onOpenTaskControls: () -> Void
-
-    @Environment(SessionStore.self) private var session
-
-    private var isOwner: Bool { session.currentUser?.role == .owner }
 
     @ViewBuilder
     var body: some View {
         switch sheet {
-        case .stage(let slot):
-            CoordinationStageSheet(
-                taskID: taskID, slot: slot, model: model.board, editable: editable,
-                resolution: model.board.stage(slot).flatMap { model.resolution(for: $0) },
-                compatible: model.compatible,
-                onOpenTaskControls: onOpenTaskControls,
-                onChanged: { Task { await model.reloadCauses(taskID: taskID) } }
-            )
-        case .add(_, let preset):
-            if let plan = model.plan {
-                PlanStepEditorSheet(
-                    mode: .add, plan: plan, roles: model.board.roleOptions,
-                    pendingSlots: model.board.pendingSlots,
-                    roleTitle: model.board.roleTitle(_:),
-                    onSave: { op in
-                        await model.applyResult([op], taskID: taskID, isOwner: isOwner)
+        case .stage(let key):
+            if let def = model.nodeDef(for: key) {
+                let info = model.runInfo(for: key)
+                FactoryNodeSheet(
+                    nodeKey: key, title: def.title, kind: def.kind, config: def.config,
+                    statusLabel: info.label, statusError: info.error, output: info.output,
+                    artifacts: info.artifacts, editable: editable,
+                    onSave: { title, kind, config in
+                        await model.updateNode(key: key, title: title, kind: kind, config: config)
                     },
-                    preset: preset
+                    onRemove: {
+                        await model.removeNode(key: key)
+                    }
                 )
+            } else {
+                Text("Узел не найден").tfText(.meta).foregroundStyle(Color.tfSub)
             }
+        case .add(_, let preset):
+            FactoryAddNodeSheet(
+                preset: preset,
+                existingKeys: Set(model.canvasNodes.map(\.key)),
+                onSave: { key, title, kind, config in
+                    await model.addNode(preset: preset, key: key, title: title, kind: kind, config: config)
+                }
+            )
         }
     }
 }

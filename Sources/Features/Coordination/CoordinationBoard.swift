@@ -55,17 +55,16 @@ enum CoordinationBoard {
 
     /// Этапы по уровням сверху вниз: этап стоит ниже самой длинной цепочки,
     /// которую ждёт; этапы одного уровня идут параллельно.
-    static func levels(of plan: ApiCollaborationPlan) -> [[String]] {
-        let slots = plan.nodes.map(\.slotKey)
+    static func levels(slots: [String], edges: [Link]) -> [[String]] {
         let known = Set(slots)
         var level = Dictionary(uniqueKeysWithValues: slots.map { ($0, 0) })
         // Проходов не больше числа этапов: сломанный цикл не зациклит экран.
         for _ in slots.indices {
             var changed = false
-            for edge in plan.edges where known.contains(edge.fromSlotKey) && known.contains(edge.toSlotKey) {
-                let next = (level[edge.fromSlotKey] ?? 0) + 1
-                if (next < slots.count) && (next > (level[edge.toSlotKey] ?? 0)) {
-                    level[edge.toSlotKey] = next
+            for edge in edges where known.contains(edge.from) && known.contains(edge.to) {
+                let next = (level[edge.from] ?? 0) + 1
+                if (next < slots.count) && (next > (level[edge.to] ?? 0)) {
+                    level[edge.to] = next
                     changed = true
                 }
             }
@@ -75,16 +74,24 @@ enum CoordinationBoard {
         return grouped.keys.sorted().compactMap { grouped[$0] }
     }
 
+    static func levels(of plan: ApiCollaborationPlan) -> [[String]] {
+        levels(slots: plan.nodes.map(\.slotKey),
+               edges: plan.edges.map { Link(from: $0.fromSlotKey, to: $0.toSlotKey) })
+    }
+
     /// Связи для рисования. Связь, которую уже выражает цепочка через другие
     /// этапы, не рисуется: вставка этапа оставляет на сервере и прямую связь.
-    static func visibleLinks(of plan: ApiCollaborationPlan) -> [Link] {
-        let known = Set(plan.nodes.map(\.slotKey))
+    static func visibleLinks(slots: Set<String>, edges: [Link]) -> [Link] {
         var links: [Link] = []
-        for edge in plan.edges where known.contains(edge.fromSlotKey) && known.contains(edge.toSlotKey) {
-            let link = Link(from: edge.fromSlotKey, to: edge.toSlotKey)
-            if !links.contains(link) { links.append(link) }
+        for edge in edges where slots.contains(edge.from) && slots.contains(edge.to) {
+            if !links.contains(edge) { links.append(edge) }
         }
         return links.filter { !reaches($0.from, $0.to, in: links, skipping: $0) }
+    }
+
+    static func visibleLinks(of plan: ApiCollaborationPlan) -> [Link] {
+        visibleLinks(slots: Set(plan.nodes.map(\.slotKey)),
+                     edges: plan.edges.map { Link(from: $0.fromSlotKey, to: $0.toSlotKey) })
     }
 
     private static func reaches(_ start: String, _ target: String, in links: [Link], skipping: Link) -> Bool {
@@ -105,20 +112,31 @@ enum CoordinationBoard {
 
     /// Ещё один этап на этом уровне: ждёт то же, что уровень, а следующие
     /// этапы ждут и его. Начатый этап ждать новый заставить нельзя.
-    static func beside(level: [String], in plan: ApiCollaborationPlan, pending: Set<String>) -> StepPreset {
+    static func beside(level: [String], order: [String], edges: [Link], pending: Set<String>) -> StepPreset {
         let own = Set(level)
-        let order = plan.nodes.map(\.slotKey)
-        let preds = Set(plan.edges.filter { own.contains($0.toSlotKey) }.map(\.fromSlotKey)).subtracting(own)
-        let next = Set(plan.edges.filter { own.contains($0.fromSlotKey) }.map(\.toSlotKey))
+        let preds = Set(edges.filter { own.contains($0.to) }.map(\.from)).subtracting(own)
+        let next = Set(edges.filter { own.contains($0.from) }.map(\.to))
             .subtracting(own).intersection(pending)
         return StepPreset(after: order.filter { preds.contains($0) }, before: order.filter { next.contains($0) })
     }
 
+    static func beside(level: [String], in plan: ApiCollaborationPlan, pending: Set<String>) -> StepPreset {
+        beside(level: level, order: plan.nodes.map(\.slotKey),
+               edges: plan.edges.map { Link(from: $0.fromSlotKey, to: $0.toSlotKey) }, pending: pending)
+    }
+
     /// Новый этап в конец: ждёт всё, что сейчас замыкает цепочки.
+    static func atEnd(slots: [String], edges: [Link]) -> StepPreset {
+        let hasNext = Set(edges.filter { slots.contains($0.to) }.map(\.from))
+        return StepPreset(after: slots.filter { !hasNext.contains($0) })
+    }
+
     static func atEnd(of plan: ApiCollaborationPlan) -> StepPreset {
         let alive = plan.nodes.filter { !$0.isSkipped }.map(\.slotKey)
-        let hasNext = Set(plan.edges.filter { alive.contains($0.toSlotKey) }.map(\.fromSlotKey))
-        return StepPreset(after: alive.filter { !hasNext.contains($0) })
+        let aliveSet = Set(alive)
+        return atEnd(slots: alive, edges: plan.edges
+            .filter { aliveSet.contains($0.fromSlotKey) && aliveSet.contains($0.toSlotKey) }
+            .map { Link(from: $0.fromSlotKey, to: $0.toSlotKey) })
     }
 
     /// Распараллелить этап: та же роль на том же месте цепочки.
