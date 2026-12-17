@@ -63,6 +63,27 @@ final class FactoryWorkflowModel {
         }
     }
 
+    /// Загрузить выбранный шаблон целиком и сохранить его правку операциями (новая версия).
+    func loadTemplate(slug: String) async -> ApiFactoryTemplate? {
+        error = nil
+        do { return try await api.factoryTemplate(slug: slug) } catch {
+            self.error = error.localizedDescription
+            return nil
+        }
+    }
+
+    func saveTemplate(slug: String, baseVersion: Int, ops: [JSONValue]) async -> Bool {
+        error = nil
+        do {
+            _ = try await api.applyFactoryOps(slug: slug, baseVersion: baseVersion, ops: ops)
+            templates = try await api.factoryTemplates()
+            return true
+        } catch {
+            self.error = error.localizedDescription
+            return false
+        }
+    }
+
     func cancelRun(_ run: ApiFactoryRun, taskID: String) async {
         error = nil
         do {
@@ -121,6 +142,7 @@ struct FactoryWorkflowView: View {
     @Environment(SessionStore.self) private var session
     @State private var showImport = false
     @State private var importText = ""
+    @State private var showEditor = false
 
     private var isOwner: Bool { session.currentUser?.role == .owner }
 
@@ -142,6 +164,9 @@ struct FactoryWorkflowView: View {
             }
         }
         .tfSheet(isPresented: $showImport) { importSheet }
+        .tfSheet(isPresented: $showEditor) {
+            FactoryTemplateEditorSheet(model: model, slug: model.chosenTemplate ?? "") { showEditor = false }
+        }
         .task(id: taskID) { await model.load(taskID: taskID) }
     }
 
@@ -172,6 +197,14 @@ struct FactoryWorkflowView: View {
                     .background(Color.tfCard2, in: Capsule())
                 }
                 .accessibilityIdentifier("factory.template.pick")
+                Button { showEditor = true } label: {
+                    Image(systemName: "slider.horizontal.3")
+                        .frame(width: 32, height: 32)
+                        .foregroundStyle(Color.tfText)
+                        .background(Color.tfCard2, in: Circle())
+                }
+                .accessibilityLabel("Редактор шаблона")
+                .accessibilityIdentifier("factory.editor")
                 Button { showImport = true } label: {
                     Image(systemName: "square.and.arrow.down")
                         .frame(width: 32, height: 32)
@@ -342,4 +375,152 @@ struct FactoryWorkflowView: View {
             }
         }
     }
+}
+
+/// Редактор узлов шаблона фабрики: вид узла, название, добавление и удаление.
+/// Сохраняется операциями `POST /api/factories/:slug/ops` новой версией шаблона.
+private struct FactoryTemplateEditorSheet: View {
+    let model: FactoryWorkflowModel
+    let slug: String
+    let onClose: () -> Void
+
+    struct DraftNode: Identifiable, Equatable {
+        let id = UUID()
+        let key: String
+        var kind: FactoryNodeKind
+        var title: String
+        let existed: Bool
+        let originalKind: FactoryNodeKind
+        let originalTitle: String
+    }
+
+    @State private var nodes: [DraftNode] = []
+    @State private var baseVersion: Int?
+    @State private var loading = true
+    @State private var saving = false
+    @State private var error: String?
+    @State private var nextKey = 1
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: TFSpacing.sm) {
+                    if loading {
+                        TFLoading(.inline).frame(maxWidth: .infinity, minHeight: 80)
+                    } else {
+                        ForEach($nodes) { $node in
+                            VStack(alignment: .leading, spacing: TFSpacing.xs) {
+                                TextField("Название узла", text: $node.title)
+                                    .tfText(.body)
+                                    .foregroundStyle(Color.tfText)
+                                    .padding(TFSpacing.sm)
+                                    .background(Color.tfFieldDark, in: RoundedRectangle(cornerRadius: TFRadius.md, style: .continuous))
+                                    .accessibilityIdentifier("factory.editor.title.\(node.key)")
+                                HStack(spacing: TFSpacing.sm) {
+                                    Image(systemName: node.kind.symbol)
+                                        .foregroundStyle(Color.tfSub)
+                                    Menu {
+                                        ForEach(FactoryNodeKind.allCases, id: \.self) { kind in
+                                            Button(kind.title) { node.kind = kind }
+                                        }
+                                    } label: {
+                                        Text("Вид: \(node.kind.title)")
+                                            .tfText(.meta)
+                                            .foregroundStyle(Color.tfText)
+                                    }
+                                    .accessibilityIdentifier("factory.editor.kind.\(node.key)")
+                                    Spacer()
+                                    Button(role: .destructive) {
+                                        nodes.removeAll { $0.id == node.id }
+                                    } label: {
+                                        Image(systemName: "trash")
+                                            .foregroundStyle(Color.tfOrange)
+                                    }
+                                    .accessibilityLabel("Удалить узел \(node.title)")
+                                }
+                            }
+                            .padding(TFSpacing.sm)
+                            .background(Color.tfCard2, in: RoundedRectangle(cornerRadius: TFRadius.md, style: .continuous))
+                        }
+                        Button("Добавить узел") {
+                            let key = "node_\(nextKey)"
+                            nextKey += 1
+                            nodes.append(DraftNode(key: key, kind: .worker, title: "Новый этап", existed: false,
+                                                   originalKind: .worker, originalTitle: "Новый этап"))
+                        }
+                        .buttonStyle(.bordered)
+                        .tint(Color.tfBlue)
+                        .accessibilityIdentifier("factory.editor.add")
+                    }
+                    if let message = error ?? model.error {
+                        TFErrorBanner(message, variant: .block)
+                    }
+                }
+                .padding(TFSpacing.screenHorizontal)
+            }
+            .tfScreenBackground()
+            .navigationTitle("Узлы шаблона")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Отмена") { onClose() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Сохранить") { Task { await save() } }
+                        .disabled(loading || saving || baseVersion == nil)
+                        .accessibilityIdentifier("factory.editor.save")
+                }
+            }
+            .task { await load() }
+        }
+    }
+
+    private func load() async {
+        guard !slug.isEmpty else { loading = false; error = "Сначала выберите шаблон"; return }
+        loading = true
+        defer { loading = false }
+        guard let template = await model.loadTemplate(slug: slug) else { return }
+        baseVersion = template.version
+        nodes = template.nodes.map { DraftNode(key: $0.key, kind: $0.kind, title: $0.title, existed: true,
+                                               originalKind: $0.kind, originalTitle: $0.title) }
+        originalNodes = template.nodes.map { (key: $0.key, kind: $0.kind, title: $0.title) }
+    }
+
+    private func save() async {
+        guard let baseVersion else { return }
+        saving = true
+        error = nil
+        defer { saving = false }
+        var ops: [JSONValue] = []
+        let currentKeys = Set(nodes.map(\.key))
+        for node in nodes {
+            if !node.existed {
+                ops.append(.object([
+                    "op": .string("add_node"),
+                    "node": .object([
+                        "key": .string(node.key),
+                        "kind": .string(node.kind.rawValue),
+                        "title": .string(node.title),
+                        "config": .object([:]),
+                        "output_contract": .object([:]),
+                    ]),
+                ]))
+            } else if node.kind != node.originalKind || node.title != node.originalTitle {
+                ops.append(.object([
+                    "op": .string("update_node"),
+                    "key": .string(node.key),
+                    "patch": .object([
+                        "kind": .string(node.kind.rawValue),
+                        "title": .string(node.title),
+                    ]),
+                ]))
+            }
+        }
+        for original in originalNodes where !currentKeys.contains(original.key) {
+            ops.append(.object(["op": .string("remove_node"), "key": .string(original.key)]))
+        }
+        if ops.isEmpty { onClose(); return }
+        let ok = await model.saveTemplate(slug: slug, baseVersion: baseVersion, ops: ops)
+        if ok { onClose() } else { error = model.error }
+    }
+
+    @State private var originalNodes: [(key: String, kind: FactoryNodeKind, title: String)] = []
 }

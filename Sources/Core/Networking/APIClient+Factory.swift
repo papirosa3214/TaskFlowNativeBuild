@@ -33,6 +33,13 @@ public extension APIClient {
         return try await request(.post, "/factories/templates", body: body)
     }
 
+    /// `POST /api/factories/:slug/ops` — правка узлов/рёбер шаблона операциями;
+    /// результат сохраняется новой опубликованной версией.
+    func applyFactoryOps(slug: String, baseVersion: Int, ops: [JSONValue], publish: Bool = true) async throws -> ApiFactoryTemplate {
+        struct Body: Encodable { let base_version: Int; let ops: [JSONValue]; let publish: Bool }
+        return try await request(.post, "/factories/\(slug)/ops", body: Body(base_version: baseVersion, ops: ops, publish: publish))
+    }
+
     /// `POST /api/factories/:slug/publish` — опубликовать версию шаблона.
     func publishFactoryTemplate(slug: String, version: Int) async throws {
         struct Body: Encodable { let version: Int }
