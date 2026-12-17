@@ -235,7 +235,7 @@ struct PlanWindowCard: View {
 
     private var sheetBinding: Binding<PlanWindowSheet?> {
         Binding(
-            get: { model.sheet },
+            get: { isFullScreen ? nil : model.sheet },
             set: { newValue in
                 if model.sheet != newValue { model.sheet = newValue }
             }
@@ -287,14 +287,13 @@ struct PlanWindowCard: View {
             guard scenePhase == .active else { return }
             await model.load(taskID: taskID, trigger: loadTrigger)
         }
-        // Шторка одна, на карточке, и объявлена ДО полного экрана: SwiftUI
-        // кладёт её поверх рабочего стола. Шторка изнутри рабочего стола
-        // заставляла систему пересоздавать его содержимое на каждом цикле
-        // анимации шторки — окно бесконечно дёргалось вверх-вниз.
         .tfSheet(item: sheetBinding) { sheet in
             PlanWindowSheetContent(sheet: sheet, taskID: taskID, model: model, editable: editable)
         }
-        .fullScreenCover(isPresented: $isFullScreen) {
+        // Полный экран — штатный пуш стека карточки, а не вложенная модалка:
+        // внутри второй fullScreenCover шторка узла пересоздавала рабочий
+        // стол на каждом кадре анимации (окно бесконечно дёргалось).
+        .navigationDestination(isPresented: $isFullScreen) {
             PlanWorkbenchSheet(taskID: taskID, model: model, editable: editable)
         }
         .tfSheet(isPresented: $showImport) {
@@ -464,6 +463,15 @@ struct PlanWorkbenchSheet: View {
     }
     private var nodes: [WorkflowCanvasNode] { model.canvasNodes }
 
+    private var sheetBinding: Binding<PlanWindowSheet?> {
+        Binding(
+            get: { model.sheet },
+            set: { newValue in
+                if model.sheet != newValue { model.sheet = newValue }
+            }
+        )
+    }
+
     private var atFit: Bool {
         guard let target = fitTarget else { return false }
         return abs(zoom - target.zoom) < 0.01
@@ -472,9 +480,8 @@ struct PlanWorkbenchSheet: View {
     }
 
     var body: some View {
-        NavigationStack {
-            ZStack {
-                WorkflowCanvasBackground()
+        ZStack {
+            WorkflowCanvasBackground()
                 GeometryReader { screen in
                     let safeTop = screen.safeAreaInsets.top
                     let safeBottom = screen.safeAreaInsets.bottom
@@ -532,6 +539,7 @@ struct PlanWorkbenchSheet: View {
             .ignoresSafeArea()
             .tint(Color.tfText)
             .hintAnchor(HintAnchorID.planWindowScreen)
+            .navigationBarBackButtonHidden(true)
             .tfNativeHeader("Рабочий процесс")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -553,7 +561,9 @@ struct PlanWorkbenchSheet: View {
                 guard scenePhase == .active else { return }
                 await model.load(taskID: taskID, trigger: loadTrigger)
             }
-        }
+            .tfSheet(item: sheetBinding) { sheet in
+                PlanWindowSheetContent(sheet: sheet, taskID: taskID, model: model, editable: editable)
+            }
     }
 
     private var statusBar: some View {
