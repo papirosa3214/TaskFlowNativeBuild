@@ -235,10 +235,14 @@ struct ProjectTasksScreen: View {
         // соседним «+» (тот самый наезд текста на кнопку, LOCK-060/061,
         // здесь в принципе невозможен на системном toolbar).
         .tfNativeHeader(screenTitle, caps: showsAllProjects)
-        // Системное мягкое затухание под прозрачной шапкой (владелец 18.12.2026:
-        // искусственная тёмная полоса у заголовка колонки канбана смотрелась
-        // странно рядом с полностью прозрачным навбаром).
-        .tfSoftTopScrollEdge()
+        // Непрозрачная шапка цвета экрана (владелец 18.12.2026): при прозрачном
+        // навбаре сплошной заголовок колонки («Ожидающие запуска») читался
+        // чужой чёрной полосой. Как в HermesRoutineEditView — системный
+        // toolbarBackground, не своя вёрстка. Отмена прежнего soft-edge под
+        // прозрачной шапкой — с его слов, что чёрная полоска без затухания
+        // при прозрачной шапке хуже.
+        .toolbarBackground(Color.tfBackground, for: .navigationBar)
+        .toolbarBackgroundVisibility(.visible, for: .navigationBar)
         .toolbar {
             if !showsAllProjects {
                 ToolbarItem(placement: .principal) {
