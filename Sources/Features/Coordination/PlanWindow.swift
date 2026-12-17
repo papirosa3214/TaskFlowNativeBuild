@@ -655,9 +655,12 @@ private struct PlanWindowSheetContent: View {
                 Text("Узел не найден").tfText(.meta).foregroundStyle(Color.tfSub)
             }
         case .add(_, let preset):
+            let titles = Dictionary(model.canvasNodes.map { ($0.key, $0.title) }, uniquingKeysWith: { first, _ in first })
             FactoryAddNodeSheet(
                 preset: preset,
                 existingKeys: Set(model.canvasNodes.map(\.key)),
+                afterTitles: preset.after.map { titles[$0] ?? $0 },
+                beforeTitles: preset.before.map { titles[$0] ?? $0 },
                 onSave: { key, title, kind, config in
                     await model.addNode(preset: preset, key: key, title: title, kind: kind, config: config)
                 }

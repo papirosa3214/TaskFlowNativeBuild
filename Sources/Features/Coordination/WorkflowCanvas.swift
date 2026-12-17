@@ -563,64 +563,110 @@ struct FactoryNodeSheet: View {
 }
 
 /// Шторка добавления узла по плюсу полотна: вид, название, конфиг под вид.
+/// Добавление узла по плюсу полотна: сначала выбор вида узла списком
+/// с описанием, что делает каждый вид, затем редактор выбранного вида.
 struct FactoryAddNodeSheet: View {
     let preset: CoordinationBoard.StepPreset
     let existingKeys: Set<String>
+    var afterTitles: [String] = []
+    var beforeTitles: [String] = []
     let onSave: (_ key: String, _ title: String, _ kind: FactoryNodeKind, _ config: [String: JSONValue]) async -> String?
 
     @Environment(\.dismiss) private var dismiss
     @State private var title = ""
-    @State private var kind: FactoryNodeKind = .worker
+    @State private var kind: FactoryNodeKind?
     @State private var config: [String: JSONValue] = [:]
     @State private var saving = false
     @State private var error: String?
 
     private var placeText: String {
+        func titles(_ keys: [String], _ labels: [String]) -> String {
+            keys.enumerated().map { index, key in
+                labels.indices.contains(index) ? labels[index] : key
+            }.joined(separator: ", ")
+        }
         var parts: [String] = []
-        if !preset.after.isEmpty { parts.append("после: \(preset.after.joined(separator: ", "))") }
-        if !preset.before.isEmpty { parts.append("перед: \(preset.before.joined(separator: ", "))") }
+        if !preset.after.isEmpty { parts.append("после: \(titles(preset.after, afterTitles))") }
+        if !preset.before.isEmpty { parts.append("перед: \(titles(preset.before, beforeTitles))") }
         return parts.isEmpty ? "В конец графа" : "Вставить \(parts.joined(separator: ", "))"
+    }
+
+    private var kindPicker: some View {
+        VStack(alignment: .leading, spacing: TFSpacing.xs) {
+            Text(placeText).tfText(.meta).foregroundStyle(Color.tfSub)
+            ForEach(FactoryNodeKind.allCases, id: \.self) { candidate in
+                TFListRow(
+                    icon: candidate.symbol,
+                    iconTint: .tfBlue,
+                    content: AnyView(
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(candidate.title).tfText(.body).foregroundStyle(Color.tfText)
+                            Text(candidate.nodeDescription)
+                                .tfText(.caption)
+                                .foregroundStyle(Color.tfSub)
+                                .multilineTextAlignment(.leading)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    ),
+                    chevron: .shown
+                ) {
+                    kind = candidate
+                }
+                .background(Color.tfCard2, in: RoundedRectangle(cornerRadius: TFRadius.md, style: .continuous))
+                .accessibilityIdentifier("factory.add.kindpick.\(candidate.rawValue)")
+            }
+        }
     }
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: TFSpacing.sm) {
-                    Text(placeText).tfText(.meta).foregroundStyle(Color.tfSub)
-                    TextField("Название узла", text: $title)
-                        .tfText(.body)
-                        .foregroundStyle(Color.tfText)
-                        .padding(TFSpacing.sm)
-                        .background(Color.tfFieldDark, in: RoundedRectangle(cornerRadius: TFRadius.md, style: .continuous))
-                        .accessibilityIdentifier("factory.add.title")
-                    HStack(spacing: TFSpacing.sm) {
-                        Image(systemName: kind.symbol).foregroundStyle(Color.tfSub)
-                        Menu {
-                            ForEach(FactoryNodeKind.allCases, id: \.self) { candidate in
-                                Button(candidate.title) { kind = candidate }
+                    if let selectedKind = kind {
+                        Text(placeText).tfText(.meta).foregroundStyle(Color.tfSub)
+                        TextField("Название узла", text: $title)
+                            .tfText(.body)
+                            .foregroundStyle(Color.tfText)
+                            .padding(TFSpacing.sm)
+                            .background(Color.tfFieldDark, in: RoundedRectangle(cornerRadius: TFRadius.md, style: .continuous))
+                            .accessibilityIdentifier("factory.add.title")
+                        HStack(spacing: TFSpacing.sm) {
+                            Image(systemName: selectedKind.symbol).foregroundStyle(Color.tfSub)
+                            Menu {
+                                ForEach(FactoryNodeKind.allCases, id: \.self) { candidate in
+                                    Button(candidate.title) { kind = candidate }
+                                }
+                            } label: {
+                                Text("Вид: \(selectedKind.title)").tfText(.meta).foregroundStyle(Color.tfText)
                             }
-                        } label: {
-                            Text("Вид: \(kind.title)").tfText(.meta).foregroundStyle(Color.tfText)
+                            .accessibilityIdentifier("factory.add.kind")
+                            Spacer()
+                            Button("Выбрать другой вид") { kind = nil }
+                                .tfText(.meta)
+                                .foregroundStyle(Color.tfBlue)
                         }
-                        .accessibilityIdentifier("factory.add.kind")
-                        Spacer()
+                        Text(selectedKind.nodeDescription).tfText(.caption).foregroundStyle(Color.tfSub)
+                        FactoryConfigFields(config: $config, nodeKey: "new", kind: selectedKind)
+                    } else {
+                        kindPicker
                     }
-                    FactoryConfigFields(config: $config, nodeKey: "new", kind: kind)
                     if let error { TFErrorBanner(error, variant: .block) }
                 }
                 .padding(TFSpacing.screenHorizontal)
             }
             .tfScreenBackground()
-            .navigationTitle("Новый узел")
+            .navigationTitle(kind == nil ? "Узел какого вида?" : "Новый узел")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Отмена") { dismiss() }
                 }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Добавить") { Task { await save() } }
-                        .disabled(saving || title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                        .accessibilityIdentifier("factory.add.save")
+                if kind != nil {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Добавить") { Task { await save() } }
+                            .disabled(saving || title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                            .accessibilityIdentifier("factory.add.save")
+                    }
                 }
             }
         }
@@ -635,6 +681,7 @@ struct FactoryAddNodeSheet: View {
             number += 1
             key = "node_\(number)"
         }
+        guard let kind else { return }
         let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
         if let failure = await onSave(key, trimmedTitle, kind, config) { error = failure } else { dismiss() }
     }
