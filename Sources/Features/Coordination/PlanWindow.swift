@@ -418,8 +418,11 @@ struct PlanWorkbenchSheet: View {
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 0) {
-                statusBar
+            ZStack {
+                Color.tfCard.ignoresSafeArea()
+                WorkflowGridBackground().ignoresSafeArea()
+                VStack(spacing: 0) {
+                    statusBar
                 if let message = model.displayError ?? pauseError {
                     TFErrorBanner(message, variant: .block)
                         .padding(.horizontal, TFSpacing.screenHorizontal)
@@ -439,10 +442,8 @@ struct PlanWorkbenchSheet: View {
                     TFLoading(.inline).frame(maxWidth: .infinity)
                     Spacer()
                 }
+                }
             }
-            .tfScreenBackground(Color.tfCard)
-            .background(Color.tfCard.ignoresSafeArea())
-            .toolbarBackground(Color.tfCard, for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
             .tint(Color.tfText)
             .hintAnchor(HintAnchorID.planWindowScreen)
@@ -479,8 +480,6 @@ struct PlanWorkbenchSheet: View {
                                  reloadToken: reloadToken, trigger: loadTrigger)
             }
         }
-        .background(Color.tfCard.ignoresSafeArea())
-        .tfWorkflowNoTopScrollEdge()
     }
 
     private var statusBar: some View {
@@ -546,19 +545,6 @@ struct PlanWorkbenchSheet: View {
                     preset: preset
                 )
             }
-        }
-    }
-}
-
-private extension View {
-    /// Полноэкранное полотно не подменяет верхнюю кромку системным
-    /// затуханием: узлы должны быть видны целиком сразу под шапкой.
-    @ViewBuilder
-    func tfWorkflowNoTopScrollEdge() -> some View {
-        if #available(iOS 26.0, *) {
-            scrollEdgeEffectHidden(true, for: .top)
-        } else {
-            self
         }
     }
 }

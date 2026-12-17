@@ -211,7 +211,6 @@ struct CoordinationBoardView: View {
             )
             let links = CoordinationBoard.visibleLinks(of: plan)
             ZStack(alignment: .topLeading) {
-                WorkflowGridBackground()
                 canvas(levels: levels, links: links, layout: layout, canGrow: canGrow)
                     .frame(width: layout.size.width, height: layout.size.height, alignment: .topLeading)
                     .scaleEffect(zoom, anchor: .topLeading)
