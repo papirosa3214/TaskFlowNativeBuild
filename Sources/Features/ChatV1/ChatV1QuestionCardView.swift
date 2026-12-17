@@ -13,7 +13,9 @@ struct ChatV1QuestionCardView: View {
 
     var body: some View {
         ScrollView {
-            RoleQuestionCard(question: question, nativePresentation: false) { answers, note in
+            // В пилюле композера — бесхромный вид: тёмная TFCard глушит
+            // стекло пилюли, и форма читалась карточкой ленты (17.12.2026).
+            RoleQuestionCard(question: question, nativePresentation: true) { answers, note in
                 _ = try await api.answerChatQuestion(chatID: chatID,
                                                      questionID: question.id,
                                                      answers: answers,
@@ -25,7 +27,8 @@ struct ChatV1QuestionCardView: View {
         }
         .frame(height: min(contentHeight ?? maxHeight, maxHeight))
         .scrollBounceBehavior(.basedOnSize)
-        .padding(.horizontal, TFSpacing.screenHorizontal)
+        .padding(.horizontal, TFSpacing.lg)
+        .voiceRoundedSurface(cornerRadius: TFRadius.xl)
         .accessibilityIdentifier("chat.composerQuestion")
     }
 }
