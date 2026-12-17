@@ -101,6 +101,7 @@ struct RoleQuestionCard: View {
                                     .accessibilityHidden(true)
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text(option.label)
+                                        .fixedSize(horizontal: false, vertical: true)
                                     if let description = option.description, !description.isEmpty {
                                         Text(description).tfChatText(.body)
                                     }
@@ -112,12 +113,12 @@ struct RoleQuestionCard: View {
                         }
                         .buttonStyle(.plain)
                     }
-                    TFTextField("Свой вариант", text: customBinding(index: draft.page))
+                    TFTextField("Свой вариант", text: customBinding(index: draft.page), surface: .glass)
                     pageControls
                 }
             }
             if isOnLastPage {
-                TFTextField("Заметка для роли (необязательно)", text: $draft.note)
+                TFTextField("Заметка для роли (необязательно)", text: $draft.note, surface: .glass)
                 sendButton
             }
             if let failure { Text(failure) }
@@ -212,13 +213,13 @@ struct RoleQuestionCard: View {
         if question.questions.count > 1 && !question.isAnswered {
             HStack(spacing: TFSpacing.sm) {
                 if draft.page > 0 {
-                    TFButton("Назад", variant: .outline) {
+                    TFButton("Назад", variant: .glass) {
                         draft.previous()
                     }
                     .accessibilityIdentifier("chat.question.previous")
                 }
                 if !isOnLastPage {
-                    TFButton("Далее", variant: .outline,
+                    TFButton("Далее", variant: .glass,
                              isEnabled: draft.isAnswered(draft.page)) {
                         draft.next()
                     }
@@ -286,7 +287,7 @@ struct RoleQuestionCard: View {
     private var sendButton: some View {
         TFButton(isSending ? "Отправляю…" : "Отправить ответ",
                  icon: "paperplane.fill",
-                 variant: .secondary,
+                 variant: .glass,
                  isEnabled: draft.canSend && !isSending) {
             Task { await send() }
         }
