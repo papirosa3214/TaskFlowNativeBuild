@@ -47,6 +47,6 @@ final class CollaborationPlanLiveTests: XCTestCase {
             ApiPlanOp(op: "add_step", roleKey: "designer", expectedResult: "UX экрана"),
             title: { $0 == "designer" ? "Дизайнер" : $0 }
         )
-        XCTAssertEqual(text, "Новый этап — Дизайнер: UX экрана")
+        XCTAssertEqual(text, "Новый этап: UX экрана")
     }
 }

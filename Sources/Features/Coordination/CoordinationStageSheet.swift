@@ -193,7 +193,7 @@ struct CoordinationStageSheet: View {
             TFPlainSection("Почему в этом состоянии") {
                 VStack(alignment: .leading, spacing: TFSpacing.sm) {
                     Text(r.displayStatus).tfText(.body).foregroundStyle(Color.tfText)
-                    TFInfoRow(label: "Ответственный", value: r.assigneeName ?? "Не указан сервером")
+                    TFInfoRow(label: "Исполнитель", value: r.assigneeName ?? "Не указан сервером")
                     if let notes = r.notes, !notes.isEmpty {
                         Text(notes).tfText(.action).foregroundStyle(Color.tfSub).textSelection(.enabled)
                     }
@@ -239,7 +239,7 @@ struct CoordinationStageSheet: View {
     private func actionsSection(_ stage: CoordinationStage) -> some View {
         TFPlainSection("Действия") {
             if let subtask = stage.subtask {
-                TFActionRow(title: "Поговорить с ролью", icon: "bubble.left.and.bubble.right") {
+                TFActionRow(title: "Написать исполнителю", icon: "bubble.left.and.bubble.right") {
                     inner = .talk(subtask.id)
                 }
                 .listRowSeparator(.hidden)
@@ -350,7 +350,7 @@ struct CoordinationStageSheet: View {
             roleTitle: model.roleTitle(stage.node.roleKey),
             subtaskID: stage.subtask?.id
         ) else {
-            actionError = "У этапа нет роли — писать некому"
+            actionError = "У этапа не назначен исполнитель — писать некому"
             return
         }
         Task {
@@ -397,7 +397,7 @@ private struct CoordinationAppendSheet: View {
                         .accessibilityIdentifier("coord.append.text")
                         .listRowSeparator(.hidden)
                     Text(stage.isPending
-                         ? "Допишется в задание этапа. Роль получит его целиком, когда до неё дойдёт ход."
+                         ? "Допишется в задание этапа. Исполнитель получит его целиком, когда дойдёт ход."
                          : "Этап уже начат, поэтому текст станет комментарием ленты карточки с адресатом роли — она получит его в работе.")
                         .tfText(.action)
                         .foregroundStyle(Color.tfSub)

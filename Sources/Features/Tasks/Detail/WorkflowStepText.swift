@@ -3,10 +3,15 @@ import Foundation
 /// Тексты этапов рабочего процесса: подписи состояний, базовое состояние
 /// шага и описание операции для подсказок и предложений ролей.
 enum WorkflowStepText {
+    /// Описание операции — по действию этапа, а не по роли-исполнителю.
     static func describe(_ op: ApiPlanOp, title: (String) -> String) -> String {
         switch op.op {
-        case "add_step": return "Новый этап — \(title(op.roleKey ?? "")): \(op.expectedResult ?? "")"
-        case "rework": return "Доработка — \(title(op.roleKey ?? "builder")): \(op.defects ?? "")"
+        case "add_step":
+            let action = (op.expectedResult ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            return action.isEmpty ? "Новый этап" : "Новый этап: \(action)"
+        case "rework":
+            let defects = (op.defects ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            return defects.isEmpty ? "Доработка этапа" : "Доработка: \(defects)"
         case "skip_step": return "Пропустить этап: \(op.reason ?? "")"
         case "remove_step": return "Удалить этап"
         default: return "Изменить этап"

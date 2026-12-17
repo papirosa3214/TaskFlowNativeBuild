@@ -501,7 +501,7 @@ struct PlanWorkbenchSheet: View {
                 }
             }
             .navigationDestination(for: AppRoute.self) { routeDestination($0) }
-            .confirmationDialog("Поставить миссию на паузу?", isPresented: $showPauseConfirm,
+            .confirmationDialog("Поставить рабочий процесс на паузу?", isPresented: $showPauseConfirm,
                                 titleVisibility: .visible) {
                 Button("На паузу", role: .destructive) {
                     Task { await setPaused(true) }
@@ -542,7 +542,7 @@ struct PlanWorkbenchSheet: View {
             if editable, let plan = model.plan, plan.status == "approved",
                MissionProgress.canPause(slots: slots, paused: paused) {
                 TFIconButton(paused ? "play.fill" : "pause.fill",
-                             label: paused ? "Продолжить миссию" : "Поставить на паузу") {
+                             label: paused ? "Продолжить рабочий процесс" : "Поставить на паузу") {
                     if paused {
                         Task { await setPaused(false) }
                     } else {
@@ -583,7 +583,7 @@ private struct WorkflowProposalsPanel: View {
             VStack(alignment: .leading, spacing: TFSpacing.xs) {
                 ForEach(proposals) { proposal in
                     VStack(alignment: .leading, spacing: TFSpacing.xs) {
-                        Text("\(proposal.actorName ?? "Роль") предлагает изменить рабочий процесс")
+                        Text("Предложение изменить рабочий процесс")
                             .tfText(.action)
                             .fontWeight(.semibold)
                             .foregroundStyle(Color.tfText)

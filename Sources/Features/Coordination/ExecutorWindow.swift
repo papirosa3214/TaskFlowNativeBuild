@@ -152,7 +152,7 @@ struct ExecutorWindow: View {
             }
             .listStyle(.plain)
             .tfScreenBackground()
-            .navigationTitle(executor?.roleTitle ?? "Исполнитель")
+            .navigationTitle(executor?.title ?? "Этап")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Готово") { dismiss() } }

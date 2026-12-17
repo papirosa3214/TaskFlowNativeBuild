@@ -39,7 +39,7 @@ struct PlanWorkSelectionView: View {
                 }
                 HStack(spacing: 6) {
                     TFAvatar(size: .xs, initials: String((roleTitles[node.roleKey] ?? node.roleKey).prefix(1)), userID: "role_" + node.roleKey)
-                    Text(roleTitles[node.roleKey] ?? node.roleKey)
+                    Text("Исполнитель: \(roleTitles[node.roleKey] ?? node.roleKey)")
                     Text("· \(stateText(node))")
                 }.tfText(.meta).foregroundStyle(Color.tfSub)
                 // В общем плане ветки шаги пришли из разных карточек.
