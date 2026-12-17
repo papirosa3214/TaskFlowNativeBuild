@@ -235,14 +235,11 @@ struct ProjectTasksScreen: View {
         // соседним «+» (тот самый наезд текста на кнопку, LOCK-060/061,
         // здесь в принципе невозможен на системном toolbar).
         .tfNativeHeader(screenTitle, caps: showsAllProjects)
-        // Непрозрачная шапка цвета экрана (владелец 18.12.2026): при прозрачном
-        // навбаре сплошной заголовок колонки («Ожидающие запуска») читался
-        // чужой чёрной полосой. Как в HermesRoutineEditView — системный
-        // toolbarBackground, не своя вёрстка. Отмена прежнего soft-edge под
-        // прозрачной шапкой — с его слов, что чёрная полоска без затухания
-        // при прозрачной шапке хуже.
-        .toolbarBackground(Color.tfBackground, for: .navigationBar)
-        .toolbarBackgroundVisibility(.visible, for: .navigationBar)
+        // Системное мягкое затухание под шапкой (владелец 18.12.2026): opaque
+        // toolbarBackground его снимал — вернуть как было изначально.
+        // Отмена решения владельца: непрозрачная шапка канбана — вернуть
+        // системное затухание (слова владельца 18.12.2026).
+        .tfSoftTopScrollEdge()
         .toolbar {
             if !showsAllProjects {
                 ToolbarItem(placement: .principal) {
@@ -389,8 +386,10 @@ struct ProjectTasksScreen: View {
             }
         }
         .scrollBounceBehavior(.basedOnSize, axes: .vertical)
-        // Вложенная колонка без своего scroll-edge: затухание только у шапки экрана.
-        .kanbanHideNestedTopEdge()
+        // Затухание у верхней кромки колонки: родительский soft-edge на
+        // горизонтальный ScrollView не распространяется на вложенную
+        // вертикальную прокрутку (владелец 18.12.2026 — вернуть затухание).
+        .tfSoftTopScrollEdge()
         .frame(width: width, height: height, alignment: .topLeading)
     }
 

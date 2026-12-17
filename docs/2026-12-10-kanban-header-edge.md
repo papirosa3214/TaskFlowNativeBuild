@@ -21,3 +21,7 @@
 ## 18.12.2026 вечер — полоса под заголовком колонки
 
 После непрозрачного навбара на кадре оставалась серая плашка у «Ожидающие запуска»: `fillsBackground` у `TFSectionHeader` плюс внешний horizontal padding. Исправлено: `fillsBackground: false`, фон `Color.tfBackground` на всю ширину колонки.
+
+## 18.12.2026 — вернуть затухание
+
+Владелец: системное затухание было изначально, opaque навбар его убрал. Снова `.tfSoftTopScrollEdge()`, без `toolbarBackground` visible. Заголовок колонки по-прежнему на всю ширину с `tfScreenBackground`.
