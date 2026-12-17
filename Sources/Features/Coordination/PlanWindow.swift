@@ -480,6 +480,7 @@ struct PlanWorkbenchSheet: View {
             }
         }
         .background(Color.tfCard.ignoresSafeArea())
+        .tfWorkflowNoTopScrollEdge()
     }
 
     private var statusBar: some View {
@@ -545,6 +546,19 @@ struct PlanWorkbenchSheet: View {
                     preset: preset
                 )
             }
+        }
+    }
+}
+
+private extension View {
+    /// Полноэкранное полотно не подменяет верхнюю кромку системным
+    /// затуханием: узлы должны быть видны целиком сразу под шапкой.
+    @ViewBuilder
+    func tfWorkflowNoTopScrollEdge() -> some View {
+        if #available(iOS 26.0, *) {
+            scrollEdgeEffectHidden(true, for: .top)
+        } else {
+            self
         }
     }
 }

@@ -96,3 +96,7 @@
   без ошибок; `xcodegen generate --use-cache` и инкрементальная Release-сборка
   `generic/platform=iOS` — `BUILD SUCCEEDED` (582 с).
   Юнит-тесты в этой сессии не запускались.
+- Для полноэкранного полотна отключено системное верхнее затухание
+  (`scrollEdgeEffectHidden(true, for: .top)` на iOS 26+): верхний узел
+  «Триггер» виден целиком сразу под шапкой. Пересборка после правки —
+  `BUILD SUCCEEDED` (211 с).
