@@ -372,12 +372,12 @@ public extension APIClient {
         return response.message
     }
 
-    func unlockBuzzRoleChat(_ client: BuzzPrivateChatClient, chatID: String, password: String) async throws -> ContinuousClock.Instant {
+    internal func unlockBuzzRoleChat(_ client: BuzzPrivateChatClient, chatID: String, password: String) async throws -> ContinuousClock.Instant {
         guard let bearer = KeychainService.shared.token else { throw BuzzPrivateError.unlockRequired }
         return try await client.unlock(chatID: chatID, bearer: bearer, password: password)
     }
 
-    func discoverBuzzRoleChat(_ client: BuzzPrivateChatClient, password: String, create: Bool = false) async throws
+    internal func discoverBuzzRoleChat(_ client: BuzzPrivateChatClient, password: String, create: Bool = false) async throws
         -> (chat: RoleChat, expires: ContinuousClock.Instant) {
         struct Descriptor: Decodable { let chat: RoleChat }
         guard let bearer = KeychainService.shared.token else { throw BuzzPrivateError.unlockRequired }
@@ -385,7 +385,7 @@ public extension APIClient {
         return (try decode(Descriptor.self, from: result.data).chat, result.expires)
     }
 
-    func sendBuzzRoleChatMessage(_ client: BuzzPrivateChatClient, chatID: String, text: String, clientSendID: String,
+    internal func sendBuzzRoleChatMessage(_ client: BuzzPrivateChatClient, chatID: String, text: String, clientSendID: String,
                                 receiveSaved: ((Data) -> Void)? = nil) async throws -> RoleChatMessage {
         guard let bearer = KeychainService.shared.token else { throw BuzzPrivateError.unlockRequired }
         let data = try await client.send(chatID: chatID, bearer: bearer, text: text, draftID: clientSendID)
@@ -394,7 +394,7 @@ public extension APIClient {
         return response.message
     }
 
-    func buzzRoleChatHistory(_ client: BuzzPrivateChatClient, chatID: String, after: Int? = nil,
+    internal func buzzRoleChatHistory(_ client: BuzzPrivateChatClient, chatID: String, after: Int? = nil,
                             before: Int? = nil, limit: Int = 50) async throws
         -> (messages: [RoleChatMessage], cursor: Int, hasMore: Bool, data: Data) {
         struct Page: Decodable { let messages: [RoleChatMessage]; let cursor: Int; let has_more: Bool }
@@ -404,7 +404,7 @@ public extension APIClient {
         return (page.messages, page.cursor, page.has_more, data)
     }
 
-    func buzzRoleChatChanges(_ client: BuzzPrivateChatClient, chatID: String, after: String?) async throws
+    internal func buzzRoleChatChanges(_ client: BuzzPrivateChatClient, chatID: String, after: String?) async throws
         -> (cursor: String, changed: Bool) {
         guard let bearer = KeychainService.shared.token else { throw BuzzPrivateError.unlockRequired }
         return try await client.changes(chatID: chatID, bearer: bearer, after: after)
@@ -416,7 +416,7 @@ public extension APIClient {
         return try decode(ChatComposerStatus.self, from: data)
     }
 
-    func stopBuzzRoleChat(_ client: BuzzPrivateChatClient, chatID: String) async throws -> (stopped: Int, alreadySending: Int) {
+    internal func stopBuzzRoleChat(_ client: BuzzPrivateChatClient, chatID: String) async throws -> (stopped: Int, alreadySending: Int) {
         struct Result: Decodable { let stopped: Int; let already_sending: Int? }
         guard let bearer = KeychainService.shared.token else { throw BuzzPrivateError.unlockRequired }
         let data = try await client.stop(chatID: chatID, bearer: bearer)
