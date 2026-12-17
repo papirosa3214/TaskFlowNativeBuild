@@ -395,18 +395,22 @@ struct ProjectTasksScreen: View {
     }
 
     private func kanbanColumnHeader(_ column: ProjectTaskFilter, count: Int) -> some View {
-        // Сплошной фон экрана без градиентной «тёмной полосы» (18.12.2026).
+        // Фон на всю ширину колонки, тот же `tfBackground`, что у навбара
+        // (владелец 18.12.2026): иначе `fillsBackground` внутри TFSectionHeader
+        // + внешний horizontal padding оставляли серую «плашку» уже шапки.
         TFSectionHeader(column.title, style: .inbox, leading: AnyView(
             Image(systemName: column.icon)
                 .imageScale(.large)
                 .foregroundStyle(column == .agentLost ? Color.tfCoral : Color.tfSub)
                 .accessibilityHidden(true)
-        ), fillsBackground: true, trailing: {
+        ), fillsBackground: false, trailing: {
             AnyView(Text("\(count)")
                 .tfText(.meta)
                 .foregroundStyle(Color.tfSub))
         })
         .padding(.horizontal, TFSpacing.lg)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .tfScreenBackground()
         .accessibilityElement(children: .combine)
     }
 
