@@ -168,7 +168,7 @@ final class PlanWindowModel {
 struct PlanWindowCard: View {
     let taskID: String
     var model: PlanWindowModel
-    let allowsPlanChanges: Bool
+    let allowsPlanChanges: () -> Bool
     /// Снимок плана карточки: окно не грузит тот же план вторым запросом.
     var planState: CollaborationPlanState? = nil
     var reloadToken: Int = 0
@@ -185,7 +185,7 @@ struct PlanWindowCard: View {
     private let previewHeight: CGFloat = 260
 
     private var isOwner: Bool { session.currentUser?.role == .owner }
-    private var editable: Bool { isOwner && allowsPlanChanges && model.board.ownsStructure }
+    private var editable: Bool { isOwner && allowsPlanChanges() && model.board.ownsStructure }
     private var loadTrigger: String {
         "\(taskID):\(scenePhase):\(realtime.revision(for: taskID)):\(reloadToken)"
     }

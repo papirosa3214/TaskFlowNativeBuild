@@ -281,7 +281,10 @@ final class TaskFormViewModel {
             executionStatus = try await apiClient.taskExecutionStatus(id: taskID)
             executionStatusUnavailable = false
         } catch {
-            executionStatusUnavailable = true
+            // Отмена фонового обновления или разовый сбой сети не должны
+            // отбирать уже известное право на правку плана у владельца.
+            if Task.isCancelled { return }
+            executionStatusUnavailable = executionStatus == nil
         }
     }
 

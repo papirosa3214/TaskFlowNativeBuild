@@ -991,7 +991,7 @@ struct TaskCardContent: View {
             } else if hasCollaborationPlan {
                 Section {
                     PlanWindowCard(taskID: taskID, model: planWindow,
-                                   allowsPlanChanges: viewModel.canUsePlan,
+                                   allowsPlanChanges: { viewModel.canUsePlan },
                                    planState: viewModel.collaborationPlanState,
                                    reloadToken: collaborationPlanReloadToken)
                 }
