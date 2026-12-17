@@ -15,6 +15,37 @@ extension TaskCardContent: Equatable {
     }
 }
 
+/// Невидимый загрузчик снимка рабочего процесса: обновляет видимость
+/// секции и данные меню утверждения, пока карточка живёт в списке.
+private struct WorkflowPlanLoader: View {
+    let taskID: String
+    let state: CollaborationPlanState
+    let reloadToken: Int
+    let isOwner: Bool
+    @Binding var hasCollaborationPlan: Bool
+    @Binding var pendingApprovalPlanId: String?
+    @Binding var pendingBranchSnapshot: String?
+
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(RealtimeClient.self) private var realtime
+
+    var body: some View {
+        Color.clear
+            .frame(width: 0, height: 0)
+            .task(id: "\(taskID):\(reloadToken):\(scenePhase):\(realtime.revision(for: taskID))") {
+                guard scenePhase == .active else { return }
+                await state.load(taskID: taskID, reloadToken: reloadToken,
+                                 force: false, isOwner: isOwner)
+                let visible = state.isVisible
+                if hasCollaborationPlan != visible { hasCollaborationPlan = visible }
+                let approvalID = isOwner ? state.draftPlan?.id : nil
+                if pendingApprovalPlanId != approvalID { pendingApprovalPlanId = approvalID }
+                let snapshot = isOwner ? state.draftPlan?.branchSnapshot : nil
+                if pendingBranchSnapshot != snapshot { pendingBranchSnapshot = snapshot }
+            }
+    }
+}
+
 struct TaskCardContent: View {
     #if DEBUG
     @Environment(\.refresh) private var inheritedRefreshAction
@@ -118,10 +149,10 @@ struct TaskCardContent: View {
     @State private var hasCollaborationPlan = false
     /// id черновика плана, ждущего утверждения владельцем — не nil включает
     /// пункт «Утвердить план совместной работы» в меню «Ещё» (LOCK-249).
-    /// Заполняется `CollaborationPlanView.load()` через `@Binding`.
+    /// Заполняется `WorkflowPlanLoader` через `@Binding`.
     @State private var pendingPlanApprovalId: String?
     @State private var pendingBranchPlanSnapshot: String?
-    /// Смена значения форсирует `CollaborationPlanView` пересоздаться
+    /// Смена значения форсирует пересборку секции
     /// (`.id(...)`) и заново загрузиться после утверждения плана — у неё
     /// свой `didStartLoad`, обычный `onAppear` второй раз не сработает.
     @State private var collaborationPlanReloadToken = 0
@@ -976,19 +1007,9 @@ struct TaskCardContent: View {
                 childBranchPlan(parentID)
             }
         } else if let taskID = viewModel.taskID {
-            // План совместной работы — окно на треть экрана (владелец
-            // 14.12.2026): схема этапов на виду, полноэкранный рабочий стол
-            // открывается иконкой развернуть. Отдельного экрана
-            // «Координация» больше нет.
-            if hasCollaborationPlan, viewModel.collaborationPlanState.plan == nil {
-                collapsibleSection(.collaborationPlan, title: "Рабочий процесс") {
-                    collaborationPlanView(taskID)
-                        .listRowSeparator(.hidden)
-                } preview: {
-                    collaborationPlanView(taskID)
-                        .listRowSeparator(.hidden)
-                }
-            } else if hasCollaborationPlan {
+            // Черновик и утверждённый рабочий процесс — одно полотно в
+            // карточке: старое окно «Плана совместной работы» вырезано.
+            if hasCollaborationPlan {
                 Section {
                     PlanWindowCard(taskID: taskID, model: planWindow,
                                    allowsPlanChanges: { viewModel.canUsePlan },
@@ -1157,11 +1178,18 @@ struct TaskCardContent: View {
         // 02.10.2026, кадр). Теперь он вне списка.
         .background {
             if let taskID = viewModel.taskID, showsHiddenPlanLoader {
-                collaborationPlanView(taskID)
-                    .frame(width: 0, height: 0)
-                    .opacity(0)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
+                WorkflowPlanLoader(
+                    taskID: taskID, state: viewModel.collaborationPlanState,
+                    reloadToken: collaborationPlanReloadToken,
+                    isOwner: session.currentUser?.role == .owner,
+                    hasCollaborationPlan: $hasCollaborationPlan,
+                    pendingApprovalPlanId: $pendingPlanApprovalId,
+                    pendingBranchSnapshot: $pendingBranchPlanSnapshot
+                )
+                .frame(width: 0, height: 0)
+                .opacity(0)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
             }
         }
         .contentMargins(.top, TFSpacing.sm, for: .scrollContent)
@@ -1351,21 +1379,11 @@ struct TaskCardContent: View {
 
     private func parentPlanNotice(_ id: String) -> some View {
         VStack(alignment: .leading, spacing: TFSpacing.sm) {
-            Text("Общий план и запуск в родительской задаче")
+            Text("Общий рабочий процесс и запуск в родительской задаче")
                 .tfText(.action).foregroundStyle(Color.tfDim)
                 .accessibilityIdentifier("branch-plan.childNotice")
             parentLinkButton(id)
         }
-    }
-
-    @ViewBuilder
-    private func collaborationPlanView(_ taskID: String) -> some View {
-        CollaborationPlanView(taskId: taskID, state: viewModel.collaborationPlanState,
-                              reloadToken: collaborationPlanReloadToken, subtasks: viewModel.subtasks,
-                              allowsPlanChanges: viewModel.canUsePlan,
-                              hasApprovedPlan: $hasCollaborationPlan,
-                              pendingApprovalPlanId: $pendingPlanApprovalId,
-                              pendingBranchSnapshot: $pendingBranchPlanSnapshot)
     }
 
     private var showsBranchPlanSection: Bool {
@@ -1374,13 +1392,10 @@ struct TaskCardContent: View {
         return rootID != taskID
     }
 
-    /// Черновик владельца рисует видимый CollaborationPlanView, утверждённый
-    /// план — PlanWindowCard; скрытый загрузчик нужен только когда ни один из
-    /// них ещё не держит снимок состояния в дереве.
+    /// Скрытый загрузчик снимка нужен и до появления секции, и после — чтобы
+    /// меню утверждения и смена черновика не жили старыми данными.
     private var showsHiddenPlanLoader: Bool {
-        guard !showsBranchPlanSection else { return false }
-        if hasCollaborationPlan, viewModel.collaborationPlanState.plan == nil { return false }
-        return true
+        !showsBranchPlanSection && viewModel.taskID != nil
     }
 
     /// Секция «План совместной работы» на дочерней карточке: граф ролей этой
@@ -1400,17 +1415,14 @@ struct TaskCardContent: View {
             // блокировки на третьем возврате.
             let limitExhausted = (viewModel.loadedTask?.blockedReason ?? "").contains("лимит доработок")
             VStack(alignment: .leading, spacing: TFSpacing.sm) {
-                CollaborationPlanView(
-                    taskId: parentID,
-                    focusTaskID: cardID,
-                    limitExhausted: limitExhausted,
-                    state: state,
+                PlanWindowCard(
+                    taskID: parentID,
+                    model: planWindow,
+                    allowsPlanChanges: { viewModel.canUsePlan },
+                    planState: state,
                     reloadToken: collaborationPlanReloadToken,
-                    subtasks: viewModel.subtasks,
-                    allowsPlanChanges: viewModel.canUsePlan,
-                    hasApprovedPlan: $hasCollaborationPlan,
-                    pendingApprovalPlanId: $pendingPlanApprovalId,
-                    pendingBranchSnapshot: $pendingBranchPlanSnapshot
+                    focusTaskID: cardID,
+                    limitExhausted: limitExhausted
                 )
                 .listRowSeparator(.hidden)
                 .accessibilityIdentifier("branch-plan.childGraph")
@@ -1425,7 +1437,7 @@ struct TaskCardContent: View {
 
     /// Плана ещё нет: вместо окна этапов — одна строка, почему пусто.
     private var planDraftRow: some View {
-        Text("План ещё не утверждён — этапы появятся здесь после утверждения.")
+        Text("Рабочий процесс ещё не запущен — этапы появятся здесь после утверждения.")
             .tfText(.meta)
             .foregroundStyle(Color.tfSub)
             .padding(.vertical, TFSpacing.xs)
@@ -2157,7 +2169,7 @@ struct TaskCardContent: View {
                     // только запуск, рядом с остальными действиями над
                     // агентом/ролями. Пункт есть, только пока владелец
                     // видит непринятый черновик (`pendingPlanApprovalId`
-                    // заполняет `CollaborationPlanView.load()`).
+                    // заполняет `WorkflowPlanLoader`).
                     if let taskID {
                         if let planId = pendingPlanApprovalId {
                             // Владелец 16.10.2026 (caecdeee): черновик собран по
@@ -2168,7 +2180,7 @@ struct TaskCardContent: View {
                                 Button {
                                     Task { await suggestCollaborationPlanFromSubtasks(taskId: taskID) }
                                 } label: {
-                                    Label("Собрать план из подзадач (\(orphanSubtaskCount))", systemImage: "wand.and.stars")
+                                    Label("Собрать рабочий процесс из подзадач (\(orphanSubtaskCount))", systemImage: "wand.and.stars")
                                 }
                                 .disabled(isSuggestingCollaborationPlan || !viewModel.canUsePlan)
                             }
@@ -2176,7 +2188,7 @@ struct TaskCardContent: View {
                                 Task { await approveCollaborationPlan(taskId: taskID, planId: planId) }
                             } label: {
                                 if orphanSubtaskCount > 0 {
-                                    Label("Утвердить план подготовки — \(orphanSubtaskCount) подзадач без исполнителей", systemImage: "checkmark.circle")
+                                    Label("Запустить рабочий процесс — \(orphanSubtaskCount) подзадач без исполнителей", systemImage: "checkmark.circle")
                                 } else {
                                     Label("Утвердить рабочий процесс", systemImage: "checkmark.circle")
                                 }
@@ -2413,7 +2425,7 @@ struct TaskCardContent: View {
 
     /// Утверждение черновика плана совместной работы — LOCK-249, кнопка в
     /// меню «Ещё». Сервер сам материализует slots и стартует корневые узлы
-    /// графа; здесь только вызов и перезагрузка `CollaborationPlanView`.
+    /// графа; здесь только вызов и перезагрузка снимка.
     /// Открытые подзадачи вне плана, если черновик не занимает ни одной из
     /// них (собран по шаблону). Ноль — выбора не нужно.
     private var orphanSubtaskCount: Int {
@@ -2428,16 +2440,16 @@ struct TaskCardContent: View {
             _ = try await APIClient().approveCollaborationPlan(taskId: taskId, planId: planId, branchSnapshot: pendingBranchPlanSnapshot, baseVersion: viewModel.collaborationPlanState.draftPlan?.version)
             pendingPlanApprovalId = nil
             collaborationPlanReloadToken += 1
-            toast = TaskToastMessage("План утверждён — роли начинают работу")
+            toast = TaskToastMessage("Рабочий процесс утверждён — роли начинают работу")
         } catch {
-            let message = (error as? APIError)?.errorDescription ?? "Не удалось утвердить план"
+            let message = (error as? APIError)?.errorDescription ?? "Не удалось утвердить рабочий процесс"
             toast = TaskToastMessage(message)
         }
         isApprovingCollaborationPlan = false
     }
 
     /// Умная параллелизация (30.09.2026) — тот же паттерн, что у
-    /// `approveCollaborationPlan`: вызов и перезагрузка `CollaborationPlanView`,
+    /// `approveCollaborationPlan`: вызов и перезагрузка снимка,
     /// которая сама заберёт свежий draft и заполнит `pendingPlanApprovalId`.
     /// Сервер может ответить «параллелить нечего» (меньше двух открытых
     /// подзадач или все совпали с текущим исполнителем) — это не ошибка,
@@ -2449,12 +2461,12 @@ struct TaskCardContent: View {
             switch result {
             case .suggested:
                 collaborationPlanReloadToken += 1
-                toast = TaskToastMessage("План предложен — проверьте и утвердите")
+                toast = TaskToastMessage("Рабочий процесс предложен — проверьте и утвердите")
             case .notSuggested(let reason):
                 toast = TaskToastMessage(reason)
             }
         } catch {
-            toast = TaskToastMessage("Не удалось предложить план")
+            toast = TaskToastMessage("Не удалось предложить рабочий процесс")
         }
         isSuggestingCollaborationPlan = false
     }
@@ -2469,9 +2481,9 @@ struct TaskCardContent: View {
         do {
             _ = try await APIClient().proposeCollaborationPlan(taskId: taskId, profile: profile)
             collaborationPlanReloadToken += 1
-            toast = TaskToastMessage("План предложен — проверьте и утвердите")
+            toast = TaskToastMessage("Рабочий процесс предложен — проверьте и утвердите")
         } catch {
-            toast = TaskToastMessage("Не удалось предложить план")
+            toast = TaskToastMessage("Не удалось предложить рабочий процесс")
         }
         isProposingCollaborationPlan = false
     }

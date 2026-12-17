@@ -101,7 +101,7 @@ struct TaskPreparationView: View {
                 DisclosureGroup("Как работает подготовка") {
                     VStack(alignment: .leading, spacing: TFSpacing.sm) {
                         Text("Подготовка читает постановку и предлагает, кто выполнит работу и в каком порядке. Если нужен ваш выбор, он появится здесь.")
-                        Text("Ответ продолжает подготовку. Исполнители начнут работу только после утверждения плана. Для дочерней карточки общий план утверждается в родительской задаче.")
+                        Text("Ответ продолжает подготовку. Исполнители начнут работу только после утверждения рабочего процесса. Для дочерней карточки общий рабочий процесс утверждается в родительской задаче.")
                     }
                     .tfText(.body).foregroundStyle(Color.tfSub).padding(.top, TFSpacing.sm)
                 }
@@ -227,7 +227,7 @@ struct TaskPreparationView: View {
                 DisclosureGroup("Причина ошибки") { Text(error).tfText(.action) }
             }
             if isOwner && (preparation == nil || preparation?.status == "failed") {
-                Button("Подготовить план") { Task { await apply { try await api.retryTaskPreparation(taskId: taskID) } } }
+                Button("Подготовить рабочий процесс") { Task { await apply { try await api.retryTaskPreparation(taskId: taskID) } } }
                     .buttonStyle(.borderedProminent)
             }
             if preparation?.status == "ready" || preparation?.planStatus == "approved" {
@@ -237,25 +237,25 @@ struct TaskPreparationView: View {
     }
 
     private var statusTitle: String {
-        if preparation?.planStatus == "approved" { return "План согласован" }
+        if preparation?.planStatus == "approved" { return "Рабочий процесс согласован" }
         switch preparation?.status {
         case "queued", "running": return "Готовится"
         case "needs_clarification": return "Нужно уточнение"
         case "structure_review": return "Проверьте разделение задачи"
-        case "ready": return "План подготовлен"
-        case "failed": return "Не удалось подготовить план"
+        case "ready": return "Рабочий процесс подготовлен"
+        case "failed": return "Не удалось подготовить рабочий процесс"
         case "skipped": return "Автоматическая подготовка не требуется"
         case "superseded": return "Подготовка устарела"
-        default: return "План ещё не подготовлен"
+        default: return "Рабочий процесс ещё не подготовлен"
         }
     }
     private var statusDetail: String {
-        if preparation?.planStatus == "approved" { return "План уже утверждён. Состояние этапов доступно в карточке задачи." }
+        if preparation?.planStatus == "approved" { return "Рабочий процесс уже утверждён. Состояние этапов доступно в карточке задачи." }
         switch preparation?.status {
         case "queued", "running": return "Подготовка определяет этапы и исполнителей. Результат появится здесь автоматически."
-        case "ready": return "Черновик готов. Проверьте участников и связи в разделе «Рабочий процесс». Общий план дочерних задач утверждается в родительской карточке."
+        case "ready": return "Черновик готов. Проверьте участников и связи в разделе «Рабочий процесс». Общий рабочий процесс дочерних задач утверждается в родительской карточке."
         case "failed": return "Подготовка завершилась с ошибкой. Её можно повторить; уже выполняющаяся работа продолжится."
-        case "skipped": return "В карточке уже есть назначение, план или работа. Откройте её план, чтобы проверить состав команды."
+        case "skipped": return "В карточке уже есть назначение, рабочий процесс или работа. Откройте её рабочий процесс, чтобы проверить состав команды."
         case "superseded": return "После подготовки постановку изменили. Этот результат больше не используется."
         default: return "Подготовьте черновик: он покажет участников, результаты и порядок работы."
         }

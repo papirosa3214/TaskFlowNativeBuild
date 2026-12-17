@@ -10,7 +10,7 @@ struct CoordinationStage: Identifiable {
     let isPending: Bool
 
     var id: String { node.slotKey }
-    var label: String { CollaborationPlanView.stateLabel(stateKey) }
+    var label: String { WorkflowStepText.stateLabel(stateKey) }
     var isDone: Bool { subtask?.done == true || stateKey == "accepted" }
     var isSkipped: Bool { node.isSkipped }
     var needsOwner: Bool { stateKey == "blocked" || stateKey == "returned" }
@@ -53,15 +53,31 @@ final class CoordinationBoardModel {
     private var codeChangesLoadedAt: Date?
     private let api = APIClient()
 
+    /// Карточка ветки показывает свои шаги из общего снимка.
+    var focusTaskID: String?
+
     convenience init() {
         self.init(planState: CollaborationPlanState())
     }
 
-    init(planState: CollaborationPlanState) {
+    init(planState: CollaborationPlanState, focusTaskID: String? = nil) {
         self.planState = planState
+        self.focusTaskID = focusTaskID
     }
 
-    var plan: ApiCollaborationPlan? { planState.plan }
+    /// Активный рабочий процесс: утверждённый, а до утверждения — черновик
+    /// владельца. Второго старого «Плана совместной работы» в интерфейсе нет.
+    var plan: ApiCollaborationPlan? { planState.plan ?? planState.draftPlan }
+
+    var isDraft: Bool { planState.plan == nil && planState.draftPlan != nil }
+
+    /// Что рисовать на полотне: у дочерней ветки — только её шаги из общего
+    /// агрегата; собственный план карточки и план корня показываем целиком.
+    var displayPlan: ApiCollaborationPlan? {
+        guard let plan else { return nil }
+        guard let focusTaskID, plan.branchTeam != nil else { return plan }
+        return plan.focused(on: focusTaskID)
+    }
 
     /// Менять структуру можно только в своём плане: узлы плана ветки живут
     /// в планах дочерних карточек.
@@ -70,8 +86,10 @@ final class CoordinationBoardModel {
         return plan.branchSnapshot == nil && plan.branchTeam == nil
     }
 
-    func load(taskID: String, isOwner: Bool, reloadToken: Int = 0, force: Bool = false) async {
-        await planState.load(taskID: taskID, reloadToken: reloadToken, force: force, isOwner: isOwner)
+    func load(taskID: String, isOwner: Bool, reloadToken: Int = 0, force: Bool = false,
+              focusChildID: String? = nil) async {
+        await planState.load(taskID: taskID, reloadToken: reloadToken, force: force,
+                             isOwner: isOwner, focusChildID: focusChildID)
         guard let plan, plan.branchTeam != nil else {
             childSubtasks = []
             return
@@ -146,6 +164,25 @@ final class CoordinationBoardModel {
         }
     }
 
+    /// Решение по предложению роли в черновике или живом процессе.
+    @discardableResult
+    func decideProposal(_ proposal: ApiPlanProposal, approve: Bool, taskID: String,
+                        planID: String, isOwner: Bool) async -> String? {
+        guard !applying else { return "Операция уже выполняется" }
+        applying = true
+        errorMessage = nil
+        defer { applying = false }
+        do {
+            _ = try await api.decideCollaborationPlanProposal(taskId: taskID, planId: planID,
+                                                               proposalId: proposal.id, approve: approve)
+            await load(taskID: taskID, isOwner: isOwner, force: true)
+            return nil
+        } catch {
+            errorMessage = error.localizedDescription
+            return error.localizedDescription
+        }
+    }
+
     private func stage(for node: ApiCollaborationPlanNode, in plan: ApiCollaborationPlan) -> CoordinationStage {
         let sourcePlan = node.sourcePlanId ?? plan.id
         let sourceSlot = node.sourceSlotKey ?? node.slotKey
@@ -153,10 +190,24 @@ final class CoordinationBoardModel {
             .first { $0.collaborationPlanId == sourcePlan && $0.planNodeKey == sourceSlot }
         let state = node.isSkipped
             ? "skipped"
-            : node.executionState ?? CollaborationPlanView.baseState(for: subtask, planStatus: plan.status)
+            : node.executionState ?? WorkflowStepText.baseState(for: subtask, planStatus: plan.status)
         let untouched = subtask.map { !$0.done && $0.agentState == nil } ?? true
         return CoordinationStage(node: node, subtask: subtask, stateKey: state,
                                  isPending: !node.isSkipped && untouched && sourcePlan == plan.id)
+    }
+}
+
+extension ApiCollaborationPlan {
+    /// Срез общего плана ветки до шагов одной карточки.
+    func focused(on taskID: String) -> ApiCollaborationPlan {
+        let kept = nodes.filter { $0.taskId == taskID }
+        let slots = Set(kept.map(\.slotKey))
+        let keptEdges = edges.filter { slots.contains($0.fromSlotKey) && slots.contains($0.toSlotKey) }
+        return ApiCollaborationPlan(id: id, taskId: self.taskId, revision: revision, status: status,
+                                    profile: profile, rationale: rationale, nodes: kept, edges: keptEdges,
+                                    version: version, pendingProposals: pendingProposals,
+                                    branchSnapshot: branchSnapshot, branchRootTaskId: branchRootTaskId,
+                                    branchTeam: branchTeam, branchCards: branchCards, pausedAt: pausedAt)
     }
 }
 

@@ -55,14 +55,14 @@ struct PlanWorkSelectionView: View {
     /// черновика остаётся «Запланировано».
     private func stateText(_ node: ApiCollaborationPlanNode) -> String {
         guard let state = node.executionState, state != "waiting" else { return "Запланировано" }
-        return CollaborationPlanView.stateLabel(state)
+        return WorkflowStepText.stateLabel(state)
     }
 
     private func choice(_ node: ApiCollaborationPlanNode, text: String, value: String, planned: Bool) -> some View {
         Button { save(node, choice: value) } label: {
             HStack(alignment: .top, spacing: 10) {
                 Image(systemName: node.workChoice == value ? "checkmark.square" : "square")
-                Text(planned ? "По плану: \(text)" : text).multilineTextAlignment(.leading)
+                Text(planned ? "По рабочему процессу: \(text)" : text).multilineTextAlignment(.leading)
             }.tfText(.body).foregroundStyle(Color.tfText)
         }.buttonStyle(.plain).disabled(saving)
             .accessibilityIdentifier("plan-choice.\(node.slotKey).\(value)")

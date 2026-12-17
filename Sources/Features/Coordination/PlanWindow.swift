@@ -89,27 +89,39 @@ final class PlanWindowModel {
             && resolutions.values.allSatisfy { $0.contractVersion == Self.expectedContractVersion }
     }
 
+    private(set) var focusTaskID: String?
+    var displayPlan: ApiCollaborationPlan? { board.displayPlan }
+    var isDraft: Bool { board.isDraft }
+
     func resolution(for stage: CoordinationStage) -> APIClient.CoordinationResolution? {
         guard let id = stage.subtask?.id else { return nil }
         return resolutions[id]
     }
 
     /// Взять снимок плана у карточки: один план — один запрос на экран.
-    func adopt(_ planState: CollaborationPlanState) {
-        guard board.planState !== planState else { return }
-        board = CoordinationBoardModel(planState: planState)
+    func adopt(_ planState: CollaborationPlanState, focusTaskID: String? = nil) {
+        self.focusTaskID = focusTaskID
+        if board.planState === planState {
+            board.focusTaskID = focusTaskID
+            return
+        }
+        board = CoordinationBoardModel(planState: planState, focusTaskID: focusTaskID)
     }
 
-    func load(taskID: String, isOwner: Bool, reloadToken: Int = 0, trigger: String) async {
-        await runLoad(taskID: taskID, isOwner: isOwner, reloadToken: reloadToken, trigger: trigger, force: false)
+    func load(taskID: String, isOwner: Bool, reloadToken: Int = 0, trigger: String,
+              focusChildID: String? = nil) async {
+        await runLoad(taskID: taskID, isOwner: isOwner, reloadToken: reloadToken,
+                      trigger: trigger, focusChildID: focusChildID, force: false)
     }
 
-    func reload(taskID: String, isOwner: Bool, reloadToken: Int = 0, trigger: String) async {
-        await runLoad(taskID: taskID, isOwner: isOwner, reloadToken: reloadToken, trigger: trigger, force: true)
+    func reload(taskID: String, isOwner: Bool, reloadToken: Int = 0, trigger: String,
+                focusChildID: String? = nil) async {
+        await runLoad(taskID: taskID, isOwner: isOwner, reloadToken: reloadToken,
+                      trigger: trigger, focusChildID: focusChildID, force: true)
     }
 
     private func runLoad(taskID: String, isOwner: Bool, reloadToken: Int,
-                         trigger: String, force: Bool) async {
+                         trigger: String, focusChildID: String?, force: Bool) async {
         if let inFlightLoad {
             if inFlightLoad.trigger == trigger, !force {
                 await inFlightLoad.task.value
@@ -120,7 +132,8 @@ final class PlanWindowModel {
         if !force, loadedTrigger == trigger { return }
         let task = Task { @MainActor [weak self] in
             guard let self else { return }
-            await self.board.load(taskID: taskID, isOwner: isOwner, reloadToken: reloadToken, force: force)
+            await self.board.load(taskID: taskID, isOwner: isOwner, reloadToken: reloadToken,
+                                  force: force, focusChildID: focusChildID)
             await self.loadCauses(taskID: taskID)
             self.loaded = true
             self.loadedTrigger = trigger
@@ -172,6 +185,8 @@ struct PlanWindowCard: View {
     /// Снимок плана карточки: окно не грузит тот же план вторым запросом.
     var planState: CollaborationPlanState? = nil
     var reloadToken: Int = 0
+    var focusTaskID: String? = nil
+    var limitExhausted: Bool = false
 
     @Environment(SessionStore.self) private var session
     @Environment(\.scenePhase) private var scenePhase
@@ -207,7 +222,7 @@ struct PlanWindowCard: View {
                 header
                 ZStack(alignment: .bottomTrailing) {
                     WorkflowCanvasBackground()
-                    if let plan = model.plan {
+                    if let plan = model.displayPlan {
                         CoordinationBoardView(
                             plan: plan, model: model.board, editable: editable,
                             onSelect: { model.sheet = .stage($0) },
@@ -218,7 +233,7 @@ struct PlanWindowCard: View {
                             fitBottomInset: TFSpacing.sm
                         )
                     } else if model.loaded {
-                        Text("Нет утверждённого плана")
+                        Text("Рабочего процесса ещё нет")
                             .tfText(.meta)
                             .foregroundStyle(Color.tfSub)
                             .multilineTextAlignment(.center)
@@ -235,18 +250,28 @@ struct PlanWindowCard: View {
                 .contentShape(RoundedRectangle(cornerRadius: TFRadius.lg, style: .continuous))
                 footer
             }
+            if isOwner, let plan = model.plan, !(plan.pendingProposals ?? []).isEmpty {
+                WorkflowProposalsPanel(taskID: taskID, plan: plan,
+                                       model: model.board, isOwner: isOwner)
+            }
+            if limitExhausted {
+                Text("Лимит доработок исчерпан")
+                    .tfText(.meta)
+                    .foregroundStyle(Color.tfOrange)
+            }
             if let message = model.displayError {
                 TFErrorBanner(message)
             }
         }
         .task(id: loadTrigger) {
             guard scenePhase == .active else { return }
-            if let planState { model.adopt(planState) }
-            await model.load(taskID: taskID, isOwner: isOwner, reloadToken: reloadToken, trigger: loadTrigger)
+            if let planState { model.adopt(planState, focusTaskID: focusTaskID) }
+            await model.load(taskID: taskID, isOwner: isOwner, reloadToken: reloadToken,
+                             trigger: loadTrigger, focusChildID: focusTaskID)
         }
         .fullScreenCover(isPresented: $isFullScreen) {
             PlanWorkbenchSheet(taskID: taskID, model: model, editable: editable,
-                               reloadToken: reloadToken)
+                               reloadToken: reloadToken, focusTaskID: focusTaskID)
         }
         .tfSheet(item: sheetBinding) { sheet in
             PlanWindowSheetContent(
@@ -270,7 +295,7 @@ struct PlanWindowCard: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Открыть план на весь экран")
+        .accessibilityLabel("Открыть рабочий процесс на весь экран")
         .accessibilityIdentifier("card.plan.expand")
     }
 
@@ -286,7 +311,7 @@ struct PlanWindowCard: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Свернуть план")
+            .accessibilityLabel("Свернуть рабочий процесс")
         }
     }
 
@@ -317,6 +342,11 @@ struct PlanWindowCard: View {
                     .foregroundStyle(Color.tfOrange)
                     .lineLimit(1)
             }
+            if model.board.isDraft {
+                Text("· черновик")
+                    .tfText(.meta)
+                    .foregroundStyle(Color.tfOrange)
+            }
             Spacer(minLength: 0)
         }
     }
@@ -338,6 +368,7 @@ struct PlanWorkbenchSheet: View {
     var model: PlanWindowModel
     let editable: Bool
     var reloadToken: Int = 0
+    var focusTaskID: String? = nil
 
     @Environment(SessionStore.self) private var session
     @Environment(\.dismiss) private var dismiss
@@ -395,7 +426,7 @@ struct PlanWorkbenchSheet: View {
                     let topInset = safeTop + currentChromeHeight + TFSpacing.xs
                     ScrollView(.vertical) {
                         ZStack(alignment: .top) {
-                            if let plan = model.plan {
+                            if let plan = model.displayPlan {
                                 CoordinationBoardView(
                                     plan: plan, model: model.board, editable: editable,
                                     onSelect: { model.sheet = .stage($0) },
@@ -411,8 +442,8 @@ struct PlanWorkbenchSheet: View {
                                 VStack(spacing: 0) {
                                     Spacer().frame(height: topInset)
                                     TFEmptyState(icon: "point.3.connected.trianglepath.dotted",
-                                                 text: "Нет утверждённого плана",
-                                                 description: "Этапы появятся здесь после утверждения плана.")
+                                                 text: "Рабочего процесса ещё нет",
+                                                 description: "Этапы появятся здесь после запуска рабочего процесса.")
                                     Spacer(minLength: 0)
                                 }
                             } else {
@@ -425,6 +456,13 @@ struct PlanWorkbenchSheet: View {
                             VStack(spacing: 0) {
                                 VStack(spacing: 0) {
                                     statusBar
+                                    if let plan = model.plan, isOwner,
+                                       !(plan.pendingProposals ?? []).isEmpty {
+                                        WorkflowProposalsPanel(taskID: taskID, plan: plan,
+                                                               model: model.board, isOwner: isOwner)
+                                            .padding(.horizontal, TFSpacing.screenHorizontal)
+                                            .padding(.bottom, TFSpacing.xs)
+                                    }
                                     if let message = model.displayError ?? pauseError {
                                         TFErrorBanner(message, variant: .block)
                                             .padding(.horizontal, TFSpacing.screenHorizontal)
@@ -474,7 +512,8 @@ struct PlanWorkbenchSheet: View {
             .task(id: loadTrigger) {
                 guard scenePhase == .active else { return }
                 await model.load(taskID: taskID, isOwner: isOwner,
-                                 reloadToken: reloadToken, trigger: loadTrigger)
+                                 reloadToken: reloadToken, trigger: loadTrigger,
+                                 focusChildID: focusTaskID)
             }
         }
         .tfSheet(item: sheetBinding) { sheet in
@@ -495,12 +534,12 @@ struct PlanWorkbenchSheet: View {
                 .tfText(.meta)
                 .foregroundStyle(Color.tfSub)
                 .monospacedDigit()
-            Text(MissionProgress.status(slots: slots, paused: paused))
+            Text(model.board.isDraft ? "Черновик" : MissionProgress.status(slots: slots, paused: paused))
                 .tfText(.meta)
-                .foregroundStyle(paused ? Color.tfOrange : Color.tfSub)
+                .foregroundStyle(model.board.isDraft || paused ? Color.tfOrange : Color.tfSub)
                 .lineLimit(1)
             Spacer(minLength: 0)
-            if editable, model.plan != nil,
+            if editable, let plan = model.plan, plan.status == "approved",
                MissionProgress.canPause(slots: slots, paused: paused) {
                 TFIconButton(paused ? "play.fill" : "pause.fill",
                              label: paused ? "Продолжить миссию" : "Поставить на паузу") {
@@ -517,7 +556,7 @@ struct PlanWorkbenchSheet: View {
     }
 
     private func setPaused(_ value: Bool) async {
-        guard let plan = model.plan else { return }
+        guard let plan = model.plan, plan.status == "approved" else { return }
         do {
             _ = try await APIClient().setCollaborationPlanPaused(taskId: taskID, planId: plan.id, paused: value)
             pauseError = nil
@@ -525,7 +564,69 @@ struct PlanWorkbenchSheet: View {
             pauseError = error.localizedDescription
         }
         await model.reload(taskID: taskID, isOwner: isOwner,
-                           reloadToken: reloadToken, trigger: loadTrigger)
+                           reloadToken: reloadToken, trigger: loadTrigger,
+                           focusChildID: focusTaskID)
+    }
+}
+
+/// Предложения ролей изменить рабочий процесс: одобрить или отклонить.
+private struct WorkflowProposalsPanel: View {
+    let taskID: String
+    let plan: ApiCollaborationPlan?
+    let model: CoordinationBoardModel
+    let isOwner: Bool
+    @State private var busy = false
+    @State private var error: String?
+
+    var body: some View {
+        if let plan, isOwner, let proposals = plan.pendingProposals, !proposals.isEmpty {
+            VStack(alignment: .leading, spacing: TFSpacing.xs) {
+                ForEach(proposals) { proposal in
+                    VStack(alignment: .leading, spacing: TFSpacing.xs) {
+                        Text("\(proposal.actorName ?? "Роль") предлагает изменить рабочий процесс")
+                            .tfText(.action)
+                            .fontWeight(.semibold)
+                            .foregroundStyle(Color.tfText)
+                        ForEach(Array(proposal.ops.enumerated()), id: \.offset) { _, op in
+                            Text(WorkflowStepText.describe(op, title: model.roleTitle))
+                                .tfText(.caption)
+                                .foregroundStyle(Color.tfSub)
+                        }
+                        if let reason = proposal.reason, !reason.isEmpty {
+                            Text(reason).tfText(.caption).foregroundStyle(Color.tfSub)
+                        }
+                        HStack(spacing: TFSpacing.sm) {
+                            Button("Одобрить") {
+                                Task { await decide(proposal, approve: true, plan: plan) }
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .tint(Color.tfGreen)
+                            Button("Отклонить", role: .destructive) {
+                                Task { await decide(proposal, approve: false, plan: plan) }
+                            }
+                            .buttonStyle(.bordered)
+                        }
+                        .controlSize(.small)
+                        .disabled(busy)
+                        .accessibilityIdentifier("plan-proposal")
+                    }
+                    .padding(TFSpacing.sm)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.tfOrange.opacity(0.08), in: RoundedRectangle(cornerRadius: TFRadius.lg))
+                    .accessibilityElement(children: .contain)
+                }
+                if let error { TFErrorBanner(error) }
+            }
+            .padding(.bottom, TFSpacing.xs)
+        }
+    }
+
+    private func decide(_ proposal: ApiPlanProposal, approve: Bool, plan: ApiCollaborationPlan) async {
+        guard !busy else { return }
+        busy = true
+        defer { busy = false }
+        error = await model.decideProposal(proposal, approve: approve, taskID: taskID,
+                                           planID: plan.id, isOwner: isOwner)
     }
 }
 

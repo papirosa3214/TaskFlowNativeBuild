@@ -43,10 +43,10 @@ final class CollaborationPlanLiveTests: XCTestCase {
     }
 
     func testProposalDescription() {
-        let text = CollaborationPlanView.describe(
+        let text = WorkflowStepText.describe(
             ApiPlanOp(op: "add_step", roleKey: "designer", expectedResult: "UX экрана"),
             title: { $0 == "designer" ? "Дизайнер" : $0 }
         )
-        XCTAssertEqual(text, "Новый шаг — Дизайнер: UX экрана")
+        XCTAssertEqual(text, "Новый этап — Дизайнер: UX экрана")
     }
 }

@@ -82,7 +82,7 @@ struct CoordinationStageSheet: View {
                     .disabled(skipReason.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 Button("Отмена", role: .cancel) {}
             } message: {
-                Text("Пропуск виден в плане отдельно от сдачи — причина нужна, чтобы потом было понятно, почему шаг не делали.")
+                Text("Пропуск виден в рабочем процессе отдельно от сдачи — причина нужна, чтобы потом было понятно, почему этап не делали.")
             }
             .alert("Перезапустить этап?", isPresented: $showRestart) {
                 TextField("Причина перезапуска", text: $restartReason)

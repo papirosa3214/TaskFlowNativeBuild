@@ -6,7 +6,7 @@ import Foundation
 ///
 /// Сырой текст (`result`, `humanResult`) не трогаем: на нём держится
 /// детект «вернуть на доработку» через `hasPrefix("changes_requested:")`
-/// в `CollaborationPlanView` и `TaskFormScreen`.
+/// в карточке рабочего процесса и `TaskFormScreen`.
 ///
 /// Владелец 07.10.2026: на карточке «Сервер» в подзадачах
 /// «Повторная итоговая проверка» текст начинался со

@@ -30,7 +30,7 @@ public enum CollaborationPlanFanoutResult: Sendable {
 public extension APIClient {
 
     /// `GET /api/tasks/:id/collaboration-plans` — все revisions, новые
-    /// первыми. Карточке нужна только approved (см. `CollaborationPlanView`).
+    /// первыми. Карточке нужна только approved (см. «Рабочий процесс»).
     func collaborationPlans(taskId: String) async throws -> [ApiCollaborationPlan] {
         let envelope: CollaborationPlansEnvelope = try await request(.get, "/tasks/\(taskId)/collaboration-plans")
         return envelope.plans

@@ -85,8 +85,8 @@ private actor PreparationPreview {
     func submit() { submitted = true }
     func snapshot(mode: String) throws -> ApiTaskPreparation {
         let question = mode == "executor"
-            ? "Уточните исполнителя результата перед согласованием плана."
-            : "Подготовить дочерние карточки, план по ролям или одну карточку с подшагами?"
+            ? "Уточните исполнителя результата перед согласованием рабочего процесса."
+            : "Подготовить дочерние карточки, рабочий процесс по ролям или одну карточку с подшагами?"
         let payload: [String: Any] = ["id": 420, "input_version": 1,
             "status": submitted ? "queued" : "needs_clarification",
             "result": ["question": submitted ? NSNull() : question as Any]]

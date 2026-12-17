@@ -319,7 +319,7 @@ struct PlanStepDetailSheet: View {
                     .disabled(skipReason.trimmingCharacters(in: .whitespaces).isEmpty)
                 Button("Отмена", role: .cancel) {}
             } message: {
-                Text("Пропуск виден в плане отдельно от сдачи — причина нужна, чтобы потом было понятно, почему шаг не делали.")
+                Text("Пропуск виден в рабочем процессе отдельно от сдачи — причина нужна, чтобы потом было понятно, почему этап не делали.")
             }
             .confirmationDialog("Удалить шаг «\(roleTitle(node.roleKey))»?", isPresented: $isRemoveConfirmOpen, titleVisibility: .visible) {
                 Button("Удалить", role: .destructive) { onRemove() }
@@ -500,7 +500,7 @@ struct PlanStepEditorSheet: View {
                 }
             }
             .tfScreenBackground()
-            .navigationTitle(mode == .add ? "Новый шаг" : "Шаг плана")
+            .navigationTitle(mode == .add ? "Новый этап" : "Этап рабочего процесса")
             .navigationBarTitleDisplayMode(.inline)
             .tint(Color.tfText)
             .toolbar {
