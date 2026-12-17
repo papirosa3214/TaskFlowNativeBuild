@@ -63,7 +63,7 @@ struct CoordinationStageSheet: View {
             }
             .listStyle(.plain)
             .tfScreenBackground()
-            .navigationTitle(stage.map { model.roleTitle($0.node.roleKey) } ?? "Этап")
+            .navigationTitle(stage?.nodeTitle ?? "Этап")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Готово") { dismiss() } }
@@ -107,7 +107,7 @@ struct CoordinationStageSheet: View {
                     Text(reason).tfText(.action).foregroundStyle(Color.tfSub)
                 }
                 ForEach(stage.node.waitingFor ?? [], id: \.fromSlotKey) { waiting in
-                    Text("Ждёт: \(authorTitle(waiting.fromSlotKey)), \(waiting.reason)")
+                    Text("Ждёт: \(stageTitle(waiting.fromSlotKey)), \(waiting.reason)")
                         .tfText(.action)
                         .foregroundStyle(Color.tfSub)
                 }
@@ -162,7 +162,7 @@ struct CoordinationStageSheet: View {
             TFPlainSection("Что приходит на этап") {
                 ForEach(sources) { source in
                     VStack(alignment: .leading, spacing: TFSpacing.xs) {
-                        Text(model.roleTitle(source.node.roleKey)).tfText(.body).foregroundStyle(Color.tfText)
+                        Text(source.nodeTitle).tfText(.body).foregroundStyle(Color.tfText)
                         Text(source.result ?? "Ещё не сдано. \(source.label)")
                             .tfText(.action)
                             .foregroundStyle(Color.tfSub)
@@ -306,8 +306,8 @@ struct CoordinationStageSheet: View {
 
     // MARK: - Правки
 
-    private func authorTitle(_ slot: String) -> String {
-        model.stage(slot).map { model.roleTitle($0.node.roleKey) } ?? slot
+    private func stageTitle(_ slot: String) -> String {
+        model.stage(slot)?.nodeTitle ?? slot
     }
 
     private func run(_ ops: [ApiPlanOp], thenClose: Bool = false) {

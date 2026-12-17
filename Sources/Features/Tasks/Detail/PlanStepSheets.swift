@@ -442,19 +442,21 @@ struct PlanStepEditorSheet: View {
                     .listRowBackground(Color.clear)
                 }
                 Section {
-                    Picker("Роль", selection: $roleKey) {
-                        ForEach(roles) { role in
-                            Text(role.title).tag(role.key)
-                        }
-                    }
-                    .accessibilityIdentifier("plan-step-role")
-                    TextField("Ожидаемый результат", text: $expectedResult, axis: .vertical)
+                    TextField("Что сделать", text: $expectedResult, axis: .vertical)
                         .tfText(.input)
                         .lineLimit(2...5)
                         .accessibilityIdentifier("plan-step-expected")
                     TextField("Инструкции (необязательно)", text: $instructions, axis: .vertical)
                         .tfText(.input)
                         .lineLimit(2...8)
+                    Picker("Исполнитель", selection: $roleKey) {
+                        ForEach(roles) { role in
+                            Text(role.title).tag(role.key)
+                        }
+                    }
+                    .pickerStyle(.menu)
+                    .tint(Color.tfSub)
+                    .accessibilityIdentifier("plan-step-role")
                 }
                 .listRowBackground(Color.tfFieldDark)
                 if !otherNodes.isEmpty {
@@ -464,14 +466,14 @@ struct PlanStepEditorSheet: View {
                                 stepLabel(node)
                                 Spacer()
                                 TFToggle(isOn: binding(node.slotKey, in: $after))
-                                    .accessibilityLabel("Начать после: \(roleTitle(node.roleKey)), \(node.expectedResult)")
+                                    .accessibilityLabel("Начать после: \(stepActionTitle(node))")
                                     .accessibilityIdentifier("plan-step-after.\(node.slotKey)")
                             }
                         }
                     } header: {
                         Text("Начать после")
                     } footer: {
-                        Text("Ничего не выбрано — шаг начнётся сразу, параллельно остальным.")
+                        Text("Ничего не выбрано — этап начнётся сразу, параллельно остальным.")
                             .foregroundStyle(Color.tfSub)
                     }
                     .listRowBackground(Color.tfFieldDark)
@@ -485,14 +487,14 @@ struct PlanStepEditorSheet: View {
                                     stepLabel(node)
                                     Spacer()
                                     TFToggle(isOn: binding(node.slotKey, in: $before))
-                                        .accessibilityLabel("Раньше шага: \(roleTitle(node.roleKey)), \(node.expectedResult)")
+                                        .accessibilityLabel("Раньше этапа: \(stepActionTitle(node))")
                                         .accessibilityIdentifier("plan-step-before.\(node.slotKey)")
                                 }
                             }
                         } header: {
                             Text("Раньше шагов")
                         } footer: {
-                            Text("Эти шаги дождутся нового. Например, дизайнер между аналитиком и разработчиком.")
+                            Text("Эти этапы дождутся нового.")
                             .foregroundStyle(Color.tfSub)
                         }
                         .listRowBackground(Color.tfFieldDark)
@@ -515,15 +517,20 @@ struct PlanStepEditorSheet: View {
         }
     }
 
+    /// Строка этапа в списке мест графа — по действию этапа, а не по роли.
+    private func stepActionTitle(_ node: ApiCollaborationPlanNode) -> String {
+        let expected = node.expectedResult.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !expected.isEmpty { return expected }
+        let task = node.instructions?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if !task.isEmpty { return task }
+        return roleTitle(node.roleKey)
+    }
+
     private func stepLabel(_ node: ApiCollaborationPlanNode) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(roleTitle(node.roleKey))
-                .tfText(.body)
-            Text(node.expectedResult)
-                .tfText(.meta)
-                .foregroundStyle(Color.tfSub)
-                .lineLimit(2)
-        }
+        Text(stepActionTitle(node))
+            .tfText(.body)
+            .foregroundStyle(Color.tfText)
+            .lineLimit(2)
     }
 
     private func binding(_ slot: String, in set: Binding<Set<String>>) -> Binding<Bool> {
