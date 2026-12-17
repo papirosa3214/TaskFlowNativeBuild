@@ -84,6 +84,11 @@ struct RoleQuestionCard: View {
         VStack(alignment: .leading, spacing: 16) {
             Text(question.isAnswered ? "Ответ отправлен" : "Нужен ваш выбор")
                 .tfChatText(.heading, weight: .semibold)
+            if question.questions.count > 1 {
+                Text("Вопрос \(draft.page + 1) из \(question.questions.count)")
+                    .tfText(.meta)
+                    .foregroundStyle(Color.tfSub)
+            }
             if let item = currentItem {
                 VStack(alignment: .leading, spacing: 12) {
                     if let header = item.header, !header.isEmpty {
