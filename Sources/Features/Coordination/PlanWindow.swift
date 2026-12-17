@@ -235,7 +235,7 @@ struct PlanWindowCard: View {
 
     private var sheetBinding: Binding<PlanWindowSheet?> {
         Binding(
-            get: { isFullScreen ? nil : model.sheet },
+            get: { model.sheet },
             set: { newValue in
                 if model.sheet != newValue { model.sheet = newValue }
             }
@@ -287,11 +287,15 @@ struct PlanWindowCard: View {
             guard scenePhase == .active else { return }
             await model.load(taskID: taskID, trigger: loadTrigger)
         }
-        .fullScreenCover(isPresented: $isFullScreen) {
-            PlanWorkbenchSheet(taskID: taskID, model: model, editable: editable)
-        }
+        // Шторка одна, на карточке, и объявлена ДО полного экрана: SwiftUI
+        // кладёт её поверх рабочего стола. Шторка изнутри рабочего стола
+        // заставляла систему пересоздавать его содержимое на каждом цикле
+        // анимации шторки — окно бесконечно дёргалось вверх-вниз.
         .tfSheet(item: sheetBinding) { sheet in
             PlanWindowSheetContent(sheet: sheet, taskID: taskID, model: model, editable: editable)
+        }
+        .fullScreenCover(isPresented: $isFullScreen) {
+            PlanWorkbenchSheet(taskID: taskID, model: model, editable: editable)
         }
         .tfSheet(isPresented: $showImport) {
             FactoryImportSheet { text in
@@ -460,15 +464,6 @@ struct PlanWorkbenchSheet: View {
     }
     private var nodes: [WorkflowCanvasNode] { model.canvasNodes }
 
-    private var sheetBinding: Binding<PlanWindowSheet?> {
-        Binding(
-            get: { model.sheet },
-            set: { newValue in
-                if model.sheet != newValue { model.sheet = newValue }
-            }
-        )
-    }
-
     private var atFit: Bool {
         guard let target = fitTarget else { return false }
         return abs(zoom - target.zoom) < 0.01
@@ -558,9 +553,6 @@ struct PlanWorkbenchSheet: View {
                 guard scenePhase == .active else { return }
                 await model.load(taskID: taskID, trigger: loadTrigger)
             }
-        }
-        .tfSheet(item: sheetBinding) { sheet in
-            PlanWindowSheetContent(sheet: sheet, taskID: taskID, model: model, editable: editable)
         }
     }
 
