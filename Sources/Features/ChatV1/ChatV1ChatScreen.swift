@@ -1618,7 +1618,15 @@ struct ChatV1ChatScreen: View {
             next = try? await api.chatComposerStatus(chatID: chat.id)
         }
         guard let next, !Task.isCancelled, composerStatusRequestID == requestID else { return }
-        composerQuestionSnapshot = next.questionState
+        // Пустой серверный снимок не затирает живой вопрос из ленты:
+        // запрос мог уйти до вопроса и вернуться пустым (17.12.2026).
+        if next.questionState?.pending == nil,
+           let current = composerQuestionSnapshot?.pending,
+           feedProjection.openQuestions.contains(where: { $0.question.id == current.question.id }) {
+            // Вопрос ещё открыт в ленте — держим живой снимок.
+        } else {
+            composerQuestionSnapshot = next.questionState
+        }
         if next.buzzWork != nil { awaitingServerStart = false }
         if next != composerStatus { composerStatus = next }
     }

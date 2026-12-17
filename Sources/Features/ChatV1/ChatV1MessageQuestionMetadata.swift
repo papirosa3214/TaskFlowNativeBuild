@@ -105,7 +105,12 @@ struct ChatV1ComposerQuestion: Decodable, Equatable, Sendable {
         guard let server else { return next(in: history(), excluding: submitted, canAnswer: true) }
         guard let item = server.pending, !submitted.contains(item.question.id),
               !item.messageID.isEmpty,
-              ChatV1MessageQuestionMetadata(question: item.question).isOpenAnswerable else { return nil }
+              ChatV1MessageQuestionMetadata(question: item.question).isOpenAnswerable else {
+            // Пустой серверный снимок может отставать от живой ленты:
+            // открытый вопрос из истории важнее пустого снимка, иначе
+            // форма остаётся карточкой в ленте вместо пилюли (17.12.2026).
+            return next(in: history(), excluding: submitted, canAnswer: true)
+        }
         return item
     }
 

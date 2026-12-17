@@ -40,9 +40,11 @@ let server = try JSONDecoder().decode(ChatV1ComposerQuestion.Snapshot.self,
     from: Data(#"{"pending":{"message_id":"old","question":{"id":"server","status":"open","questions":[{"question":"Where?"}]}}}"#.utf8))
 let closed = try JSONDecoder().decode(ChatV1ComposerQuestion.Snapshot.self, from: Data(#"{"pending":null}"#.utf8))
 precondition(ChatV1ComposerQuestion.pending(server: server, history: [], excluding: [], canAnswer: true)?.messageID == "old")
-precondition(ChatV1ComposerQuestion.pending(server: closed, history: queue, excluding: [], canAnswer: true) == nil)
+// Пустой серверный снимок не прячет открытый вопрос из истории ленты:
+// иначе форма остаётся карточкой в ленте вместо пилюли (17.12.2026).
+precondition(ChatV1ComposerQuestion.pending(server: closed, history: queue, excluding: [], canAnswer: true) == first)
 precondition(ChatV1ComposerQuestion.pending(server: nil, history: queue, excluding: [], canAnswer: true) == first)
-precondition(ChatV1ComposerQuestion.pending(server: server, history: queue, excluding: ["server"], canAnswer: true) == nil)
+precondition(ChatV1ComposerQuestion.pending(server: server, history: queue, excluding: ["server"], canAnswer: true) == first)
 precondition(ChatV1ComposerQuestion.pending(server: server, history: queue, excluding: [], canAnswer: false) == nil)
 // A committed question event newer than a previously empty snapshot must
 // immediately open the composer; subsequent empty HTTP state still closes it.
