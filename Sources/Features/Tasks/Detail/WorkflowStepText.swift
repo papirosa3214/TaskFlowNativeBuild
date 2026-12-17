@@ -45,7 +45,6 @@ enum WorkflowStepText {
 
     static func profileLabel(_ profile: String) -> String {
         switch profile {
-        case "single_executor": "Один исполнитель"
         case "research": "Исследование"
         case "delivery": "Доставка"
         case "full_cycle": "Полный цикл"

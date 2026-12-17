@@ -2161,7 +2161,7 @@ struct TaskCardContent: View {
                                     Task { await proposeCollaborationPlan(taskId: taskID, profile: profile) }
                                 }
                             } label: {
-                                Label("Предложить рабочий процесс по шаблону", systemImage: "list.bullet.rectangle")
+                                Label("Запустить рабочий процесс по шаблону", systemImage: "list.bullet.rectangle")
                             }
                             .disabled(isProposingCollaborationPlan || !viewModel.canUsePlan)
                         }
@@ -2426,11 +2426,13 @@ struct TaskCardContent: View {
     private func proposeCollaborationPlan(taskId: String, profile: String) async {
         isProposingCollaborationPlan = true
         do {
-            _ = try await APIClient().proposeCollaborationPlan(taskId: taskId, profile: profile)
+            _ = try await APIClient().startFactoryRun(slug: profile, taskId: taskId)
+            await planWindow.factory.chooseTemplate(profile)
+            await planWindow.factory.load(taskID: taskId)
             collaborationPlanReloadToken += 1
-            toast = TaskToastMessage("Рабочий процесс предложен — проверьте и утвердите")
+            toast = TaskToastMessage("Рабочий процесс запущен")
         } catch {
-            toast = TaskToastMessage("Не удалось предложить рабочий процесс")
+            toast = TaskToastMessage("Не удалось запустить рабочий процесс")
         }
         isProposingCollaborationPlan = false
     }

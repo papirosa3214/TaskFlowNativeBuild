@@ -3,11 +3,10 @@ import Foundation
 /// Общий каталог явного выбора в карточке и рутине; профиль — контракт сервера.
 enum CollaborationPlanTemplate {
     static let all: [(profile: String, title: String, icon: String)] = [
-        ("single_executor", "Один исполнитель", "person.fill"),
-        ("research", "Исследование: исследователь → аналитик", "magnifyingglass"),
-        ("delivery", "Доставка: архитектор → исполнитель → QA → критик", "shippingbox"),
-        ("full_cycle", "Полный цикл: все роли", "person.3.fill"),
-        ("orchestrated", "Оркестратор: раздаёт работу команде", "point.3.filled.connected.trianglepath.dotted"),
+        ("research", "Исследование", "magnifyingglass"),
+        ("delivery", "Доставка", "shippingbox"),
+        ("full_cycle", "Полный цикл", "person.3.fill"),
+        ("orchestrated", "Оркестратор", "point.3.filled.connected.trianglepath.dotted"),
         ("product_feature", "Продуктовая фича", "sparkles"),
         ("bug_regression", "Баг или регрессия", "ladybug"),
         ("ux_concept", "UX-концепция", "pencil.and.outline"),
@@ -24,20 +23,19 @@ enum CollaborationPlanTemplate {
     /// `docs/2026-10-16-team-plan-template-catalog.md`.
     static func stages(for profile: String) -> [[String]] {
         switch profile {
-        case "single_executor": return [["Исполнитель"]]
-        case "research": return [["Исследователь"], ["Аналитик"]]
-        case "delivery": return [["Архитектор"], ["Разработчик"], ["QA"], ["Критик"]]
-        case "full_cycle": return [["Исследователь"], ["Аналитик"],
-                                   ["Архитектор", "Дизайнер"],
-                                   ["Разработчик"], ["QA"], ["Критик"]]
-        case "orchestrated": return [["Оркестратор"], ["Роли по заданию"], ["Оркестратор"]]
-        case "product_feature": return [["Аналитик"], ["Архитектор"], ["Дизайнер"],
-                                        ["Разработчик"], ["QA"]]
-        case "bug_regression": return [["Аналитик"], ["Архитектор"], ["Разработчик"], ["QA"]]
-        case "ux_concept": return [["Дизайнер"], ["Критик"]]
-        case "api_integration": return [["Исследователь"], ["Архитектор"],
-                                        ["Разработчик", "QA: подготовка"], ["QA: проверка"]]
-        case "audit": return [["Аналитик"], ["Проверяющий"], ["Критик"]]
+        case "research": return [["Исследование"], ["Анализ и требования"]]
+        case "delivery": return [["Техническое решение"], ["Реализация"], ["Проверка"], ["Критическая оценка"]]
+        case "full_cycle": return [["Исследование"], ["Анализ и требования"],
+                                   ["Техническое решение", "UX-решение"],
+                                   ["Реализация"], ["Проверка"], ["Критическая оценка"]]
+        case "orchestrated": return [["Планирование работ"], ["Исполнение по плану"], ["Проверка"], ["Сборка итога"]]
+        case "product_feature": return [["Спецификация фичи"], ["Архитектурное решение", "UX-спецификация"],
+                                        ["Реализация фичи"], ["Приёмка фичи"]]
+        case "bug_regression": return [["Диагностика бага"], ["Причина"], ["Исправление"], ["Проверка регрессии"]]
+        case "ux_concept": return [["UX-концепция"], ["Критика концепции"]]
+        case "api_integration": return [["Исследование API"], ["Контракт интеграции"],
+                                        ["Реализация интеграции", "Подготовка проверки"], ["Проверка интеграции"]]
+        case "audit": return [["Рамки аудита"], ["Проверка"], ["Проверка выводов"]]
         default: return []
         }
     }
