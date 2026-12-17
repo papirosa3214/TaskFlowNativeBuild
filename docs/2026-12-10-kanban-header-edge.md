@@ -24,4 +24,4 @@
 
 ## 18.12.2026 — вернуть затухание
 
-Владелец: системное затухание было изначально, opaque навбар его убрал. Снова `.tfSoftTopScrollEdge()`, без `toolbarBackground` visible. Заголовок колонки по-прежнему на всю ширину с `tfScreenBackground`.
+Владелец: системное затухание было изначально, opaque навбар его убрал. Убран `toolbarBackground` visible; `.tfSoftTopScrollEdge()` на экране и на **вертикальных** колонках (родительский soft-edge на вложенный `ScrollView` не действует). Заголовок колонки — на всю ширину с `tfScreenBackground`.
