@@ -28,6 +28,33 @@ struct WorkflowGridBackground: View {
     }
 }
 
+/// Один фон полотна для превью и полного экрана: тёмно-серый тон карточек
+/// (Color.tfCard следует настройке тона карточек) и сетка поверх.
+struct WorkflowCanvasBackground: View {
+    var body: some View {
+        ZStack {
+            Color.tfCard
+            WorkflowGridBackground()
+        }
+    }
+}
+
+/// Что открыто шторкой поверх полотна. Состояние живёт в `PlanWindowModel`,
+/// поэтому перерисовка карточки или смена размера окна не закрывает редактор.
+enum PlanWindowSheet: Identifiable, Equatable {
+    case stage(String)
+    /// У нового этапа свой стабильный UUID: id шторки не меняется от
+    /// пересчёта подсказок о месте в графе.
+    case add(id: UUID, preset: CoordinationBoard.StepPreset)
+
+    var id: String {
+        switch self {
+        case .stage(let slot): "stage-\(slot)"
+        case .add(let id, _): "add-\(id.uuidString)"
+        }
+    }
+}
+
 /// Данные окна плана в карточке: план этапов и разбор причин ожидания.
 /// Одна модель на превью и на полноэкранный стол — переход не перезагружает
 /// план и не теряет место (владелец 14.12.2026: окно — предпросмотр,
@@ -41,6 +68,11 @@ final class PlanWindowModel {
     private(set) var contractVersion: String?
     var loaded = false
     var error: String?
+    /// Открытая шторка этапа или редактора нового этапа — общая для превью
+    /// и полного экрана. Живёт в модели, а не во вью, чтобы её не сбрасывала
+    /// перерисовка строки карточки (владелец 17.12.2026: редактор закрывался
+    /// сразу после нажатия на плюс).
+    var sheet: PlanWindowSheet?
     @ObservationIgnored private var loadedTrigger: String?
     @ObservationIgnored private var inFlightLoad: (trigger: String, task: Task<Void, Never>)?
 
@@ -130,8 +162,9 @@ final class PlanWindowModel {
     }
 }
 
-/// Окно плана в карточке задачи: треть экрана, компактные узлы ролей и
-/// связи между ними. Это предпросмотр — работа идёт на весь экран.
+/// Окно плана в карточке задачи: треть экрана, но то же живое полотно, что на
+/// весь экран — двигать, зумить, открывать этап и добавлять узлы можно прямо
+/// здесь. Разворот — только иконкой, тап по полотну его не открывает.
 struct PlanWindowCard: View {
     let taskID: String
     var model: PlanWindowModel
@@ -145,6 +178,8 @@ struct PlanWindowCard: View {
     @Environment(RealtimeClient.self) private var realtime
     @State private var isFullScreen = false
     @State private var collapsed = false
+    @State private var zoom: CGFloat = 1
+    @State private var pan = CGSize.zero
     /// 260 pt — треть короткого экрана; от модели устройства не зависит,
     /// чтобы карточка не прыгала при прокрутке.
     private let previewHeight: CGFloat = 260
@@ -155,6 +190,15 @@ struct PlanWindowCard: View {
         "\(taskID):\(scenePhase):\(realtime.revision(for: taskID)):\(reloadToken)"
     }
 
+    private var sheetBinding: Binding<PlanWindowSheet?> {
+        Binding(
+            get: { isFullScreen ? nil : model.sheet },
+            set: { newValue in
+                if model.sheet != newValue { model.sheet = newValue }
+            }
+        )
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: TFSpacing.sm) {
             if collapsed {
@@ -162,20 +206,33 @@ struct PlanWindowCard: View {
             } else {
                 header
                 ZStack(alignment: .bottomTrailing) {
-                    PlanMiniCanvas(model: model)
-                        .frame(height: previewHeight)
-                        .background {
-                            ZStack {
-                                Color.tfCard
-                                WorkflowGridBackground()
-                            }
-                        }
-                        .clipShape(RoundedRectangle(cornerRadius: TFRadius.lg, style: .continuous))
-                        .contentShape(RoundedRectangle(cornerRadius: TFRadius.lg, style: .continuous))
-                        .onTapGesture { isFullScreen = true }
+                    WorkflowCanvasBackground()
+                    if let plan = model.plan {
+                        CoordinationBoardView(
+                            plan: plan, model: model.board, editable: editable,
+                            onSelect: { model.sheet = .stage($0) },
+                            onAdd: { model.sheet = .add(id: UUID(), preset: $0) },
+                            zoom: $zoom, pan: $pan,
+                            fitTopInset: TFSpacing.sm,
+                            fitHorizontalInset: TFSpacing.sm,
+                            fitBottomInset: TFSpacing.sm
+                        )
+                    } else if model.loaded {
+                        Text("Нет утверждённого плана")
+                            .tfText(.meta)
+                            .foregroundStyle(Color.tfSub)
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, TFSpacing.screenHorizontal)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    } else {
+                        TFLoading(.inline).frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
                     expandButton
                         .padding(TFSpacing.sm)
                 }
+                .frame(height: previewHeight)
+                .clipShape(RoundedRectangle(cornerRadius: TFRadius.lg, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: TFRadius.lg, style: .continuous))
                 footer
             }
             if let message = model.displayError {
@@ -190,6 +247,12 @@ struct PlanWindowCard: View {
         .fullScreenCover(isPresented: $isFullScreen) {
             PlanWorkbenchSheet(taskID: taskID, model: model, editable: editable,
                                reloadToken: reloadToken)
+        }
+        .tfSheet(item: sheetBinding) { sheet in
+            PlanWindowSheetContent(
+                sheet: sheet, taskID: taskID, model: model, editable: editable,
+                onOpenTaskControls: { model.sheet = nil }
+            )
         }
         .accessibilityIdentifier("card.plan.window")
         .hintAnchor(HintAnchorID.planWindow)
@@ -255,11 +318,6 @@ struct PlanWindowCard: View {
                     .lineLimit(1)
             }
             Spacer(minLength: 0)
-            Button("Весь экран") { isFullScreen = true }
-                .buttonStyle(.plain)
-                .tfText(.meta)
-                .foregroundStyle(Color.tfSub)
-                .accessibilityIdentifier("card.plan.fullscreen")
         }
     }
 
@@ -270,108 +328,6 @@ struct PlanWindowCard: View {
         })
         guard progress.total > 0 else { return "Этапов нет" }
         return "\(progress.done) из \(progress.total)"
-    }
-}
-
-/// Компактное полотно превью: та же раскладка уровней, что на рабочем столе,
-/// только узлы мелкие и масштаб подобран под ширину окна — чтобы треть
-/// экрана показывала план целиком, а не левый край.
-private struct PlanMiniCanvas: View {
-    let model: PlanWindowModel
-
-    private var metrics: CoordinationBoard.Metrics {
-        CoordinationBoard.Metrics(cardWidth: 132, cardHeight: 44, columnGap: TFSpacing.sm,
-                                  levelGap: 26, plusSize: 0)
-    }
-
-    var body: some View {
-        GeometryReader { proxy in
-            let levels = model.plan.map { CoordinationBoard.levels(of: $0) } ?? []
-            let layout = CoordinationBoard.layout(levels: levels, metrics: metrics, editable: false,
-                                                  minWidth: max(0, proxy.size.width), trigger: true)
-            let links = model.plan.map { CoordinationBoard.visibleLinks(of: $0) } ?? []
-            // План выше окна — не обрезаем, а ужимаем: превью показывает
-            // весь план, детали читаются на весь экран.
-            let free = CGSize(width: proxy.size.width, height: proxy.size.height)
-            let scale = CoordinationBoard.previewScale(size: layout.size, free: free)
-            ZStack(alignment: .topLeading) {
-                if let trigger = layout.triggerCenter {
-                    CoordinationTriggerLinks(roots: layout.rootSlots, centers: layout.centers,
-                                             triggerCenter: trigger, cardHeight: metrics.cardHeight)
-                        .stroke(Color.tfDim.opacity(0.5), lineWidth: 1)
-                    miniTrigger.position(trigger)
-                }
-                CoordinationLinks(links: links, centers: layout.centers, cardHeight: metrics.cardHeight)
-                    .stroke(Color.tfDim.opacity(0.5), lineWidth: 1)
-                ForEach(levels.flatMap { $0 }, id: \.self) { slot in
-                    if let stage = model.board.stage(slot), let center = layout.centers[slot] {
-                        node(stage).position(center)
-                    }
-                }
-            }
-            .frame(width: layout.size.width, height: layout.size.height)
-            .scaleEffect(scale, anchor: .topLeading)
-            .frame(width: layout.size.width * scale, height: layout.size.height * scale,
-                   alignment: .topLeading)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
-        }
-        .padding(TFSpacing.md)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Превью рабочего процесса")
-    }
-
-    private var miniTrigger: some View {
-        HStack(spacing: TFSpacing.xs) {
-            Image(systemName: "bolt.fill")
-                .tfTypeFont(size: 10, weight: .semibold)
-                .foregroundStyle(Color.tfTeal)
-            Text("Триггер")
-                .tfText(.caption)
-                .foregroundStyle(Color.tfText)
-                .lineLimit(1)
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, TFSpacing.xs)
-        .frame(width: CoordinationBoard.triggerSize.width, height: CoordinationBoard.triggerSize.height,
-               alignment: .leading)
-        .background(Color.tfCard2, in: RoundedRectangle(cornerRadius: TFRadius.md, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: TFRadius.md, style: .continuous)
-                .strokeBorder(Color.tfTeal.opacity(0.45), lineWidth: 1)
-        }
-    }
-
-    private func node(_ stage: CoordinationStage) -> some View {
-        HStack(alignment: .center, spacing: TFSpacing.xs) {
-            Circle().fill(stage.tint).frame(width: 6, height: 6)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(stage.nodeTitle)
-                    .tfText(.caption)
-                    .foregroundStyle(Color.tfText)
-                    .lineLimit(1)
-                Text(waitingNote(stage))
-                    .tfText(.caption)
-                    .foregroundStyle(stage.tint)
-                    .lineLimit(1)
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, TFSpacing.xs)
-        .frame(width: metrics.cardWidth, height: metrics.cardHeight, alignment: .leading)
-        .background(Color.tfCard2, in: RoundedRectangle(cornerRadius: TFRadius.md, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: TFRadius.md, style: .continuous)
-                .strokeBorder(stage.isActive ? stage.tint.opacity(0.75) : stage.tint.opacity(0.45),
-                              lineWidth: stage.isActive ? 1.5 : 1)
-        }
-    }
-
-    /// Причина ожидания одной строкой — то, чего не хватало цвету узла.
-    private func waitingNote(_ stage: CoordinationStage) -> String {
-        if stage.isDone { return "готово" }
-        if stage.isSkipped { return "пропущен" }
-        if let r = model.resolution(for: stage) { return r.displayStatus.lowercased() }
-        return stage.label.lowercased()
     }
 }
 
@@ -388,21 +344,17 @@ struct PlanWorkbenchSheet: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(RealtimeClient.self) private var realtime
     @State private var zoom: CGFloat = 1
-    @State private var pan = CGSize(width: TFSpacing.screenHorizontal, height: TFSpacing.md)
-    @State private var sheet: Sheet?
+    @State private var pan = CGSize.zero
     @State private var showPauseConfirm = false
     @State private var pauseError: String?
+    @State private var fitRequest = 0
+    @State private var fitTarget: CoordinationBoard.Fit?
+    /// Высота верхней служебной строки (прогресс/пауза и баннер ошибки),
+    /// чтобы «по размеру» не ставило «Триггер» под неё.
+    @State private var chromeHeight: CGFloat = 0
 
-    private enum Sheet: Identifiable {
-        case stage(String)
-        case add(CoordinationBoard.StepPreset)
-        var id: String {
-            switch self {
-            case .stage(let slot): "stage-\(slot)"
-            case .add(let preset): "add-\(preset.after)-\(preset.before)"
-            }
-        }
-    }
+    /// Высота строки прогресса: кнопка-иконка 44 плюс вертикальные отступы.
+    private let statusBarHeight: CGFloat = TFHitTarget.min + TFSpacing.xs * 2
 
     private var isOwner: Bool { session.currentUser?.role == .owner }
     private var paused: Bool { model.plan?.pausedAt != nil }
@@ -416,56 +368,101 @@ struct PlanWorkbenchSheet: View {
         }
     }
 
+    private var sheetBinding: Binding<PlanWindowSheet?> {
+        Binding(
+            get: { model.sheet },
+            set: { newValue in
+                if model.sheet != newValue { model.sheet = newValue }
+            }
+        )
+    }
+
+    private var atFit: Bool {
+        guard let target = fitTarget else { return false }
+        return abs(zoom - target.zoom) < 0.01
+            && abs(pan.width - target.pan.width) < 0.5
+            && abs(pan.height - target.pan.height) < 0.5
+    }
+
     var body: some View {
         NavigationStack {
             ZStack {
-                Color.tfCard.ignoresSafeArea()
-                WorkflowGridBackground().ignoresSafeArea()
-                VStack(spacing: 0) {
-                    statusBar
-                if let message = model.displayError ?? pauseError {
-                    TFErrorBanner(message, variant: .block)
-                        .padding(.horizontal, TFSpacing.screenHorizontal)
-                        .padding(.bottom, TFSpacing.xs)
-                }
-                if let plan = model.plan {
-                    CoordinationBoardView(plan: plan, model: model.board, editable: editable,
-                                          onSelect: { sheet = .stage($0) },
-                                          onAdd: { sheet = .add($0) },
-                                          zoom: $zoom, pan: $pan)
-                } else if model.loaded {
-                    TFEmptyState(icon: "point.3.connected.trianglepath.dotted",
-                                 text: "Нет утверждённого плана",
-                                 description: "Этапы появятся здесь после утверждения плана.")
-                    Spacer()
-                } else {
-                    TFLoading(.inline).frame(maxWidth: .infinity)
-                    Spacer()
-                }
+                WorkflowCanvasBackground()
+                GeometryReader { screen in
+                    let safeTop = screen.safeAreaInsets.top
+                    let safeBottom = screen.safeAreaInsets.bottom
+                    let currentChromeHeight = chromeHeight > 0 ? chromeHeight : statusBarHeight
+                    let topInset = safeTop + currentChromeHeight + TFSpacing.xs
+                    ScrollView(.vertical) {
+                        ZStack(alignment: .top) {
+                            if let plan = model.plan {
+                                CoordinationBoardView(
+                                    plan: plan, model: model.board, editable: editable,
+                                    onSelect: { model.sheet = .stage($0) },
+                                    onAdd: { model.sheet = .add(id: UUID(), preset: $0) },
+                                    zoom: $zoom, pan: $pan,
+                                    fitTopInset: topInset,
+                                    fitHorizontalInset: TFSpacing.screenHorizontal,
+                                    fitBottomInset: safeBottom + TFSpacing.md,
+                                    fitRequest: fitRequest,
+                                    onFitTargetChange: { fitTarget = $0 }
+                                )
+                            } else if model.loaded {
+                                VStack(spacing: 0) {
+                                    Spacer().frame(height: topInset)
+                                    TFEmptyState(icon: "point.3.connected.trianglepath.dotted",
+                                                 text: "Нет утверждённого плана",
+                                                 description: "Этапы появятся здесь после утверждения плана.")
+                                    Spacer(minLength: 0)
+                                }
+                            } else {
+                                VStack(spacing: 0) {
+                                    Spacer().frame(height: topInset)
+                                    TFLoading(.inline).frame(maxWidth: .infinity)
+                                    Spacer(minLength: 0)
+                                }
+                            }
+                            VStack(spacing: 0) {
+                                VStack(spacing: 0) {
+                                    statusBar
+                                    if let message = model.displayError ?? pauseError {
+                                        TFErrorBanner(message, variant: .block)
+                                            .padding(.horizontal, TFSpacing.screenHorizontal)
+                                            .padding(.bottom, TFSpacing.xs)
+                                    }
+                                }
+                                .padding(.top, safeTop)
+                                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { chromeHeight = $0 }
+                                Spacer(minLength: 0)
+                            }
+                        }
+                        .frame(width: screen.size.width, height: screen.size.height)
+                    }
+                    .scrollDisabled(true)
+                    .tfSoftTopScrollEdge()
                 }
             }
-            .toolbarBackground(.visible, for: .navigationBar)
+            .ignoresSafeArea()
             .tint(Color.tfText)
             .hintAnchor(HintAnchorID.planWindowScreen)
             .tfNativeHeader("Рабочий процесс")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Закрыть") { dismiss() }
+                    TFIconButton("arrow.down.right.and.arrow.up.left", label: "Свернуть в превью") {
+                        dismiss()
+                    }
+                    .accessibilityIdentifier("plan.collapse")
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("По размеру") {
-                        withAnimation(.snappy(duration: 0.2)) {
-                            zoom = 1
-                            pan = CGSize(width: TFSpacing.screenHorizontal, height: TFSpacing.md)
-                        }
+                    TFIconButton("viewfinder", label: "По размеру") {
+                        fitRequest += 1
                     }
-                    .disabled(abs(zoom - 1) < 0.01
-                        && abs(pan.width - TFSpacing.screenHorizontal) < 0.5
-                        && abs(pan.height - TFSpacing.md) < 0.5)
+                    .disabled(atFit)
+                    .opacity(atFit ? 0.3 : 1)
+                    .accessibilityIdentifier("plan.fit")
                 }
             }
             .navigationDestination(for: AppRoute.self) { routeDestination($0) }
-            .tfSheet(item: $sheet) { sheetView($0) }
             .confirmationDialog("Поставить миссию на паузу?", isPresented: $showPauseConfirm,
                                 titleVisibility: .visible) {
                 Button("На паузу", role: .destructive) {
@@ -479,6 +476,15 @@ struct PlanWorkbenchSheet: View {
                 await model.load(taskID: taskID, isOwner: isOwner,
                                  reloadToken: reloadToken, trigger: loadTrigger)
             }
+        }
+        .tfSheet(item: sheetBinding) { sheet in
+            PlanWindowSheetContent(
+                sheet: sheet, taskID: taskID, model: model, editable: editable,
+                onOpenTaskControls: {
+                    model.sheet = nil
+                    dismiss()
+                }
+            )
         }
     }
 
@@ -521,19 +527,33 @@ struct PlanWorkbenchSheet: View {
         await model.reload(taskID: taskID, isOwner: isOwner,
                            reloadToken: reloadToken, trigger: loadTrigger)
     }
+}
+
+/// Содержимое шторки полотна: этап или редактор нового этапа. Одинаково
+/// открывается из превью и из полного экрана — логика одна.
+private struct PlanWindowSheetContent: View {
+    let sheet: PlanWindowSheet
+    let taskID: String
+    let model: PlanWindowModel
+    let editable: Bool
+    let onOpenTaskControls: () -> Void
+
+    @Environment(SessionStore.self) private var session
+
+    private var isOwner: Bool { session.currentUser?.role == .owner }
 
     @ViewBuilder
-    private func sheetView(_ sheet: Sheet) -> some View {
+    var body: some View {
         switch sheet {
         case .stage(let slot):
             CoordinationStageSheet(
                 taskID: taskID, slot: slot, model: model.board, editable: editable,
                 resolution: model.board.stage(slot).flatMap { model.resolution(for: $0) },
                 compatible: model.compatible,
-                onOpenTaskControls: { dismiss() },
+                onOpenTaskControls: onOpenTaskControls,
                 onChanged: { Task { await model.reloadCauses(taskID: taskID) } }
             )
-        case .add(let preset):
+        case .add(_, let preset):
             if let plan = model.plan {
                 PlanStepEditorSheet(
                     mode: .add, plan: plan, roles: model.board.roleOptions,

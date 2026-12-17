@@ -448,11 +448,11 @@ struct PlanStepEditorSheet: View {
                         }
                     }
                     .accessibilityIdentifier("plan-step-role")
-                    TextField("Что сдать", text: $expectedResult, axis: .vertical)
+                    TextField("Ожидаемый результат", text: $expectedResult, axis: .vertical)
                         .tfText(.input)
                         .lineLimit(2...5)
                         .accessibilityIdentifier("plan-step-expected")
-                    TextField("Задание (необязательно)", text: $instructions, axis: .vertical)
+                    TextField("Инструкции (необязательно)", text: $instructions, axis: .vertical)
                         .tfText(.input)
                         .lineLimit(2...8)
                 }

@@ -177,12 +177,29 @@ enum CoordinationBoard {
         return layout
     }
 
-    /// Масштаб превью в окне карточки: план выше окна не обрезается, а
-    /// ужимается — треть экрана обязана показывать план целиком.
-    static func previewScale(size: CGSize, free: CGSize) -> CGFloat {
-        guard size.width > 0, size.height > 0, free.width > 0, free.height > 0 else { return 1 }
-        let fit = min(free.width / size.width, free.height / size.height)
-        return min(1, max(0.35, fit))
+    /// Готовый вид «по размеру»: весь план помещается в видимую область
+    /// под верхним отступом (шапка, статус-строка) и встаёт по центру.
+    struct Fit: Equatable {
+        var zoom: CGFloat
+        var pan: CGSize
+    }
+
+    /// Расчёт «по размеру» для окна и полноэкранного полотна. Один и тот же
+    /// расчёт используется при открытии, смене размера окна и по кнопке.
+    static func fit(size: CGSize, viewport: CGSize, topInset: CGFloat = 0,
+                    horizontalInset: CGFloat = 0, bottomInset: CGFloat = 0) -> Fit {
+        guard size.width > 0, size.height > 0, viewport.width > 0, viewport.height > 0 else {
+            return Fit(zoom: 1, pan: CGSize(width: horizontalInset, height: topInset))
+        }
+        let availableWidth = max(1, viewport.width - horizontalInset * 2)
+        let availableHeight = max(1, viewport.height - topInset - bottomInset)
+        let scale = min(1, min(availableWidth / size.width, availableHeight / size.height))
+        let zoom = min(1, max(0.35, scale))
+        let pan = CGSize(
+            width: (viewport.width - size.width * zoom) / 2,
+            height: topInset + max(0, (availableHeight - size.height * zoom) / 2)
+        )
+        return Fit(zoom: zoom, pan: pan)
     }
 }
 

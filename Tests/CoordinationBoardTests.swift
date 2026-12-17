@@ -32,25 +32,58 @@ final class CoordinationBoardTests: XCTestCase {
              [edge("a", "b"), edge("a", "c"), edge("b", "d"), edge("c", "d")])
     }
 
-    // MARK: - Превью плана в карточке
+    // MARK: - «По размеру» в превью и на весь экран
 
-    /// План выше окна ужимается, а не обрезается: окно обязано показывать
+    /// Кнопка «По размеру» и первый кадр: план выше окна ужимается, а не
+    /// обрезается — окно обязано показывать
     /// весь этапный граф целиком (владелец 14.12.2026).
-    func testPreviewScaleFitsWholePlanIntoWindow() {
-        let tall = CoordinationBoard.previewScale(size: CGSize(width: 300, height: 420),
-                                                  free: CGSize(width: 340, height: 220))
-        XCTAssertLessThan(tall, 1)
-        XCTAssertEqual(Double(tall), 220.0 / 420.0, accuracy: 0.001)
+    /// Уменьшается, но не раздувается и центрируется.
+    func testFitCentersWholePlanInViewport() {
+        let tall = CoordinationBoard.fit(size: CGSize(width: 300, height: 420),
+                                         viewport: CGSize(width: 340, height: 260))
+        XCTAssertEqual(Double(tall.zoom), 260.0 / 420.0, accuracy: 0.001)
+        XCTAssertEqual(Double(tall.pan.width), (340 - 300 * tall.zoom) / 2, accuracy: 0.5)
+        XCTAssertEqual(Double(tall.pan.height), 0, accuracy: 0.5)
 
-        // План меньше окна не раздуваем: мелкий план читается как есть.
-        let small = CoordinationBoard.previewScale(size: CGSize(width: 300, height: 120),
-                                                   free: CGSize(width: 340, height: 220))
-        XCTAssertEqual(small, 1)
+        let small = CoordinationBoard.fit(size: CGSize(width: 300, height: 120),
+                                          viewport: CGSize(width: 340, height: 220))
+        XCTAssertEqual(small.zoom, 1)
+        XCTAssertEqual(small.pan.width, 20, accuracy: 0.5)
+        XCTAssertEqual(small.pan.height, 50, accuracy: 0.5)
+    }
 
-        // Совсем высокий план не превращаем в точку — есть нижняя граница.
-        let huge = CoordinationBoard.previewScale(size: CGSize(width: 300, height: 4000),
-                                                  free: CGSize(width: 340, height: 220))
-        XCTAssertEqual(huge, 0.35)
+    /// На весь экран верхний отступ под шапку и статус не даёт «Триггеру»
+    /// уйти под шапку, низ учитывает домашний индикатор.
+    func testFitRespectsTopInsetAndBottomInset() {
+        let fit = CoordinationBoard.fit(size: CGSize(width: 300, height: 200),
+                                        viewport: CGSize(width: 400, height: 800),
+                                        topInset: 100, horizontalInset: 16, bottomInset: 34)
+        XCTAssertEqual(fit.zoom, 1)
+        XCTAssertEqual(fit.pan.width, 50, accuracy: 0.5)
+        let visible = 800 - 100 - 34
+        XCTAssertEqual(fit.pan.height, 100 + (visible - 200) / 2, accuracy: 0.5)
+        XCTAssertGreaterThanOrEqual(fit.pan.height, 100)
+    }
+
+    /// Слишком высокий план не сжимается в точку: нижняя граница 0,35,
+    /// а верхний узел всё равно остаётся ниже шапки.
+    func testFitClampsZoomAndKeepsTopNodeBelowHeader() {
+        let fit = CoordinationBoard.fit(size: CGSize(width: 300, height: 2000),
+                                        viewport: CGSize(width: 400, height: 800),
+                                        topInset: 100, horizontalInset: 16, bottomInset: 34)
+        XCTAssertEqual(fit.zoom, 0.35)
+        XCTAssertEqual(fit.pan.height, 100, accuracy: 0.5)
+    }
+
+    /// Идентификатор шторки нового этапа привязан к UUID, а не к подсказке
+    /// о месте в графе: изменение подсказки не снимает уже открытый редактор.
+    func testAddSheetIdIsStablePerSheetInstance() {
+        let token = UUID()
+        let first = PlanWindowSheet.add(id: token, preset: CoordinationBoard.StepPreset(after: ["a"]))
+        let second = PlanWindowSheet.add(id: token, preset: CoordinationBoard.StepPreset(after: ["a", "b"], before: ["c"]))
+        XCTAssertEqual(first.id, second.id)
+        let another = PlanWindowSheet.add(id: UUID(), preset: CoordinationBoard.StepPreset(after: ["a"]))
+        XCTAssertNotEqual(first.id, another.id)
     }
 
     // MARK: - Профиль плана: команда или один оркестратор

@@ -188,15 +188,26 @@ struct CoordinationBoardView: View {
     /// «По размеру» возвращала и то и другое.
     @Binding var zoom: CGFloat
     @Binding var pan: CGSize
+    /// Видимая область под верхней шапкой/статусом и краями окна — по ней
+    /// считается «по размеру», чтобы верхний узел «Триггер» не прятался под шапку.
+    var fitTopInset: CGFloat = 0
+    var fitHorizontalInset: CGFloat = 0
+    var fitBottomInset: CGFloat = 0
+    /// Растёт, когда родитель просит вернуть весь план в окно.
+    var fitRequest: Int = 0
+    /// Последний рассчитанный вид «по размеру» — родитель по нему держит
+    /// кнопку доступной/недоступной.
+    var onFitTargetChange: (CoordinationBoard.Fit) -> Void = { _ in }
 
     @ScaledMetric(relativeTo: .body) private var cardHeight: CGFloat = 64
     @ScaledMetric(relativeTo: .body) private var cardWidth: CGFloat = 240
     @State private var dragStart: CGSize?
     @State private var pinchStart: (zoom: CGFloat, pan: CGSize)?
+    @State private var fitKey: String?
 
     private var metrics: CoordinationBoard.Metrics {
         CoordinationBoard.Metrics(cardWidth: cardWidth, cardHeight: cardHeight, columnGap: TFSpacing.md,
-                                  levelGap: 44, plusSize: 28)
+                                  levelGap: 44, plusSize: TFHitTarget.min)
     }
 
     var body: some View {
@@ -210,24 +221,67 @@ struct CoordinationBoardView: View {
                 trigger: true
             )
             let links = CoordinationBoard.visibleLinks(of: plan)
+            let fit = CoordinationBoard.fit(
+                size: layout.size, viewport: viewport,
+                topInset: fitTopInset, horizontalInset: fitHorizontalInset, bottomInset: fitBottomInset
+            )
             ZStack(alignment: .topLeading) {
-                canvas(levels: levels, links: links, layout: layout, canGrow: canGrow)
+                canvas(levels: levels, links: links, layout: layout)
                     .frame(width: layout.size.width, height: layout.size.height, alignment: .topLeading)
                     .scaleEffect(zoom, anchor: .topLeading)
                     .offset(x: pan.width, y: pan.height)
+                if canGrow {
+                    pluses(levels: levels, links: links, layout: layout, zoom: zoom, pan: pan)
+                }
             }
             .frame(width: viewport.width, height: viewport.height, alignment: .topLeading)
             .clipped()
             .contentShape(Rectangle())
             .simultaneousGesture(dragGesture)
             .simultaneousGesture(magnifyGesture(in: viewport))
+            .onAppear { fitIfNeeded(size: layout.size, viewport: viewport) }
+            .onChange(of: fitRequest) { _, _ in applyFit(size: layout.size, viewport: viewport, animated: true) }
+            .onChange(of: viewport) { _, _ in fitIfNeeded(size: layout.size, viewport: viewport) }
+            .onChange(of: layout.size) { _, _ in fitIfNeeded(size: layout.size, viewport: viewport) }
+            .onChange(of: fitTopInset) { _, _ in fitIfNeeded(size: layout.size, viewport: viewport) }
+            .onChange(of: fitBottomInset) { _, _ in fitIfNeeded(size: layout.size, viewport: viewport) }
+            .onChange(of: fitHorizontalInset) { _, _ in fitIfNeeded(size: layout.size, viewport: viewport) }
+            .onChange(of: fit) { _, newFit in onFitTargetChange(newFit) }
         }
         .accessibilityIdentifier("coord.board")
     }
 
+    /// Первый кадр, смена размера окна и рост раскладки (сохранили этап) —
+    /// план целиком по размеру. Размеры окна и полотна входят в ключ, чтобы
+    /// превью и полный экран не перебивали вид друг друга, а новый нижний узел
+    /// не оставался за границей вписанного вида.
+    private func fitIfNeeded(size: CGSize, viewport: CGSize) {
+        let key = "\(Int(viewport.width.rounded()))x\(Int(viewport.height.rounded())):\(Int(size.width.rounded()))x\(Int(size.height.rounded())):\(Int(fitTopInset.rounded())):\(Int(fitHorizontalInset.rounded())):\(Int(fitBottomInset.rounded()))"
+        guard fitKey != key else { return }
+        fitKey = key
+        applyFit(size: size, viewport: viewport, animated: false)
+    }
+
+    private func applyFit(size: CGSize, viewport: CGSize, animated: Bool) {
+        let fit = CoordinationBoard.fit(
+            size: size, viewport: viewport,
+            topInset: fitTopInset, horizontalInset: fitHorizontalInset, bottomInset: fitBottomInset
+        )
+        let update = {
+            zoom = fit.zoom
+            pan = fit.pan
+        }
+        if animated {
+            withAnimation(.snappy(duration: 0.2)) { update() }
+        } else {
+            update()
+        }
+        onFitTargetChange(fit)
+    }
+
     /// Полотно одним куском: узлы этапов и входной узел «Триггер».
     private func canvas(levels: [[String]], links: [CoordinationBoard.Link],
-                        layout: CoordinationBoard.Layout, canGrow: Bool) -> some View {
+                        layout: CoordinationBoard.Layout) -> some View {
         ZStack(alignment: .topLeading) {
             if let trigger = layout.triggerCenter {
                 CoordinationTriggerLinks(roots: layout.rootSlots, centers: layout.centers,
@@ -242,7 +296,6 @@ struct CoordinationBoardView: View {
                     card(stage).position(center)
                 }
             }
-            if canGrow { pluses(levels: levels, links: links, layout: layout) }
         }
     }
 
@@ -307,9 +360,11 @@ struct CoordinationBoardView: View {
         .accessibilityIdentifier("coord.node.\(stage.id)")
     }
 
+    /// Плюсы не масштабируются вместе с полотном: их зона нажатия всегда 44×44
+    /// в координатах экрана, поэтому после зума вниз она не тает.
     @ViewBuilder
     private func pluses(levels: [[String]], links: [CoordinationBoard.Link],
-                        layout: CoordinationBoard.Layout) -> some View {
+                        layout: CoordinationBoard.Layout, zoom: CGFloat, pan: CGSize) -> some View {
         let pending = model.pendingSlots
         let levelOf = levels.enumerated().reduce(into: [String: Int]()) { result, entry in
             for slot in entry.element { result[slot] = entry.offset }
@@ -321,7 +376,8 @@ struct CoordinationBoardView: View {
                 plus(label: "Вставить этап между") {
                     onAdd(CoordinationBoard.insert(between: link.from, and: link.to))
                 }
-                .position(x: (from.x + to.x) / 2, y: (from.y + to.y) / 2)
+                .position(screenPoint(x: (from.x + to.x) / 2, y: (from.y + to.y) / 2,
+                                      zoom: zoom, pan: pan))
             }
         }
         ForEach(Array(levels.enumerated()), id: \.offset) { index, level in
@@ -329,13 +385,21 @@ struct CoordinationBoardView: View {
                 plus(label: "Добавить параллельный этап") {
                     onAdd(CoordinationBoard.beside(level: level, in: plan, pending: pending))
                 }
-                .position(layout.besidePlus[index])
+                .position(screenPoint(layout.besidePlus[index], zoom: zoom, pan: pan))
             }
         }
         if let end = layout.endPlus {
             plus(label: "Добавить этап в конец") { onAdd(CoordinationBoard.atEnd(of: plan)) }
-                .position(end)
+                .position(screenPoint(end, zoom: zoom, pan: pan))
         }
+    }
+
+    private func screenPoint(x: CGFloat, y: CGFloat, zoom: CGFloat, pan: CGSize) -> CGPoint {
+        CGPoint(x: pan.width + x * zoom, y: pan.height + y * zoom)
+    }
+
+    private func screenPoint(_ point: CGPoint, zoom: CGFloat, pan: CGSize) -> CGPoint {
+        screenPoint(x: point.x, y: point.y, zoom: zoom, pan: pan)
     }
 
     private func plus(label: String, action: @escaping () -> Void) -> some View {
@@ -352,6 +416,7 @@ struct CoordinationBoardView: View {
         .buttonStyle(.plain)
         .disabled(model.applying)
         .accessibilityLabel(label)
+        .accessibilityIdentifier("coord.plus")
     }
 
     private var dragGesture: some Gesture {
