@@ -4,7 +4,7 @@ import Foundation
 /// Контракт — `server/src/routes/factories.ts`, `server/src/lib/factoryTypes.ts`.
 /// Виды узлов: trigger, context, script, skill, worker, condition, text, attachment.
 public enum FactoryNodeKind: String, Codable, Sendable, CaseIterable {
-    case trigger, context, script, skill, worker, condition, text, attachment
+    case trigger, context, script, skill, worker, condition, text, attachment, wait, merge
 
     public var title: String {
         switch self {
@@ -16,6 +16,8 @@ public enum FactoryNodeKind: String, Codable, Sendable, CaseIterable {
         case .condition: "Условие"
         case .text: "Текст"
         case .attachment: "Вложение"
+        case .wait: "Пауза"
+        case .merge: "Слияние"
         }
     }
 
@@ -29,6 +31,8 @@ public enum FactoryNodeKind: String, Codable, Sendable, CaseIterable {
         case .condition: "arrow.triangle.branch"
         case .text: "text.alignleft"
         case .attachment: "paperclip"
+        case .wait: "pause.circle"
+        case .merge: "arrow.triangle.merge"
         }
     }
 }
