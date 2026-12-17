@@ -28,12 +28,12 @@ struct WorkflowGridBackground: View {
     }
 }
 
-/// Один фон полотна для превью и полного экрана: тёмно-серый тон карточек
-/// (Color.tfCard следует настройке тона карточек) и сетка поверх.
+/// Один фон полотна для превью и полного экрана: глубокий тёмно-серый
+/// тон карточек (Color.tfCardDeep следует настройке тона карточек) и сетка поверх.
 struct WorkflowCanvasBackground: View {
     var body: some View {
         ZStack {
-            Color.tfCard
+            Color.tfCardDeep
             WorkflowGridBackground()
         }
     }
