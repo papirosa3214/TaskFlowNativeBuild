@@ -139,21 +139,21 @@ public extension APIClient {
         )
     }
 
-    func pendingPureThreadSecrets(threadID: String) async throws -> [PendingSecretInput] {
+    internal func pendingPureThreadSecrets(threadID: String) async throws -> [PendingSecretInput] {
         struct Envelope: Decodable { let requests: [PendingSecretInput] }
         let result: Envelope = try await request(.get, "/threads/\(threadID)/secret-inputs", caching: false)
         return result.requests
     }
 
-    func pureThreadSecretStatus(threadID: String, requestID: String) async throws -> SecretInputStatus {
+    internal func pureThreadSecretStatus(threadID: String, requestID: String) async throws -> SecretInputStatus {
         try await request(.get, "/threads/\(threadID)/secret-inputs/\(requestID)", caching: false)
     }
 
-    func retryPureThreadSecret(threadID: String, requestID: String) async throws -> SecretInputStatus {
+    internal func retryPureThreadSecret(threadID: String, requestID: String) async throws -> SecretInputStatus {
         try await request(.post, "/threads/\(threadID)/secret-inputs/\(requestID)/retry", caching: false)
     }
 
-    func submitPureThreadSecret(
+    internal func submitPureThreadSecret(
         threadID: String,
         requestID: String,
         values: [String: String],
