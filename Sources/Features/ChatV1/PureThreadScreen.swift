@@ -23,6 +23,8 @@ struct PureThreadScreen: View {
 
     @Environment(RealtimeClient.self) private var realtime
     @Environment(\.dismiss) private var dismiss
+    @State private var dictation = DictationEngine.shared
+    @ObservedObject private var speaker = ChatMessageSpeaker.shared
     @State private var messages: [PureThreadMessage] = []
     @State private var threadTitle = "Чат"
     @State private var roles: [RoleProfile] = []
@@ -44,6 +46,7 @@ struct PureThreadScreen: View {
     @State private var renameTitle = ""
     @State private var showingDelete = false
     @State private var isMutating = false
+    @State private var selectingMessageText: SelectableMessageText?
 
     private let client = APIClient()
 
@@ -174,6 +177,9 @@ struct PureThreadScreen: View {
         } message: {
             Text("История переписки будет удалена.")
         }
+        .tfSheet(item: $selectingMessageText) { item in
+            SelectableTextSheet(text: item.text, showsDoneButton: false)
+        }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             composer
         }
@@ -217,7 +223,20 @@ struct PureThreadScreen: View {
             Button {
                 UIPasteboard.general.string = message.text
             } label: {
-                Label("Копировать", systemImage: "doc.on.doc")
+                Label("Скопировать текст", systemImage: "doc.on.doc")
+            }
+            Button {
+                speaker.toggle(id: message.id, text: message.text)
+            } label: {
+                Label(
+                    speaker.isSpeaking(message.id) ? "Остановить озвучку" : "Озвучить",
+                    systemImage: speaker.isSpeaking(message.id) ? "stop.circle" : "speaker.wave.2"
+                )
+            }
+            Button {
+                selectingMessageText = SelectableMessageText(text: message.text)
+            } label: {
+                Label("Выделить текст", systemImage: "text.cursor")
             }
         }
     }
@@ -310,6 +329,21 @@ struct PureThreadScreen: View {
                 .padding(.horizontal, TFSpacing.screenHorizontal)
             }
             HStack(alignment: .bottom, spacing: TFSpacing.xs) {
+                Button {
+                    Task { await toggleDictation() }
+                } label: {
+                    if dictation.recordingState == .transcribing {
+                        TFLoading(.inline)
+                    } else {
+                        Image(systemName: dictation.recordingState == .recording ? "stop.circle.fill" : "mic.fill")
+                            .font(.system(size: 21, weight: .regular))
+                            .foregroundStyle(dictation.recordingState == .recording ? Color.tfOrange : Color.tfSub)
+                    }
+                }
+                .disabled(isSending || dictation.recordingState == .transcribing)
+                .accessibilityLabel(dictation.recordingState == .recording ? "Закончить диктовку" : "Диктовать")
+                .accessibilityIdentifier("thread.dictate")
+
                 if !roleAccounts.isEmpty {
                     Menu {
                         ForEach(roleAccounts, id: \.accountID) { role in
@@ -497,6 +531,25 @@ struct PureThreadScreen: View {
         liveStates.removeAll()
         liveOrder.removeAll()
         await load()
+    }
+
+    @MainActor
+    private func toggleDictation() async {
+        switch dictation.recordingState {
+        case .idle, .failed:
+            await dictation.startRecording()
+        case .recording:
+            guard let transcript = await dictation.stopRecordingAndTranscribe() else { return }
+            let text = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !text.isEmpty else { return }
+            if draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                draft = text
+            } else {
+                draft += " " + text
+            }
+        case .transcribing:
+            break
+        }
     }
 
     private func normalizeSelectedRole() {
