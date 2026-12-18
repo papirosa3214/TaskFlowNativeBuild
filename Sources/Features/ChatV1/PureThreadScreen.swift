@@ -53,6 +53,8 @@ struct PureThreadScreen: View {
     @State private var photoItem: PhotosPickerItem?
     @State private var showingFileImporter = false
     @State private var isUploadingAttachment = false
+    @State private var pendingSecretInputs: [PendingSecretInput] = []
+    @State private var openedSecretInput: PendingSecretInput?
 
     private struct PureThreadPendingAttachment: Identifiable {
         let id: String
@@ -191,6 +193,23 @@ struct PureThreadScreen: View {
         .tfSheet(item: $selectingMessageText) { item in
             SelectableTextSheet(text: item.text, showsDoneButton: false)
         }
+        .tfSheet(item: $openedSecretInput) { request in
+            ScrollView {
+                SecretFormWidget(data: WidgetData(raw: [
+                    "secret_request_id": request.id,
+                    "title": request.title,
+                    "purpose": request.purpose,
+                    "fields": request.fields.map { ["id": $0.id, "label": $0.label] }
+                ]))
+                .id(request.id)
+                .environment(\.tfSecretInputEndpoint, pureSecretEndpoint)
+                .padding(TFSpacing.screenHorizontal)
+            }
+            .tfScreenBackground()
+            .onDisappear {
+                Task { await refreshSecretInputs() }
+            }
+        }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             composer
         }
@@ -204,6 +223,7 @@ struct PureThreadScreen: View {
         }
         .task {
             await load()
+            await refreshSecretInputs()
             subscribe()
         }
         .onDisappear {
@@ -309,6 +329,23 @@ struct PureThreadScreen: View {
 
     private var composer: some View {
         VStack(alignment: .leading, spacing: TFSpacing.xs) {
+            if let request = pendingSecretInputs.first {
+                Button {
+                    openedSecretInput = request
+                } label: {
+                    HStack(spacing: TFSpacing.xs) {
+                        Image(systemName: "lock.shield")
+                        Text("Ввести секрет: \(request.title)")
+                            .lineLimit(1)
+                        Spacer(minLength: 0)
+                    }
+                    .font(TFFont.action)
+                    .foregroundStyle(Color.tfText)
+                    .padding(.horizontal, TFSpacing.screenHorizontal)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("thread.secretInput")
+            }
             if roleAccounts.count > 1 {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: TFSpacing.xs) {
@@ -486,6 +523,21 @@ struct PureThreadScreen: View {
             .padding(.vertical, TFSpacing.xs)
         }
         .padding(.bottom, TFSpacing.xs)
+    }
+
+    private var pureSecretEndpoint: SecretInputEndpoint {
+        SecretInputEndpoint(
+            chatID: threadID,
+            status: { try await client.pureThreadSecretStatus(threadID: threadID, requestID: $0) },
+            retry: { try await client.retryPureThreadSecret(threadID: threadID, requestID: $0) }
+        ) { requestID, values, confirmed in
+            try await client.submitPureThreadSecret(
+                threadID: threadID,
+                requestID: requestID,
+                values: values,
+                confirmed: confirmed
+            )
+        }
     }
 
     private var canSend: Bool {
@@ -674,6 +726,17 @@ struct PureThreadScreen: View {
         }
     }
 
+    @MainActor
+    private func refreshSecretInputs() async {
+        guard let requests = try? await client.pendingPureThreadSecrets(threadID: threadID) else { return }
+        let now = Date()
+        pendingSecretInputs = requests.filter { $0.expiryDate.map { $0 > now } ?? true }
+        if let opened = openedSecretInput,
+           !pendingSecretInputs.contains(where: { $0.id == opened.id }) {
+            openedSecretInput = nil
+        }
+    }
+
     private func normalizeSelectedRole() {
         if let preferredRoleID, !preferredRoleID.isEmpty {
             selectedRoleID = preferredRoleID
@@ -695,6 +758,10 @@ struct PureThreadScreen: View {
     private func subscribe() {
         realtimeObserver.replace(add: {
             realtime.addObserver { event in
+                if case let .chatSecretInputsChanged(chatID) = event, chatID == threadID {
+                    Task { @MainActor in await refreshSecretInputs() }
+                    return
+                }
                 guard case let .roleChatV1Event(chatID, _, update) = event,
                       chatID == threadID else { return }
                 Task { @MainActor in

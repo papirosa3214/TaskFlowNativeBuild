@@ -64,6 +64,41 @@ public extension APIClient {
         return try await request(.get, "/threads/\(threadID)/messages", query: query)
     }
 
+
+    /// Одноразовый секретный ввод в чистом треде. Значение уходит только на
+    /// отдельный no-store маршрут и не попадает в сообщения.
+    func pendingPureThreadSecrets(threadID: String) async throws -> [PendingSecretInput] {
+        struct Envelope: Decodable { let requests: [PendingSecretInput] }
+        let result: Envelope = try await request(.get, "/threads/\(threadID)/secret-inputs", caching: false)
+        return result.requests
+    }
+
+    func pureThreadSecretStatus(threadID: String, requestID: String) async throws -> SecretInputStatus {
+        try await request(.get, "/threads/\(threadID)/secret-inputs/\(requestID)", caching: false)
+    }
+
+    func retryPureThreadSecret(threadID: String, requestID: String) async throws -> SecretInputStatus {
+        try await request(.post, "/threads/\(threadID)/secret-inputs/\(requestID)/retry", caching: false)
+    }
+
+    func submitPureThreadSecret(
+        threadID: String,
+        requestID: String,
+        values: [String: String],
+        confirmed: Bool
+    ) async throws -> SecretInputResult {
+        struct Body: Encodable { let value: String?; let values: [String: String]?; let confirm_save: Bool }
+        struct Result: Decodable { let ok: Bool; let summary: String? }
+        let result: Result = try await request(
+            .post,
+            "/threads/\(threadID)/secret-inputs/\(requestID)/submit",
+            body: Body(value: values.count == 1 ? values["value"] : nil, values: values, confirm_save: confirmed),
+            timeout: Self.defaultTimeout,
+            caching: false
+        )
+        return SecretInputResult(message: result.summary ?? "Значение принято защищённо.")
+    }
+
     /// Переименовать чистый тред.
     func renamePureThread(threadID: String, title: String) async throws -> PureThread {
         try await request(.patch, "/threads/\(threadID)", body: RenamePureThreadBody(title: title))
