@@ -31,6 +31,7 @@ struct PureThreadScreen: View {
     @State private var contextSheetRoleID: String?
     @State private var contextSnapshot: ChatContextSnapshot?
     @State private var contextRequestID = UUID()
+    @State private var historyStartSequence = 0
     @State private var questionSnapshot: ChatV1ComposerQuestion.Snapshot?
     @State private var questionRequestID = UUID()
     @State private var submittedQuestionIDs: Set<String> = []
@@ -204,8 +205,11 @@ struct PureThreadScreen: View {
             set: { if !$0 { contextSheetRoleID = nil } }
         )) {
             if let roleID = contextSheetRoleID {
-                ChatV1ContextSheet(threadID: threadID, roleID: roleID) { snapshot in
-                    guard roleID == selectedRoleID else { return }
+                ChatV1ContextSheet(
+                    threadID: threadID, roleID: roleID, roleName: selectedRoleTitle,
+                    onNewSession: applyNewSession
+                ) { snapshot in
+                    guard roleID == selectedRoleID, contextSheetRoleID == roleID else { return }
                     contextRequestID = UUID()
                     contextSnapshot = snapshot
                 }
@@ -604,6 +608,7 @@ struct PureThreadScreen: View {
 
     @MainActor
     private func load(keepingLiveReplies: Bool = false) async {
+        let historyStart = historyStartSequence
         isLoading = messages.isEmpty
         if roles.isEmpty, let loaded = try? await client.rolesList() {
             roles = loaded
@@ -615,6 +620,7 @@ struct PureThreadScreen: View {
         }
         do {
             let page = try await client.pureThreadMessages(threadID: threadID)
+            guard historyStart == historyStartSequence else { return }
             messages = page.messages
             hasMore = page.hasMore
             if !keepingLiveReplies {
@@ -623,6 +629,7 @@ struct PureThreadScreen: View {
             }
             errorMessage = nil
         } catch {
+            guard historyStart == historyStartSequence else { return }
             errorMessage = Self.message(for: error)
         }
         isLoading = false
@@ -631,6 +638,7 @@ struct PureThreadScreen: View {
     @MainActor
     private func loadOlder() async {
         guard !isLoadingOlder, let firstSequence = messages.first?.sequence else { return }
+        let historyStart = historyStartSequence
         isLoadingOlder = true
         defer { isLoadingOlder = false }
         do {
@@ -639,10 +647,12 @@ struct PureThreadScreen: View {
                 before: firstSequence,
                 limit: 100
             )
+            guard historyStart == historyStartSequence else { return }
             let existing = Set(messages.map(\.id))
             messages = page.messages.filter { !existing.contains($0.id) } + messages
             hasMore = page.hasMore
         } catch {
+            guard historyStart == historyStartSequence else { return }
             errorMessage = Self.message(for: error)
         }
     }
@@ -653,6 +663,7 @@ struct PureThreadScreen: View {
         guard canSend else { return }
         let attachmentIDs = attachments.idsForSend()
         let sentDraft = draft
+        let historyStart = historyStartSequence
         isSending = true
         stopRequested = false
         errorMessage = nil
@@ -667,6 +678,7 @@ struct PureThreadScreen: View {
                 roleID: selectedRoleID,
                 attachmentIDs: attachmentIDs
             )
+            guard historyStart == historyStartSequence else { return }
             if draft == sentDraft { draft = "" }
             attachments.removeSent(attachmentIDs)
             if let message = result.message, !messages.contains(where: { $0.id == message.id }) {
@@ -676,10 +688,35 @@ struct PureThreadScreen: View {
                 messages.append(reply)
             }
         } catch {
-            if !stopRequested {
+            if !stopRequested && historyStart == historyStartSequence {
                 errorMessage = Self.message(for: error)
             }
         }
+    }
+
+    @MainActor
+    private func applyNewSession(_ historyStart: Int) {
+        guard historyStart > historyStartSequence else { return }
+        historyStartSequence = historyStart
+        messages.removeAll()
+        liveStates.removeAll()
+        liveOrder.removeAll()
+        hasMore = false
+        isLoading = false
+        isNearBottom = true
+        errorMessage = nil
+        draft = ""
+        composerFocused = false
+        attachments = ChatV1Attachments()
+        selectingMessageText = nil
+        openedSecretInput = nil
+        pendingSecretInputs.removeAll()
+        questionRequestID = UUID()
+        questionSnapshot = nil
+        submittedQuestionIDs.removeAll()
+        contextRequestID = UUID()
+        contextSnapshot = nil
+        contextSheetRoleID = nil
     }
 
     @MainActor
@@ -729,7 +766,9 @@ struct PureThreadScreen: View {
 
     @MainActor
     private func refreshSecretInputs() async {
-        guard let requests = try? await client.pendingPureThreadSecrets(threadID: threadID) else { return }
+        let historyStart = historyStartSequence
+        guard let requests = try? await client.pendingPureThreadSecrets(threadID: threadID),
+              historyStart == historyStartSequence else { return }
         let now = Date()
         pendingSecretInputs = requests.filter { $0.expiryDate.map { $0 > now } ?? true }
         if let opened = openedSecretInput,
@@ -759,6 +798,14 @@ struct PureThreadScreen: View {
     private func subscribe() {
         realtimeObserver.replace(add: {
             realtime.addObserver { event in
+                if case let .unknown("chat:thread_session_reset", raw) = event,
+                   case let .object(fields) = raw,
+                   fields["chat_id"]?.stringValue == threadID,
+                   case let .number(sequence)? = fields["history_start_seq"],
+                   let historyStart = Int(exactly: sequence) {
+                    Task { @MainActor in applyNewSession(historyStart) }
+                    return
+                }
                 if case .connected = event {
                     Task { @MainActor in await refreshQuestion() }
                     return

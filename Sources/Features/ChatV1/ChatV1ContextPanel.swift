@@ -5,6 +5,7 @@ struct ChatV1ContextSheet: View {
     private let chat: RoleChat?
     private let controls: ChatComposerControlStore?
     private let threadID: String?
+    private let threadRoleName: String?
     private let onThreadSnapshot: (ChatContextSnapshot) -> Void
     @Environment(\.openRoute) private var openRoute
     @State private var selectedRoleID: String
@@ -50,6 +51,7 @@ struct ChatV1ContextSheet: View {
         self.chat = chat
         self.controls = controls
         threadID = nil
+        threadRoleName = nil
         onThreadSnapshot = { _ in }
         self.rateWindows = rateWindows
         self.modelChoice = modelChoice
@@ -62,13 +64,23 @@ struct ChatV1ContextSheet: View {
             refreshAfterNewSession: { await refreshHistory(); await controls.load(chat: chat) },
             refreshAfterCompact: { await controls.load(chat: chat) }))
     }
-    init(threadID: String, roleID: String, onSnapshot: @escaping (ChatContextSnapshot) -> Void) {
+    init(threadID: String, roleID: String, roleName: String,
+         onNewSession: @escaping (Int) -> Void,
+         onSnapshot: @escaping (ChatContextSnapshot) -> Void) {
         chat = nil
         controls = nil
-        _actions = State(initialValue: nil)
         self.threadID = threadID
+        threadRoleName = roleName
         onThreadSnapshot = onSnapshot
         _selectedRoleID = State(initialValue: roleID)
+        let api = APIClient()
+        _actions = State(initialValue: ChatV1RoomSessionActions(
+            newSession: { _ in
+                let historyStart = try await api.startNewPureThreadSession(threadID: threadID)
+                onNewSession(historyStart)
+            },
+            compact: { try await api.compactPureThreadSession(threadID: threadID, roleID: $0) }
+        ))
     }
 
     private var roles: [RoleChatMember] { chat?.members.filter { $0.composerRoleKey != nil } ?? [] }
@@ -184,13 +196,19 @@ struct ChatV1ContextSheet: View {
                     threadMaterials(threadResources)
                 }
                 Section {
-                    if let role, let actions {
+                    if let roleName = role?.name ?? threadRoleName, let actions {
                         Button {
-                            Task { await actions.run(.compact(roleID: role.id, roleName: role.name)) }
+                            Task {
+                                if await actions.run(.compact(roleID: selectedRoleID, roleName: roleName)), threadID != nil {
+                                    await refreshContext()
+                                    await loadAssembly()
+                                }
+                            }
                         } label: { Label { Text("Сжать сессию") } icon: { TFActionIcon(name: "minimize-2") } }
-                        .disabled(actions.isRunning).accessibilityIdentifier("chat.context.compact")
+                        .disabled(actions.isRunning || (threadID != nil && snapshot?.sessionID == nil))
+                        .accessibilityIdentifier("chat.context.compact")
                         Button {
-                            Task { await actions.run(.newSession(roleID: role.id, roleName: role.name)) }
+                            Task { await actions.run(.newSession(roleID: selectedRoleID, roleName: roleName)) }
                         } label: { Label { Text("Новая сессия") } icon: { TFActionIcon(name: "rotate-ccw") } }
                         .disabled(actions.isRunning).accessibilityIdentifier("chat.context.newSession")
                     }

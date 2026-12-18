@@ -146,6 +146,19 @@ public extension APIClient {
     }
 
     /// Остановить активный ход чистого треда через действующий runtime.
+    func startNewPureThreadSession(threadID: String) async throws -> Int {
+        struct Reply: Decodable {
+            let historyStartSequence: Int
+            enum CodingKeys: String, CodingKey { case historyStartSequence = "history_start_seq" }
+        }
+        let response: Reply = try await request(.post, "/threads/\(threadID)/new-session", body: PureThreadEmptyBody())
+        return response.historyStartSequence
+    }
+
+    func compactPureThreadSession(threadID: String, roleID: String) async throws {
+        let _: APIOkResponse = try await request(.post, "/threads/\(threadID)/compact", body: ["role_id": roleID])
+    }
+
     func stopPureThread(threadID: String) async throws -> Int {
         let response: StopPureThreadResponse = try await request(.post, "/threads/\(threadID)/stop", body: PureThreadEmptyBody())
         return response.stopped
