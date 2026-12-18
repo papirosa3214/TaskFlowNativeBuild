@@ -100,6 +100,8 @@ func routeDestination(_ route: AppRoute) -> some View {
         // Чистый тред грузится по идентификатору: история приходит из
         // `/api/threads/:id/messages`, без комнаты и состава участников.
         PureThreadScreen(threadID: id).tfChatTypography()
+    case .pureThread(let id, let roleID):
+        PureThreadScreen(threadID: id, preferredRoleID: roleID).tfChatTypography()
     case .fileReader(let path, let chatID, let line):
         // Файл из ответа роли: экран рисует серверный ответ, сам ничего не
         // решает (владелец 01.12.2026, «тонкий клиент»).

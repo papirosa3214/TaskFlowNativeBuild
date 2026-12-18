@@ -166,8 +166,8 @@ struct AttentionScreen: View {
             TaskCardLink(taskID: id) { ticketCard(ticket) }
                 .buttonStyle(.plain)
                 .simultaneousGesture(TapGesture().onEnded { inbox.markSeen(ticket.id) })
-        case .chat(let id):
-            NavigationLink(value: AppRoute.roleChat(id: id)) { ticketCard(ticket) }
+        case .chat(_):
+            NavigationLink(value: AppRoute.chat) { ticketCard(ticket) }
                 .buttonStyle(.plain)
                 .simultaneousGesture(TapGesture().onEnded { inbox.markSeen(ticket.id) })
         case .plannotator(let route):

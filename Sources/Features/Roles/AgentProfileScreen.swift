@@ -140,9 +140,9 @@ struct AgentProfileScreen: View {
                     infoRow(icon: "bubble.left", title: "Открыть чат Гермеса", subtitle: "Сессией управляет Гермес") {
                         Task {
                             do {
-                                let chat = try await APIClient().personalRoom(roleID: accountID)
+                                let thread = try await APIClient().createPureThread(title: "Гермес")
                                 hermesChatError = nil
-                                openRoute?(.roleChat(id: chat.id))
+                                openRoute?(.pureThread(id: thread.threadID, roleID: accountID))
                             } catch {
                                 hermesChatError = "Не удалось открыть чат Гермеса"
                             }

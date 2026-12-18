@@ -126,12 +126,8 @@ struct RootShellView: View {
             SecretaryVoiceScreen(viewModel: voiceSession, onOpenChat: openVoiceChat)
         }
         .onOpenURL { url in
-            if url.scheme == "taskflow", url.host == "chat-activity",
-               let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
-               let id = parts.queryItems?.first(where: { $0.name == "id" })?.value, !id.isEmpty,
-               let kind = parts.queryItems?.first(where: { $0.name == "kind" })?.value {
+            if url.scheme == "taskflow", url.host == "chat-activity" {
                 paths[.overview] = NavigationPath([AppRoute.chat])
-                if kind == "room" { paths[.overview, default: NavigationPath()].append(AppRoute.roleChat(id: id)) }
             }
             if url.scheme == "taskflow", url.host == "voice", voiceSession.presentation.isActive {
                 voiceSession.expand()
@@ -306,9 +302,9 @@ struct RootShellView: View {
     }
 
     private func openVoiceChat() {
-        guard let chatID = voiceSession.presentation.chatID else { return }
+        guard voiceSession.presentation.chatID != nil else { return }
         voiceSession.minimize()
-        paths[.overview] = NavigationPath([AppRoute.chat, AppRoute.roleChat(id: chatID)])
+        paths[.overview] = NavigationPath([AppRoute.chat])
     }
 
     private func navigationStack(for tab: Tab) -> some View {

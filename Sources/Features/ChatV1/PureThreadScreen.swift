@@ -5,6 +5,12 @@ import SwiftUI
 /// создаёт теневых комнат.
 struct PureThreadScreen: View {
     let threadID: String
+    let preferredRoleID: String?
+
+    init(threadID: String, preferredRoleID: String? = nil) {
+        self.threadID = threadID
+        self.preferredRoleID = preferredRoleID
+    }
 
     @Environment(RealtimeClient.self) private var realtime
     @State private var messages: [PureThreadMessage] = []
@@ -255,6 +261,10 @@ struct PureThreadScreen: View {
     }
 
     private func normalizeSelectedRole() {
+        if let preferredRoleID, !preferredRoleID.isEmpty {
+            selectedRoleID = preferredRoleID
+            return
+        }
         let accounts = roleAccounts.compactMap(\.accountID)
         guard !accounts.isEmpty else {
             selectedRoleID = "u-secretary"

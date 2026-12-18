@@ -85,6 +85,8 @@ public enum AppRoute: Hashable {
     /// пуш, и прячет панель вкладок. С формой `NavigationLink { }` панель
     /// оставалась и накрывала панель ввода чата (найдено 21.09.2026).
     case roleChat(id: String)
+    /// Открыть чистый тред с заранее выбранным агентом (например, из профиля роли).
+    case pureThread(id: String, roleID: String? = nil)
     /// Архив чатов: убранные сессии с возвратом и удалением насовсем
     /// (владелец 08.11.2026, «как в GPT»).
     case chatArchive
@@ -105,7 +107,7 @@ public enum AppRoute: Hashable {
     /// открывалась бы поверх «Обзора», и выход вёл бы назад в обзор, а не в чат.
     public var belongsToChatRoot: Bool {
         switch self {
-        case .chat, .roleChat, .chatRole, .chatArchive, .agentProfile:
+        case .chat, .roleChat, .pureThread, .chatRole, .chatArchive, .agentProfile:
             return true
         default:
             return false
