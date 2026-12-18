@@ -5,6 +5,7 @@ struct ChatV1QuestionCardView: View {
     /// Чат строки — существующий канонический идентификатор разговора.
     let chatID: String
     let question: ChatQuestion
+    var submit: (([ChatQuestionAnswerEntry], String?) async throws -> Void)? = nil
     var onAnswered: () -> Void
 
     private let api = APIClient()
@@ -14,10 +15,14 @@ struct ChatV1QuestionCardView: View {
         // места не хватает — карточка растёт по высоте, а не режет текст
         // внутренним скроллом с потолком (17.12.2026).
         RoleQuestionCard(question: question, nativePresentation: true) { answers, note in
-            _ = try await api.answerChatQuestion(chatID: chatID,
-                                                 questionID: question.id,
-                                                 answers: answers,
-                                                 note: note)
+            if let submit {
+                try await submit(answers, note)
+            } else {
+                _ = try await api.answerChatQuestion(chatID: chatID,
+                                                     questionID: question.id,
+                                                     answers: answers,
+                                                     note: note)
+            }
             onAnswered()
         }
         .fixedSize(horizontal: false, vertical: true)

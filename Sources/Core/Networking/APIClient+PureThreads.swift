@@ -67,6 +67,24 @@ public extension APIClient {
 
     /// Одноразовый секретный ввод в чистом треде. Значение уходит только на
     /// отдельный no-store маршрут и не попадает в сообщения.
+    internal func pureThreadComposerQuestion(threadID: String) async throws -> ChatV1ComposerQuestion.Snapshot {
+        try await request(.get, "/threads/\(threadID)/composer-question", caching: false)
+    }
+
+    func answerPureThreadQuestion(
+        threadID: String, questionID: String, answers: [ChatQuestionAnswerEntry], note: String?
+    ) async throws {
+        struct Body: Encodable {
+            let answers: [ChatQuestionAnswerEntry]
+            let note: String?
+        }
+        struct Reply: Decodable { let resumed: Bool }
+        let _: Reply = try await request(
+            .post, "/threads/\(threadID)/questions/\(questionID)/answer",
+            body: Body(answers: answers, note: note), caching: false
+        )
+    }
+
     func pendingPureThreadSecrets(threadID: String) async throws -> [PendingSecretInput] {
         struct Envelope: Decodable { let requests: [PendingSecretInput] }
         let result: Envelope = try await request(.get, "/threads/\(threadID)/secret-inputs", caching: false)

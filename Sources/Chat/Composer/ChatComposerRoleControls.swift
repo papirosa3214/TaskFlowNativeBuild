@@ -10,7 +10,7 @@ struct ChatComposerV1Controls {
     let fraction: Double?
     var context: ChatContextSnapshot? = nil
     /// Открыть шторку с занятым окном и границами сжатия.
-    let onOpenContext: () -> Void
+    let onOpenContext: (() -> Void)?
     /// Живой звонок. Есть только там, где он был: личный чат Помощника.
     var onCall: (() -> Void)? = nil
     var keyboardVisible = false

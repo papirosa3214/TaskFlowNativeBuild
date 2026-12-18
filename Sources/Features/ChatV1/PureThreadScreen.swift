@@ -25,7 +25,14 @@ struct PureThreadScreen: View {
 
     @Environment(RealtimeClient.self) private var realtime
     @Environment(\.dismiss) private var dismiss
-    @State private var dictation = DictationEngine.shared
+    @Environment(\.scenePhase) private var scenePhase
+    @FocusState private var composerFocused: Bool
+    @State private var keyboardUp = false
+    @State private var questionSnapshot: ChatV1ComposerQuestion.Snapshot?
+    @State private var questionRequestID = UUID()
+    @State private var submittedQuestionIDs: Set<String> = []
+    @State private var chatAvailableHeight: CGFloat = 0
+    @State private var composerAccessoriesHeight: CGFloat = 0
     @ObservedObject private var speaker = ChatMessageSpeaker.shared
     @State private var messages: [PureThreadMessage] = []
     @State private var threadTitle = "Чат"
@@ -49,17 +56,13 @@ struct PureThreadScreen: View {
     @State private var showingDelete = false
     @State private var isMutating = false
     @State private var selectingMessageText: SelectableMessageText?
-    @State private var pendingAttachments: [PureThreadPendingAttachment] = []
+    @State private var attachments = ChatV1Attachments()
     @State private var photoItem: PhotosPickerItem?
+    @State private var showingPhotoPicker = false
+    @State private var showingCamera = false
     @State private var showingFileImporter = false
-    @State private var isUploadingAttachment = false
     @State private var pendingSecretInputs: [PendingSecretInput] = []
     @State private var openedSecretInput: PendingSecretInput?
-
-    private struct PureThreadPendingAttachment: Identifiable {
-        let id: String
-        let fileName: String
-    }
 
     private let client = APIClient()
 
@@ -193,38 +196,46 @@ struct PureThreadScreen: View {
         .tfSheet(item: $selectingMessageText) { item in
             SelectableTextSheet(text: item.text, showsDoneButton: false)
         }
-        .tfSheet(item: $openedSecretInput) { request in
-            ScrollView {
-                SecretFormWidget(data: WidgetData(raw: [
-                    "secret_request_id": request.id,
-                    "title": request.title,
-                    "purpose": request.purpose,
-                    "fields": request.fields.map { ["id": $0.id, "label": $0.label] }
-                ]))
-                .id(request.id)
-                .environment(\.tfSecretInputEndpoint, pureSecretEndpoint)
-                .padding(TFSpacing.screenHorizontal)
-            }
-            .tfScreenBackground()
-            .onDisappear {
-                Task { await refreshSecretInputs() }
-            }
-        }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             composer
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { chatAvailableHeight = $0 }
+        .photosPicker(isPresented: $showingPhotoPicker, selection: $photoItem, matching: .images)
         .onChange(of: photoItem) { _, item in
             guard let item else { return }
-            Task { await attachPhoto(item); photoItem = nil }
+            photoItem = nil
+            Task { await attachments.uploadPhoto(item, api: client) }
         }
         .fileImporter(isPresented: $showingFileImporter, allowedContentTypes: [.item]) { result in
-            guard case .success(let url) = result else { return }
-            Task { await attachFile(url) }
+            switch result {
+            case .success(let url): Task { await attachments.uploadFile(at: url, api: client) }
+            case .failure(let error): attachments.fail(error.localizedDescription)
+            }
+        }
+        .fullScreenCover(isPresented: $showingCamera) {
+            CameraCaptureView(
+                onCapture: { image in
+                    showingCamera = false
+                    Task { await attachments.uploadCameraImage(image, api: client) }
+                },
+                onCancel: { showingCamera = false }
+            )
+            .ignoresSafeArea()
         }
         .task {
-            await load()
-            await refreshSecretInputs()
             subscribe()
+            await refreshQuestion()
+            await refreshSecretInputs()
+            await load()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+            keyboardUp = true
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+            keyboardUp = false
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { Task { await refreshQuestion() } }
         }
         .onDisappear {
             realtimeObserver.clear(remove: realtime.removeObserver)
@@ -365,23 +376,17 @@ struct PureThreadScreen: View {
 
     private var composer: some View {
         VStack(alignment: .leading, spacing: TFSpacing.xs) {
-            if let request = pendingSecretInputs.first {
-                Button {
-                    openedSecretInput = request
-                } label: {
-                    HStack(spacing: TFSpacing.xs) {
-                        Image(systemName: "lock.shield")
-                        Text("Ввести секрет: \(request.title)")
-                            .lineLimit(1)
-                        Spacer(minLength: 0)
-                    }
-                    .font(TFFont.action)
-                    .foregroundStyle(Color.tfText)
-                    .padding(.horizontal, TFSpacing.screenHorizontal)
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("thread.secretInput")
-            }
+            composerAccessories
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { composerAccessoriesHeight = $0 }
+            inputComposer
+        }
+        .padding(.top, TFSpacing.sm)
+        .padding(.bottom, TFSpacing.xs)
+    }
+
+    private var composerAccessories: some View {
+        VStack(alignment: .leading, spacing: TFSpacing.xs) {
+            composerPill
             if roleAccounts.count > 1 {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: TFSpacing.xs) {
@@ -409,13 +414,6 @@ struct PureThreadScreen: View {
                     .padding(.horizontal, TFSpacing.screenHorizontal)
                 }
             }
-            if !isNearBottom {
-                HStack {
-                    Spacer()
-                    ChatScrollToBottomButton(action: { scrollDownTick += 1 })
-                }
-                .padding(.horizontal, TFSpacing.screenHorizontal)
-            }
             if let errorMessage {
                 HStack(alignment: .top, spacing: TFSpacing.xs) {
                     Image(systemName: "exclamationmark.triangle.fill")
@@ -429,136 +427,123 @@ struct PureThreadScreen: View {
                 }
                 .padding(.horizontal, TFSpacing.screenHorizontal)
             }
-            if !pendingAttachments.isEmpty || isUploadingAttachment {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: TFSpacing.xs) {
-                        ForEach(pendingAttachments) { item in
-                            HStack(spacing: 4) {
-                                Image(systemName: "paperclip")
-                                Text(item.fileName).lineLimit(1)
-                                Button {
-                                    pendingAttachments.removeAll { $0.id == item.id }
-                                } label: {
-                                    Image(systemName: "xmark.circle.fill")
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityLabel("Убрать вложение")
-                            }
-                            .font(TFFont.action)
-                            .foregroundStyle(Color.tfText)
-                            .padding(.horizontal, TFSpacing.sm)
-                            .padding(.vertical, 6)
-                            .background(Color.tfCard2, in: Capsule())
-                        }
-                        if isUploadingAttachment {
-                            TFLoading(.inline)
-                        }
-                    }
+            if let error = attachments.error {
+                Text(error).tfText(.meta)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, TFSpacing.screenHorizontal)
-                }
             }
-            HStack(alignment: .bottom, spacing: TFSpacing.xs) {
-                Menu {
-                    PhotosPicker(selection: $photoItem, matching: .images) {
-                        Label("Фото", systemImage: "photo")
-                    }
-                    Button {
-                        showingFileImporter = true
-                    } label: {
-                        Label("Файл", systemImage: "doc")
-                    }
-                } label: {
-                    if isUploadingAttachment {
-                        TFLoading(.inline)
-                    } else {
-                        Image(systemName: "plus.circle")
-                            .font(.system(size: 24, weight: .regular))
-                            .foregroundStyle(Color.tfSub)
-                    }
-                }
-                .disabled(isUploadingAttachment || isSending)
-                .accessibilityLabel("Прикрепить")
-                .accessibilityIdentifier("thread.attach")
-
-                Button {
-                    Task { await toggleDictation() }
-                } label: {
-                    if dictation.recordingState == .transcribing {
-                        TFLoading(.inline)
-                    } else {
-                        Image(systemName: dictation.recordingState == .recording ? "stop.circle.fill" : "mic.fill")
-                            .font(.system(size: 21, weight: .regular))
-                            .foregroundStyle(dictation.recordingState == .recording ? Color.tfOrange : Color.tfSub)
-                    }
-                }
-                .disabled(isSending || dictation.recordingState == .transcribing)
-                .accessibilityLabel(dictation.recordingState == .recording ? "Закончить диктовку" : "Диктовать")
-                .accessibilityIdentifier("thread.dictate")
-
-                if !roleAccounts.isEmpty {
-                    Menu {
-                        ForEach(roleAccounts, id: \.accountID) { role in
-                            Button {
-                                if let account = role.accountID { selectedRoleID = account }
-                            } label: {
-                                if role.accountID == selectedRoleID {
-                                    Label(role.title, systemImage: "checkmark")
-                                } else {
-                                    Text(role.title)
-                                }
-                            }
+            if !attachments.pending.isEmpty {
+                HStack {
+                    ForEach(attachments.pending) { attachment in
+                        Label(attachment.fileName, systemImage: "paperclip")
+                            .lineLimit(1)
+                        Button { attachments.remove(id: attachment.id) } label: {
+                            Image(systemName: "xmark")
                         }
-                    } label: {
-                        Image(systemName: "person.crop.circle")
-                            .font(.system(size: 22, weight: .regular))
-                            .foregroundStyle(Color.tfSub)
-                            .padding(.vertical, TFSpacing.xs)
+                        .accessibilityLabel("Убрать вложение")
                     }
-                    .accessibilityLabel("Агент: \(selectedRoleTitle)")
-                    .accessibilityIdentifier("thread.agentPicker")
                 }
-
-                TextField("Сообщение", text: $draft, axis: .vertical)
-                    .font(TFFont.input)
-                    .foregroundStyle(Color.tfText)
-                    .lineLimit(1...5)
-                    .padding(.horizontal, TFSpacing.sm)
-                    .padding(.vertical, TFSpacing.xs)
-                    .background(Color.tfFieldDark, in: RoundedRectangle(cornerRadius: TFRadius.lg, style: .continuous))
-                    .accessibilityIdentifier("thread.composer")
-
-                if isSending || !liveReplies.isEmpty {
-                    Button {
-                        Task { await stop() }
-                    } label: {
-                        if isStopping {
-                            TFLoading(.inline)
-                        } else {
-                            Image(systemName: "stop.circle.fill")
-                                .font(.system(size: 28, weight: .regular))
-                                .foregroundStyle(Color.tfText)
-                        }
-                    }
-                    .disabled(isStopping)
-                    .accessibilityLabel("Остановить")
-                    .accessibilityIdentifier("thread.stop")
-                } else {
-                    Button {
-                        Task { await send() }
-                    } label: {
-                        Image(systemName: "arrow.up.circle.fill")
-                            .font(.system(size: 28, weight: .regular))
-                            .foregroundStyle(canSend ? Color.tfText : Color.tfDim)
-                    }
-                    .disabled(!canSend)
-                    .accessibilityLabel("Отправить")
-                    .accessibilityIdentifier("thread.send")
-                }
+                .padding(.horizontal, TFSpacing.screenHorizontal)
             }
-            .padding(.horizontal, TFSpacing.screenHorizontal)
-            .padding(.vertical, TFSpacing.xs)
         }
-        .padding(.bottom, TFSpacing.xs)
+    }
+
+    private var inputComposer: some View {
+        ChatVoiceComposer(
+            text: $draft,
+            placeholder: "Сообщение",
+            canSendText: canSend,
+            onAttachmentSource: { source in
+                attachments.clearError()
+                switch source {
+                case .photo: showingPhotoPicker = true
+                case .file: showingFileImporter = true
+                case .camera: showingCamera = true
+                }
+            },
+            onSendText: { Task { await send() } },
+            v1Controls: ChatComposerV1Controls(
+                fraction: nil, onOpenContext: nil, keyboardVisible: keyboardUp || composerFocused
+            ),
+            availableHeight: chatAvailableHeight > 0
+                ? max(0, chatAvailableHeight - composerAccessoriesHeight - TFSpacing.sm - TFSpacing.xs)
+                : nil,
+            focus: $composerFocused
+        )
+    }
+
+    private var composerPill: some View {
+        ChatComposerPill(
+            plans: [], members: [], status: .empty,
+            onDeletePlan: nil, onOpenChat: { _ in }, onSendNow: { _ in }, onRemove: { _ in },
+            onStop: (isSending || !liveReplies.isEmpty) && !isStopping ? { Task { await stop() } } : nil,
+            showsScrollDown: !isNearBottom,
+            onScrollDown: { scrollDownTick += 1 },
+            bottomGap: (TFSpacing.xs - 1) / 2,
+            showsPlanTrailingDivider: false,
+            showsWorkingSegment: false,
+            onOpenSecretInput: pendingSecretInputs.first.map { request in
+                {
+                    composerFocused = false
+                    openedSecretInput = request
+                }
+            },
+            secretInputContent: expandedSecretInput,
+            secretInputMaxHeight: min(250, max(100, chatAvailableHeight * 0.38)),
+            onCloseSecretInput: {
+                composerFocused = false
+                openedSecretInput = nil
+                Task { await refreshSecretInputs() }
+            },
+            questionContent: composerQuestionContent
+        )
+        .padding(.top, TFSpacing.xs)
+        .hintAnchor(HintAnchorID.chatLiveActivity)
+    }
+
+    private var expandedSecretInput: AnyView? {
+        guard let request = openedSecretInput else { return nil }
+        return AnyView(
+            SecretFormWidget(data: WidgetData(raw: [
+                "secret_request_id": request.id, "title": request.title, "purpose": request.purpose,
+                "fields": request.fields.map { ["id": $0.id, "label": $0.label] }
+            ]))
+            .id(request.id)
+            .environment(\.tfSecretInputEndpoint, pureSecretEndpoint)
+        )
+    }
+
+    private var composerQuestionContent: AnyView? {
+        guard let pending = ChatV1ComposerQuestion.pending(
+            server: questionSnapshot, history: [], excluding: submittedQuestionIDs, canAnswer: true
+        ) else { return nil }
+        let id = pending.question.id
+        return AnyView(
+            ChatV1QuestionCardView(chatID: threadID, question: pending.question, submit: { answers, note in
+                do {
+                    try await client.answerPureThreadQuestion(threadID: threadID, questionID: id, answers: answers, note: note)
+                } catch {
+                    await refreshQuestion()
+                    throw error
+                }
+            }) {
+                submittedQuestionIDs.insert(id)
+                Task {
+                    await refreshQuestion()
+                    await load(keepingLiveReplies: true)
+                }
+            }
+            .id(id)
+        )
+    }
+
+    @MainActor
+    private func refreshQuestion() async {
+        let requestID = UUID()
+        questionRequestID = requestID
+        guard let snapshot = try? await client.pureThreadComposerQuestion(threadID: threadID),
+              questionRequestID == requestID else { return }
+        questionSnapshot = snapshot
     }
 
     private var pureSecretEndpoint: SecretInputEndpoint {
@@ -577,11 +562,11 @@ struct PureThreadScreen: View {
     }
 
     private var canSend: Bool {
-        !isSending && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        !isSending && !attachments.isUploading && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     @MainActor
-    private func load() async {
+    private func load(keepingLiveReplies: Bool = false) async {
         isLoading = messages.isEmpty
         if roles.isEmpty, let loaded = try? await client.rolesList() {
             roles = loaded
@@ -595,8 +580,10 @@ struct PureThreadScreen: View {
             let page = try await client.pureThreadMessages(threadID: threadID)
             messages = page.messages
             hasMore = page.hasMore
-            liveStates.removeAll()
-            liveOrder.removeAll()
+            if !keepingLiveReplies {
+                liveStates.removeAll()
+                liveOrder.removeAll()
+            }
             errorMessage = nil
         } catch {
             errorMessage = Self.message(for: error)
@@ -626,7 +613,9 @@ struct PureThreadScreen: View {
     @MainActor
     private func send() async {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, !isSending else { return }
+        guard canSend else { return }
+        let attachmentIDs = attachments.idsForSend()
+        let sentDraft = draft
         isSending = true
         stopRequested = false
         errorMessage = nil
@@ -639,10 +628,10 @@ struct PureThreadScreen: View {
                 threadID: threadID,
                 text: text,
                 roleID: selectedRoleID,
-                attachmentIDs: pendingAttachments.map(\.id)
+                attachmentIDs: attachmentIDs
             )
-            draft = ""
-            pendingAttachments.removeAll()
+            if draft == sentDraft { draft = "" }
+            attachments.removeSent(attachmentIDs)
             if let message = result.message, !messages.contains(where: { $0.id == message.id }) {
                 messages.append(message)
             }
@@ -653,48 +642,6 @@ struct PureThreadScreen: View {
             if !stopRequested {
                 errorMessage = Self.message(for: error)
             }
-        }
-    }
-
-    @MainActor
-    private func attachPhoto(_ item: PhotosPickerItem) async {
-        guard !isUploadingAttachment else { return }
-        isUploadingAttachment = true
-        defer { isUploadingAttachment = false }
-        do {
-            guard let data = try await item.loadTransferable(type: Data.self) else { return }
-            let mime = item.supportedContentTypes.first?.preferredMIMEType ?? "image/jpeg"
-            let ext = item.supportedContentTypes.first?.preferredFilenameExtension ?? "jpg"
-            let uploaded = try await client.uploadPureThreadAttachment(
-                fileName: "photo-\(UUID().uuidString.prefix(8)).\(ext)",
-                data: data,
-                mime: mime
-            )
-            pendingAttachments.append(PureThreadPendingAttachment(id: uploaded.id, fileName: uploaded.fileName))
-        } catch {
-            errorMessage = Self.message(for: error)
-        }
-    }
-
-    @MainActor
-    private func attachFile(_ url: URL) async {
-        guard !isUploadingAttachment else { return }
-        isUploadingAttachment = true
-        defer { isUploadingAttachment = false }
-        let scoped = url.startAccessingSecurityScopedResource()
-        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        do {
-            let data = try Data(contentsOf: url)
-            let ext = url.pathExtension.lowercased()
-            let mime = UTType(filenameExtension: ext)?.preferredMIMEType ?? "application/octet-stream"
-            let uploaded = try await client.uploadPureThreadAttachment(
-                fileName: url.lastPathComponent,
-                data: data,
-                mime: mime
-            )
-            pendingAttachments.append(PureThreadPendingAttachment(id: uploaded.id, fileName: uploaded.fileName))
-        } catch {
-            errorMessage = Self.message(for: error)
         }
     }
 
@@ -744,25 +691,6 @@ struct PureThreadScreen: View {
     }
 
     @MainActor
-    private func toggleDictation() async {
-        switch dictation.recordingState {
-        case .idle, .failed:
-            await dictation.startRecording()
-        case .recording:
-            guard let transcript = await dictation.stopRecordingAndTranscribe() else { return }
-            let text = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !text.isEmpty else { return }
-            if draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                draft = text
-            } else {
-                draft += " " + text
-            }
-        case .transcribing:
-            break
-        }
-    }
-
-    @MainActor
     private func refreshSecretInputs() async {
         guard let requests = try? await client.pendingPureThreadSecrets(threadID: threadID) else { return }
         let now = Date()
@@ -794,6 +722,18 @@ struct PureThreadScreen: View {
     private func subscribe() {
         realtimeObserver.replace(add: {
             realtime.addObserver { event in
+                if case .connected = event {
+                    Task { @MainActor in await refreshQuestion() }
+                    return
+                }
+                if case let .unknown(type, raw) = event,
+                   case let .object(fields) = raw,
+                   ChatV1ComposerPolicy.chromeSignal(
+                       eventType: type, payloadChatID: fields["chat_id"]?.stringValue, chatID: threadID
+                   ) == .reloadStatus {
+                    Task { @MainActor in await refreshQuestion() }
+                    return
+                }
                 if case let .chatSecretInputsChanged(chatID) = event, chatID == threadID {
                     Task { @MainActor in await refreshSecretInputs() }
                     return
