@@ -36,7 +36,6 @@ Sources/Features/Roles/RoleChatsScreen.swift	red-button	Button(action: onToggle)
 Sources/Features/Roles/RoleChatCreateScreen.swift	implicit-system-blue	Button {
 Sources/Features/Roles/RoleChatCreateScreen.swift	implicit-system-blue	Button { dismiss() } label: { Image(systemName: "xmark") }
 Sources/Features/Roles/RoleChatCreateScreen.swift	implicit-system-blue	Button { Task { await create() } } label: {
-Sources/Features/Roles/RoleChatDetailsSheet.swift	red-button	Button(role: .destructive) {
 Sources/Features/Roles/RoleChatsScreen.swift	implicit-system-blue	Menu {
 Sources/Features/Roles/RoleCoordinationCard.swift	implicit-system-blue	Button(stopping ? "Останавливаю…" : "Остановить обращение") {
 Sources/Features/Roles/RoleInstructionEditor.swift	implicit-system-blue	Picker("Область правки", selection: Binding(get: { team }, set: { value in

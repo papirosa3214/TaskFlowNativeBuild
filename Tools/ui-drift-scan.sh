@@ -56,7 +56,6 @@ SHEET_OK = {
     "Features/Roles/RoleInstructionEditor.swift": "редактор инструкции: List внутри шторки, фон задаёт материал",
     "Features/Roles/RoleEditorSheet.swift": "редактор роли: List внутри шторки, фон задаёт материал",
     "Features/Roles/RoleChatCreateScreen.swift": "создание чата — Form внутри шторки, фон задаёт материал",
-    "Features/Roles/RoleChatDetailsSheet.swift": "редактирование чата — Form внутри шторки, фон задаёт материал",
     "Features/Roles/TeamAppearanceSheet.swift": "шторка внешнего вида команды, фон задаёт материал",
     "Features/Knowledge/FolderPickerSheet.swift": "шторка выбора папки, фон задаёт материал",
     "Features/Settings/EscalationStepEditor.swift": "окно правки шага напоминания, фон задаёт материал",
