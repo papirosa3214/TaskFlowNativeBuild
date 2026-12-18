@@ -60,21 +60,32 @@ struct SecretFormWidget: View {
                     .autocorrectionDisabled()
                     .disabled(busy || endpoint == nil || blocked || !metadataReady)
                     .padding(TFSpacing.md)
-                    .background(Color.tfTile, in: RoundedRectangle(cornerRadius: TFRadius.lg))
+                    .background {
+                        RoundedRectangle(cornerRadius: TFRadius.lg, style: .continuous)
+                            .fill(.ultraThinMaterial)
+                            .overlay {
+                                LinearGradient(colors: [Color.white.opacity(0.14), Color.white.opacity(0.02)],
+                                               startPoint: .top, endPoint: .bottom)
+                                    .clipShape(RoundedRectangle(cornerRadius: TFRadius.lg, style: .continuous))
+                            }
+                    }
+                    .overlay {
+                        RoundedRectangle(cornerRadius: TFRadius.lg)
+                            .stroke(Color.white.opacity(0.22), lineWidth: 1)
+                    }
                 }
                 if requiresConfirmation {
                     Text("Сохранение постоянное. Если ключ с таким именем уже есть, он будет заменён.")
                         .tfText(.caption)
                         .foregroundStyle(Color.tfSub)
                 }
-                Button {
+                // Кнопка — та же стеклянная, что у формы вопроса: не системная
+                // синяя borderedProminent (владелец 18.12.2026).
+                TFButton(busy ? "Передаю…" : (requiresConfirmation ? "Сохранить в хранилище" : "Передать защищённо"),
+                         variant: .glass,
+                         isEnabled: !(busy || endpoint == nil || !ready || blocked || !metadataReady)) {
                     Task { await submit() }
-                } label: {
-                    Text(busy ? "Передаю…" : (requiresConfirmation ? "Сохранить в хранилище" : "Передать защищённо"))
-                        .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent)
-                .disabled(busy || endpoint == nil || !ready || blocked || !metadataReady)
                 Text("Значение не попадает в сообщения, модель и журналы. Ввод одноразовый и действует только в этом чате.")
                     .tfText(.caption)
                     .foregroundStyle(Color.tfSub)

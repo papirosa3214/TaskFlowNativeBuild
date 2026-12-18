@@ -9,6 +9,9 @@ public enum TFFieldSurface {
     case dark
     /// Плитка без рамки — поле внутри карточки чата (`tfTile`).
     case tile
+    /// Стеклянное поле пилюли композера (17.12.2026): материал, светлая
+    /// обводка и блик — поле лежит НА стекле панели, а не под ним.
+    case glass
 }
 
 public struct TFTextField: View {
@@ -46,10 +49,26 @@ public struct TFTextField: View {
         }
         .padding(.horizontal, TFSpacing.lg)
         .frame(minHeight: minHeight)
-        .background(surface == .dark ? Color.tfFieldDark : surface == .tile ? Color.tfTile : Color.tfFieldOnCard)
+        .background {
+            if surface == .glass {
+                RoundedRectangle(cornerRadius: TFRadius.lg, style: .continuous)
+                    .fill(.ultraThinMaterial)
+                    .overlay {
+                        LinearGradient(colors: [Color.white.opacity(0.14), Color.white.opacity(0.02)],
+                                       startPoint: .top, endPoint: .bottom)
+                            .clipShape(RoundedRectangle(cornerRadius: TFRadius.lg, style: .continuous))
+                    }
+            } else {
+                RoundedRectangle(cornerRadius: TFRadius.lg, style: .continuous)
+                    .fill(surface == .dark ? Color.tfFieldDark : surface == .tile ? Color.tfTile : Color.tfFieldOnCard)
+            }
+        }
         .clipShape(RoundedRectangle(cornerRadius: TFRadius.lg))
         .overlay {
-            if surface == .dark {
+            if surface == .glass {
+                RoundedRectangle(cornerRadius: TFRadius.lg)
+                    .stroke(Color.white.opacity(0.22), lineWidth: 1)
+            } else if surface == .dark {
                 RoundedRectangle(cornerRadius: TFRadius.lg)
                     .stroke(Color.tfFieldBorder, lineWidth: 1)
             }

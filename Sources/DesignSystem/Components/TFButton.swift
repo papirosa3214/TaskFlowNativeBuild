@@ -10,6 +10,9 @@ public enum TFButtonVariant {
     case primary
     case secondary
     case outline
+    /// Стеклянная кнопка в пилюлях композера (вопрос, секрет):
+    /// материал + светлая обводка и верхний блик, как стекло поверх панели.
+    case glass
 }
 
 /// Кнопка-капсула по размеру подписи. Иконка опциональна — используется,
@@ -56,9 +59,25 @@ public struct TFButton: View {
             .multilineTextAlignment(.center)
             .padding(.horizontal, TFSpacing.lg)
             .frame(maxWidth: .infinity, minHeight: TFHitTarget.min)
-            .background(Color.tfRed.opacity(0.18), in: RoundedRectangle(cornerRadius: TFRadius.lg, style: .continuous))
+            .background {
+                if variant == .glass {
+                    RoundedRectangle(cornerRadius: TFRadius.lg, style: .continuous)
+                        .fill(.ultraThinMaterial)
+                        .overlay {
+                            LinearGradient(colors: [Color.white.opacity(0.16), Color.white.opacity(0.02)],
+                                           startPoint: .top, endPoint: .bottom)
+                                .clipShape(RoundedRectangle(cornerRadius: TFRadius.lg, style: .continuous))
+                        }
+                } else {
+                    RoundedRectangle(cornerRadius: TFRadius.lg, style: .continuous)
+                        .fill(Color.tfRed.opacity(0.18))
+                }
+            }
             .overlay {
-                if !suppressRedOutline {
+                if variant == .glass {
+                    RoundedRectangle(cornerRadius: TFRadius.lg, style: .continuous)
+                        .strokeBorder(Color.white.opacity(0.26), lineWidth: TFBorder.width)
+                } else if !suppressRedOutline {
                     RoundedRectangle(cornerRadius: TFRadius.lg, style: .continuous)
                         .strokeBorder(Color.tfButtonEdge, lineWidth: TFBorder.width)
                 }

@@ -591,6 +591,7 @@ struct ChatComposerPill: View {
             }
             .frame(height: min(secretInputContentHeight ?? secretInputMaxHeight, secretInputMaxHeight))
             .scrollBounceBehavior(.basedOnSize)
+            .scrollIndicators(.hidden)
         }
         .padding(.horizontal, TFSpacing.lg)
         .frame(maxWidth: .infinity, alignment: .leading)
