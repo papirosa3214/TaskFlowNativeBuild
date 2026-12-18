@@ -55,9 +55,45 @@ public extension APIClient {
         try await request(.get, "/threads/\(threadID)/context-assembly?role_id=\(roleID)", caching: false)
     }
 
+    /// Рабочая папка текущей сессии треда.
+    func pureThreadFiles(threadID: String, roleID: String, path: String) async throws -> ChatThreadFileList {
+        try await request(.get, "/threads/\(threadID)/files", query: [
+            URLQueryItem(name: "role_id", value: roleID), URLQueryItem(name: "path", value: path)
+        ], caching: false)
+    }
+
+    internal func pureThreadFileText(threadID: String, roleID: String, path: String) async throws -> ChatFileText {
+        try await request(.get, "/threads/\(threadID)/files", query: [
+            URLQueryItem(name: "role_id", value: roleID), URLQueryItem(name: "path", value: path),
+            URLQueryItem(name: "text", value: "1")
+        ], caching: false)
+    }
+
+    func setPureThreadChecklistItem(threadID: String, messageID: String, item: ChecklistItemState) async throws -> [ChecklistItemState] {
+        struct Body: Encodable { let widget_key: String; let item_key: String; let done: Bool }
+        struct Reply: Decodable { let checklist_state: [ChecklistItemState] }
+        let reply: Reply = try await request(.post, "/threads/\(threadID)/messages/\(messageID)/checklist",
+            body: Body(widget_key: item.widgetKey, item_key: item.itemKey, done: item.done))
+        return reply.checklist_state
+    }
+
+    internal func pureThreadActionFormEndpoint(threadID: String) -> ActionFormEndpoint {
+        struct Command: Encodable { let requestId: String; let operation: String; let revision: Int; let fields: [String: String]? }
+        return ActionFormEndpoint(load: { actionID in
+            let raw: IntegrationActionBody = try await self.request(.get,
+                "/threads/\(threadID)/integration-actions/\(actionID)", caching: false)
+            return raw.formState
+        }, execute: { actionID, requestID, operation, revision, fields in
+            let raw: IntegrationActionBody = try await self.request(.post,
+                "/threads/\(threadID)/integration-actions/\(actionID)/execute",
+                body: Command(requestId: requestID, operation: operation, revision: revision, fields: fields), caching: false)
+            return raw.formState
+        })
+    }
+
     /// Каталог чистых тредов текущего владельца, newest first.
     func pureThreads() async throws -> [PureThread] {
-        let response: PureThreadsEnvelope = try await request(.get, "/threads")
+        let response: PureThreadsEnvelope = try await request(.get, "/threads", caching: false)
         return response.threads
     }
 

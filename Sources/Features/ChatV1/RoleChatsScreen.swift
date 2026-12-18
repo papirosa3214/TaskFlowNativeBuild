@@ -227,6 +227,12 @@ struct RoleChatsScreen: View {
     /// Помощник — это сам чат, а не одна из ролей: корень вкладки — его
     /// сессии (владелец 12.11.2026).
     private static let assistantID = "u-secretary"
+    @State private var pureThreads: [PureThread] = []
+    @State private var isCreatingPureThread = false
+
+    private var showsPureThreads: Bool {
+        isOwner && (isHome || selectedScope == .role(Self.assistantID))
+    }
 
     /// Что список знает о каждом чате для раскладки по спискам.
     private var candidates: [RoleSessionCandidate] {
@@ -304,7 +310,7 @@ struct RoleChatsScreen: View {
                 }
                 if isOwner, isHome {
                     ToolbarItem(placement: .topBarTrailing) {
-                        Button { Task { await startChat(withRole: Self.assistantID) } } label: {
+                        Button { Task { await startPureThread() } } label: {
                             Image(systemName: "square.and.pencil")
                         }
                         .accessibilityLabel("Новый чат")
@@ -422,7 +428,12 @@ struct RoleChatsScreen: View {
                 Button("Отмена", role: .cancel) { renameTarget = nil }
             }
             .task { await load() }
-            .refreshable { await load() }
+            .task(id: showsPureThreads) { await loadPureThreads() }
+            .refreshable {
+                async let rooms: Void = load()
+                await loadPureThreads()
+                await rooms
+            }
             // Внутри раздела нижней панели нет — только на главных экранах
             // (владелец 08.11.2026).
             .onChange(of: selectedScopeRaw, initial: true) { _, raw in
@@ -526,6 +537,10 @@ struct RoleChatsScreen: View {
               Section {
                // Зазор до первой сессии от полоски проектов (владелец 13.11.2026).
                Group {
+                if showsPureThreads, !isSearchMode,
+                   !isHome || selectedChatSection.isEmpty {
+                    pureThreadRows
+                }
                 if isSearchMode {
                     searchResults
                 } else if isHome {
@@ -1089,7 +1104,44 @@ struct RoleChatsScreen: View {
     private func startNewSession() {
         switch selectedScope {
         case .groups: showingCreate = true
+        case .role(Self.assistantID): Task { await startPureThread() }
         case .role(let id): Task { await startChat(withRole: id) }
+        }
+    }
+
+    private var pureThreadRows: some View {
+        ForEach(pureThreads) { thread in
+            NavigationLink(value: AppRoute.pureThread(id: thread.threadID, roleID: Self.assistantID)) {
+                ChatListRow(title: thread.displayTitle, preview: "", time: nil, unread: 0,
+                            turn: nil, member: rooms?.role(Self.assistantID)?.member)
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("threads.row.\(thread.threadID)")
+        }
+    }
+
+    private func loadPureThreads() async {
+        guard showsPureThreads else { return }
+        do {
+            let threads = try await api.pureThreads()
+            guard !Task.isCancelled else { return }
+            pureThreads = threads
+        } catch is CancellationError {
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func startPureThread() async {
+        guard !isCreatingPureThread, let openRoute else { return }
+        isCreatingPureThread = true
+        defer { isCreatingPureThread = false }
+        do {
+            let thread = try await api.createPureThread()
+            pureThreads.insert(thread, at: 0)
+            openRoute(.pureThread(id: thread.threadID, roleID: Self.assistantID))
+        } catch {
+            errorMessage = error.localizedDescription
         }
     }
 

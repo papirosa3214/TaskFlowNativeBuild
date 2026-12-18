@@ -14,6 +14,7 @@ enum ChatV1ThreadResourceSection: String, CaseIterable, Identifiable {
 struct ChatV1ThreadResourcesSheet: View {
     let chatID: String
     let section: ChatV1ThreadResourceSection
+    var pureThreadRoleID: String? = nil
     let onOpenDestination: (ChatV1ThreadDestination) -> Void
     @Environment(\.openURL) private var openURL
     @State private var resources: ChatThreadResources?
@@ -82,7 +83,9 @@ struct ChatV1ThreadResourcesSheet: View {
                         path = child; Task { await load() }
                     } label: { row(entry.name, icon: "folder") }
                 } else if let filePath = entry.path {
-                    NavigationLink { ChatFileScreen(path: filePath, chatID: chatID) } label: { row(entry.name, icon: "file") }
+                    NavigationLink {
+                        ChatFileScreen(path: filePath, chatID: chatID, pureThreadRoleID: pureThreadRoleID)
+                    } label: { row(entry.name, icon: "file") }
                 }
             }
         }
@@ -143,8 +146,13 @@ struct ChatV1ThreadResourcesSheet: View {
         loading = true; errorText = nil
         defer { loading = false }
         do {
-            if section == .files { listing = try await api.chatThreadFiles(chatID: chatID, path: path) }
-            else { resources = try await api.chatThreadResources(chatID: chatID) }
+            if let pureThreadRoleID, section == .files {
+                listing = try await api.pureThreadFiles(threadID: chatID, roleID: pureThreadRoleID, path: path)
+            } else if section == .files {
+                listing = try await api.chatThreadFiles(chatID: chatID, path: path)
+            } else {
+                resources = try await api.chatThreadResources(chatID: chatID)
+            }
         } catch {
             errorText = error.localizedDescription
             if section == .files, let listing { path = listing.path }

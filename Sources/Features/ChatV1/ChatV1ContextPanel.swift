@@ -83,6 +83,8 @@ struct ChatV1ContextSheet: View {
         ))
     }
 
+    @State private var showsThreadFiles = false
+
     private var roles: [RoleChatMember] { chat?.members.filter { $0.composerRoleKey != nil } ?? [] }
     private var snapshot: ChatContextSnapshot? { threadResources?.context ?? controls?.contexts[selectedRoleID] }
     private var compaction: ChatThreadResources.Context.Compaction? {
@@ -118,6 +120,11 @@ struct ChatV1ContextSheet: View {
                         .buttonStyle(.plain)
                         .disabled(modelChoice.isSaving)
                         .accessibilityIdentifier("context.model.row")
+                    }
+                }
+                if threadID != nil {
+                    Button { showsThreadFiles = true } label: {
+                        Label("Рабочие файлы", systemImage: "folder")
                     }
                 }
                 subscriptionQuotaSection
@@ -242,6 +249,11 @@ struct ChatV1ContextSheet: View {
             ChatModelPickerSheet(choice: presentation.choice)
         }
         .tfSheet(item: $toolOutput) { request in ToolResultArtifactSheet(artifactID: request.id) }
+        .tfSheet(isPresented: $showsThreadFiles) {
+            if let threadID {
+                ChatV1ThreadResourcesSheet(chatID: threadID, section: .files, pureThreadRoleID: selectedRoleID) { _ in }
+            }
+        }
         .presentationDetents([.medium, .large], selection: $detent)
         .presentationDragIndicator(.hidden)
     }

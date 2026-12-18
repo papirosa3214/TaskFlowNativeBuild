@@ -331,11 +331,19 @@ struct PureThreadScreen: View {
         if blocks.isEmpty {
             RoleReplyMarkdown(text: message.text, isStreaming: false, usesChatTables: false)
         } else {
-            replyBlocks(blocks, messageID: message.id)
+            replyBlocks(blocks, messageID: message.id, checklist: checklistContext(for: message))
         }
     }
 
-    private func replyBlocks(_ blocks: [MessageBlockV1], messageID: String) -> some View {
+    private func checklistContext(for message: PureThreadMessage) -> ChecklistSyncContext {
+        let id = threadID
+        let messageID = message.id
+        return ChecklistSyncContext(chatID: id, messageID: messageID, seed: message.checklistState ?? []) { [client] item in
+            try await client.setPureThreadChecklistItem(threadID: id, messageID: messageID, item: item)
+        }
+    }
+
+    private func replyBlocks(_ blocks: [MessageBlockV1], messageID: String, checklist: ChecklistSyncContext?) -> some View {
         VStack(alignment: .leading, spacing: TFSpacing.xs) {
             ForEach(blocks, id: \.blockID) { block in
                 switch block.kind {
@@ -358,7 +366,8 @@ struct PureThreadScreen: View {
                     if let kind = AgentComponentRegistry.kind(for: widget.component),
                        AgentComponentRegistry.drawnWidgetKinds.contains(kind),
                        let json = widget.props.jsonText {
-                        ChatWidgetView(json: json, widgetKey: widget.widgetIndex.map { String($0) })
+                        ChatWidgetView(json: json, widgetKey: widget.widgetIndex.map { String($0) }, checklist: checklist)
+                            .environment(\.tfActionFormEndpoint, checklist == nil ? nil : client.pureThreadActionFormEndpoint(threadID: threadID))
                     }
                 case let .html(page):
                     ChatHTMLView(html: page.html, allowsCommands: false)
@@ -383,7 +392,7 @@ struct PureThreadScreen: View {
                     .padding(.horizontal, TFSpacing.md)
                     .padding(.vertical, TFSpacing.sm)
             } else {
-                replyBlocks(draft.blocks, messageID: draft.id)
+                replyBlocks(draft.blocks, messageID: draft.id, checklist: nil)
                     .foregroundStyle(Color.tfText)
                     .textSelection(.enabled)
                     .padding(.horizontal, TFSpacing.md)

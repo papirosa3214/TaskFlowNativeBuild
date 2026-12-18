@@ -35,7 +35,7 @@ public struct PureThreadAttachment: Decodable, Identifiable, Hashable, Sendable 
     }
 }
 
-public struct PureThreadMessage: Decodable, Identifiable, Hashable, Sendable {
+public struct PureThreadMessage: Decodable, Identifiable, Equatable, Sendable {
     public let id: String
     public let role: String
     public let text: String
@@ -44,6 +44,7 @@ public struct PureThreadMessage: Decodable, Identifiable, Hashable, Sendable {
     public let sequence: Int?
     public let attachments: [PureThreadAttachment]
     public let blocks: [JSONValue]?
+    public let checklistState: [ChecklistItemState]?
 
     public var isUser: Bool { role == "user" }
 
@@ -52,6 +53,7 @@ public struct PureThreadMessage: Decodable, Identifiable, Hashable, Sendable {
         case createdAt = "created_at"
         case replyToMessageID = "reply_to_message_id"
         case attachments, blocks
+        case checklistState = "checklist_state"
     }
 }
 
