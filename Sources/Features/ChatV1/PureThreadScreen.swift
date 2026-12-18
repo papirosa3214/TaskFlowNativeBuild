@@ -119,7 +119,17 @@ struct PureThreadScreen: View {
     private func bubble(_ message: PureThreadMessage) -> some View {
         HStack(alignment: .bottom, spacing: 0) {
             if message.isUser { Spacer(minLength: 44) }
-            Text(message.text)
+            Group {
+                if message.isUser {
+                    Text(message.text)
+                } else {
+                    RoleReplyMarkdown(
+                        text: message.text,
+                        isStreaming: false,
+                        usesChatTables: false
+                    )
+                }
+            }
                 .font(TFFont.body)
                 .foregroundStyle(Color.tfText)
                 .textSelection(.enabled)
@@ -153,8 +163,11 @@ struct PureThreadScreen: View {
                     .padding(.horizontal, TFSpacing.md)
                     .padding(.vertical, TFSpacing.sm)
             } else {
-                Text(draft.text)
-                    .font(TFFont.body)
+                RoleReplyMarkdown(
+                    text: draft.text,
+                    isStreaming: true,
+                    usesChatTables: false
+                )
                     .foregroundStyle(Color.tfText)
                     .textSelection(.enabled)
                     .padding(.horizontal, TFSpacing.md)
