@@ -23,6 +23,8 @@ struct PureThreadScreen: View {
     @State private var isLoadingOlder = false
     @State private var hasMore = false
     @State private var isSending = false
+    @State private var isStopping = false
+    @State private var stopRequested = false
     @State private var errorMessage: String?
     @State private var realtimeObserver = RealtimeObserverSlot<UUID>()
     @State private var liveStates: [String: MessageStateV1] = [:]
@@ -216,16 +218,33 @@ struct PureThreadScreen: View {
                     .background(Color.tfFieldDark, in: RoundedRectangle(cornerRadius: TFRadius.lg, style: .continuous))
                     .accessibilityIdentifier("thread.composer")
 
-                Button {
-                    Task { await send() }
-                } label: {
-                    Image(systemName: "arrow.up.circle.fill")
-                        .font(.system(size: 28, weight: .regular))
-                        .foregroundStyle(canSend ? Color.tfText : Color.tfDim)
+                if isSending || !liveReplies.isEmpty {
+                    Button {
+                        Task { await stop() }
+                    } label: {
+                        if isStopping {
+                            TFLoading(.inline)
+                        } else {
+                            Image(systemName: "stop.circle.fill")
+                                .font(.system(size: 28, weight: .regular))
+                                .foregroundStyle(Color.tfText)
+                        }
+                    }
+                    .disabled(isStopping)
+                    .accessibilityLabel("Остановить")
+                    .accessibilityIdentifier("thread.stop")
+                } else {
+                    Button {
+                        Task { await send() }
+                    } label: {
+                        Image(systemName: "arrow.up.circle.fill")
+                            .font(.system(size: 28, weight: .regular))
+                            .foregroundStyle(canSend ? Color.tfText : Color.tfDim)
+                    }
+                    .disabled(!canSend)
+                    .accessibilityLabel("Отправить")
+                    .accessibilityIdentifier("thread.send")
                 }
-                .disabled(!canSend)
-                .accessibilityLabel("Отправить")
-                .accessibilityIdentifier("thread.send")
             }
             .padding(.horizontal, TFSpacing.screenHorizontal)
             .padding(.vertical, TFSpacing.xs)
@@ -285,8 +304,12 @@ struct PureThreadScreen: View {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, !isSending else { return }
         isSending = true
+        stopRequested = false
         errorMessage = nil
-        defer { isSending = false }
+        defer {
+            isSending = false
+            stopRequested = false
+        }
         do {
             let result = try await client.sendPureThreadMessage(
                 threadID: threadID,
@@ -301,8 +324,26 @@ struct PureThreadScreen: View {
                 messages.append(reply)
             }
         } catch {
+            if !stopRequested {
+                errorMessage = Self.message(for: error)
+            }
+        }
+    }
+
+    @MainActor
+    private func stop() async {
+        guard isSending || !liveReplies.isEmpty, !isStopping else { return }
+        isStopping = true
+        stopRequested = true
+        defer { isStopping = false }
+        do {
+            _ = try await client.stopPureThread(threadID: threadID)
+        } catch {
             errorMessage = Self.message(for: error)
         }
+        liveStates.removeAll()
+        liveOrder.removeAll()
+        await load()
     }
 
     private func normalizeSelectedRole() {

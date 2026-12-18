@@ -8,6 +8,10 @@ private struct CreatePureThreadBody: Encodable {
     let title: String
 }
 
+private struct StopPureThreadResponse: Decodable {
+    let stopped: Int
+}
+
 private struct SendPureThreadMessageBody: Encodable {
     let text: String
     let roleID: String
@@ -46,6 +50,12 @@ public extension APIClient {
         return try await request(.get, "/threads/\(threadID)/messages", query: query)
     }
 
+    /// Остановить активный ход чистого треда через действующий runtime.
+    func stopPureThread(threadID: String) async throws -> Int {
+        let response: StopPureThreadResponse = try await request(.post, "/threads/\(threadID)/stop", body: PureThreadEmptyBody())
+        return response.stopped
+    }
+
     /// Отправить сообщение в чистый тред и дождаться ответа агента.
     /// `idempotencyKey` обязателен сервером: повтор с тем же ключом не
     /// запускает второй ход и возвращает сохранённый результат.
@@ -64,3 +74,5 @@ public extension APIClient {
         )
     }
 }
+
+private struct PureThreadEmptyBody: Encodable {}
