@@ -38,16 +38,6 @@ final class RoleChatRealtimeTests: XCTestCase {
         XCTAssertEqual(message.steps?.stepCount, 1)
     }
 
-    func testLiveEndCarriesReplyMessageID() {
-        let event = parse(#"""
-        {"type":"chats:live","chat_id":"chat-1","user_id":"role_qa","turn":null,"message_id":"m3"}
-        """#)
-        guard case .roleChatLive(_, _, nil, let messageID) = event else {
-            return XCTFail("ожидали конец живого хода")
-        }
-        XCTAssertEqual(messageID, "m3")
-    }
-
     func testChannelMessageWithoutChatIDStaysChannelMessage() {
         let event = parse(#"""
         {"type":"chat:new","message":{"id":"m2","chat_id":null,"channel":"chat",
@@ -97,32 +87,6 @@ final class RoleChatRealtimeTests: XCTestCase {
             return XCTFail("ожидали roleChatTyping")
         }
         XCTAssertNil(noTool)
-    }
-
-    func testLiveTurnCarriesThinkingPhrase() {
-        let thinking = parse(#"""
-        {"type":"chats:live","chat_id":"chat-qa","user_id":"role_qa",
-         "turn":{"chat_id":"chat-qa","user_id":"role_qa","name":"QA",
-                 "started_at":"2026-09-28T10:00:00.000Z","items":[],
-                 "thinking":"Сначала посмотрю доску."}}
-        """#)
-        guard case .roleChatLive(let chatID, let userID, let turn?, _) = thinking else {
-            return XCTFail("ожидали roleChatLive со снимком")
-        }
-        XCTAssertEqual(chatID, "chat-qa")
-        XCTAssertEqual(userID, "role_qa")
-        XCTAssertEqual(turn.thinking, "Сначала посмотрю доску.")
-
-        // Старый сервер без поля — не думает, снимок разбирается как раньше.
-        let old = parse(#"""
-        {"type":"chats:live","chat_id":"c","user_id":"r",
-         "turn":{"chat_id":"c","user_id":"r","name":"QA","items":[{"kind":"text","text":"Привет"}]}}
-        """#)
-        guard case .roleChatLive(_, _, let oldTurn?, _) = old else {
-            return XCTFail("ожидали roleChatLive со снимком")
-        }
-        XCTAssertNil(oldTurn.thinking)
-        XCTAssertEqual(oldTurn.items.count, 1)
     }
 
     func testV1EnvelopeCarriesServerMarkupAndTail() {

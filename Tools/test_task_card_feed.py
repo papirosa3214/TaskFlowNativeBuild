@@ -28,7 +28,7 @@ SOURCES = [
     'Sources/Core/Models/RoleProfile.swift',
     'Sources/Core/Models/RoleChat.swift',
     'Sources/Core/Models/ChatExecutionMode.swift',
-    'Sources/Core/Models/ChatRooms.swift',
+    'Sources/Core/Models/RoomTurn.swift',
     'Sources/Core/Models/ChatMessageDeliveryState.swift',
     'Sources/Core/Models/ChatMessageInterruption.swift',
     'Sources/Core/Models/ChatQuestion.swift',

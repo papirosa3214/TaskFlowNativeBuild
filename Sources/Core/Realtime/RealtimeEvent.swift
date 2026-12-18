@@ -63,14 +63,9 @@ public enum RealtimeEvent: Sendable {
     /// Роль готовит ответ в чате (`chats:typing`): `active` — начала/закончила.
     /// Сигнал даёт сервер ровно на время ответа роли (22.09.2026).
     case roleChatTyping(chatId: String, userId: String, name: String, active: Bool, tool: String?)
-    /// Живой ход роли в чате (`chats:live`, 27.09.2026): снимок целиком —
-    /// текст по словам и шаги. `turn == nil` — ход закончился; `messageID` —
-    /// сообщение, которым лёг ответ (сервер шлёт его после `chat:new`, так
-    /// что готовый пузырь к этому моменту уже в ленте).
-    case roleChatLive(chatId: String, userId: String, turn: RoleChatLiveTurn?, messageID: String?)
-    /// Живой ход дельтами (`chats:live:start/patch/end`, 27.10.2026).
-    case roleChatLiveDelta(RoleChatLiveDelta)
     /// Пауза хода на вопрос владельцу (`chats:live:interrupt/resume`).
+    /// Снимки/дельты `chats:live*` больше не разбираются: старый экран чата
+    /// снят, живой ход карточки идёт через `tasks:live*`.
     case roleChatLiveInterrupt(RoleChatLiveInterrupt)
     /// Событие нового контракта чата v1 (`chats:v1:event`, 17.11.2026).
     /// `event` — готовое событие ядра `NewChatCore`: экран отдаёт его
@@ -113,12 +108,6 @@ public enum RealtimeEvent: Sendable {
         let active: Bool
         let tool: String?
     }
-    private struct RoleLivePayload: Decodable {
-        let chat_id: String
-        let user_id: String
-        let turn: RoleChatLiveTurn?
-        let message_id: String?
-    }
     /// Конверт нового контракта чата v1: `{type, chat_id, message_id, event}`.
     /// `event` — дерево модели приложения; в ядро его переводит `coreJSONValue`.
     private struct RoleChatV1Envelope: Decodable {
@@ -155,6 +144,8 @@ public enum RealtimeEvent: Sendable {
         "chats:live:interrupt", "chats:live:resume", "chats:v1:event",
         "tasks:live", "tasks:live:start", "tasks:live:patch", "tasks:live:end",
     ]
+    // chats:live* остаются в фоне-фильтре: сервер ещё шлёт их, но клиент
+    // больше не поднимает полный разбор ради мёртвого экрана комнаты.
 
     public static func isBackgroundIrrelevant(_ type: String) -> Bool {
         backgroundIrrelevant.contains(type)
@@ -250,16 +241,9 @@ public enum RealtimeEvent: Sendable {
         case "tasks:live":
             guard let turn = try? decoder.decode(TaskLiveTurn.self, from: data) else { return .unknown(type: envelope.type, raw: rawValue()) }
             return .taskLive(turn)
-        case "chats:live":
-            guard let p = try? decoder.decode(RoleLivePayload.self, from: data) else {
-                return .unknown(type: envelope.type, raw: rawValue())
-            }
-            return .roleChatLive(chatId: p.chat_id, userId: p.user_id, turn: p.turn, messageID: p.message_id)
-        case "chats:live:start", "chats:live:patch", "chats:live:end":
-            guard let delta = try? decoder.decode(RoleChatLiveDelta.self, from: data) else {
-                return .unknown(type: envelope.type, raw: rawValue())
-            }
-            return .roleChatLiveDelta(delta)
+        case "chats:live", "chats:live:start", "chats:live:patch", "chats:live:end":
+            // Старый комнатный live-ход: экран снят, снимок/дельту не поднимаем.
+            return nil
         case "chats:v1:event":
             // Конверт нового контракта: `{type, chat_id, message_id, event}`.
             // Внутренние поля `event` разбирает ядро; здесь только конверт.
