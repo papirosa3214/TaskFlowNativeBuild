@@ -23,11 +23,17 @@ private struct DeletePureThreadResponse: Decodable {
 private struct SendPureThreadMessageBody: Encodable {
     let text: String
     let roleID: String
+    let attachmentIDs: [String]
 
     enum CodingKeys: String, CodingKey {
         case text
         case roleID = "role_id"
+        case attachmentIDs = "attachment_ids"
     }
+}
+
+private struct PureThreadUploadEnvelope: Decodable {
+    let attachment: PureThreadAttachment
 }
 
 public extension APIClient {
@@ -77,16 +83,31 @@ public extension APIClient {
     /// Отправить сообщение в чистый тред и дождаться ответа агента.
     /// `idempotencyKey` обязателен сервером: повтор с тем же ключом не
     /// запускает второй ход и возвращает сохранённый результат.
+    func uploadPureThreadAttachment(fileName: String, data: Data, mime: String) async throws -> PureThreadAttachment {
+        let response: PureThreadUploadEnvelope = try await uploadRaw(
+            path: "/chats/attachments",
+            query: [URLQueryItem(name: "name", value: fileName)],
+            data: data,
+            mime: mime
+        )
+        return response.attachment
+    }
+
+    func downloadPureThreadAttachment(id: String) async throws -> Data {
+        try await downloadAttachment(id: id)
+    }
+
     func sendPureThreadMessage(
         threadID: String,
         text: String,
         roleID: String,
+        attachmentIDs: [String] = [],
         idempotencyKey: String = UUID().uuidString.lowercased()
     ) async throws -> PureThreadSendResult {
         try await request(
             .post,
             "/threads/\(threadID)/messages",
-            body: SendPureThreadMessageBody(text: text, roleID: roleID),
+            body: SendPureThreadMessageBody(text: text, roleID: roleID, attachmentIDs: attachmentIDs),
             timeout: Self.aiTimeout,
             headers: ["Idempotency-Key": idempotencyKey]
         )

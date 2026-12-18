@@ -23,6 +23,18 @@ public struct PureThread: Decodable, Identifiable, Hashable, Sendable {
 
 /// Сообщение чистого треда. `sequence` — позиция в треде для курсорной
 /// догрузки (`before`/`after`); у старых ответов сервера может отсутствовать.
+public struct PureThreadAttachment: Decodable, Identifiable, Hashable, Sendable {
+    public let id: String
+    public let fileName: String
+    public let mime: String
+    public let size: Int
+
+    enum CodingKeys: String, CodingKey {
+        case id, mime, size
+        case fileName = "file_name"
+    }
+}
+
 public struct PureThreadMessage: Decodable, Identifiable, Hashable, Sendable {
     public let id: String
     public let role: String
@@ -30,6 +42,7 @@ public struct PureThreadMessage: Decodable, Identifiable, Hashable, Sendable {
     public let createdAt: String
     public let replyToMessageID: String?
     public let sequence: Int?
+    public let attachments: [PureThreadAttachment]
 
     public var isUser: Bool { role == "user" }
 
@@ -37,6 +50,7 @@ public struct PureThreadMessage: Decodable, Identifiable, Hashable, Sendable {
         case id, role, text, sequence
         case createdAt = "created_at"
         case replyToMessageID = "reply_to_message_id"
+        case attachments
     }
 }
 

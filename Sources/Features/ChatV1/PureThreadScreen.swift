@@ -1,5 +1,7 @@
 import SwiftUI
 import UIKit
+import PhotosUI
+import UniformTypeIdentifiers
 import NewChatCore
 
 private struct PureThreadBottomKey: PreferenceKey {
@@ -47,6 +49,15 @@ struct PureThreadScreen: View {
     @State private var showingDelete = false
     @State private var isMutating = false
     @State private var selectingMessageText: SelectableMessageText?
+    @State private var pendingAttachments: [PureThreadPendingAttachment] = []
+    @State private var photoItem: PhotosPickerItem?
+    @State private var showingFileImporter = false
+    @State private var isUploadingAttachment = false
+
+    private struct PureThreadPendingAttachment: Identifiable {
+        let id: String
+        let fileName: String
+    }
 
     private let client = APIClient()
 
@@ -183,6 +194,14 @@ struct PureThreadScreen: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             composer
         }
+        .onChange(of: photoItem) { _, item in
+            guard let item else { return }
+            Task { await attachPhoto(item); photoItem = nil }
+        }
+        .fileImporter(isPresented: $showingFileImporter, allowedContentTypes: [.item]) { result in
+            guard case .success(let url) = result else { return }
+            Task { await attachFile(url) }
+        }
         .task {
             await load()
             subscribe()
@@ -195,20 +214,29 @@ struct PureThreadScreen: View {
     private func bubble(_ message: PureThreadMessage) -> some View {
         HStack(alignment: .bottom, spacing: 0) {
             if message.isUser { Spacer(minLength: 44) }
-            Group {
-                if message.isUser {
-                    Text(message.text)
-                } else {
-                    RoleReplyMarkdown(
-                        text: message.text,
-                        isStreaming: false,
-                        usesChatTables: false
-                    )
+            VStack(alignment: .leading, spacing: TFSpacing.xs) {
+                Group {
+                    if message.isUser {
+                        Text(message.text)
+                    } else {
+                        RoleReplyMarkdown(
+                            text: message.text,
+                            isStreaming: false,
+                            usesChatTables: false
+                        )
+                    }
+                }
+                    .font(TFFont.body)
+                    .foregroundStyle(Color.tfText)
+                    .textSelection(.enabled)
+                if !message.attachments.isEmpty {
+                    ForEach(message.attachments) { attachment in
+                        Label(attachment.fileName, systemImage: "paperclip")
+                            .font(TFFont.action)
+                            .foregroundStyle(Color.tfSub)
+                    }
                 }
             }
-                .font(TFFont.body)
-                .foregroundStyle(Color.tfText)
-                .textSelection(.enabled)
                 .padding(.horizontal, TFSpacing.md)
                 .padding(.vertical, TFSpacing.sm)
                 .background(
@@ -328,7 +356,57 @@ struct PureThreadScreen: View {
                 }
                 .padding(.horizontal, TFSpacing.screenHorizontal)
             }
+            if !pendingAttachments.isEmpty || isUploadingAttachment {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: TFSpacing.xs) {
+                        ForEach(pendingAttachments) { item in
+                            HStack(spacing: 4) {
+                                Image(systemName: "paperclip")
+                                Text(item.fileName).lineLimit(1)
+                                Button {
+                                    pendingAttachments.removeAll { $0.id == item.id }
+                                } label: {
+                                    Image(systemName: "xmark.circle.fill")
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("Убрать вложение")
+                            }
+                            .font(TFFont.action)
+                            .foregroundStyle(Color.tfText)
+                            .padding(.horizontal, TFSpacing.sm)
+                            .padding(.vertical, 6)
+                            .background(Color.tfCard2, in: Capsule())
+                        }
+                        if isUploadingAttachment {
+                            TFLoading(.inline)
+                        }
+                    }
+                    .padding(.horizontal, TFSpacing.screenHorizontal)
+                }
+            }
             HStack(alignment: .bottom, spacing: TFSpacing.xs) {
+                Menu {
+                    PhotosPicker(selection: $photoItem, matching: .images) {
+                        Label("Фото", systemImage: "photo")
+                    }
+                    Button {
+                        showingFileImporter = true
+                    } label: {
+                        Label("Файл", systemImage: "doc")
+                    }
+                } label: {
+                    if isUploadingAttachment {
+                        TFLoading(.inline)
+                    } else {
+                        Image(systemName: "plus.circle")
+                            .font(.system(size: 24, weight: .regular))
+                            .foregroundStyle(Color.tfSub)
+                    }
+                }
+                .disabled(isUploadingAttachment || isSending)
+                .accessibilityLabel("Прикрепить")
+                .accessibilityIdentifier("thread.attach")
+
                 Button {
                     Task { await toggleDictation() }
                 } label: {
@@ -472,9 +550,11 @@ struct PureThreadScreen: View {
             let result = try await client.sendPureThreadMessage(
                 threadID: threadID,
                 text: text,
-                roleID: selectedRoleID
+                roleID: selectedRoleID,
+                attachmentIDs: pendingAttachments.map(\.id)
             )
             draft = ""
+            pendingAttachments.removeAll()
             if let message = result.message, !messages.contains(where: { $0.id == message.id }) {
                 messages.append(message)
             }
@@ -485,6 +565,48 @@ struct PureThreadScreen: View {
             if !stopRequested {
                 errorMessage = Self.message(for: error)
             }
+        }
+    }
+
+    @MainActor
+    private func attachPhoto(_ item: PhotosPickerItem) async {
+        guard !isUploadingAttachment else { return }
+        isUploadingAttachment = true
+        defer { isUploadingAttachment = false }
+        do {
+            guard let data = try await item.loadTransferable(type: Data.self) else { return }
+            let mime = item.supportedContentTypes.first?.preferredMIMEType ?? "image/jpeg"
+            let ext = item.supportedContentTypes.first?.preferredFilenameExtension ?? "jpg"
+            let uploaded = try await client.uploadPureThreadAttachment(
+                fileName: "photo-\(UUID().uuidString.prefix(8)).\(ext)",
+                data: data,
+                mime: mime
+            )
+            pendingAttachments.append(PureThreadPendingAttachment(id: uploaded.id, fileName: uploaded.fileName))
+        } catch {
+            errorMessage = Self.message(for: error)
+        }
+    }
+
+    @MainActor
+    private func attachFile(_ url: URL) async {
+        guard !isUploadingAttachment else { return }
+        isUploadingAttachment = true
+        defer { isUploadingAttachment = false }
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        do {
+            let data = try Data(contentsOf: url)
+            let ext = url.pathExtension.lowercased()
+            let mime = UTType(filenameExtension: ext)?.preferredMIMEType ?? "application/octet-stream"
+            let uploaded = try await client.uploadPureThreadAttachment(
+                fileName: url.lastPathComponent,
+                data: data,
+                mime: mime
+            )
+            pendingAttachments.append(PureThreadPendingAttachment(id: uploaded.id, fileName: uploaded.fileName))
+        } catch {
+            errorMessage = Self.message(for: error)
         }
     }
 
