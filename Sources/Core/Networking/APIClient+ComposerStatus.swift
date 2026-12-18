@@ -134,16 +134,16 @@ struct ChatComposerStatus: Decodable, Sendable, Equatable {
 
 extension APIClient {
     func chatComposerStatus(chatID: String) async throws -> ChatComposerStatus {
-        try await request(.get, "/chats/\(chatID)/composer-status")
+        try await request(.get, "/threads/\(chatID)/composer-status")
     }
 
     /// «Отправить сейчас»: сервер доставляет отложенное сообщение роли.
     func sendQueuedNow(chatID: String, messageID: String) async throws -> ChatComposerStatus {
-        try await request(.post, "/chats/\(chatID)/queued/\(messageID)/send-now")
+        try await request(.post, "/threads/\(chatID)/queued/\(messageID)/send-now")
     }
 
     /// «Убрать»: отложенное сообщение удаляется, роли оно не уйдёт.
     func removeQueued(chatID: String, messageID: String) async throws -> ChatComposerStatus {
-        try await request(.delete, "/chats/\(chatID)/queued/\(messageID)")
+        try await request(.delete, "/threads/\(chatID)/queued/\(messageID)")
     }
 }

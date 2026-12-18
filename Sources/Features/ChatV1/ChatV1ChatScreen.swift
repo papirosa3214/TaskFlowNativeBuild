@@ -1643,7 +1643,7 @@ struct ChatV1ChatScreen: View {
     private func syncWorkStart() async {
         guard buzzClient == nil else { return }
         let response: LiveActivityEnvelope? = try? await api.request(
-            .get, "/chats/\(chat.id)/live-activity", timeout: 10)
+            .get, "/threads/\(chat.id)/live-activity", timeout: 10)
         guard let activity = response?.activity else { return }
         let next = ChatComposerWorkStatus.turnStart(
             working: activity.working,

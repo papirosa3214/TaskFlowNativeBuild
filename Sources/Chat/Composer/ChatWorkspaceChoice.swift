@@ -30,7 +30,7 @@ final class ChatWorkspaceChoice {
         }
         chatID = chat.id
         do {
-            state = try await api.request(.get, "/chats/\(chat.id)/workspace")
+            state = try await api.request(.get, "/threads/\(chat.id)/workspace")
             errorText = nil
         } catch { state = nil; errorText = error.localizedDescription }
     }
@@ -39,7 +39,7 @@ final class ChatWorkspaceChoice {
     func browse(_ path: String) async -> ChatFolderListing? {
         guard let chatID else { return nil }
         do {
-            let listing: ChatFolderListing = try await api.request(.get, "/chats/\(chatID)/workspace/browse",
+            let listing: ChatFolderListing = try await api.request(.get, "/threads/\(chatID)/workspace/browse",
                 query: [URLQueryItem(name: "path", value: path)])
             errorText = nil
             return listing
@@ -51,7 +51,7 @@ final class ChatWorkspaceChoice {
         guard let chatID else { errorText = "Настройки рабочей папки ещё не загружены"; return false }
         do {
             let updated: ChatWorkspaceState = try await api.request(
-                .put, "/chats/\(chatID)/workspace", body: ["name": name ?? ""])
+                .put, "/threads/\(chatID)/workspace", body: ["name": name ?? ""])
             state = updated
             errorText = nil
             return true

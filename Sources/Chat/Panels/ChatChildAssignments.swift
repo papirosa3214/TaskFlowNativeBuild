@@ -60,7 +60,7 @@ private struct ChatChildAssignmentsEnvelope: Decodable {
 extension APIClient {
     /// Карточки назначений комнаты: `GET /api/chats/:id/children`.
     func chatChildAssignments(chatID: String) async throws -> [ChatChildAssignment] {
-        let response: ChatChildAssignmentsEnvelope = try await request(.get, "/chats/\(chatID)/children")
+        let response: ChatChildAssignmentsEnvelope = try await request(.get, "/threads/\(chatID)/children")
         return response.children
     }
 }

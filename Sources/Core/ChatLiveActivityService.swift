@@ -32,7 +32,7 @@ enum ChatLiveActivityService {
     static func showRoom(id: String) {
         let api = APIClient()
         show(source: .room, id: id) {
-            let response: Envelope = try await api.request(.get, "/chats/\(id)/live-activity", timeout: 10)
+            let response: Envelope = try await api.request(.get, "/threads/\(id)/live-activity", timeout: 10)
             return response.activity
         }
     }

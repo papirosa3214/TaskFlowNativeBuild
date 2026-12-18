@@ -60,14 +60,14 @@ struct ChatWorkPlanStrip<Content: View>: View {
         plans = remaining
         Self.lastPlans[chatID] = remaining
         do {
-            let _: APIOkResponse = try await APIClient().request(.delete, "/chats/\(chatID)/work-plans/\(plan.roleID)")
+            let _: APIOkResponse = try await APIClient().request(.delete, "/threads/\(chatID)/work-plans/\(plan.roleID)")
         } catch {
             await load()
         }
     }
 
     private func load() async {
-        guard let response: ChatWorkPlansResponse = try? await APIClient().request(.get, "/chats/\(chatID)/work-plans"),
+        guard let response: ChatWorkPlansResponse = try? await APIClient().request(.get, "/threads/\(chatID)/work-plans"),
               !Task.isCancelled else { return }
         Self.lastPlans[chatID] = response.plans
         if response.plans != plans { plans = response.plans }

@@ -48,11 +48,11 @@ public extension APIClient {
     }
     /// «Продолжить» под планом решения: заблокированный слот идёт дальше.
     func continueSlot(chatID: String, messageID: String) async throws {
-        let _: APIOkResponse = try await request(.post, "/chats/\(chatID)/messages/\(messageID)/continue-slot")
+        let _: APIOkResponse = try await request(.post, "/threads/\(chatID)/messages/\(messageID)/continue-slot")
     }
     func roleChats(includeClosed: Bool = false) async throws -> [RoleChat] {
         let query = includeClosed ? [URLQueryItem(name: "include_closed", value: "1")] : []
-        let response: RoleChatsEnvelope = try await request(.get, "/chats", query: query)
+        let response: RoleChatsEnvelope = try await request(.get, "/threads", query: query)
         return response.chats
     }
 
@@ -60,25 +60,25 @@ public extension APIClient {
     /// внешнего агента создаёт её по просьбе владельца.
     func personalRoom(roleID: String) async throws -> RoleChat {
         struct Body: Encodable { let role_id: String }
-        let response: RoleChatEnvelope = try await request(.post, "/chats/with-role", body: Body(role_id: roleID))
+        let response: RoleChatEnvelope = try await request(.post, "/threads/with-role", body: Body(role_id: roleID))
         return response.chat
     }
 
     /// Панель «Комнаты» — `GET /api/chats/rooms` (21.10.2026).
     func chatRooms() async throws -> ChatRoomsSnapshot {
-        try await request(.get, "/chats/rooms")
+        try await request(.get, "/threads/rooms")
     }
 
     /// Закрыть или вернуть сессию; постоянные комнаты сервер не закрывает.
     func closeRoleChat(id: String, closed: Bool) async throws -> RoleChat {
         struct Body: Encodable { let closed: Bool }
-        let response: RoleChatEnvelope = try await request(.post, "/chats/\(id)/close", body: Body(closed: closed))
+        let response: RoleChatEnvelope = try await request(.post, "/threads/\(id)/close", body: Body(closed: closed))
         return response.chat
     }
 
     /// «В архив» (владелец 08.11.2026): чат уходит из списка, история остаётся.
     func archiveRoleChat(id: String) async throws -> RoleChat {
-        let response: RoleChatEnvelope = try await request(.post, "/chats/\(id)/archive", body: [String: String]())
+        let response: RoleChatEnvelope = try await request(.post, "/threads/\(id)/archive", body: [String: String]())
         return response.chat
     }
 
@@ -88,7 +88,7 @@ public extension APIClient {
             URLQueryItem(name: "q", value: query),
             URLQueryItem(name: "limit", value: String(limit)),
         ]
-        let response: ChatSearchEnvelope = try await request(.get, "/chats/search", query: items)
+        let response: ChatSearchEnvelope = try await request(.get, "/threads/search", query: items)
         return response.results
     }
 
@@ -98,14 +98,14 @@ public extension APIClient {
     /// собрать его обратно нельзя, а кешу нужна именно модель сервера —
     /// `LocalStore.restoreChat` кладёт её в строку чата целиком.
     func unarchiveRoleChatBody(id: String) async throws -> Data {
-        let (data, _) = try await requestRaw(.post, "/chats/\(id)/unarchive", body: [String: String]())
+        let (data, _) = try await requestRaw(.post, "/threads/\(id)/unarchive", body: [String: String]())
         return data
     }
 
     /// «Удалить насовсем»: откатить нельзя, подтверждение — на клиенте.
     @discardableResult
     func purgeRoleChat(id: String) async throws -> APIOkResponse {
-        let response: APIOkResponse = try await request(.post, "/chats/\(id)/purge", body: [String: String]())
+        let response: APIOkResponse = try await request(.post, "/threads/\(id)/purge", body: [String: String]())
         try? LocalStore.shared.removePurgedChat(id: id)
         return response
     }
@@ -115,7 +115,7 @@ public extension APIClient {
     /// сообщения; сервер отдаёт короткий итог без значения.
     internal func pendingSecretInputs(chatID: String) async throws -> [PendingSecretInput] {
         struct Envelope: Decodable { let requests: [PendingSecretInput] }
-        let result: Envelope = try await request(.get, "/chats/\(chatID)/secret-inputs", caching: false)
+        let result: Envelope = try await request(.get, "/threads/\(chatID)/secret-inputs", caching: false)
         return result.requests
     }
 
@@ -152,7 +152,7 @@ public extension APIClient {
     /// Серверное действие интеграции: состояние формы и исполнение
     /// (11.12.2026). Поля и кнопки задаёт сервер — клиент только показывает.
     internal func integrationAction(chatID: String, actionID: String) async throws -> ActionFormState {
-        let raw: IntegrationActionBody = try await request(.get, "/chats/\(chatID)/integration-actions/\(actionID)", caching: false)
+        let raw: IntegrationActionBody = try await request(.get, "/threads/\(chatID)/integration-actions/\(actionID)", caching: false)
         return raw.formState
     }
 
@@ -161,7 +161,7 @@ public extension APIClient {
         struct Command: Encodable { let requestId: String; let operation: String; let revision: Int; let fields: [String: String]? }
         let raw: IntegrationActionBody = try await request(
             .post,
-            "/chats/\(chatID)/integration-actions/\(actionID)/execute",
+            "/threads/\(chatID)/integration-actions/\(actionID)/execute",
             body: Command(requestId: requestID, operation: operation, revision: revision, fields: fields),
             caching: false
         )
@@ -169,10 +169,10 @@ public extension APIClient {
     }
 
     internal func secretInputStatus(chatID: String, requestID: String) async throws -> SecretInputStatus {
-        try await request(.get, "/chats/\(chatID)/secret-inputs/\(requestID)", caching: false)
+        try await request(.get, "/threads/\(chatID)/secret-inputs/\(requestID)", caching: false)
     }
     internal func retrySecretInput(chatID: String, requestID: String) async throws -> SecretInputStatus {
-        try await request(.post, "/chats/\(chatID)/secret-inputs/\(requestID)/retry", caching: false)
+        try await request(.post, "/threads/\(chatID)/secret-inputs/\(requestID)/retry", caching: false)
     }
 
     internal func submitSecretInput(chatID: String, requestID: String, values: [String: String], confirmed: Bool) async throws -> SecretInputResult {
@@ -180,7 +180,7 @@ public extension APIClient {
         struct Result: Decodable { let ok: Bool; let summary: String? }
         let result: Result = try await request(
             .post,
-            "/chats/\(chatID)/secret-inputs/\(requestID)/submit",
+            "/threads/\(chatID)/secret-inputs/\(requestID)/submit",
             body: Body(value: values.count == 1 ? values["value"] : nil, values: values, confirm_save: confirmed),
             timeout: APIClient.defaultTimeout,
             caching: false
@@ -195,7 +195,7 @@ public extension APIClient {
             member_ids: memberIDs,
             task_id: taskID
         )
-        let response: RoleChatEnvelope = try await request(.post, "/chats", body: body)
+        let response: RoleChatEnvelope = try await request(.post, "/threads", body: body)
         return response.chat
     }
 
@@ -206,12 +206,12 @@ public extension APIClient {
             let context_mode: String?
         }
         let body = Body(message_id: messageID, context_mode: contextMode)
-        let response: RoleChatEnvelope = try await request(.post, "/chats/\(chatID)/branch", body: body)
+        let response: RoleChatEnvelope = try await request(.post, "/threads/\(chatID)/branch", body: body)
         return response.chat
     }
 
     func roleChat(id: String) async throws -> RoleChat {
-        let response: RoleChatEnvelope = try await request(.get, "/chats/\(id)")
+        let response: RoleChatEnvelope = try await request(.get, "/threads/\(id)")
         return response.chat
     }
 
@@ -230,7 +230,7 @@ public extension APIClient {
     func roleChatMessages(id: String, projection: ChatMessageProjection = .list) async throws -> [RoleChatMessage] {
         var query: [URLQueryItem] = []
         if projection == .list { query.append(URLQueryItem(name: "projection", value: "list")) }
-        let response: RoleChatMessagesEnvelope = try await request(.get, "/chats/\(id)/messages", query: query)
+        let response: RoleChatMessagesEnvelope = try await request(.get, "/threads/\(id)/messages", query: query)
         return response.messages
     }
 
@@ -242,22 +242,22 @@ public extension APIClient {
     /// ровно этот шаг.
     func messageStep(chatID: String, messageID: String, stepID: String) async throws -> RoleChatLiveStep {
         struct Envelope: Decodable { let step: RoleChatLiveStep }
-        let envelope: Envelope = try await request(.get, "/chats/\(chatID)/messages/\(messageID)/steps/\(stepID)")
+        let envelope: Envelope = try await request(.get, "/threads/\(chatID)/messages/\(messageID)/steps/\(stepID)")
         return envelope.step
     }
 
     /// Прошлые ответы из `ResponseCache` — показать до сети.
     func cachedRoleChats(includeClosed: Bool = false) -> [RoleChat]? {
         let query = includeClosed ? [URLQueryItem(name: "include_closed", value: "1")] : []
-        return cached(RoleChatsEnvelope.self, "/chats", query: query)?.chats
+        return cached(RoleChatsEnvelope.self, "/threads", query: query)?.chats
     }
 
     func cachedChatRooms() -> ChatRoomsSnapshot? {
-        cached(ChatRoomsSnapshot.self, "/chats/rooms")
+        cached(ChatRoomsSnapshot.self, "/threads/rooms")
     }
 
     func cachedRoleChatMessages(id: String) -> [RoleChatMessage]? {
-        cached(RoleChatMessagesEnvelope.self, "/chats/\(id)/messages",
+        cached(RoleChatMessagesEnvelope.self, "/threads/\(id)/messages",
                query: [URLQueryItem(name: "projection", value: "list")])?.messages
     }
 
@@ -273,7 +273,7 @@ public extension APIClient {
                 else { try container.encodeNil(forKey: .emoji) }
             }
         }
-        let response: RoleChatMessageEnvelope = try await request(.post, "/chats/\(chatID)/messages/\(messageID)/reaction", body: Body(emoji: emoji))
+        let response: RoleChatMessageEnvelope = try await request(.post, "/threads/\(chatID)/messages/\(messageID)/reaction", body: Body(emoji: emoji))
         return response.message
     }
 
@@ -289,7 +289,7 @@ public extension APIClient {
         }
         let response: RoleChatChecklistEnvelope = try await request(
             .post,
-            "/chats/\(chatID)/messages/\(messageID)/checklist",
+            "/threads/\(chatID)/messages/\(messageID)/checklist",
             body: Body(widget_key: item.widgetKey, item_key: item.itemKey, done: item.done)
         )
         return response.checklist_state
@@ -301,27 +301,27 @@ public extension APIClient {
             let work_mode = RoleChatWorkMode.work
             let resume_goal_id: String
         }
-        let receipt: ChatGoalEnvelope = try await request(.post, "/chats/\(chatID)/messages", body: Body(resume_goal_id: goalID))
+        let receipt: ChatGoalEnvelope = try await request(.post, "/threads/\(chatID)/messages", body: Body(resume_goal_id: goalID))
         return receipt.goal
     }
 
     internal func dismissRoleChatGoal(chatID: String, goalID: String) async throws -> ChatGoal? {
-        let response: ChatGoalEnvelope = try await request(.delete, "/chats/\(chatID)/goal/\(goalID)")
+        let response: ChatGoalEnvelope = try await request(.delete, "/threads/\(chatID)/goal/\(goalID)")
         return response.goal
     }
 
     internal func roleChatGoal(id: String) async throws -> ChatGoal? {
-        let response: ChatGoalEnvelope = try await request(.get, "/chats/\(id)/goal")
+        let response: ChatGoalEnvelope = try await request(.get, "/threads/\(id)/goal")
         return response.goal
     }
 
     func roleChatLive(id: String) async throws -> [RoleChatLiveTurn] {
-        let response: RoleChatLiveEnvelope = try await request(.get, "/chats/\(id)/live")
+        let response: RoleChatLiveEnvelope = try await request(.get, "/threads/\(id)/live")
         return response.turns
     }
 
     internal func roleChatLiveSnapshot(id: String) async throws -> RoleChatLiveSnapshot {
-        try await request(.get, "/chats/\(id)/live")
+        try await request(.get, "/threads/\(id)/live")
     }
 
     /// Ответ владельца на уточнение роли (26.10.2026): сервер сохраняет
@@ -336,7 +336,7 @@ public extension APIClient {
         }
         let response: RoleChatMessageEnvelope = try await request(
             .post,
-            "/chats/\(chatID)/questions/\(questionID)/answer",
+            "/threads/\(chatID)/questions/\(questionID)/answer",
             body: Body(answers: answers, note: note)
         )
         return response.message
@@ -363,12 +363,12 @@ public extension APIClient {
         // v1 сохраняет исходный ответ целиком, включая blocks_v1. Остальные
         // вызывающие остаются на прежнем request и прежнем декодере ошибок.
         if let receiveSaved {
-            let (data, _) = try await requestRaw(.post, "/chats/\(chatID)/messages", body: body, headers: headers)
+            let (data, _) = try await requestRaw(.post, "/threads/\(chatID)/messages", body: body, headers: headers)
             let response = try decode(RoleChatMessageEnvelope.self, from: data)
             receiveSaved(data)
             return response.message
         }
-        let response: RoleChatMessageEnvelope = try await request(.post, "/chats/\(chatID)/messages", body: body, headers: headers)
+        let response: RoleChatMessageEnvelope = try await request(.post, "/threads/\(chatID)/messages", body: body, headers: headers)
         return response.message
     }
 
@@ -430,7 +430,7 @@ public extension APIClient {
     func newRoleChatSession(chatID: String, roleID: String) async throws -> RoleChatMessage {
         struct Body: Encodable { let role_id: String }
         let response: RoleChatMessageEnvelope = try await request(
-            .post, "/chats/\(chatID)/new-session", body: Body(role_id: roleID)
+            .post, "/threads/\(chatID)/new-session", body: Body(role_id: roleID)
         )
         return response.message
     }
@@ -440,7 +440,7 @@ public extension APIClient {
     func compactRoleChatSession(chatID: String, roleID: String) async throws {
         struct Body: Encodable { let role_id: String }
         struct Result: Decodable { let ok: Bool }
-        let _: Result = try await request(.post, "/chats/\(chatID)/compact", body: Body(role_id: roleID), timeout: APIClient.aiTimeout)
+        let _: Result = try await request(.post, "/threads/\(chatID)/compact", body: Body(role_id: roleID), timeout: APIClient.aiTimeout)
     }
 
     /// Остановить идущий ход роли (или всех ролей, если `roleID == nil`).
@@ -457,13 +457,13 @@ public extension APIClient {
             let stopped: Int
             let already_sending: Int?
         }
-        let response: Result = try await request(.post, "/chats/\(chatID)/stop", body: body)
+        let response: Result = try await request(.post, "/threads/\(chatID)/stop", body: body)
         return (response.stopped, response.already_sending ?? 0)
     }
 
     func stopRoleCoordination(chatID: String, messageID: String) async throws {
         struct Result: Decodable { let stopped: Int }
-        let _: Result = try await request(.post, "/chats/\(chatID)/coordination/\(messageID)/stop", body: [String: String]())
+        let _: Result = try await request(.post, "/threads/\(chatID)/coordination/\(messageID)/stop", body: [String: String]())
     }
 
     /// Записать ход роли как навык (19.11.2026). Сервер отвечает `202 {ok:true}`,
@@ -471,14 +471,14 @@ public extension APIClient {
     /// что показать, решает строка ленты, разбора здесь нет.
     func saveRoleChatSkill(chatID: String, messageID: String) async throws {
         let _: APIOkResponse = try await request(
-            .post, "/chats/\(chatID)/messages/\(messageID)/save-skill", body: [String: String]())
+            .post, "/threads/\(chatID)/messages/\(messageID)/save-skill", body: [String: String]())
     }
 
     /// Сервер использует тот же raw-upload, что `/chat/attachments`.
     func uploadRoleChatAttachment(fileName: String, data: Data, mime: String) async throws -> ApiChatAttachment {
         struct Envelope: Decodable { let attachment: ApiChatAttachment }
         let response: Envelope = try await uploadRaw(
-            path: "/chats/attachments",
+            path: "/threads/attachments",
             query: [URLQueryItem(name: "name", value: fileName)],
             data: data,
             mime: mime
@@ -488,14 +488,14 @@ public extension APIClient {
 
     func addRoleChatMember(chatID: String, memberID: String) async throws -> RoleChat {
         let response: RoleChatEnvelope = try await request(
-            .post, "/chats/\(chatID)/members", body: ["member_id": memberID]
+            .post, "/threads/\(chatID)/members", body: ["member_id": memberID]
         )
         return response.chat
     }
 
     func removeRoleChatMember(chatID: String, memberID: String) async throws -> RoleChat {
         let response: RoleChatEnvelope = try await request(
-            .delete, "/chats/\(chatID)/members/\(memberID)"
+            .delete, "/threads/\(chatID)/members/\(memberID)"
         )
         return response.chat
     }
@@ -504,7 +504,7 @@ public extension APIClient {
     /// считает бейдж непрочитанных (миграция 055); зовётся при открытии
     /// комнаты и когда в открытом чате появилось чужое сообщение.
     func markRoleChatRead(id: String) async throws {
-        try await requestVoid(.post, "/chats/\(id)/read")
+        try await requestVoid(.post, "/threads/\(id)/read")
     }
 
     /// Удалить сообщения чата. `ids` — выборка из режима выбора в комнате;
@@ -518,26 +518,26 @@ public extension APIClient {
             query.append(URLQueryItem(name: "ids", value: ids.joined(separator: ",")))
         }
         struct Result: Decodable { let deleted: Int }
-        let response: Result = try await request(.delete, "/chats/\(chatID)/messages", query: query)
+        let response: Result = try await request(.delete, "/threads/\(chatID)/messages", query: query)
         return response.deleted
     }
 
     /// Отозвать своё сообщение до начала исполнения. Сервер атомарно
     /// отменяет очередь; 409 означает, что роль уже взяла сообщение.
     func withdrawRoleChatMessage(chatID: String, messageID: String) async throws {
-        try await requestVoid(.post, "/chats/\(chatID)/messages/\(messageID)/withdraw")
+        try await requestVoid(.post, "/threads/\(chatID)/messages/\(messageID)/withdraw")
     }
 
     /// Удалить чат целиком (создатель). Сообщения уходят каскадом.
     func deleteRoleChat(id: String) async throws {
-        try await requestVoid(.delete, "/chats/\(id)")
+        try await requestVoid(.delete, "/threads/\(id)")
     }
 
     /// Переименовать чат (создатель). Пустая строка снимает название — тогда
     /// список и шапка показывают состав участников.
     func renameRoleChat(id: String, title: String) async throws -> RoleChat {
         let body: [String: JSONValue] = ["title": .string(title)]
-        let response: RoleChatEnvelope = try await request(.patch, "/chats/\(id)", body: body)
+        let response: RoleChatEnvelope = try await request(.patch, "/threads/\(id)", body: body)
         return response.chat
     }
 
@@ -545,7 +545,7 @@ public extension APIClient {
     /// комнаты задач и служебные сервер не перекладывает (владелец 12.11.2026).
     func setRoleChatProject(id: String, projectID: String?) async throws -> RoleChat {
         let body: [String: JSONValue] = ["project_id": projectID.map { .string($0) } ?? .null]
-        let response: RoleChatEnvelope = try await request(.patch, "/chats/\(id)", body: body)
+        let response: RoleChatEnvelope = try await request(.patch, "/threads/\(id)", body: body)
         return response.chat
     }
 
@@ -558,19 +558,19 @@ public extension APIClient {
     /// пришло». Здесь `task_id: null` уходит явно.
     func bindRoleChatToTask(id: String, taskID: String?) async throws -> RoleChat {
         let body: [String: JSONValue] = ["task_id": taskID.map { .string($0) } ?? .null]
-        let response: RoleChatEnvelope = try await request(.patch, "/chats/\(id)", body: body)
+        let response: RoleChatEnvelope = try await request(.patch, "/threads/\(id)", body: body)
         return response.chat
     }
 }
 
 extension APIClient {
     func chatComposerControls(chatID: String, roleID: String) async throws -> ChatComposerControls {
-        try await request(.get, "/chats/\(chatID)/controls", query: [URLQueryItem(name: "role_id", value: roleID)])
+        try await request(.get, "/threads/\(chatID)/controls", query: [URLQueryItem(name: "role_id", value: roleID)])
     }
 
     func chatContextAssembly(chatID: String, roleID: String) async throws -> ChatContextAssembly {
         try await request(
-            .get, "/chats/\(chatID)/context-assembly",
+            .get, "/threads/\(chatID)/context-assembly",
             query: [URLQueryItem(name: "role_id", value: roleID)],
             timeout: 15,
             caching: false)

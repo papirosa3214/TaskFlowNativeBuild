@@ -164,6 +164,6 @@ public extension APIClient {
     /// Выгрузить смыслы чата в память роли. Повторный вызов ничего не дублирует:
     /// сервер ставит метку выгрузки на каждую запись журнала.
     func exportEssence(chatId: String) async throws -> MemoryEssenceExportResult {
-        try await request(.post, "/chats/\(chatId)/essence/export")
+        try await request(.post, "/threads/\(chatId)/essence/export")
     }
 }

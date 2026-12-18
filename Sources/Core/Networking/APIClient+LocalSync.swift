@@ -59,7 +59,7 @@ public extension APIClient {
         var headers: [String: String] = [:]
         if let etag { headers["If-None-Match"] = etag }
         let (data, http) = try await requestRaw(
-            .get, "/chats",
+            .get, "/threads",
             query: query,
             timeout: Self.localSyncTimeout,
             acceptedErrorStatuses: [304],
@@ -98,7 +98,7 @@ public extension APIClient {
         if let before { query.append(URLQueryItem(name: "before", value: String(before))) }
         if let limit { query.append(URLQueryItem(name: "limit", value: String(limit))) }
         let (data, _) = try await requestRaw(
-            .get, "/chats/\(id)/messages",
+            .get, "/threads/\(id)/messages",
             query: query,
             timeout: Self.localSyncTimeout
         )

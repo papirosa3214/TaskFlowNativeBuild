@@ -59,7 +59,7 @@ final class ChatModelChoice {
    // чата с ролью (29.10.2026). Если сервер их не дал (чат не личный) —
    // остаётся прежний выбор на устройстве, без уровня размышлений.
    var state: ChatSessionPreferences? = nil
-   do { state = try await api.request(.get, "/chats/\(chat.id)/session-preferences") } catch { state = nil }
+   do { state = try await api.request(.get, "/threads/\(chat.id)/session-preferences") } catch { state = nil }
    if let state {
     usesSessionPreferences = true
     selected = state.model
@@ -172,7 +172,7 @@ final class ChatModelChoice {
    guard let chatID else { return }
    let version = revision
    do {
-    let state: ChatSessionPreferences = try await api.request(.put, "/chats/\(chatID)/session-preferences",
+    let state: ChatSessionPreferences = try await api.request(.put, "/threads/\(chatID)/session-preferences",
         body: ["model": model.map(JSONValue.string) ?? .null,
                "thinkingLevel": thinking.map(JSONValue.string) ?? .null])
     guard version == revision else { return }
