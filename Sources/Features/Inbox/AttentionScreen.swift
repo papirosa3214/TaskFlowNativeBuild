@@ -89,14 +89,9 @@ struct AttentionScreen: View {
                             .padding(.top, TFSpacing.sm)
                         }
                         RoleQuestionCard(question: question, nativePresentation: true) { answers, note in
-                            if let chatID = ticket.chat_id, !chatID.isEmpty {
-                                _ = try await APIClient().answerChatQuestion(
-                                    chatID: chatID, questionID: question.id, answers: answers, note: note
-                                )
-                            } else {
-                                // Вопрос без чата — ответ по номеру вопроса.
-                                try await APIClient().answerQuestion(questionID: question.id, answers: answers, note: note)
-                            }
+                            // Единый ответ по номеру вопроса: сервер сам найдёт
+                            // чат/фабрику и продолжит ожидающую работу.
+                            try await APIClient().answerQuestion(questionID: question.id, answers: answers, note: note)
                             answeringTicket = nil
                             await inbox.load()
                         }

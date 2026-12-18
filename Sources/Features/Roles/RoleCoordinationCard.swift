@@ -270,7 +270,7 @@ struct RoleCoordinationCard: View {
     private var childSessionRow: some View {
         if let child = childSessionID {
             Button {
-                openRoute?(.roleChat(id: child))
+                openRoute?(.chat)
             } label: {
                 Label("Открыть сессию", systemImage: "arrow.up.forward.square")
                     .tfText(.action)
