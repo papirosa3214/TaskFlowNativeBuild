@@ -135,6 +135,9 @@ final class RoleChatLiveTurnTests: XCTestCase {
         XCTAssertFalse(pacer.hasPendingText)
     }
 
+    private func parse(_ json: String) -> RealtimeEvent? {
+        RealtimeEvent.parse(Data(json.utf8))
+    }
 
     /// Срок досыпа, который `finish()` даёт живому ходу: с 17.10.2026
     /// (`1f58d8d7`) он считается по остатку символов, а `completionDrain` —
@@ -363,6 +366,21 @@ final class RoleChatLiveTurnTests: XCTestCase {
         XCTAssertEqual(history.opacity(at: 8, now: now.addingTimeInterval(2)), 1)
     }
 
+    func testLiveEventCarriesThinkingItem() {
+        let event = parse(#"""
+        {"type":"chats:live","chat_id":"c","user_id":"r",
+         "turn":{"chat_id":"c","user_id":"r","name":"QA","thinking":"Смотрю.",
+                 "items":[{"kind":"thinking","id":"thinking-0","tool":"thinking",
+                           "text":"Смотрю. Потом сравню","status":"running",
+                           "started_at":"2026-09-30T09:00:00.000Z"}]}}
+        """#)
+        guard case .roleChatLive(_, _, let turn, _) = event, let turn else {
+            return XCTFail("ожидали снимок")
+        }
+        XCTAssertEqual(turn.runningThinking?.text, "Смотрю. Потом сравню")
+        XCTAssertEqual(turn.items.filter(\.isStep).count, 0)
+    }
+
     func testSavedThinkingHasDuration() throws {
         let json = #"""
         {"duration_ms":15000,"items":[
@@ -375,6 +393,52 @@ final class RoleChatLiveTurnTests: XCTestCase {
         guard case .thinking(let thinking)? = steps.items.first else { return XCTFail("ожидали размышление") }
         XCTAssertFalse(thinking.isRunning)
         XCTAssertEqual(thinking.durationSeconds, 12)
+    }
+
+    func testLiveEventCarriesTextAndSteps() {
+        let event = parse(#"""
+        {"type":"chats:live","chat_id":"chat-secretary","user_id":"u-secretary",
+         "turn":{"chat_id":"chat-secretary","user_id":"u-secretary","name":"Помощник владельца",
+                 "started_at":"2026-09-27T09:00:00.000Z",
+                 "items":[{"kind":"text","text":"Смотрю."},
+                          {"kind":"step","id":"c1","tool":"read","detail":"~/a.txt",
+                           "status":"running","started_at":"2026-09-27T09:00:01.000Z"}]}}
+        """#)
+        guard case .roleChatLive(let chatID, let userID, let turn, _) = event, let turn else {
+            return XCTFail("ожидали roleChatLive со снимком, пришло \(String(describing: event))")
+        }
+        XCTAssertEqual(chatID, "chat-secretary")
+        XCTAssertEqual(userID, "u-secretary")
+        XCTAssertEqual(turn.name, "Помощник владельца")
+        XCTAssertNotNil(turn.startDate)
+        XCTAssertEqual(turn.items, [
+            .text("Смотрю."),
+            .step(RoleChatLiveStep(id: "c1", tool: "read", detail: "~/a.txt", status: .running,
+                                   startedAt: "2026-09-27T09:00:01.000Z")),
+        ])
+    }
+
+    func testLiveEventWithNullTurnMeansFinished() {
+        let event = parse(#"""
+        {"type":"chats:live","chat_id":"chat-1","user_id":"role_qa","turn":null}
+        """#)
+        guard case .roleChatLive(_, let userID, let turn, _) = event else {
+            return XCTFail("ожидали roleChatLive")
+        }
+        XCTAssertEqual(userID, "role_qa")
+        XCTAssertNil(turn)
+    }
+
+    func testUnknownStepStatusDoesNotBreakSnapshot() {
+        let event = parse(#"""
+        {"type":"chats:live","chat_id":"c","user_id":"r",
+         "turn":{"chat_id":"c","user_id":"r","name":"QA","items":[
+           {"kind":"step","id":"s","tool":"mcp_x","status":"queued"}]}}
+        """#)
+        guard case .roleChatLive(_, _, let turn, _) = event, let turn else {
+            return XCTFail("ожидали снимок")
+        }
+        XCTAssertEqual(turn.items, [.step(RoleChatLiveStep(id: "s", tool: "mcp_x", detail: nil, status: .running))])
     }
 
     func testMessageDecodesSavedSteps() throws {

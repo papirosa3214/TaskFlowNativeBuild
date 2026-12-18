@@ -34,7 +34,171 @@ final class LocalStore: @unchecked Sendable {
         try LocalStore(database: LocalDatabase.volatile())
     }
 
+    // MARK: - Чаты
+
+    /// Записать ответ `GET /api/chats` (`{"chats":[…]}`).
+    func upsertChats(_ payload: Data) throws {
+        let rows = ChatCacheRow.rows(inList: payload)
+        guard !rows.isEmpty else { return }
+        try queue.write { db in
+            for row in rows { try Self.write(row, to: db) }
+        }
+    }
+
+    /// Записать один чат — общая запись для списка и для ответа на возврат из
+    /// архива: строка собирается в одном месте (`ChatCacheRow`).
+    private static func write(_ row: ChatCacheRow, to db: Database) throws {
+        let arguments: StatementArguments = [
+            "id": row.id,
+            "title": row.title,
+            "kind": row.kind,
+            "room_kind": row.roomKind,
+            "updated_at": row.updatedAt,
+            "last_message_json": row.lastMessageJSON,
+            "unread_count": row.unreadCount,
+            "archived_at": row.archivedAt,
+            "payload_json": row.payloadJSON,
+        ]
+        try db.execute(
+            sql: """
+            INSERT INTO chat
+              (id, title, kind, room_kind, updated_at, last_message_json,
+               unread_count, archived_at, payload_json)
+            VALUES
+              (:id, :title, :kind, :room_kind, :updated_at, :last_message_json,
+               :unread_count, :archived_at, :payload_json)
+            ON CONFLICT(id) DO UPDATE SET
+              title = excluded.title,
+              kind = excluded.kind,
+              room_kind = excluded.room_kind,
+              updated_at = excluded.updated_at,
+              last_message_json = excluded.last_message_json,
+              unread_count = excluded.unread_count,
+              archived_at = excluded.archived_at,
+              payload_json = excluded.payload_json
+            """,
+            arguments: arguments
+        )
+    }
+
+    /// Только после подтверждения необратимого удаления сервером.
+    func removePurgedChat(id: String) throws {
+        try queue.write { db in
+            try db.execute(sql: "DELETE FROM message WHERE chat_id = ?", arguments: [id])
+            try db.execute(sql: "DELETE FROM chat_v1_draft WHERE chat_id = ?", arguments: [id])
+            try db.execute(sql: "DELETE FROM chat WHERE id = ?", arguments: [id])
+        }
+    }
+
+    /// Чаты из базы. Порядок — как на сервере: по свежести.
+    /// Убрать сессию из списка на телефоне — спрятать, а не стереть.
+    ///
+    /// Правило «ничего не удаляем» выше — про сообщения и историю, но и
+    /// строку чата терять нельзя: закрытая сессия должна оставаться в
+    /// «Показать закрытые» даже без сети. Поэтому «убрать из списка» — это
+    /// archived_at, ровно как на сервере (lib/chatArchive.ts): сессия уходит
+    /// из обычного списка и остаётся доступной в закрытых.
+    ///
+    /// Зачем это вообще: закрытый чат сервер в `GET /api/chats` уже не
+    /// отдаёт, а при ответе 304 («список не изменился») экран берёт список
+    /// из этой таблицы — и «удалённая» сессия возвращалась после каждого
+    /// перезапуска. Владелец 31.10.2026: «удаляю сессию из списка, она не
+    /// удаляется».
+    func hideChat(id: String) throws {
+        try queue.write { db in
+            try db.execute(
+                sql: "UPDATE chat SET archived_at = COALESCE(archived_at, datetime('now')) WHERE id = ?",
+                arguments: [id]
+            )
+        }
+    }
+
+    /// Вернуть чат из архива в кеше: обратная операция к `hideChat`.
+    /// Столбца `closed_at` в локальной схеме нет — серверные `closed_at` и
+    /// `archived_at` проецируются в один `archived_at` (см. `ChatCacheRow`).
+    ///
+    /// Одного `archived_at` мало: экран читает `payload_json` — модель чата, —
+    /// и признаки архива живут в нём же. Поэтому в кеш идёт тело ответа сервера
+    /// целиком: иначе восстановленный чат оставался закрытым
+    /// (`RoleChat.isArchived`) и рисовался приглушённым
+    /// (`RoleChatsScreen.swift:788`) до следующей полной синхронизации.
+    /// Тела нет (старый сервер) или оно не про этот чат — берём то, что лежит,
+    /// и снимаем признаки архива уже в нём.
+    func restoreChat(id: String, serverBody: Data? = nil) throws {
+        try queue.write { db in
+            let stored = try Data.fetchOne(
+                db,
+                sql: "SELECT payload_json FROM chat WHERE id = ?",
+                arguments: [id]
+            )
+            if let row = ChatCacheRow.restored(stored: stored, serverBody: serverBody), row.id == id {
+                try Self.write(row, to: db)
+            } else {
+                try db.execute(
+                    sql: "UPDATE chat SET archived_at = NULL WHERE id = ?",
+                    arguments: [id]
+                )
+            }
+        }
+    }
+
+    /// Спрятать всё, чего не было в полном ответе сервера.
+    ///
+    /// Зовётся ТОЛЬКО когда пришло тело, а не 304: тогда список — ровно то,
+    /// что видит владелец, а всё остальное в таблице — устаревший хвост
+    /// (закрытые и убранные сессии, правки с другого устройства). Строки не
+    /// стираются: спрятанный чат показывается в «Показать закрытые» и
+    /// возвращается сам, если сервер снова отдал его в списке.
+    func hideChats(notIn ids: Set<String>) throws {
+        try queue.write { db in
+            let rows = try String.fetchAll(db, sql: "SELECT id FROM chat WHERE archived_at IS NULL")
+            for id in rows where !ids.contains(id) {
+                try db.execute(sql: "UPDATE chat SET archived_at = datetime('now') WHERE id = ?", arguments: [id])
+            }
+        }
+    }
+
+    func chats(includeClosed: Bool = false) throws -> [RoleChat] {
+        let sql = includeClosed
+            ? "SELECT payload_json FROM chat ORDER BY updated_at DESC, id ASC"
+            : "SELECT payload_json FROM chat WHERE archived_at IS NULL ORDER BY updated_at DESC, id ASC"
+        let rows = try queue.read { db in try Row.fetchAll(db, sql: sql) }
+        return rows.compactMap { row in
+            guard let raw: Data = row["payload_json"] else { return nil }
+            return try? JSONDecoder().decode(RoleChat.self, from: raw)
+        }
+    }
+
+    /// Один чат по id — без разбора всех остальных.
+    func chat(id: String, includeClosed: Bool = false) throws -> RoleChat? {
+        let sql = includeClosed
+            ? "SELECT payload_json FROM chat WHERE id = ?"
+            : "SELECT payload_json FROM chat WHERE id = ? AND archived_at IS NULL"
+        let raw = try queue.read { db in try Data.fetchOne(db, sql: sql, arguments: [id]) }
+        guard let raw else { return nil }
+        return try? JSONDecoder().decode(RoleChat.self, from: raw)
+    }
+
     // MARK: - Сообщения
+
+    /// Записать ответ `GET /api/chats/:id/messages` (`{"messages":[…]}`).
+    ///
+    /// `sequence` — монотонный номер сообщения, по нему догружаем новые.
+    /// Сообщения без `sequence` (старый сервер) пишем с `-1`: они попадут
+    /// в историю, но курсор по ним не поедет — догрузка возьмёт их целиком.
+    ///
+    /// Каждая строка идёт через `commitSavedRow`, поэтому пришедшая из истории
+    /// строка закрывает черновик живого ответа с тем же `id` в той же
+    /// транзакции. Иначе одно сообщение стояло бы в ленте дважды: черновиком и
+    /// сохранённой записью (`ARCHITECTURE-v1.md` §4.1).
+    func upsertMessages(chatID: String, payload: Data) throws {
+        guard let messages = Self.array(in: payload, key: "messages"), !messages.isEmpty else { return }
+        try queue.write { db in
+            for element in messages {
+                _ = try Self.commitSavedRow(db, chatID: chatID, element: element)
+            }
+        }
+    }
 
     /// Одна сохранённая строка: запись `message` и удаление черновика с тем же
     /// `id` — одной транзакцией (переход §4.1 `ARCHITECTURE-v1.md`).
@@ -376,7 +540,7 @@ final class LocalStore: @unchecked Sendable {
     /// дальше — после каждой записи в сообщения ИЛИ черновики этого чата.
     ///
     /// Это единственный путь, которым экран получает ленту (17.11.2026):
-    /// сеть пишет в базу (история — `commitSaved`, живой поток —
+    /// сеть пишет в базу (история — `upsertMessages`, живой поток —
     /// `upsertV1Draft`), экран показывает только её. Своей копии ленты в
     /// памяти у экрана больше нет, поэтому перезапуск посреди хода не теряет
     /// текст, а порядок не зависит от того, что пришло первым.

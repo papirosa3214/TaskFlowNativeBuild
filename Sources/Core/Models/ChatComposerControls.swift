@@ -67,6 +67,11 @@ enum ChatComposerPolicy {
     }
 }
 
+struct ChatComposerControls: Decodable {
+    let context: ChatContextSnapshot
+    let commands: [ChatSlashCommand]
+}
+
 /// Текст окна, который сервер реально собрал к ходу: не оценка долей, а части.
 struct ChatContextAssembly: Decodable, Equatable {
     struct Part: Decodable, Equatable, Identifiable {
