@@ -28,6 +28,9 @@ struct PureThreadScreen: View {
     @Environment(\.scenePhase) private var scenePhase
     @FocusState private var composerFocused: Bool
     @State private var keyboardUp = false
+    @State private var contextSheetRoleID: String?
+    @State private var contextSnapshot: ChatContextSnapshot?
+    @State private var contextRequestID = UUID()
     @State private var questionSnapshot: ChatV1ComposerQuestion.Snapshot?
     @State private var questionRequestID = UUID()
     @State private var submittedQuestionIDs: Set<String> = []
@@ -196,6 +199,18 @@ struct PureThreadScreen: View {
         .tfSheet(item: $selectingMessageText) { item in
             SelectableTextSheet(text: item.text, showsDoneButton: false)
         }
+        .tfSheet(isPresented: Binding(
+            get: { contextSheetRoleID != nil },
+            set: { if !$0 { contextSheetRoleID = nil } }
+        )) {
+            if let roleID = contextSheetRoleID {
+                ChatV1ContextSheet(threadID: threadID, roleID: roleID) { snapshot in
+                    guard roleID == selectedRoleID else { return }
+                    contextRequestID = UUID()
+                    contextSnapshot = snapshot
+                }
+            }
+        }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             composer
         }
@@ -235,7 +250,13 @@ struct PureThreadScreen: View {
             keyboardUp = false
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { Task { await refreshQuestion() } }
+            if phase == .active {
+                Task { await refreshQuestion(); await refreshContext() }
+            }
+        }
+        .task(id: selectedRoleID) {
+            contextSnapshot = nil
+            await refreshContext()
         }
         .onDisappear {
             realtimeObserver.clear(remove: realtime.removeObserver)
@@ -463,7 +484,13 @@ struct PureThreadScreen: View {
             },
             onSendText: { Task { await send() } },
             v1Controls: ChatComposerV1Controls(
-                fraction: nil, onOpenContext: nil, keyboardVisible: keyboardUp || composerFocused
+                fraction: contextSnapshot?.fraction,
+                context: contextSnapshot,
+                onOpenContext: {
+                    composerFocused = false
+                    contextSheetRoleID = selectedRoleID
+                },
+                keyboardVisible: keyboardUp || composerFocused
             ),
             availableHeight: chatAvailableHeight > 0
                 ? max(0, chatAvailableHeight - composerAccessoriesHeight - TFSpacing.sm - TFSpacing.xs)
@@ -535,6 +562,16 @@ struct PureThreadScreen: View {
             }
             .id(id)
         )
+    }
+
+    @MainActor
+    private func refreshContext() async {
+        let roleID = selectedRoleID
+        let requestID = UUID()
+        contextRequestID = requestID
+        guard let snapshot = try? await client.pureThreadContext(threadID: threadID, roleID: roleID),
+              !Task.isCancelled, roleID == selectedRoleID, contextRequestID == requestID else { return }
+        contextSnapshot = snapshot
     }
 
     @MainActor
@@ -762,7 +799,10 @@ struct PureThreadScreen: View {
         }
         switch event.type {
         case .messageComplete, .messageError:
-            Task { await load() }
+            Task {
+                await load()
+                await refreshContext()
+            }
         default:
             break
         }

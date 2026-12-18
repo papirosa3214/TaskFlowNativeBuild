@@ -36,7 +36,25 @@ private struct PureThreadUploadEnvelope: Decodable {
     let attachment: PureThreadAttachment
 }
 
+struct PureThreadResources: Decodable, Sendable {
+    let context: ChatContextSnapshot
+    let attachments: [ChatThreadResources.Attachment]
+    let artifacts: [ChatThreadResources.Artifact]
+}
+
 public extension APIClient {
+    internal func pureThreadContext(threadID: String, roleID: String) async throws -> ChatContextSnapshot {
+        try await request(.get, "/threads/\(threadID)/context?role_id=\(roleID)", caching: false)
+    }
+
+    internal func pureThreadResources(threadID: String, roleID: String) async throws -> PureThreadResources {
+        try await request(.get, "/threads/\(threadID)/thread-resources?role_id=\(roleID)", caching: false)
+    }
+
+    internal func pureThreadContextAssembly(threadID: String, roleID: String) async throws -> ChatContextAssembly {
+        try await request(.get, "/threads/\(threadID)/context-assembly?role_id=\(roleID)", caching: false)
+    }
+
     /// Каталог чистых тредов текущего владельца, newest first.
     func pureThreads() async throws -> [PureThread] {
         let response: PureThreadsEnvelope = try await request(.get, "/threads")
