@@ -12,6 +12,14 @@ private struct StopPureThreadResponse: Decodable {
     let stopped: Int
 }
 
+private struct RenamePureThreadBody: Encodable {
+    let title: String
+}
+
+private struct DeletePureThreadResponse: Decodable {
+    let deleted: Bool
+}
+
 private struct SendPureThreadMessageBody: Encodable {
     let text: String
     let roleID: String
@@ -48,6 +56,16 @@ public extension APIClient {
         if let after { query.append(URLQueryItem(name: "after", value: String(after))) }
         if let limit { query.append(URLQueryItem(name: "limit", value: String(limit))) }
         return try await request(.get, "/threads/\(threadID)/messages", query: query)
+    }
+
+    /// Переименовать чистый тред.
+    func renamePureThread(threadID: String, title: String) async throws -> PureThread {
+        try await request(.patch, "/threads/\(threadID)", body: RenamePureThreadBody(title: title))
+    }
+
+    /// Удалить чистый тред вместе с его историей.
+    func deletePureThread(threadID: String) async throws {
+        let _: DeletePureThreadResponse = try await request(.delete, "/threads/\(threadID)")
     }
 
     /// Остановить активный ход чистого треда через действующий runtime.

@@ -22,6 +22,7 @@ struct PureThreadScreen: View {
     }
 
     @Environment(RealtimeClient.self) private var realtime
+    @Environment(\.dismiss) private var dismiss
     @State private var messages: [PureThreadMessage] = []
     @State private var threadTitle = "Чат"
     @State private var roles: [RoleProfile] = []
@@ -39,6 +40,10 @@ struct PureThreadScreen: View {
     @State private var liveOrder: [String] = []
     @State private var isNearBottom = true
     @State private var scrollDownTick = 0
+    @State private var showingRename = false
+    @State private var renameTitle = ""
+    @State private var showingDelete = false
+    @State private var isMutating = false
 
     private let client = APIClient()
 
@@ -137,6 +142,38 @@ struct PureThreadScreen: View {
         }
         .tfScreenBackground()
         .tfNativeHeader(threadTitle)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    Button {
+                        renameTitle = threadTitle
+                        showingRename = true
+                    } label: {
+                        Label("Переименовать", systemImage: "pencil")
+                    }
+                    Button(role: .destructive) {
+                        showingDelete = true
+                    } label: {
+                        Label("Удалить чат", systemImage: "trash")
+                    }
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                }
+                .accessibilityLabel("Действия чата")
+                .accessibilityIdentifier("thread.menu")
+            }
+        }
+        .alert("Переименовать чат", isPresented: $showingRename) {
+            TextField("Название", text: $renameTitle)
+            Button("Сохранить") { Task { await renameThread() } }
+            Button("Отмена", role: .cancel) {}
+        }
+        .alert("Удалить чат?", isPresented: $showingDelete) {
+            Button("Удалить", role: .destructive) { Task { await deleteThread() } }
+            Button("Отмена", role: .cancel) {}
+        } message: {
+            Text("История переписки будет удалена.")
+        }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             composer
         }
@@ -225,6 +262,33 @@ struct PureThreadScreen: View {
 
     private var composer: some View {
         VStack(alignment: .leading, spacing: TFSpacing.xs) {
+            if roleAccounts.count > 1 {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: TFSpacing.xs) {
+                        ForEach(roleAccounts, id: \.accountID) { role in
+                            if let account = role.accountID {
+                                Button {
+                                    selectedRoleID = account
+                                } label: {
+                                    Text(role.title)
+                                        .font(TFFont.action)
+                                        .foregroundStyle(account == selectedRoleID ? Color.tfText : Color.tfSub)
+                                        .padding(.horizontal, TFSpacing.sm)
+                                        .padding(.vertical, TFSpacing.xs)
+                                        .background(
+                                            account == selectedRoleID ? Color.tfOrange.opacity(0.18) : Color.tfCard2,
+                                            in: Capsule()
+                                        )
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("Агент: \(role.title)")
+                                .accessibilityIdentifier("thread.rolePill.\(account)")
+                            }
+                        }
+                    }
+                    .padding(.horizontal, TFSpacing.screenHorizontal)
+                }
+            }
             if !isNearBottom {
                 HStack {
                     Spacer()
@@ -387,6 +451,35 @@ struct PureThreadScreen: View {
             if !stopRequested {
                 errorMessage = Self.message(for: error)
             }
+        }
+    }
+
+    @MainActor
+    private func renameThread() async {
+        guard !isMutating else { return }
+        let title = renameTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty else { return }
+        isMutating = true
+        defer { isMutating = false }
+        do {
+            let updated = try await client.renamePureThread(threadID: threadID, title: title)
+            threadTitle = updated.displayTitle
+            errorMessage = nil
+        } catch {
+            errorMessage = Self.message(for: error)
+        }
+    }
+
+    @MainActor
+    private func deleteThread() async {
+        guard !isMutating else { return }
+        isMutating = true
+        defer { isMutating = false }
+        do {
+            try await client.deletePureThread(threadID: threadID)
+            dismiss()
+        } catch {
+            errorMessage = Self.message(for: error)
         }
     }
 

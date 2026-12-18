@@ -11,6 +11,9 @@ struct PureThreadsScreen: View {
     @State private var showingCreate = false
     @State private var newTitle = ""
     @State private var isCreating = false
+    @State private var renameTarget: PureThread?
+    @State private var renameTitle = ""
+    @State private var isMutating = false
 
     private let client = APIClient()
 
@@ -47,6 +50,14 @@ struct PureThreadsScreen: View {
             Button("Отмена", role: .cancel) {}
         } message: {
             Text("Название можно оставить пустым — сервер подставит своё.")
+        }
+        .alert("Переименовать чат", isPresented: Binding(
+            get: { renameTarget != nil },
+            set: { if !$0 { renameTarget = nil } }
+        )) {
+            TextField("Название", text: $renameTitle)
+            Button("Сохранить") { Task { await renameThread() } }
+            Button("Отмена", role: .cancel) { renameTarget = nil }
         }
     }
 
@@ -98,6 +109,20 @@ struct PureThreadsScreen: View {
                     }
                     .listRowBackground(Color.tfCard)
                     .accessibilityIdentifier("threads.row.\(thread.threadID)")
+                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                        Button(role: .destructive) {
+                            Task { await deleteThread(thread) }
+                        } label: {
+                            Label("Удалить", systemImage: "trash")
+                        }
+                        Button {
+                            renameTitle = thread.displayTitle
+                            renameTarget = thread
+                        } label: {
+                            Label("Переименовать", systemImage: "pencil")
+                        }
+                        .tint(Color.tfOrange)
+                    }
                 }
             }
         }
@@ -129,6 +154,39 @@ struct PureThreadsScreen: View {
             errorMessage = Self.message(for: error)
         }
         isLoading = false
+    }
+
+    @MainActor
+    private func renameThread() async {
+        guard let target = renameTarget, !isMutating else { return }
+        let title = renameTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty else { return }
+        isMutating = true
+        defer { isMutating = false }
+        do {
+            let updated = try await client.renamePureThread(threadID: target.threadID, title: title)
+            if let index = threads.firstIndex(where: { $0.threadID == updated.threadID }) {
+                threads[index] = updated
+            }
+            renameTarget = nil
+            errorMessage = nil
+        } catch {
+            errorMessage = Self.message(for: error)
+        }
+    }
+
+    @MainActor
+    private func deleteThread(_ thread: PureThread) async {
+        guard !isMutating else { return }
+        isMutating = true
+        defer { isMutating = false }
+        do {
+            try await client.deletePureThread(threadID: thread.threadID)
+            threads.removeAll { $0.threadID == thread.threadID }
+            errorMessage = nil
+        } catch {
+            errorMessage = Self.message(for: error)
+        }
     }
 
     @MainActor
