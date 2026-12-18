@@ -4,15 +4,8 @@ import SwiftUI
 struct ChatV1ContextSheet: View {
     private let chat: RoleChat?
     private let controls: ChatComposerControlStore?
-    private let threadID: String?
-    private let threadRoleName: String?
-    private let onThreadSnapshot: (ChatContextSnapshot) -> Void
-    @Environment(\.openRoute) private var openRoute
     @State private var selectedRoleID: String
     @State private var actions: ChatV1RoomSessionActions?
-    @State private var threadResources: PureThreadResources?
-    @State private var threadResourcesError: String?
-    @State private var threadRateWindows: [ChatComposerRateWindow] = []
     @State private var toolOutput: ToolResultArtifactRequest?
     @State private var detent: PresentationDetent = .medium
     /// Окна подписки Go (5ч/7д/мес). Владелец 06.12.2026: перенос из строки
@@ -41,7 +34,7 @@ struct ChatV1ContextSheet: View {
     @State private var assemblyError: String?
     @State private var assemblyLoading = false
     private var selectedWindows: [ChatComposerRateWindow] {
-        quotaTab == .go ? (threadID == nil ? rateWindows : threadRateWindows) : (chatGPTPlanConnected ? [] : codexWindows ?? [])
+        quotaTab == .go ? rateWindows : (chatGPTPlanConnected ? [] : codexWindows ?? [])
     }
 
 
@@ -50,9 +43,6 @@ struct ChatV1ContextSheet: View {
          refreshHistory: @escaping () async -> Void) {
         self.chat = chat
         self.controls = controls
-        threadID = nil
-        threadRoleName = nil
-        onThreadSnapshot = { _ in }
         self.rateWindows = rateWindows
         self.modelChoice = modelChoice
         let roles = chat.members.filter { $0.composerRoleKey != nil }
@@ -64,29 +54,9 @@ struct ChatV1ContextSheet: View {
             refreshAfterNewSession: { await refreshHistory(); await controls.load(chat: chat) },
             refreshAfterCompact: { await controls.load(chat: chat) }))
     }
-    init(threadID: String, roleID: String, roleName: String,
-         onNewSession: @escaping (Int) -> Void,
-         onSnapshot: @escaping (ChatContextSnapshot) -> Void) {
-        chat = nil
-        controls = nil
-        self.threadID = threadID
-        threadRoleName = roleName
-        onThreadSnapshot = onSnapshot
-        _selectedRoleID = State(initialValue: roleID)
-        let api = APIClient()
-        _actions = State(initialValue: ChatV1RoomSessionActions(
-            newSession: { _ in
-                let historyStart = try await api.startNewPureThreadSession(threadID: threadID)
-                onNewSession(historyStart)
-            },
-            compact: { try await api.compactPureThreadSession(threadID: threadID, roleID: $0) }
-        ))
-    }
-
-    @State private var showsThreadFiles = false
 
     private var roles: [RoleChatMember] { chat?.members.filter { $0.composerRoleKey != nil } ?? [] }
-    private var snapshot: ChatContextSnapshot? { threadResources?.context ?? controls?.contexts[selectedRoleID] }
+    private var snapshot: ChatContextSnapshot? { controls?.contexts[selectedRoleID] }
     private var compaction: ChatThreadResources.Context.Compaction? {
         guard let snapshot, ["measured", "after_compaction"].contains(snapshot.status) else { return nil }
         return snapshot.compaction
@@ -120,11 +90,6 @@ struct ChatV1ContextSheet: View {
                         .buttonStyle(.plain)
                         .disabled(modelChoice.isSaving)
                         .accessibilityIdentifier("context.model.row")
-                    }
-                }
-                if threadID != nil {
-                    Button { showsThreadFiles = true } label: {
-                        Label("Рабочие файлы", systemImage: "folder")
                     }
                 }
                 subscriptionQuotaSection
@@ -199,20 +164,15 @@ struct ChatV1ContextSheet: View {
                         }
                     }
                 }
-                if let threadResources {
-                    threadMaterials(threadResources)
-                }
                 Section {
-                    if let roleName = role?.name ?? threadRoleName, let actions {
+                    if let roleName = role?.name, let actions {
                         Button {
                             Task {
-                                if await actions.run(.compact(roleID: selectedRoleID, roleName: roleName)), threadID != nil {
-                                    await refreshContext()
-                                    await loadAssembly()
-                                }
+                                _ = await actions.run(.compact(roleID: selectedRoleID, roleName: roleName))
+                                await loadAssembly()
                             }
                         } label: { Label { Text("Сжать сессию") } icon: { TFActionIcon(name: "minimize-2") } }
-                        .disabled(actions.isRunning || (threadID != nil && snapshot?.sessionID == nil))
+                        .disabled(actions.isRunning)
                         .accessibilityIdentifier("chat.context.compact")
                         Button {
                             Task { await actions.run(.newSession(roleID: selectedRoleID, roleName: roleName)) }
@@ -227,16 +187,11 @@ struct ChatV1ContextSheet: View {
                     }
                         .disabled(actions?.isRunning == true).accessibilityIdentifier("chat.context.refresh")
                     if let notice = actions?.errorText ?? actions?.successText { Text(notice).tfText(.meta) }
-                    if let error = threadResourcesError ?? controls?.errorText { Text(error).foregroundStyle(Color.tfRed) }
+                    if let error = controls?.errorText { Text(error).foregroundStyle(Color.tfRed) }
                 }
             }
             .navigationTitle("Контекст").navigationBarTitleDisplayMode(.inline)
             .task { await refreshContext() }
-            .task {
-                guard threadID != nil, let status = try? await APIClient().failoverStatus() else { return }
-                threadRateWindows = (status.quotas.first { $0.provider == "opencode-go" || $0.provider == "opencode" }?.windows ?? [])
-                    .map { ChatComposerRateWindow(id: $0.id, percent: $0.percent, resetsAt: $0.resetsAt) }
-            }
             .task(id: selectedRoleID) { await loadAssembly() }
             .task(id: quotaTab) {
                 guard quotaTab == .codex else { return }
@@ -249,11 +204,6 @@ struct ChatV1ContextSheet: View {
             ChatModelPickerSheet(choice: presentation.choice)
         }
         .tfSheet(item: $toolOutput) { request in ToolResultArtifactSheet(artifactID: request.id) }
-        .tfSheet(isPresented: $showsThreadFiles) {
-            if let threadID {
-                ChatV1ThreadResourcesSheet(chatID: threadID, section: .files, pureThreadRoleID: selectedRoleID) { _ in }
-            }
-        }
         .presentationDetents([.medium, .large], selection: $detent)
         .presentationDragIndicator(.hidden)
     }
@@ -405,43 +355,8 @@ struct ChatV1ContextSheet: View {
     }
 
     private func refreshContext() async {
-        if let chat, let controls {
-            await controls.load(chat: chat)
-            return
-        }
-        guard let threadID else { return }
-        do {
-            let resources = try await APIClient().pureThreadResources(threadID: threadID, roleID: selectedRoleID)
-            threadResources = resources
-            threadResourcesError = nil
-            onThreadSnapshot(resources.context)
-        } catch {
-            threadResourcesError = error.localizedDescription
-        }
-    }
-
-    @ViewBuilder
-    private func threadMaterials(_ resources: PureThreadResources) -> some View {
-        if !resources.attachments.isEmpty || !resources.artifacts.isEmpty {
-            Section("Вложения и материалы") {
-                ForEach(resources.attachments) { item in
-                    ChatV1AttachmentPreview(attachment: ApiChatAttachment(id: item.id, fileName: item.name, mime: item.mime, size: item.size))
-                }
-                ForEach(resources.artifacts) { item in
-                    let title = item.title ?? item.path
-                    if item.kind == "tool_output" {
-                        Button(title) { toolOutput = ToolResultArtifactRequest(id: item.id) }
-                    } else {
-                        switch ChatMaterialDestination.resolve(item.url ?? item.path, kind: item.kind ?? "artifact") {
-                        case .some(.note(let id)): Button(title) { openRoute?(.noteEditor(noteID: id)) }
-                        case .some(.task(let id)): Button(title) { openRoute?(.taskDetail(taskID: id)) }
-                        case .some(.web(let url)): Link(title, destination: url)
-                        default: Text(title)
-                        }
-                    }
-                }
-            }
-        }
+        guard let chat, let controls else { return }
+        await controls.load(chat: chat)
     }
 
     private func loadAssembly() async {
@@ -453,9 +368,7 @@ struct ChatV1ContextSheet: View {
         assemblyLoading = true
         defer { assemblyLoading = false }
         do {
-            if let threadID {
-                assembly = try await APIClient().pureThreadContextAssembly(threadID: threadID, roleID: selectedRoleID)
-            } else if let chat {
+            if let chat {
                 assembly = try await APIClient().chatContextAssembly(chatID: chat.id, roleID: selectedRoleID)
             }
             assemblyError = nil

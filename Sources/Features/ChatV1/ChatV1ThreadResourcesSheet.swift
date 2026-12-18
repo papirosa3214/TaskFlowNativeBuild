@@ -14,7 +14,6 @@ enum ChatV1ThreadResourceSection: String, CaseIterable, Identifiable {
 struct ChatV1ThreadResourcesSheet: View {
     let chatID: String
     let section: ChatV1ThreadResourceSection
-    var pureThreadRoleID: String? = nil
     let onOpenDestination: (ChatV1ThreadDestination) -> Void
     @Environment(\.openURL) private var openURL
     @State private var resources: ChatThreadResources?
@@ -84,7 +83,7 @@ struct ChatV1ThreadResourcesSheet: View {
                     } label: { row(entry.name, icon: "folder") }
                 } else if let filePath = entry.path {
                     NavigationLink {
-                        ChatFileScreen(path: filePath, chatID: chatID, pureThreadRoleID: pureThreadRoleID)
+                        ChatFileScreen(path: filePath, chatID: chatID)
                     } label: { row(entry.name, icon: "file") }
                 }
             }
@@ -146,9 +145,7 @@ struct ChatV1ThreadResourcesSheet: View {
         loading = true; errorText = nil
         defer { loading = false }
         do {
-            if let pureThreadRoleID, section == .files {
-                listing = try await api.pureThreadFiles(threadID: chatID, roleID: pureThreadRoleID, path: path)
-            } else if section == .files {
+            if section == .files {
                 listing = try await api.chatThreadFiles(chatID: chatID, path: path)
             } else {
                 resources = try await api.chatThreadResources(chatID: chatID)

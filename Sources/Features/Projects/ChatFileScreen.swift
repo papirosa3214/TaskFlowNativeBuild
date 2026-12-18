@@ -10,7 +10,6 @@ struct ChatFileScreen: View {
     var chatID: String? = nil
     /// Строка из чипа (`a.ts:23`) — на неё прокручиваем, когда файл показан.
     var line: Int? = nil
-    var pureThreadRoleID: String? = nil
 
     @State private var target: ChatFileResolve?
     @State private var text: ChatFileText?
@@ -66,10 +65,6 @@ struct ChatFileScreen: View {
 
     private func load() async {
         do {
-            if let pureThreadRoleID, let chatID {
-                text = try await apiClient.pureThreadFileText(threadID: chatID, roleID: pureThreadRoleID, path: path)
-                return
-            }
             let resolved = try await apiClient.resolveChatFile(path: path, chatID: chatID)
             target = resolved
             if resolved.isProject, let projectID = resolved.projectId {
