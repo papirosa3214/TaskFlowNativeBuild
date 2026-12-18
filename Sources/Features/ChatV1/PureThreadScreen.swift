@@ -17,10 +17,12 @@ private struct PureThreadBottomKey: PreferenceKey {
 struct PureThreadScreen: View {
     let threadID: String
     let preferredRoleID: String?
+    let delegated: Bool
 
-    init(threadID: String, preferredRoleID: String? = nil) {
+    init(threadID: String, preferredRoleID: String? = nil, delegated: Bool = false) {
         self.threadID = threadID
         self.preferredRoleID = preferredRoleID
+        self.delegated = delegated
     }
 
     @Environment(RealtimeClient.self) private var realtime
@@ -102,8 +104,11 @@ struct PureThreadScreen: View {
                         TFLoading(.block)
                             .frame(maxWidth: .infinity)
                             .padding(.top, TFSpacing.xl)
-                    } else if messages.isEmpty {
-                        Text("Напишите сообщение — ответит выбранный агент.")
+                    } else if delegated, let errorMessage {
+                        TFErrorBanner(errorMessage)
+                        Button("Повторить") { Task { await load(keepingLiveReplies: true) } }
+                    } else if messages.isEmpty && liveReplies.isEmpty {
+                        Text(delegated ? "В сессии пока нет сообщений." : "Напишите сообщение — ответит выбранный агент.")
                             .font(TFFont.action)
                             .foregroundStyle(Color.tfSub)
                             .frame(maxWidth: .infinity, alignment: .center)
@@ -166,24 +171,8 @@ struct PureThreadScreen: View {
         .tfScreenBackground()
         .tfNativeHeader(threadTitle)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    Button {
-                        renameTitle = threadTitle
-                        showingRename = true
-                    } label: {
-                        Label("Переименовать", systemImage: "pencil")
-                    }
-                    Button(role: .destructive) {
-                        showingDelete = true
-                    } label: {
-                        Label("Удалить чат", systemImage: "trash")
-                    }
-                } label: {
-                    Image(systemName: "ellipsis.circle")
-                }
-                .accessibilityLabel("Действия чата")
-                .accessibilityIdentifier("thread.menu")
+            if !delegated {
+                ToolbarItem(placement: .topBarTrailing) { threadMenu }
             }
         }
         .alert("Переименовать чат", isPresented: $showingRename) {
@@ -216,7 +205,7 @@ struct PureThreadScreen: View {
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            composer
+            if !delegated { composer }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { chatAvailableHeight = $0 }
         .photosPicker(isPresented: $showingPhotoPicker, selection: $photoItem, matching: .images)
@@ -243,9 +232,11 @@ struct PureThreadScreen: View {
         }
         .task {
             subscribe()
-            await refreshQuestion()
-            await refreshSecretInputs()
-            await load()
+            if !delegated {
+                await refreshQuestion()
+                await refreshSecretInputs()
+            }
+            await load(keepingLiveReplies: delegated)
         }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
             keyboardUp = true
@@ -255,16 +246,40 @@ struct PureThreadScreen: View {
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
-                Task { await refreshQuestion(); await refreshContext() }
+                Task {
+                    if delegated { await load(keepingLiveReplies: true) }
+                    else { await refreshQuestion(); await refreshContext() }
+                }
             }
         }
         .task(id: selectedRoleID) {
+            guard !delegated else { return }
             contextSnapshot = nil
             await refreshContext()
         }
         .onDisappear {
             realtimeObserver.clear(remove: realtime.removeObserver)
         }
+    }
+
+    private var threadMenu: some View {
+        Menu {
+            Button {
+                renameTitle = threadTitle
+                showingRename = true
+            } label: {
+                Label("Переименовать", systemImage: "pencil")
+            }
+            Button(role: .destructive) {
+                showingDelete = true
+            } label: {
+                Label("Удалить чат", systemImage: "trash")
+            }
+        } label: {
+            Image(systemName: "ellipsis.circle")
+        }
+        .accessibilityLabel("Действия чата")
+        .accessibilityIdentifier("thread.menu")
     }
 
     private func bubble(_ message: PureThreadMessage) -> some View {
@@ -331,7 +346,7 @@ struct PureThreadScreen: View {
         if blocks.isEmpty {
             RoleReplyMarkdown(text: message.text, isStreaming: false, usesChatTables: false)
         } else {
-            replyBlocks(blocks, messageID: message.id, checklist: checklistContext(for: message))
+            replyBlocks(blocks, messageID: message.id, checklist: delegated ? nil : checklistContext(for: message))
         }
     }
 
@@ -619,22 +634,27 @@ struct PureThreadScreen: View {
     private func load(keepingLiveReplies: Bool = false) async {
         let historyStart = historyStartSequence
         isLoading = messages.isEmpty
-        if roles.isEmpty, let loaded = try? await client.rolesList() {
+        if !delegated, roles.isEmpty, let loaded = try? await client.rolesList() {
             roles = loaded
             normalizeSelectedRole()
         }
-        if let threads = try? await client.pureThreads(),
+        if !delegated, let threads = try? await client.pureThreads(),
            let thread = threads.first(where: { $0.threadID == threadID }) {
             threadTitle = thread.displayTitle
         }
         do {
-            let page = try await client.pureThreadMessages(threadID: threadID)
+            let page = try await client.pureThreadMessages(threadID: threadID, delegated: delegated)
             guard historyStart == historyStartSequence else { return }
+            if let title = page.title, !title.isEmpty { threadTitle = title }
             messages = page.messages
             hasMore = page.hasMore
             if !keepingLiveReplies {
                 liveStates.removeAll()
                 liveOrder.removeAll()
+            } else if delegated {
+                let savedIDs = Set(page.messages.map(\.id))
+                liveOrder.removeAll { savedIDs.contains($0) }
+                for id in savedIDs { liveStates.removeValue(forKey: id) }
             }
             errorMessage = nil
         } catch {
@@ -654,7 +674,8 @@ struct PureThreadScreen: View {
             let page = try await client.pureThreadMessages(
                 threadID: threadID,
                 before: firstSequence,
-                limit: 100
+                limit: 100,
+                delegated: delegated
             )
             guard historyStart == historyStartSequence else { return }
             let existing = Set(messages.map(\.id))
@@ -807,6 +828,19 @@ struct PureThreadScreen: View {
     private func subscribe() {
         realtimeObserver.replace(add: {
             realtime.addObserver { event in
+                if delegated {
+                    switch event {
+                    case .connected:
+                        Task { @MainActor in await load(keepingLiveReplies: true) }
+                    case let .roleChatMessage(chatID, _) where chatID == threadID:
+                        Task { @MainActor in await load(keepingLiveReplies: true) }
+                    case let .roleChatV1Event(chatID, _, update) where chatID == threadID:
+                        Task { @MainActor in applyLiveEvent(update) }
+                    default:
+                        break
+                    }
+                    return
+                }
                 if case let .unknown("chat:thread_session_reset", raw) = event,
                    case let .object(fields) = raw,
                    fields["chat_id"]?.stringValue == threadID,
@@ -842,6 +876,7 @@ struct PureThreadScreen: View {
 
     @MainActor
     private func applyLiveEvent(_ event: MessageEventV1) {
+        if delegated, messages.contains(where: { $0.id == event.messageID }) { return }
         var state = liveStates[event.messageID]
             ?? MessageStateV1(conversationID: threadID, messageID: event.messageID)
         _ = MessageReducerV1.reduce(&state, event: event)
@@ -850,14 +885,14 @@ struct PureThreadScreen: View {
             liveOrder.append(event.messageID)
         }
         if state.requiresSnapshot {
-            Task { await load() }
+            Task { await load(keepingLiveReplies: delegated) }
             return
         }
         switch event.type {
         case .messageComplete, .messageError:
             Task {
-                await load()
-                await refreshContext()
+                await load(keepingLiveReplies: delegated)
+                if !delegated { await refreshContext() }
             }
         default:
             break

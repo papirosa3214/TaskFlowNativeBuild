@@ -99,8 +99,8 @@ func routeDestination(_ route: AppRoute) -> some View {
         // Комната грузится по идентификатору: маршрут несёт только id, а
         // состав и последнее сообщение берутся запросом (LOCK-195).
         ChatV1RoomLoader(chatID: id).tfChatTypography()
-    case .pureThread(let id, let roleID):
-        PureThreadScreen(threadID: id, preferredRoleID: roleID).tfChatTypography()
+    case .pureThread(let id, let roleID, let delegated):
+        PureThreadScreen(threadID: id, preferredRoleID: roleID, delegated: delegated).tfChatTypography()
     case .fileReader(let path, let chatID, let line):
         // Файл из ответа роли: экран рисует серверный ответ, сам ничего не
         // решает (владелец 01.12.2026, «тонкий клиент»).

@@ -132,6 +132,7 @@ struct RoleCoordinationCard: View {
     /// только в другую, существующую сессию.
     var currentChatID = ""
     @Environment(\.openRoute) private var openRoute
+    @Environment(SessionStore.self) private var session: SessionStore?
     @State private var stopping = false
     @State private var error: String?
 
@@ -270,7 +271,10 @@ struct RoleCoordinationCard: View {
     private var childSessionRow: some View {
         if let child = childSessionID {
             Button {
-                openRoute?(.roleChat(id: child))
+                let route: AppRoute = session?.currentUser?.role == .owner
+                    ? .pureThread(id: child, delegated: true)
+                    : .roleChat(id: child)
+                openRoute?(route)
             } label: {
                 Label("Открыть сессию", systemImage: "arrow.up.forward.square")
                     .tfText(.action)

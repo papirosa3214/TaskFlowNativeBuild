@@ -62,13 +62,14 @@ public struct PureThreadMessage: Decodable, Identifiable, Equatable, Sendable {
 /// в направлении запроса (`before` — старше, `after` — новее).
 public struct PureThreadMessagesPage: Decodable, Sendable {
     public let threadID: String
+    public let title: String?
     public let messages: [PureThreadMessage]
     public let cursor: Int
     public let hasMore: Bool
 
     enum CodingKeys: String, CodingKey {
         case threadID = "thread_id"
-        case messages, cursor
+        case title, messages, cursor
         case hasMore = "has_more"
     }
 }

@@ -109,13 +109,15 @@ public extension APIClient {
         threadID: String,
         before: Int? = nil,
         after: Int? = nil,
-        limit: Int? = nil
+        limit: Int? = nil,
+        delegated: Bool = false
     ) async throws -> PureThreadMessagesPage {
         var query: [URLQueryItem] = []
         if let before { query.append(URLQueryItem(name: "before", value: String(before))) }
         if let after { query.append(URLQueryItem(name: "after", value: String(after))) }
         if let limit { query.append(URLQueryItem(name: "limit", value: String(limit))) }
-        return try await request(.get, "/threads/\(threadID)/messages", query: query)
+        if delegated { query.append(URLQueryItem(name: "history", value: "delegated")) }
+        return try await request(.get, "/threads/\(threadID)/messages", query: query, caching: !delegated)
     }
 
 

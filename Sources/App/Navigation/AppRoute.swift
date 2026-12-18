@@ -86,7 +86,7 @@ public enum AppRoute: Hashable {
     /// оставалась и накрывала панель ввода чата (найдено 21.09.2026).
     case roleChat(id: String)
     /// Открыть чистый тред с заранее выбранным агентом (например, из профиля роли).
-    case pureThread(id: String, roleID: String? = nil)
+    case pureThread(id: String, roleID: String? = nil, delegated: Bool = false)
     /// Архив чатов: убранные сессии с возвратом и удалением насовсем
     /// (владелец 08.11.2026, «как в GPT»).
     case chatArchive
