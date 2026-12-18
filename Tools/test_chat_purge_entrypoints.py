@@ -1,40 +1,34 @@
-"""Contract checks for the native delete affordances (no simulator)."""
+"""Contract checks: chat routes point at PureThreads, not old RoleChatsScreen."""
 from pathlib import Path
 import unittest
 
 root = Path(__file__).resolve().parents[1]
-def source(path):
+
+def source(path: str) -> str:
     return (root / "Sources" / path).read_text()
 
-class ChatPurgeEntrypoints(unittest.TestCase):
-    def test_owner_can_delete_from_read_only_thread(self):
-        menu = source("Features/ChatV1/ChatV1ThreadMenu.swift")
-        self.assertIn("if isOwner {\n                Section {\n                    if canEdit { archiveButton }\n                    deleteButton", menu)
-        self.assertIn("guard actions.begin(.purge)", menu)
-        self.assertIn("try await api.purgeRoleChat(id: chat.id)", menu)
-        self.assertIn('.confirmationDialog("Удалить чат навсегда?"', menu)
-
-    def test_permanent_and_colleague_rows_have_delete(self):
-        view = source("Features/ChatV1/RoleChatsScreen.swift")
-        self.assertIn("if isOwner { purgeButton(chat) }", view)
-        self.assertIn(".contextMenu { if isOwner { purgeButton(chat) } }", view)
-        self.assertIn('if let chat = chats.first(where: { $0.id == dm.chatID })', view)
-
-    def test_avatar_and_role_page_do_not_require_active_main_chat(self):
-        view = source("Features/ChatV1/RoleChatsScreen.swift")
-        self.assertIn("let roles = rooms?.roles ?? []", view)
-        self.assertNotIn("$0.personalChatID != nil } ?? []", view)
-        self.assertIn("let personalID = rolePersonalChatID", view)
-        self.assertIn("if let personalID, !excludedChatIDs", view)
-
-    def test_avatar_tap_always_routes_to_role_chats(self):
-        stories = source("Features/Roles/ChatStoriesHeader.swift")
-        route = stories.split("var destination: AppRoute {", 1)[1].split("\n    }", 1)[0].strip()
-        self.assertIn("NavigationLink(value: story.destination)", stories)
-        self.assertEqual(route, ".chatRole(id: id)")
+class ChatRouteEntrypoints(unittest.TestCase):
+    def test_main_chat_routes_use_pure_threads(self):
         routing = source("App/Navigation/RouteDestinationView.swift")
-        self.assertIn("case .chatRole(let id):\n        RoleChatsScreen(openedScope: .role(id))", routing)
-        self.assertIn("return Button(action: onTapStack)", stories)
+        self.assertIn("case .chat:", routing)
+        self.assertIn("PureThreadsScreen()", routing)
+        self.assertIn("case .chatArchive:", routing)
+        self.assertIn("case .chatRole(let id):", routing)
+        self.assertIn("case .roleChat(let id):", routing)
+        self.assertIn("PureThreadScreen(threadID: id)", routing)
+        self.assertNotIn("RoleChatsScreen", routing)
+        self.assertNotIn("ChatArchiveScreen", routing)
+        self.assertNotIn("ChatV1RoomLoader", routing)
+        self.assertNotIn("ChatV1ChatScreen", routing)
+
+    def test_orphan_old_screens_removed(self):
+        chat_v1 = root / "Sources" / "Features" / "ChatV1"
+        self.assertFalse((chat_v1 / "RoleChatsScreen.swift").exists())
+        self.assertFalse((chat_v1 / "ChatArchiveScreen.swift").exists())
+        self.assertFalse((chat_v1 / "ChatV1RoomLoader.swift").exists())
+        self.assertFalse((chat_v1 / "ChatV1ChatScreen.swift").exists())
+        self.assertTrue((chat_v1 / "PureThreadsScreen.swift").exists())
+        self.assertTrue((chat_v1 / "PureThreadScreen.swift").exists())
 
     def test_permanent_delete_clears_client_cache_only_after_success(self):
         api = source("Core/Networking/APIClient+RoleChats.swift")

@@ -3,23 +3,15 @@
 
 # --- Чат: системное стекло и затухание сверху и снизу ---
 Sources/App/TaskFlowApp.swift | \.tfSoftTopScrollEdge\(\) | системное мягкое затухание сверху
-Sources/Features/ChatV1/ChatV1ChatScreen.swift | \.hideComposerScrollEdgeEffect\(\) | снизу без плашки поверх прозрачной панели V1
-Sources/Features/ChatV1/ChatV1ChatScreen.swift | \.chatComposerBar \{ | панель ввода — штатная нижняя панель
 Sources/Chat/Composer/ChatVoiceComposer.swift | safeAreaBar\(edge: \.bottom | панель ввода без своей заливки, стекло рисует система
 
 # --- Чат: оптимизация ---
-Sources/Features/ChatV1/ChatV1ChatScreen.swift | addChatObserver\(chatID: chat\.id | экран слушает сокет только по своему чату
-Sources/Features/ChatV1/ChatV1ChatScreen.swift | feedWindowLimit = ChatV1FeedWindow\.pageSize | чат открывается на окне истории
-Sources/Features/ChatV1/ChatV1ChatScreen.swift | Task \{ await loadOlderPage\(\) \} | старое догружается при прокрутке вверх
-Sources/Features/ChatV1/ChatV1FeedProjection.swift | replyExcerpts\[messageID\] | выдержки ответов — готовый индекс, не поиск по ленте
-Sources/Features/ChatV1/ChatV1FeedProjection.swift | if next\.map\(\\\.messageID\) != rows\.map\(\\\.messageID\) | список строк не пересоздаётся при дельте одного сообщения
 Sources/Chat/Output/RoleReplyMarkdown.swift | runPieces = ParsedValueCache | кэш разметки ответа
 Sources/Chat/Output/RoleReplyMarkdown.swift | heightCache = ParsedValueCache | кэш высоты таблиц ответа
 Sources/Chat/Feed/ChatRichContent.swift | static func stableID\( | стабильные id блоков ответа
 Sources/Chat/Output/ChatHTMLView.swift | ChatHTMLHeightCache\.height\(for: | кэш высоты HTML — строка не скачет
 Sources/Chat/Feed/ChatFeedParts.swift | ChatThumbnailCache\.cachedImage\( | кэш миниатюр вложений
 Sources/Chat/Feed/ChatThumbnailCache.swift | kCGImageSourceShouldCache: false | миниатюры через ImageIO, без полной картинки
-Sources/Features/ChatV1/RoleChatsScreen.swift | Task\.detached | разбор списка чатов не на главном потоке
 
 # --- Тонкий клиент без нагрева (владелец 13.11.2026: «никогда в жизни по-другому») ---
 CLAUDE.md | Тонкий клиент без нагрева — правило владельца 13\.11\.2026 | правило записано в инструкции агентов
