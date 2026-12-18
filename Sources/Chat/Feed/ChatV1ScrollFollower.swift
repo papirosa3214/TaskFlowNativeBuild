@@ -49,6 +49,20 @@ final class ChatV1ScrollFollower {
         return true
     }
 
+    /// Куда по вертикали встаёт строка владельца, когда открылась клавиатура:
+    /// чуть выше середины. Ниже — строка уедет под клавиатуру, выше — над ней
+    /// останется пустая полоса.
+    static let keyboardAnchorFraction: CGFloat = 0.4
+
+    /// Ленту поставили не на конец (например, на строку владельца при
+    /// открытии клавиатуры): дальше она не должна сама уезжать за новым
+    /// текстом, пока владелец не вернётся к концу жестом.
+    func hold() {
+        touched = false
+        follows = false
+        lastTarget = nil
+    }
+
     func userScrollBegan() {
         touched = true
         follows = false
