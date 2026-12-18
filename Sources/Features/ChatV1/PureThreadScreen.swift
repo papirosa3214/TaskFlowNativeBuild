@@ -1,4 +1,5 @@
 import SwiftUI
+import NewChatCore
 
 /// Экран чистого треда ChatV1 (`GET/POST /api/threads/:id/messages`).
 /// История и ответ агента приходят с сервера; клиент ничего не решает и не
@@ -24,6 +25,8 @@ struct PureThreadScreen: View {
     @State private var isSending = false
     @State private var errorMessage: String?
     @State private var realtimeObserver = RealtimeObserverSlot<UUID>()
+    @State private var liveStates: [String: MessageStateV1] = [:]
+    @State private var liveOrder: [String] = []
 
     private let client = APIClient()
 
@@ -71,7 +74,12 @@ struct PureThreadScreen: View {
                             .id(message.id)
                     }
 
-                    if isSending {
+                    ForEach(liveReplies) { draft in
+                        liveBubble(draft)
+                            .id(draft.id)
+                    }
+
+                    if isSending && liveReplies.isEmpty {
                         HStack(spacing: TFSpacing.xs) {
                             TFLoading(.inline)
                             Text("\(selectedRoleTitle) отвечает…")
@@ -123,6 +131,41 @@ struct PureThreadScreen: View {
             if !message.isUser { Spacer(minLength: 44) }
         }
         .frame(maxWidth: .infinity, alignment: message.isUser ? .trailing : .leading)
+    }
+
+    private var liveReplies: [PureThreadLiveDraft] {
+        liveOrder.compactMap { id in
+            guard let message = liveStates[id]?.message else { return nil }
+            let text = message.blocks
+                .filter { $0.format != nil }
+                .map(\.content)
+                .joined()
+            return PureThreadLiveDraft(id: id, text: text)
+        }
+    }
+
+    private func liveBubble(_ draft: PureThreadLiveDraft) -> some View {
+        HStack(alignment: .bottom, spacing: 0) {
+            if draft.text.isEmpty {
+                TFLoading(.inline)
+                    .padding(.horizontal, TFSpacing.md)
+                    .padding(.vertical, TFSpacing.sm)
+            } else {
+                Text(draft.text)
+                    .font(TFFont.body)
+                    .foregroundStyle(Color.tfText)
+                    .textSelection(.enabled)
+                    .padding(.horizontal, TFSpacing.md)
+                    .padding(.vertical, TFSpacing.sm)
+                    .background(
+                        Color.tfCard2,
+                        in: RoundedRectangle(cornerRadius: TFRadius.lg, style: .continuous)
+                    )
+            }
+            Spacer(minLength: 44)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityIdentifier("thread.live.\(draft.id)")
     }
 
     private var composer: some View {
@@ -209,6 +252,8 @@ struct PureThreadScreen: View {
             let page = try await client.pureThreadMessages(threadID: threadID)
             messages = page.messages
             hasMore = page.hasMore
+            liveStates.removeAll()
+            liveOrder.removeAll()
             errorMessage = nil
         } catch {
             errorMessage = Self.message(for: error)
@@ -283,14 +328,37 @@ struct PureThreadScreen: View {
             realtime.addObserver { event in
                 guard case let .roleChatV1Event(chatID, _, update) = event,
                       chatID == threadID else { return }
-                switch update.type {
-                case .messageComplete, .messageError:
-                    Task { await load() }
-                default:
-                    break
+                Task { @MainActor in
+                    applyLiveEvent(update)
                 }
             }
         }, remove: realtime.removeObserver)
+    }
+
+    @MainActor
+    private func applyLiveEvent(_ event: MessageEventV1) {
+        var state = liveStates[event.messageID]
+            ?? MessageStateV1(conversationID: threadID, messageID: event.messageID)
+        _ = MessageReducerV1.reduce(&state, event: event)
+        liveStates[event.messageID] = state
+        if state.message != nil, !liveOrder.contains(event.messageID) {
+            liveOrder.append(event.messageID)
+        }
+        if state.requiresSnapshot {
+            Task { await load() }
+            return
+        }
+        switch event.type {
+        case .messageComplete, .messageError:
+            Task { await load() }
+        default:
+            break
+        }
+    }
+
+    private struct PureThreadLiveDraft: Identifiable {
+        let id: String
+        let text: String
     }
 
     private static func message(for error: Error) -> String {
