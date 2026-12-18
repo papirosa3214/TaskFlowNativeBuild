@@ -16,8 +16,7 @@ func routeDestination(_ route: AppRoute) -> some View {
         // сначала меню чатов, потом конкретный чат (владелец 21.09.2026).
         // Каждый чат (роли, Помощник, групповые, проектные) выключает
         // настройку шрифтов: владелец 01.11.2026 просил чаты не трогать.
-        // Список теперь чистых тредов ChatV1; правило входа и шрифтов сохранено.
-        PureThreadsScreen().tfChatTypography()
+        RoleChatsScreen().tfChatTypography()
     case .taskDetail(let taskID):
         // Пуше внутрь NavigationStack, а не лист: свайп вниз здесь не
         // работает, поэтому карточке нужен явный «×» (LOCK-TICKET-PUSH-EXIT).
@@ -93,13 +92,13 @@ func routeDestination(_ route: AppRoute) -> some View {
     case .agentProfile(let id):
         AgentProfileScreen(roleID: id)
     case .chatArchive:
-        PureThreadsScreen().tfChatTypography()
+        ChatArchiveScreen()
     case .chatRole(let id):
-        PureThreadsScreen().tfChatTypography()
+        RoleChatsScreen(openedScope: .role(id)).tfChatTypography()
     case .roleChat(let id):
-        // Чистый тред грузится по идентификатору: история приходит из
-        // `/api/threads/:id/messages`, без комнаты и состава участников.
-        PureThreadScreen(threadID: id).tfChatTypography()
+        // Комната грузится по идентификатору: маршрут несёт только id, а
+        // состав и последнее сообщение берутся запросом (LOCK-195).
+        ChatV1RoomLoader(chatID: id).tfChatTypography()
     case .pureThread(let id, let roleID):
         PureThreadScreen(threadID: id, preferredRoleID: roleID).tfChatTypography()
     case .fileReader(let path, let chatID, let line):
