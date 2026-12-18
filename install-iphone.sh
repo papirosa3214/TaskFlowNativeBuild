@@ -126,7 +126,39 @@ BUILD_STARTED=$SECONDS
 # `-configuration Release` обязателен: без него xcodebuild берёт конфигурацию
 # схемы, а в схеме TaskFlow стоит `run: config: Debug` — отсюда и тянулась
 # неоптимизированная сборка.
-xcodebuild \
+#
+# Вход с Apple ID в Xcode: без него xcodebuild не перевыпустит профиль
+# бесплатной подписи, который живёт 7 дней. Xcode 27.3 после обновления
+# (17.12.2026) остался без аккаунтов, а профиль TaskFlow истёк 19.12.2026
+# в 00:39 — сборка упала на «No Accounts: Add a new account in Accounts
+# settings» и «No profiles for 'com.maksim.taskflow.native' were found».
+# Предупреждаем до сборки; если сборка всё же упала на этой ошибке —
+# ниже печатаем точные шаги входа и где лежит полный лог сборки.
+xcode_account_state() {
+  python3 - "$HOME/Library/Preferences/com.apple.dt.Xcode.plist" <<'ACCOUNT_PY' 2>/dev/null || echo unknown
+import plistlib
+import sys
+
+try:
+    data = plistlib.load(open(sys.argv[1], "rb"))
+except Exception:
+    print("unknown")
+    sys.exit(0)
+
+lists = data.get("DVTDeveloperAccountManagerAppleIDLists") or {}
+teams = data.get("IDEProvisioningTeamByIdentifier") or {}
+print("ok" if (any(lists.values()) or teams) else "none")
+ACCOUNT_PY
+}
+
+шаг "Проверяю вход в Xcode (Apple ID)"
+if [ "$(xcode_account_state)" = "none" ]; then
+  printf '\033[33m! В Xcode нет входа с Apple ID: пока профиль подписи ещё\n'
+  printf '  действителен, сборка пройдёт; когда истечёт (7 дней) — не подпишется.\033[0m\n'
+fi
+
+BUILD_LOG="$BUILD_DIR/xcodebuild-last.log"
+if ! xcodebuild \
   -project TaskFlow.xcodeproj \
   -scheme TaskFlow \
   -configuration "$CONFIGURATION" \
@@ -136,7 +168,19 @@ xcodebuild \
   -allowProvisioningUpdates \
   "TASKFLOW_CHATGPT_PLAN_ORIGIN=$CHATGPT_PLAN_ORIGIN" \
   "TASKFLOW_BUZZ_OWNER_ORIGIN=$BUZZ_OWNER_ORIGIN" \
-  build
+  build 2>&1 | tee "$BUILD_LOG"; then
+  printf '\n\033[31m✗ Сборка не прошла.\033[0m\n'
+  if grep -qE 'No Accounts|No profiles for' "$BUILD_LOG"; then
+    printf 'Xcode не может выпустить профиль подписи без входа с Apple ID:\n'
+    printf '  1. Открой Xcode → Settings (⌘,) → Accounts → «+» → Apple ID.\n'
+    printf '  2. Войди под inet2938@mail.ru (пароль и код с iPhone).\n'
+    printf '  3. Повтори ./install-iphone.sh — профиль перевыпустится сам\n'
+    printf '     (в сборке уже есть -allowProvisioningUpdates).\n'
+  else
+    printf 'Подробности — в %s\n' "$BUILD_LOG"
+  fi
+  exit 1
+fi
 printf '\n▸ Сборка: %s с (команда: xcodebuild -configuration %s -derivedDataPath build_device -jobs 4 build)\n' \
   "$((SECONDS - BUILD_STARTED))" "$CONFIGURATION"
 
