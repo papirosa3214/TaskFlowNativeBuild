@@ -239,11 +239,7 @@ struct PureThreadScreen: View {
                     if message.isUser {
                         Text(message.text)
                     } else {
-                        RoleReplyMarkdown(
-                            text: message.text,
-                            isStreaming: false,
-                            usesChatTables: false
-                        )
+                        savedReply(message)
                     }
                 }
                     .font(TFFont.body)
@@ -289,29 +285,69 @@ struct PureThreadScreen: View {
         }
     }
 
+    @ViewBuilder
+    private func savedReply(_ message: PureThreadMessage) -> some View {
+        let blocks = message.blocks?.compactMap { value -> MessageBlockV1? in
+            guard let data = try? JSONEncoder().encode(value),
+                  let json = try? NewChatCore.JSONValue.parse(data) else { return nil }
+            return MessageBlockV1(json: json)
+        } ?? []
+        if blocks.isEmpty {
+            RoleReplyMarkdown(text: message.text, isStreaming: false, usesChatTables: false)
+        } else {
+            replyBlocks(blocks, messageID: message.id)
+        }
+    }
+
+    private func replyBlocks(_ blocks: [MessageBlockV1], messageID: String) -> some View {
+        VStack(alignment: .leading, spacing: TFSpacing.xs) {
+            ForEach(blocks, id: \.blockID) { block in
+                switch block.kind {
+                case let .text(_, content):
+                    let markup = ChatV1ServerMarkup.blocks(
+                        block.textBlocks?.jsonText.map { Data($0.utf8) },
+                        key: "\(threadID)|\(messageID)|\(block.blockID)|\(block.revision)"
+                    )
+                    if let markup, let tail = block.textTail {
+                        RoleReplyMarkdown(text: content, isStreaming: block.status == .streaming, serverBlocks: markup)
+                        if !tail.isEmpty { Text(tail) }
+                    } else {
+                        RoleReplyMarkdown(
+                            text: content,
+                            isStreaming: block.status == .streaming,
+                            serverBlocks: block.status == .complete ? markup : nil
+                        )
+                    }
+                case let .widget(widget):
+                    if let kind = AgentComponentRegistry.kind(for: widget.component),
+                       AgentComponentRegistry.drawnWidgetKinds.contains(kind),
+                       let json = widget.props.jsonText {
+                        ChatWidgetView(json: json, widgetKey: widget.widgetIndex.map { String($0) })
+                    }
+                case let .html(page):
+                    ChatHTMLView(html: page.html, allowsCommands: false)
+                default:
+                    EmptyView()
+                }
+            }
+        }
+    }
+
     private var liveReplies: [PureThreadLiveDraft] {
         liveOrder.compactMap { id in
             guard let message = liveStates[id]?.message else { return nil }
-            let text = message.blocks
-                .filter { $0.format != nil }
-                .map(\.content)
-                .joined()
-            return PureThreadLiveDraft(id: id, text: text)
+            return PureThreadLiveDraft(id: id, blocks: message.blocks)
         }
     }
 
     private func liveBubble(_ draft: PureThreadLiveDraft) -> some View {
         HStack(alignment: .bottom, spacing: 0) {
-            if draft.text.isEmpty {
+            if draft.blocks.allSatisfy({ $0.format != nil && $0.content.isEmpty }) {
                 TFLoading(.inline)
                     .padding(.horizontal, TFSpacing.md)
                     .padding(.vertical, TFSpacing.sm)
             } else {
-                RoleReplyMarkdown(
-                    text: draft.text,
-                    isStreaming: true,
-                    usesChatTables: false
-                )
+                replyBlocks(draft.blocks, messageID: draft.id)
                     .foregroundStyle(Color.tfText)
                     .textSelection(.enabled)
                     .padding(.horizontal, TFSpacing.md)
@@ -794,7 +830,7 @@ struct PureThreadScreen: View {
 
     private struct PureThreadLiveDraft: Identifiable {
         let id: String
-        let text: String
+        let blocks: [MessageBlockV1]
     }
 
     private static func message(for error: Error) -> String {

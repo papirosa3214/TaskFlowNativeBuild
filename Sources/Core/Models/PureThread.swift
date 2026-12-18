@@ -43,6 +43,7 @@ public struct PureThreadMessage: Decodable, Identifiable, Hashable, Sendable {
     public let replyToMessageID: String?
     public let sequence: Int?
     public let attachments: [PureThreadAttachment]
+    public let blocks: [JSONValue]?
 
     public var isUser: Bool { role == "user" }
 
@@ -50,7 +51,7 @@ public struct PureThreadMessage: Decodable, Identifiable, Hashable, Sendable {
         case id, role, text, sequence
         case createdAt = "created_at"
         case replyToMessageID = "reply_to_message_id"
-        case attachments
+        case attachments, blocks
     }
 }
 
