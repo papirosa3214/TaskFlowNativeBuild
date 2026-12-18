@@ -65,11 +65,10 @@ struct RoleQuestionCard: View {
                 if let item = currentItem {
                     questionBlock(index: draft.page, item: item)
                 }
-                pageControls
                 if isOnLastPage {
                     TFTextField("Заметка для роли (необязательно)", text: $draft.note, surface: .glass)
-                    sendButton
                 }
+                bottomActions
                 if let failure {
                     Text(failure).tfText(.meta).foregroundStyle(Color.tfSub)
                 }
