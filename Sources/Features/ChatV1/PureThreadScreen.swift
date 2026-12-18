@@ -1,0 +1,292 @@
+import SwiftUI
+
+/// Экран чистого треда ChatV1 (`GET/POST /api/threads/:id/messages`).
+/// История и ответ агента приходят с сервера; клиент ничего не решает и не
+/// создаёт теневых комнат.
+struct PureThreadScreen: View {
+    let threadID: String
+
+    @Environment(RealtimeClient.self) private var realtime
+    @State private var messages: [PureThreadMessage] = []
+    @State private var threadTitle = "Чат"
+    @State private var roles: [RoleProfile] = []
+    @State private var selectedRoleID = "u-secretary"
+    @State private var draft = ""
+    @State private var isLoading = true
+    @State private var isLoadingOlder = false
+    @State private var hasMore = false
+    @State private var isSending = false
+    @State private var errorMessage: String?
+    @State private var realtimeObserver = RealtimeObserverSlot<UUID>()
+
+    private let client = APIClient()
+
+    private var roleAccounts: [RoleProfile] {
+        roles.filter {
+            $0.canJoinChat && ($0.runtime ?? "pi") == "pi" && !$0.isExternalAgent
+        }
+    }
+
+    private var selectedRoleTitle: String {
+        roleAccounts.first(where: { $0.accountID == selectedRoleID })?.title ?? "Помощник"
+    }
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: TFSpacing.sm) {
+                    if hasMore {
+                        Button {
+                            Task { await loadOlder() }
+                        } label: {
+                            Text(isLoadingOlder ? "Загружаю…" : "Показать более ранние")
+                                .font(TFFont.action)
+                                .foregroundStyle(Color.tfSub)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, TFSpacing.xs)
+                        }
+                        .disabled(isLoadingOlder)
+                    }
+
+                    if isLoading && messages.isEmpty {
+                        TFLoading(.block)
+                            .frame(maxWidth: .infinity)
+                            .padding(.top, TFSpacing.xl)
+                    } else if messages.isEmpty {
+                        Text("Напишите сообщение — ответит выбранный агент.")
+                            .font(TFFont.action)
+                            .foregroundStyle(Color.tfSub)
+                            .frame(maxWidth: .infinity, alignment: .center)
+                            .padding(.top, TFSpacing.xl)
+                    }
+
+                    ForEach(messages) { message in
+                        bubble(message)
+                            .id(message.id)
+                    }
+
+                    if isSending {
+                        HStack(spacing: TFSpacing.xs) {
+                            TFLoading(.inline)
+                            Text("\(selectedRoleTitle) отвечает…")
+                                .font(TFFont.action)
+                                .foregroundStyle(Color.tfSub)
+                        }
+                        .padding(.vertical, TFSpacing.xs)
+                    }
+                }
+                .padding(.horizontal, TFSpacing.screenHorizontal)
+                .padding(.vertical, TFSpacing.md)
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .onChange(of: messages.count) { _, _ in
+                guard let last = messages.last?.id else { return }
+                withAnimation(TFMotion.standard) {
+                    proxy.scrollTo(last, anchor: .bottom)
+                }
+            }
+        }
+        .tfScreenBackground()
+        .tfNativeHeader(threadTitle)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            composer
+        }
+        .task {
+            await load()
+            subscribe()
+        }
+        .onDisappear {
+            realtimeObserver.clear(remove: realtime.removeObserver)
+        }
+    }
+
+    private func bubble(_ message: PureThreadMessage) -> some View {
+        HStack(alignment: .bottom, spacing: 0) {
+            if message.isUser { Spacer(minLength: 44) }
+            Text(message.text)
+                .font(TFFont.body)
+                .foregroundStyle(Color.tfText)
+                .textSelection(.enabled)
+                .padding(.horizontal, TFSpacing.md)
+                .padding(.vertical, TFSpacing.sm)
+                .background(
+                    message.isUser ? Color.tfFieldDark : Color.tfCard2,
+                    in: RoundedRectangle(cornerRadius: TFRadius.lg, style: .continuous)
+                )
+                .accessibilityIdentifier("thread.message.\(message.id)")
+            if !message.isUser { Spacer(minLength: 44) }
+        }
+        .frame(maxWidth: .infinity, alignment: message.isUser ? .trailing : .leading)
+    }
+
+    private var composer: some View {
+        VStack(alignment: .leading, spacing: TFSpacing.xs) {
+            if let errorMessage {
+                HStack(alignment: .top, spacing: TFSpacing.xs) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundStyle(Color.tfOrange)
+                    Text(errorMessage)
+                        .font(TFFont.action)
+                        .foregroundStyle(Color.tfSub)
+                    Spacer(minLength: 0)
+                    Button("Повторить") { Task { await load() } }
+                        .font(TFFont.action)
+                }
+                .padding(.horizontal, TFSpacing.screenHorizontal)
+            }
+            HStack(alignment: .bottom, spacing: TFSpacing.xs) {
+                if !roleAccounts.isEmpty {
+                    Menu {
+                        ForEach(roleAccounts, id: \.accountID) { role in
+                            Button {
+                                if let account = role.accountID { selectedRoleID = account }
+                            } label: {
+                                if role.accountID == selectedRoleID {
+                                    Label(role.title, systemImage: "checkmark")
+                                } else {
+                                    Text(role.title)
+                                }
+                            }
+                        }
+                    } label: {
+                        Image(systemName: "person.crop.circle")
+                            .font(.system(size: 22, weight: .regular))
+                            .foregroundStyle(Color.tfSub)
+                            .padding(.vertical, TFSpacing.xs)
+                    }
+                    .accessibilityLabel("Агент: \(selectedRoleTitle)")
+                    .accessibilityIdentifier("thread.agentPicker")
+                }
+
+                TextField("Сообщение", text: $draft, axis: .vertical)
+                    .font(TFFont.input)
+                    .foregroundStyle(Color.tfText)
+                    .lineLimit(1...5)
+                    .padding(.horizontal, TFSpacing.sm)
+                    .padding(.vertical, TFSpacing.xs)
+                    .background(Color.tfFieldDark, in: RoundedRectangle(cornerRadius: TFRadius.lg, style: .continuous))
+                    .accessibilityIdentifier("thread.composer")
+
+                Button {
+                    Task { await send() }
+                } label: {
+                    Image(systemName: "arrow.up.circle.fill")
+                        .font(.system(size: 28, weight: .regular))
+                        .foregroundStyle(canSend ? Color.tfText : Color.tfDim)
+                }
+                .disabled(!canSend)
+                .accessibilityLabel("Отправить")
+                .accessibilityIdentifier("thread.send")
+            }
+            .padding(.horizontal, TFSpacing.screenHorizontal)
+            .padding(.vertical, TFSpacing.xs)
+        }
+        .padding(.bottom, TFSpacing.xs)
+    }
+
+    private var canSend: Bool {
+        !isSending && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    @MainActor
+    private func load() async {
+        isLoading = messages.isEmpty
+        if roles.isEmpty, let loaded = try? await client.rolesList() {
+            roles = loaded
+            normalizeSelectedRole()
+        }
+        if let threads = try? await client.pureThreads(),
+           let thread = threads.first(where: { $0.threadID == threadID }) {
+            threadTitle = thread.displayTitle
+        }
+        do {
+            let page = try await client.pureThreadMessages(threadID: threadID)
+            messages = page.messages
+            hasMore = page.hasMore
+            errorMessage = nil
+        } catch {
+            errorMessage = Self.message(for: error)
+        }
+        isLoading = false
+    }
+
+    @MainActor
+    private func loadOlder() async {
+        guard !isLoadingOlder, let firstSequence = messages.first?.sequence else { return }
+        isLoadingOlder = true
+        defer { isLoadingOlder = false }
+        do {
+            let page = try await client.pureThreadMessages(
+                threadID: threadID,
+                before: firstSequence,
+                limit: 100
+            )
+            let existing = Set(messages.map(\.id))
+            messages = page.messages.filter { !existing.contains($0.id) } + messages
+            hasMore = page.hasMore
+        } catch {
+            errorMessage = Self.message(for: error)
+        }
+    }
+
+    @MainActor
+    private func send() async {
+        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, !isSending else { return }
+        isSending = true
+        errorMessage = nil
+        defer { isSending = false }
+        do {
+            let result = try await client.sendPureThreadMessage(
+                threadID: threadID,
+                text: text,
+                roleID: selectedRoleID
+            )
+            draft = ""
+            if let message = result.message, !messages.contains(where: { $0.id == message.id }) {
+                messages.append(message)
+            }
+            if let reply = result.reply, !messages.contains(where: { $0.id == reply.id }) {
+                messages.append(reply)
+            }
+        } catch {
+            errorMessage = Self.message(for: error)
+        }
+    }
+
+    private func normalizeSelectedRole() {
+        let accounts = roleAccounts.compactMap(\.accountID)
+        guard !accounts.isEmpty else {
+            selectedRoleID = "u-secretary"
+            return
+        }
+        if accounts.contains(selectedRoleID) { return }
+        if accounts.contains("u-secretary") {
+            selectedRoleID = "u-secretary"
+        } else if let first = accounts.first {
+            selectedRoleID = first
+        }
+    }
+
+    private func subscribe() {
+        realtimeObserver.replace(add: {
+            realtime.addObserver { event in
+                guard case let .roleChatV1Event(chatID, _, update) = event,
+                      chatID == threadID else { return }
+                switch update.type {
+                case .messageComplete, .messageError:
+                    Task { await load() }
+                default:
+                    break
+                }
+            }
+        }, remove: realtime.removeObserver)
+    }
+
+    private static func message(for error: Error) -> String {
+        if let localized = error as? LocalizedError, let text = localized.errorDescription, !text.isEmpty {
+            return text
+        }
+        return error.localizedDescription
+    }
+}

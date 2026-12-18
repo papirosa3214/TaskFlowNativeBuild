@@ -1,0 +1,66 @@
+import Foundation
+
+private struct PureThreadsEnvelope: Decodable {
+    let threads: [PureThread]
+}
+
+private struct CreatePureThreadBody: Encodable {
+    let title: String
+}
+
+private struct SendPureThreadMessageBody: Encodable {
+    let text: String
+    let roleID: String
+
+    enum CodingKeys: String, CodingKey {
+        case text
+        case roleID = "role_id"
+    }
+}
+
+public extension APIClient {
+    /// Каталог чистых тредов текущего владельца, newest first.
+    func pureThreads() async throws -> [PureThread] {
+        let response: PureThreadsEnvelope = try await request(.get, "/threads")
+        return response.threads
+    }
+
+    /// Создать чистый тред. Название необязательно — сервер подставит своё.
+    func createPureThread(title: String? = nil) async throws -> PureThread {
+        let trimmed = (title ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return try await request(.post, "/threads", body: CreatePureThreadBody(title: trimmed))
+    }
+
+    /// История треда. Без курсора сервер отдаёт всю историю; `before` —
+    /// догрузка старше, `after` — новее, `limit` — размер страницы (1...200).
+    func pureThreadMessages(
+        threadID: String,
+        before: Int? = nil,
+        after: Int? = nil,
+        limit: Int? = nil
+    ) async throws -> PureThreadMessagesPage {
+        var query: [URLQueryItem] = []
+        if let before { query.append(URLQueryItem(name: "before", value: String(before))) }
+        if let after { query.append(URLQueryItem(name: "after", value: String(after))) }
+        if let limit { query.append(URLQueryItem(name: "limit", value: String(limit))) }
+        return try await request(.get, "/threads/\(threadID)/messages", query: query)
+    }
+
+    /// Отправить сообщение в чистый тред и дождаться ответа агента.
+    /// `idempotencyKey` обязателен сервером: повтор с тем же ключом не
+    /// запускает второй ход и возвращает сохранённый результат.
+    func sendPureThreadMessage(
+        threadID: String,
+        text: String,
+        roleID: String,
+        idempotencyKey: String = UUID().uuidString.lowercased()
+    ) async throws -> PureThreadSendResult {
+        try await request(
+            .post,
+            "/threads/\(threadID)/messages",
+            body: SendPureThreadMessageBody(text: text, roleID: roleID),
+            timeout: Self.aiTimeout,
+            headers: ["Idempotency-Key": idempotencyKey]
+        )
+    }
+}

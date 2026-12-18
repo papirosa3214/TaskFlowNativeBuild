@@ -127,16 +127,11 @@ public final class SyncEngine {
     /// отдаст только новое (`after` курсора), это один короткий запрос.
     public func ingest(_ event: RealtimeEvent) {
         switch event {
-        case .roleChatMessage(let chatID, _):
-            Task { await syncMessages(chatID: chatID) }
-        case .unknown("chat:withdrawn", .object(let payload)):
-            // Отозванное сообщение уходит и из базы: лента чата читает базу.
-            if let chatID = payload["chat_id"]?.stringValue, let id = payload["message_id"]?.stringValue {
-                try? store.deleteMessages(chatID: chatID, ids: [id])
-            }
         case .notificationNew(_):
             Task { await syncNotifications(unreadOnly: true) }
         default:
+            // Старый комнатный контур больше не синхронизируется: чистые треды
+            // читают сервер напрямую через `/api/threads`.
             break
         }
     }
@@ -144,10 +139,11 @@ public final class SyncEngine {
     // MARK: - Общее
 
     /// Полный проход по всем спискам. Вызывается после первой отрисовки.
+    /// Чаты переехали на `/api/threads`, поэтому старый `/api/chats` здесь
+    /// больше не запрашивается.
     public func syncAll(includeClosed: Bool = false) async {
-        async let chats: Void = syncChats(includeClosed: includeClosed)
-        async let notifications: Void = syncNotifications(unreadOnly: true)
-        _ = await (chats, notifications)
+        _ = includeClosed
+        await syncNotifications(unreadOnly: true)
     }
 
     /// Повтор с задержкой: сеть моргнула — ждём и пробуем ещё раз.
