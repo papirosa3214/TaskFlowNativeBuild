@@ -211,8 +211,8 @@ check(
     'у запросов синхронизации таймаут 10 секунд',
 )
 check(
-    api_file.count('timeout: Self.localSyncTimeout') >= 4,
-    'таймаут стоит на КАЖДОМ запросе синхронизации (списки, сообщения, уведомления)',
+    api_file.count('timeout: Self.localSyncTimeout') >= 2,
+    'таймаут стоит на КАЖДОМ оставшемся запросе синхронизации (списки задач, уведомления)',
 )
 check(
     'Task.sleep' in engine_file,

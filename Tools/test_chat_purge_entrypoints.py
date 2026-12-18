@@ -30,14 +30,12 @@ class ChatRouteEntrypoints(unittest.TestCase):
         self.assertTrue((chat_v1 / "PureThreadsScreen.swift").exists())
         self.assertTrue((chat_v1 / "PureThreadScreen.swift").exists())
 
-    def test_permanent_delete_clears_client_cache_only_after_success(self):
-        api = source("Core/Networking/APIClient+RoleChats.swift")
-        part = api.split("func purgeRoleChat", 1)[1].split("\n    }", 1)[0]
-        self.assertLess(part.index("try await request"), part.index("removePurgedChat"))
-        store = source("Core/Store/LocalStore.swift")
-        part = store.split("func removePurgedChat", 1)[1].split("\n    }", 1)[0]
-        for table in ("chat", "message", "chat_v1_draft"):
-            self.assertIn("DELETE FROM " + table + " WHERE", part)
+    def test_old_chat_purge_entrypoints_removed(self):
+        self.assertFalse((root / "Sources" / "Core" / "Networking" / "APIClient+RoleChats.swift").exists())
+        for path in (root / "Sources").rglob("*.swift"):
+            text = path.read_text(encoding="utf-8", errors="ignore")
+            self.assertNotIn("func purgeRoleChat", text)
+            self.assertNotIn("func archiveRoleChat", text)
 
 if __name__ == "__main__":
     unittest.main()
