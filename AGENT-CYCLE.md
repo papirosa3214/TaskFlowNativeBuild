@@ -41,7 +41,7 @@
 | Исходник (единственная копия) | `/Users/max/Проекты/TaskFlowNativeBuild` на MacBook |
 | Мак по сети | `max@MacBook-Pro-Maksim.local` — только по имени, адрес плавает по DHCP; логин `max` |
 | Бэкенд и веб TaskFlow (сюда натив не кладётся) | `~/Проекты/New-Todoist` на .110 (`192.168.1.110`) |
-| Доска задач | `https://192.168.1.110:5180` |
+| Трекер задач | Linear: workspace `Maksim1991`, команда `MAK` (Papirossa) — проекты `TaskFlow Native: клиент + сервер, оздоровление кода` и `TaskFlow (iOS)` |
 | Секреты (vault) | только на .110: `~/.claude/vault-run.py`, `~/.claude/vault-get.py` |
 | Реестр разрешённых правок | `AGENT-WORK-SCOPES.md` в корне — указатель; строки — в активном файле `AGENT-WORK-SCOPES/<месяц>.md`; сводка — `docs/реестр-сводка.md` |
 | Правила кода и проверки | `CLAUDE.md` (Claude), `AGENTS.md` (остальные агенты) |
