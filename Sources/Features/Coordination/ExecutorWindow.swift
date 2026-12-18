@@ -79,7 +79,8 @@ final class ExecutorWindowModel {
                     custom: nil
                 )
             }
-            try await api.answerQuestion(
+            _ = try await api.answerChatQuestion(
+                chatID: question.chatId,
                 questionID: question.id,
                 answers: entries
             )
