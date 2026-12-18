@@ -114,8 +114,8 @@ clear_all_at = store_file.find('func clearAll()')
 outside = store_file if clear_all_at < 0 else store_file[:clear_all_at]
 deletes_outside = re.findall(r'DELETE FROM (\w+)', outside)
 check(
-    set(deletes_outside) <= {'task', 'sync_state', 'chat', 'message', 'chat_v1_draft'},
-    f'вне clearAll удаляются только задачи и явная чистка purge/sync '
+    set(deletes_outside) <= {'task', 'sync_state'},
+    f'вне чистки при выходе удаляется только то, о чём сервер сказал явно '
     f'(встречается: {sorted(set(deletes_outside))})',
 )
 check(
@@ -164,15 +164,11 @@ check(
     'лента уведомлений сначала берётся из базы',
 )
 
-pure_list = read('Sources/Features/ChatV1/PureThreadsScreen.swift')
-pure_thread = read('Sources/Features/ChatV1/PureThreadScreen.swift')
+screen = read('Sources/Features/ChatV1/RoleChatsScreen.swift')
+history = read('Sources/Features/ChatV1/ChatV1HistoryLoading.swift')
 check(
-    'client.pureThreads()' in pure_list,
-    'каталог чистых тредов читает /api/threads',
-)
-check(
-    'client.pureThreadMessages(' in pure_thread,
-    'история чистого треда читает /api/threads/:id/messages',
+    'LocalStore.shared.chats(' in screen,
+    'список чатов сначала берётся из базы',
 )
 
 # ── 6. WS-событие попадает в базу ─────────────────────────────────────────
@@ -188,8 +184,12 @@ check(
     'фоновая синхронизация запускается после первой отрисовки',
 )
 check(
-    '/api/threads' in engine_file and 'syncNotifications' in engine_file,
-    'syncAll больше не тянет старый /api/chats',
+    'guard store.syncState(SyncStateKeys.chatsPaging) == "1" else { return }' in engine_file,
+    'событие сокета не тянет всю историю чата, пока сервер не подтвердил постраничную выдачу',
+)
+check(
+    'SyncStateKeys.chatsPaging' in history,
+    'комната запоминает, что сервер умеет постраничную выдачу',
 )
 
 # ── 7. Выход из аккаунта чистит базу ───────────────────────────────────────

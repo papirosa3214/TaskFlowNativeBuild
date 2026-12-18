@@ -17,8 +17,8 @@ struct OverviewScreen: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var openIncidents: Int?
     @State private var busyRoles: Int?
-    /// Сколько чистых тредов есть у владельца.
-    @State private var chatCount: Int?
+    /// Сколько чатов ждут ответа: строка «Чаты» (владелец 06.12.2026).
+    @State private var unreadChats: Int?
 
     var body: some View {
         // Владелец 12.10.2026: разделы «прилипали» к карте — отступ 24 вместо 12.
@@ -103,7 +103,8 @@ struct OverviewScreen: View {
             Button { openRoute?(.chat) } label: {
                 navigationRowBody(
                     title: "Чаты",
-                    value: chatCount.map { $0 > 0 ? "тредов: \($0)" : "пусто" }
+                    value: unreadChats.map { $0 > 0 ? "не прочитано: \($0)" : "нет новых" },
+                    tint: (unreadChats ?? 0) > 0 ? .tfRed : nil
                 )
             }
             .buttonStyle(.plain)
@@ -153,8 +154,9 @@ struct OverviewScreen: View {
                                                          query: [URLQueryItem(name: "window", value: "24h")]) {
             busyRoles = Set(load.active_now.compactMap(\.role_key)).count
         }
-        if let threads = try? await client.pureThreads() {
-            chatCount = threads.count
+        if let chats = try? await client.roleChats() {
+            // «Ждут ответа» — чаты, где есть непрочитанные у меня.
+            unreadChats = chats.filter { $0.unread > 0 }.count
         }
     }
 

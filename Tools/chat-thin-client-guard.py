@@ -54,14 +54,14 @@ LIVE_PATH_DIRS = ("Sources/Features/ChatV1",)
 
 # Файл, где живёт текстовый блок живого хода: в нём проверяется вызов
 # `RoleReplyMarkdown` без готовых блоков сервера.
-TEXT_BLOCK_VIEW_FILE = "PureThreadScreen.swift"
+TEXT_BLOCK_VIEW_FILE = "ChatV1MessageRow.swift"
 
 IGNORE_MARKER = "chat-thin-client-guard: ignore"
 
 # Звено, которое пересобирается на каждый тик живого хода: тут ручной разбор
 # JSON — тоже нагрев. Файлы очереди отправки и страниц истории в него не
 # входят: это провод, а не отрисовка живого текста.
-LIVE_RENDER_FILES = (TEXT_BLOCK_VIEW_FILE,)
+LIVE_RENDER_FILES = ("ChatV1LiveStore.swift", "ChatV1FeedProjection.swift", TEXT_BLOCK_VIEW_FILE)
 
 RULES = (
     (

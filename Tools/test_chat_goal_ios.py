@@ -47,7 +47,10 @@ var replacementDraft = oldDraft
 replacementDraft.replaceGoalID = "m-old"
 let storedReplacement = ChatV1Outgoing.decode(try replacementDraft.payload())
 precondition(storedReplacement?.replaceGoalID == "m-old")
-print("Goal contract, verbatim text, statuses, receipt safety, and replacement retry validated")
+precondition(ChatV1ComposerPolicy.chromeSignal(eventType: "chat:goal", payloadChatID: "mine", chatID: "mine") == .reloadGoal)
+precondition(ChatV1ComposerPolicy.chromeSignal(eventType: "chat:goal", payloadChatID: "other", chatID: "mine") == nil)
+precondition(ChatV1ComposerPolicy.chromeSignal(eventType: "chat:goal", payloadChatID: nil, chatID: "mine") == nil)
+print("Goal contract, verbatim text, statuses, receipt safety, replacement retry, and socket isolation validated")
 
 ''')
     binary = Path(tmp) / "test_goal"
@@ -55,6 +58,7 @@ print("Goal contract, verbatim text, statuses, receipt safety, and replacement r
         "Sources/Core/Models/ChatGoal.swift",
         "Sources/Core/Models/ChatComposerControls.swift",
         "Sources/Core/Models/ChatSessionOptions.swift",
+        "Sources/Features/ChatV1/ChatV1ComposerPolicy.swift",
         "Sources/Features/ChatV1/ChatV1Outgoing.swift",
     ]
     subprocess.run(["swiftc", "-j", "1", *(str(root / name) for name in sources),
