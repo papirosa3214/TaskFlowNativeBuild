@@ -90,6 +90,7 @@ KNOWN = {
     # `m3-card-and-screen-background`): корень каждого списка/формы теперь
     # гасит системный фон общим модификатором `.tfScreenBackground()`.
     # Осталось только правило 3 — кнопки, он закрывает Milestone 4.
+    "Chat/Panels/ChatSessionPanel.swift": "правило 3: системный Button(«Повторить») вместо TFButton — закрывает Milestone 4 (m4-buttons-and-icon-buttons)",
     "Features/Coordination/CoordinationScreen.swift": "правило 3: системный Button(«Повторить») вместо TFButton — закрывает Milestone 4 (m4-buttons-and-icon-buttons)",
     "Features/Inbox/AttentionScreen.swift": "правило 3: системный Button(«Повторить») вместо TFButton — закрывает Milestone 4 (m4-buttons-and-icon-buttons)",
     "Features/Routines/RoutinesScreen.swift": "правило 3: системный Button(«Повторить») вместо TFButton — закрывает Milestone 4 (m4-buttons-and-icon-buttons)",

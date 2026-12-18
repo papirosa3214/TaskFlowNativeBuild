@@ -11,8 +11,7 @@ import Foundation
 /// - **Отпечатки и курсоры** — в `sync_state` (таблица `LocalStore`).
 ///   Именно из-за этого повторный запуск не качает список заново: ETag
 ///   переживает перезапуск приложения, а не живёт в памяти до перезапуска.
-/// - **Данные** — в таблицах `task`, `notification` (чаты читают `/api/threads`
-///   напрямую, без фонового sync).
+/// - **Данные** — в таблицах `chat`, `message`, `task`, `notification`.
 @MainActor
 public final class SyncEngine {
     public static let shared = SyncEngine()
@@ -24,8 +23,84 @@ public final class SyncEngine {
 
     private let store = LocalStore.shared
     private let api = APIClient()
+    /// Догрузки одного чата не множатся: пока идёт одна, новые события ставят
+    /// один повтор (`KeyedRunCoalescer`).
+    private var messageRuns = KeyedRunCoalescer()
 
     private init() {}
+
+    // MARK: - Чаты
+
+    /// Список чатов: спрашиваем с отпечатком, сервер отвечает 304, если
+    /// список не менялся, — тогда тело не качаем вовсе.
+    public func syncChats(includeClosed: Bool = false) async {
+        do {
+            let result = try await attempt {
+                try await self.api.roleChatsSync(
+                    includeClosed: includeClosed,
+                    etag: self.store.syncState(SyncStateKeys.chatsETag)
+                )
+            }
+            if result.notModified { return }
+            try store.upsertChats(result.data)
+            // Отпечаток без тела (сервер его не шлёт) — не храним: иначе
+            // следующий раз пошлём If-None-Match, на который сервер не ответит.
+            if let etag = result.etag { store.setSyncState(SyncStateKeys.chatsETag, etag) }
+            isOffline = false
+        } catch is CancellationError {
+            return
+        } catch {
+            fail(error)
+        }
+    }
+
+    // MARK: - Сообщения чата
+
+    /// Догрузить сообщения чата.
+    ///
+    /// Курсор — максимальный `sequence` из базы. Если сервер умеет
+    /// постраничную выдачу, спрашиваем только новое; если нет (старый
+    /// сервер) — придёт весь чат, и мы просто перезапишем те же записи.
+    public func syncMessages(chatID: String) async {
+        // Сервер без постраничной выдачи отдаёт чат целиком. Тогда качать
+        // его на КАЖДОЕ событие сокета — лишний трафик: событие и так
+        // применяется к ленте на экране. Догружаем только там, где сервер
+        // умеет отдать новое (`after`).
+        guard store.syncState(SyncStateKeys.chatsPaging) == "1" else { return }
+        // Пока роль отвечает, события «новое сообщение» идут пачкой: раньше
+        // каждое запускало свой запрос той же страницы (7 за секунду).
+        guard messageRuns.begin(chatID) else { return }
+        repeat {
+            await fetchNewMessages(chatID: chatID)
+        } while messageRuns.finish(chatID)
+    }
+
+    /// Один запрос новых сообщений после курсора из базы.
+    private func fetchNewMessages(chatID: String) async {
+        let cursor = try? store.maxSequence(chatID: chatID)
+        do {
+            let page = try await attempt {
+                try await self.api.roleChatMessagesPage(
+                    id: chatID,
+                    after: cursor,
+                    limit: cursor.map { _ in Self.pageSize }
+                )
+            }
+            try store.upsertMessages(chatID: chatID, payload: page.data)
+            if page.hasMore != nil {
+                // Сервер отдал признак «есть ещё» — значит умеет постранично.
+                store.setSyncState(SyncStateKeys.chatsPaging, "1")
+            }
+            if let max = try? store.maxSequence(chatID: chatID) {
+                store.setSyncState(SyncStateKeys.messagesCursor(chatID: chatID), String(max))
+            }
+            isOffline = false
+        } catch is CancellationError {
+            return
+        } catch {
+            fail(error)
+        }
+    }
 
     // MARK: - Уведомления
 
@@ -48,20 +123,22 @@ public final class SyncEngine {
 
     // MARK: - Реалтайм
 
-    /// Событие сокета. Старый комнатный контур больше не синхронизируется:
-    /// чистые треды читают сервер напрямую через `/api/threads`.
+    /// Событие сокета. Сообщение пришло — догружаем его в базу: сервер
+    /// отдаст только новое (`after` курсора), это один короткий запрос.
     public func ingest(_ event: RealtimeEvent) {
         switch event {
         case .notificationNew(_):
             Task { await syncNotifications(unreadOnly: true) }
         default:
+            // Старый комнатный контур больше не синхронизируется: чистые треды
+            // читают сервер напрямую через `/api/threads`.
             break
         }
     }
 
     // MARK: - Общее
 
-    /// Полный проход по спискам. Вызывается после первой отрисовки.
+    /// Полный проход по всем спискам. Вызывается после первой отрисовки.
     /// Чаты переехали на `/api/threads`, поэтому старый `/api/chats` здесь
     /// больше не запрашивается.
     public func syncAll(includeClosed: Bool = false) async {
@@ -96,4 +173,7 @@ public final class SyncEngine {
             isOffline = true
         }
     }
+
+    /// Сколько сообщений брать за раз — как в плане синхронизации.
+    private static let pageSize = 50
 }

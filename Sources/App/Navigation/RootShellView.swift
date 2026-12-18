@@ -158,6 +158,7 @@ struct RootShellView: View {
                 Task { await inboxStore.load() }
             }
         }
+        .task { ChatLiveActivityService.restore() }
         .onAppear {
             guard inboxObserver == nil else { return }
             inboxObserver = inboxRealtime.addObserver { [inboxStore] event in

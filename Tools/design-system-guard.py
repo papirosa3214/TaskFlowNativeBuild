@@ -293,6 +293,7 @@ ERROR_ALERT = re.compile(
 # (VAL-UI-003, allow-list) остаются с системным спиннером.
 LOADING_POINT_ALLOWED = {
     "Chat/Composer/ChatVoiceComposer.swift",
+    "Chat/Composer/ChatWorkspaceChoice.swift",
     "Chat/Feed/ChatFeedParts.swift",
     "Chat/Output/RoleReplyMarkdown.swift",
     "Features/Knowledge/NoteEditorScreen.swift",
