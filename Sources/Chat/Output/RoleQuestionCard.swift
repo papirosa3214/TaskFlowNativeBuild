@@ -120,13 +120,11 @@ struct RoleQuestionCard: View {
                         .buttonStyle(.plain)
                     }
                     TFTextField("Свой вариант", text: customBinding(index: draft.page), surface: .glass)
-                    pageControls
                 }
             }
-            if isOnLastPage {
-                TFTextField("Заметка для роли (необязательно)", text: $draft.note, surface: .glass)
-                sendButton
-            }
+            bottomActions
+                .padding(.top, TFSpacing.md)
+                .padding(.bottom, TFSpacing.sm)
             if let failure { Text(failure) }
         }
     }
@@ -212,23 +210,28 @@ struct RoleQuestionCard: View {
         if !multi { draft.advanceIfAnswered() }
     }
 
-    /// Переходы между страницами: «Назад», счётчик и «Далее». Последняя
-    /// страница листать некуда — там кнопка отправки.
+    /// Кнопки внизу формы — одним рядом, квадратные, как в секретной пилюле
+    /// (владелец 18.12.2026: «Назад» и «Отправить» рядом, без заметки).
     @ViewBuilder
-    private var pageControls: some View {
-        if question.questions.count > 1 && !question.isAnswered {
+    private var bottomActions: some View {
+        if isOnLastPage {
+            HStack(spacing: TFSpacing.sm) {
+                if question.questions.count > 1, draft.page > 0 {
+                    TFButton("Назад", variant: .glass) { draft.previous() }
+                        .accessibilityIdentifier("chat.question.previous")
+                }
+                sendButton
+            }
+        } else {
             HStack(spacing: TFSpacing.sm) {
                 if draft.page > 0 {
                     TFButton("Назад", variant: .glass) { draft.previous() }
                         .accessibilityIdentifier("chat.question.previous")
                 }
-                if !isOnLastPage {
-                    TFButton("Далее", variant: .glass,
-                             isEnabled: draft.isAnswered(draft.page)) { draft.next() }
-                        .accessibilityIdentifier("chat.question.next")
-                }
+                TFButton("Далее", variant: .glass,
+                         isEnabled: draft.isAnswered(draft.page)) { draft.next() }
+                    .accessibilityIdentifier("chat.question.next")
             }
-            .opacity(1)
         }
     }
 
@@ -287,10 +290,8 @@ struct RoleQuestionCard: View {
     }
 
     private var sendButton: some View {
-        // Кнопка как в секретной пилюле: системный prominent на всю ширину,
-        // а не капсула TFButton (17.12.2026).
+        // Та же квадратная стеклянная кнопка, что в секретной пилюле.
         TFButton(isSending ? "Отправляю…" : "Отправить ответ",
-                 icon: "paperplane.fill",
                  variant: .glass,
                  isEnabled: draft.canSend && !isSending) {
             Task { await send() }

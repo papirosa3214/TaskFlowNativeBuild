@@ -5,7 +5,6 @@ struct ChatV1QuestionCardView: View {
     /// Чат строки — существующий канонический идентификатор разговора.
     let chatID: String
     let question: ChatQuestion
-    let maxHeight: CGFloat
     var onAnswered: () -> Void
 
     private let api = APIClient()

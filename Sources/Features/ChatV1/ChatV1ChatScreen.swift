@@ -645,8 +645,7 @@ struct ChatV1ChatScreen: View {
         return AnyView(
             ChatV1QuestionCardView(
                 chatID: chat.id,
-                question: pending.question,
-                maxHeight: min(320, max(110, chatAvailableHeight * 0.44))
+                question: pending.question
             ) {
                 submittedQuestionIDs.insert(pending.question.id)
                 awaitingServerStart = true
