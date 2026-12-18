@@ -1,5 +1,13 @@
 import SwiftUI
+import UIKit
 import NewChatCore
+
+private struct PureThreadBottomKey: PreferenceKey {
+    static var defaultValue: CGFloat = .infinity
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = nextValue()
+    }
+}
 
 /// Экран чистого треда ChatV1 (`GET/POST /api/threads/:id/messages`).
 /// История и ответ агента приходят с сервера; клиент ничего не решает и не
@@ -29,6 +37,8 @@ struct PureThreadScreen: View {
     @State private var realtimeObserver = RealtimeObserverSlot<UUID>()
     @State private var liveStates: [String: MessageStateV1] = [:]
     @State private var liveOrder: [String] = []
+    @State private var isNearBottom = true
+    @State private var scrollDownTick = 0
 
     private let client = APIClient()
 
@@ -43,6 +53,7 @@ struct PureThreadScreen: View {
     }
 
     var body: some View {
+        GeometryReader { viewport in
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: TFSpacing.sm) {
@@ -93,14 +104,36 @@ struct PureThreadScreen: View {
                 }
                 .padding(.horizontal, TFSpacing.screenHorizontal)
                 .padding(.vertical, TFSpacing.md)
+
+                Color.clear
+                    .frame(height: 1)
+                    .background(
+                        GeometryReader { marker in
+                            Color.clear.preference(
+                                key: PureThreadBottomKey.self,
+                                value: marker.frame(in: .named("pureThreadScroll")).maxY
+                            )
+                        }
+                    )
             }
+            .coordinateSpace(name: "pureThreadScroll")
             .scrollDismissesKeyboard(.interactively)
+            .onPreferenceChange(PureThreadBottomKey.self) { bottom in
+                isNearBottom = bottom <= viewport.size.height + 100
+            }
             .onChange(of: messages.count) { _, _ in
+                guard isNearBottom, let last = messages.last?.id else { return }
+                withAnimation(TFMotion.standard) {
+                    proxy.scrollTo(last, anchor: .bottom)
+                }
+            }
+            .onChange(of: scrollDownTick) { _, _ in
                 guard let last = messages.last?.id else { return }
                 withAnimation(TFMotion.standard) {
                     proxy.scrollTo(last, anchor: .bottom)
                 }
             }
+        }
         }
         .tfScreenBackground()
         .tfNativeHeader(threadTitle)
@@ -143,6 +176,13 @@ struct PureThreadScreen: View {
             if !message.isUser { Spacer(minLength: 44) }
         }
         .frame(maxWidth: .infinity, alignment: message.isUser ? .trailing : .leading)
+        .contextMenu {
+            Button {
+                UIPasteboard.general.string = message.text
+            } label: {
+                Label("Копировать", systemImage: "doc.on.doc")
+            }
+        }
     }
 
     private var liveReplies: [PureThreadLiveDraft] {
@@ -185,6 +225,13 @@ struct PureThreadScreen: View {
 
     private var composer: some View {
         VStack(alignment: .leading, spacing: TFSpacing.xs) {
+            if !isNearBottom {
+                HStack {
+                    Spacer()
+                    ChatScrollToBottomButton(action: { scrollDownTick += 1 })
+                }
+                .padding(.horizontal, TFSpacing.screenHorizontal)
+            }
             if let errorMessage {
                 HStack(alignment: .top, spacing: TFSpacing.xs) {
                     Image(systemName: "exclamationmark.triangle.fill")
