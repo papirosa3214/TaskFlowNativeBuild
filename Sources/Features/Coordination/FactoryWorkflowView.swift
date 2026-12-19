@@ -99,6 +99,37 @@ final class FactoryWorkflowModel {
         }
     }
 
+    /// Пустой граф с одного узла «Триггер» — старт как Add first step в n8n:
+    /// создаёт и публикует шаблон, выбирает его, канвас перегружается.
+    func createBlankGraph(taskID: String) async -> String? {
+        let suffix = UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(6).lowercased()
+        let body: JSONValue = .object([
+            "slug": .string("workflow-\(suffix)"),
+            "version": .number(1),
+            "name": .string("Рабочий процесс"),
+            "finish_policy": .string("auto"),
+            "nodes": .array([.object([
+                "key": .string("trigger"),
+                "kind": .string("trigger"),
+                "title": .string("Триггер"),
+                "config": .object([:]),
+                "output_contract": .object([:]),
+            ])]),
+            "edges": .array([]),
+        ])
+        do {
+            let data = try JSONEncoder().encode(body)
+            let created = try await api.createFactoryTemplate(json: data)
+            try await api.publishFactoryTemplate(slug: created.slug, version: created.version)
+            chosenTemplate = created.slug
+            await load(taskID: taskID)
+            return nil
+        } catch {
+            self.error = error.localizedDescription
+            return error.localizedDescription
+        }
+    }
+
     func loadTemplate(slug: String) async -> ApiFactoryTemplate? {
         error = nil
         do { return try await api.factoryTemplate(slug: slug) } catch {

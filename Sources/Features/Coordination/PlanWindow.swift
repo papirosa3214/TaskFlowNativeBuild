@@ -220,6 +220,7 @@ struct PlanWindowCard: View {
     @State private var isFullScreen = false
     @State private var collapsed = false
     @State private var showImport = false
+    @State private var creatingBlank = false
     @State private var zoom: CGFloat = 1
     @State private var pan = CGSize.zero
     private let previewHeight: CGFloat = 260
@@ -262,12 +263,28 @@ struct PlanWindowCard: View {
                             fitBottomInset: TFSpacing.sm
                         )
                     } else if model.loaded {
-                        Text("Рабочего процесса ещё нет. Выберите шаблон или импортируйте схему.")
-                            .tfText(.meta)
-                            .foregroundStyle(Color.tfSub)
-                            .multilineTextAlignment(.center)
-                            .padding(.horizontal, TFSpacing.screenHorizontal)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        VStack(spacing: TFSpacing.sm) {
+                            Text("Рабочего процесса ещё нет. Выберите шаблон или импортируйте схему.")
+                                .tfText(.meta)
+                                .foregroundStyle(Color.tfSub)
+                                .multilineTextAlignment(.center)
+                            if isOwner {
+                                Button("Начать с пустого графа") {
+                                    creatingBlank = true
+                                    Task {
+                                        _ = await model.factory.createBlankGraph(taskID: taskID)
+                                        creatingBlank = false
+                                    }
+                                }
+                                .buttonStyle(.borderedProminent)
+                                .tint(Color.tfRed)
+                                .controlSize(.small)
+                                .disabled(creatingBlank)
+                                .accessibilityIdentifier("factory.blank.start")
+                            }
+                        }
+                        .padding(.horizontal, TFSpacing.screenHorizontal)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                     } else {
                         TFLoading(.inline).frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
@@ -455,6 +472,7 @@ struct PlanWorkbenchSheet: View {
     @State private var fitRequest = 0
     @State private var fitTarget: CoordinationBoard.Fit?
     @State private var chromeHeight: CGFloat = 0
+    @State private var creatingBlank = false
 
     private let statusBarHeight: CGFloat = TFHitTarget.min + TFSpacing.xs * 2
     private var isOwner: Bool { session.currentUser?.role == .owner }
@@ -504,9 +522,25 @@ struct PlanWorkbenchSheet: View {
                             } else if model.loaded {
                                 VStack(spacing: 0) {
                                     Spacer().frame(height: topInset)
-                                    TFEmptyState(icon: "point.3.connected.trianglepath.dotted",
-                                                 text: "Рабочего процесса ещё нет",
-                                                 description: "Этапы появятся здесь после запуска рабочего процесса.")
+                                    VStack(spacing: TFSpacing.sm) {
+                                        TFEmptyState(icon: "point.3.connected.trianglepath.dotted",
+                                                     text: "Рабочего процесса ещё нет",
+                                                     description: "Выберите шаблон, импортируйте схему или начните с пустого графа.")
+                                        if isOwner {
+                                            Button("Начать с пустого графа") {
+                                                creatingBlank = true
+                                                Task {
+                                                    _ = await model.factory.createBlankGraph(taskID: taskID)
+                                                    creatingBlank = false
+                                                }
+                                            }
+                                            .buttonStyle(.borderedProminent)
+                                            .tint(Color.tfRed)
+                                            .controlSize(.small)
+                                            .disabled(creatingBlank)
+                                            .accessibilityIdentifier("factory.blank.start")
+                                        }
+                                    }
                                     Spacer(minLength: 0)
                                 }
                             } else {
