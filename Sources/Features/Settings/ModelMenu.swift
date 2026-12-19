@@ -28,7 +28,7 @@ struct ModelMenu: View {
                     .foregroundStyle(Color.tfDim)
                 if fillsRow { Spacer(minLength: 0) }
             }
-            .frame(minHeight: 44)
+            .frame(minHeight: TFHitTarget.min)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

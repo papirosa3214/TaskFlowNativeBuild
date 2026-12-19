@@ -131,7 +131,7 @@ struct FailoverSettingsSection: View {
             Button("Вернуть сейчас") { Task { await viewModel.release(limit.provider) } }
                 .tfText(.action)
                 .foregroundStyle(Color.tfRed)
-                .frame(minHeight: 44)
+                .frame(minHeight: TFHitTarget.min)
                 .disabled(viewModel.busy != nil)
         }
         .padding(.horizontal, TFSpacing.lg)

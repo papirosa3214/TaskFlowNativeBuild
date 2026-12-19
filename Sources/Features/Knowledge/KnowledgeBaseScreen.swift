@@ -86,7 +86,7 @@ struct KnowledgeLibraryBranches: View {
                                 TFDivider(inset: TFSpacing.lg)
                             }
                             KnowledgeDatasetBranch(dataset: dataset, revision: revision, open: open)
-                                .frame(minHeight: 44)
+                                .frame(minHeight: TFHitTarget.min)
                                 .padding(.horizontal, TFSpacing.md)
                                 .padding(.vertical, TFSpacing.xs)
                                 .contextMenu {
@@ -123,7 +123,7 @@ struct KnowledgeLibraryBranches: View {
                         }
                         .tfText(.action)
                         .padding(.horizontal, TFSpacing.md)
-                        .frame(minHeight: 44)
+                        .frame(minHeight: TFHitTarget.min)
                     }
                 }
             }

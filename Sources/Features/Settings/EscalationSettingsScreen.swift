@@ -102,7 +102,7 @@ private struct EscalationScheduleSection: View {
                 .tfSelectTile(selected: isOn)
         }
             .buttonStyle(.plain)
-            .frame(minHeight: 44)
+            .frame(minHeight: TFHitTarget.min)
             .accessibilityValue(isOn ? "Включён" : "Выключен")
             .accessibilityIdentifier("escalation-day-\(day)")
     }

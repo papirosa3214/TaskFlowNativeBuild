@@ -88,7 +88,7 @@ struct EditProfileScreen: View {
                     Text(isPhotoBusy ? "Загружаю…" : "Сменить фото")
                         .tfText(.action)
                         .foregroundStyle(Color.tfRed)
-                        .frame(minHeight: 44)
+                        .frame(minHeight: TFHitTarget.min)
                 }
                 if avatarURL != nil {
                     Button {
@@ -97,7 +97,7 @@ struct EditProfileScreen: View {
                         Text("Убрать фото")
                             .tfText(.action)
                             .foregroundStyle(Color.tfSub)
-                            .frame(minHeight: 44)
+                            .frame(minHeight: TFHitTarget.min)
                     }
                     .buttonStyle(TFTapFadeStyle())
                 }

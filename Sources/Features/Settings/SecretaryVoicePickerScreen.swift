@@ -75,7 +75,7 @@ struct SecretaryVoicePickerScreen: View {
                             .foregroundStyle(Color.tfRed)
                     }
                 }
-                .frame(minHeight: 44)
+                .frame(minHeight: TFHitTarget.min)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)

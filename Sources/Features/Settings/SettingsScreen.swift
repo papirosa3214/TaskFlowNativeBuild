@@ -248,7 +248,7 @@ struct SettingsScreen: View {
                 Spacer()
             }
             .padding(.horizontal, TFSpacing.screenHorizontal)
-            .frame(minHeight: 44)
+            .frame(minHeight: TFHitTarget.min)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

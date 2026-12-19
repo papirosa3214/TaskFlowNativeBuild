@@ -612,8 +612,8 @@ struct ActivityChart: View {
                 Circle().fill(color).frame(width: 8, height: 8)
                 Text(title).tfText(.caption).foregroundStyle(Color.tfReadableText(color))
             }
-            (Text("\(value) ").tfStyle(TFFont.input, tracking: TFFont.inputTracking).fontWeight(.bold).foregroundColor(Color.tfText)
-                + Text("(\(pct)%)").tfStyle(TFFont.caption, tracking: TFFont.captionTracking).foregroundColor(Color.tfDim))
+            (Text("\(value) ").tfText(.input).fontWeight(.bold).foregroundStyle(Color.tfText)
+                + Text("(\(pct)%)").tfText(.caption).foregroundStyle(Color.tfDim))
         }
         .padding(TFSpacing.sm)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -628,8 +628,8 @@ struct ActivityChart: View {
                 Text(title).tfText(.caption).foregroundStyle(Color.tfReadableText(color))
             }
             Spacer()
-            (Text("\(value) ").tfStyle(TFFont.row).fontWeight(.bold).foregroundColor(Color.tfReadableText(color))
-                + Text("(\(pct)%)").tfStyle(TFFont.caption, tracking: TFFont.captionTracking).foregroundColor(Color.tfReadableText(color.opacity(0.8))))
+            (Text("\(value) ").tfText(.row).fontWeight(.bold).foregroundStyle(Color.tfReadableText(color))
+                + Text("(\(pct)%)").tfText(.caption).foregroundStyle(Color.tfReadableText(color.opacity(0.8))))
         }
         .padding(TFSpacing.sm)
         .background(Color.tfCard2.opacity(0.5))

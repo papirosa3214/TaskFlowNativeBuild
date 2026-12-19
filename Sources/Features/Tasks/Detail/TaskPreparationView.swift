@@ -122,7 +122,7 @@ struct TaskPreparationView: View {
                         guard let preparation else { return }
                         Task { await sendReply(preparation) }
                     } label: {
-                        Text("Продолжить подготовку").frame(maxWidth: .infinity, minHeight: 44)
+                        Text("Продолжить подготовку").frame(maxWidth: .infinity, minHeight: TFHitTarget.min)
                     }
                     .buttonStyle(.borderedProminent)
                     .disabled(selectedChoice == nil || isApplying)
@@ -181,7 +181,7 @@ struct TaskPreparationView: View {
                                         Spacer(minLength: 4)
                                         Image(systemName: selectedChoiceID == choice.id ? "checkmark.circle.fill" : "circle")
                                     }
-                                    .frame(maxWidth: .infinity, minHeight: 44)
+                                    .frame(maxWidth: .infinity, minHeight: TFHitTarget.min)
                                 }
                                 .buttonStyle(.bordered)
                                 .accessibilityIdentifier("preparation.choice." + choice.id)

@@ -501,7 +501,13 @@ private struct FolderSystemLens: UIViewRepresentable {
         // Остановившаяся линза — почти чёрная капсула, как подложка выбранной
         // вкладки нижней панели (#090909 по кадру); при перетаскивании система
         // сама показывает прозрачную линзу с бликом (владелец 13.11.2026).
-        control.selectedSegmentTintColor = UIColor(red: 9 / 255, green: 9 / 255, blue: 9 / 255, alpha: 1)
+        // В светлой теме системный tint даёт читаемое выделение; фиксированный
+        // #090909 оставляем только для тёмной.
+        control.selectedSegmentTintColor = UIColor { traits in
+            traits.userInterfaceStyle == .dark
+                ? UIColor(red: 9 / 255, green: 9 / 255, blue: 9 / 255, alpha: 1)
+                : UIColor.secondarySystemFill
+        }
         control.addTarget(context.coordinator, action: #selector(Coordinator.changed(_:)), for: .valueChanged)
         control.addInteraction(UIContextMenuInteraction(delegate: context.coordinator))
         context.coordinator.control = control

@@ -732,7 +732,9 @@ private struct RoleShimmerLayer: UIViewRepresentable {
         private static let key = "tfShimmer"
         private static let period: CFTimeInterval = 1.8
 
-        var color: UIColor = .label { didSet { applyColors() } }
+        /// Дефолт совпадает с токеном текста (`Color.tfText`), чтобы слой
+        /// не расходился с дизайн-системой, даже если цвет не передан явно.
+        var color: UIColor = UIColor(Color.tfText) { didSet { applyColors() } }
 
         override init(frame: CGRect) {
             super.init(frame: frame)

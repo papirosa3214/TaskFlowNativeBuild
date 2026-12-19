@@ -89,7 +89,7 @@ struct PlannotatorMailScreen: View {
                                 Image(systemName: sending ? "ellipsis" : "arrow.up.circle.fill")
                                     .imageScale(.large)
                             }
-                            .frame(minWidth: 44, minHeight: 44)
+                            .frame(minWidth: TFHitTarget.min, minHeight: TFHitTarget.min)
                             .disabled(sending || loading || !canSend)
                             .accessibilityLabel(sending ? "Отправляем ответ" : "Отправить ответ")
                         }

@@ -319,7 +319,7 @@ struct RoleTranslateToggle: View {
                 Label(translator.isOn ? "Оригинал" : "Перевести", systemImage: "translate")
                     .tfText(.meta)
                     .foregroundStyle(Color.tfSub)
-                    .frame(minHeight: 44)
+                    .frame(minHeight: TFHitTarget.min)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
