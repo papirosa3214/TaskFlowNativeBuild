@@ -123,17 +123,23 @@ final class PlanWindowModel {
         return []
     }
 
-    var canvasEdges: [CoordinationBoard.Link] {
+    /// Рёбра активного графа с условием перехода и артефактом — для
+    /// конструктора полотна (образец WorkflowBlueprint).
+    var canvasEdgeDefs: [(from: String, to: String, when: String, artifactKey: String?)] {
         if factory.runActive, let detail = factory.detail {
-            return detail.edges.map { CoordinationBoard.Link(from: $0.fromNodeKey, to: $0.toNodeKey) }
+            return detail.edges.map { ($0.fromNodeKey, $0.toNodeKey, $0.when, $0.artifactKey) }
         }
         if let template = factory.template {
-            return (template.edges ?? []).map { CoordinationBoard.Link(from: $0.from, to: $0.to) }
+            return (template.edges ?? []).map { ($0.from, $0.to, $0.when, $0.artifactKey) }
         }
         if let detail = factory.detail {
-            return detail.edges.map { CoordinationBoard.Link(from: $0.fromNodeKey, to: $0.toNodeKey) }
+            return detail.edges.map { ($0.fromNodeKey, $0.toNodeKey, $0.when, $0.artifactKey) }
         }
         return []
+    }
+
+    var canvasEdges: [CoordinationBoard.Link] {
+        canvasEdgeDefs.map { CoordinationBoard.Link(from: $0.from, to: $0.to) }
     }
 
     /// Определение узла для шторки: название, вид, конфиг.
@@ -456,8 +462,9 @@ struct PlanWindowCard: View {
     }
 }
 
-/// Полноэкранный рабочий стол: граф на всё пространство, зум пальцами,
-/// правка узлов — здесь же.
+/// Полноэкранный конструктор рабочего процесса: по образцу WorkflowBlueprint
+/// (шапка, полотно, стек соединений, панель редактирования). Старый экран
+/// с плюсами и шторками заменён целиком.
 struct PlanWorkbenchSheet: View {
     let taskID: String
     var model: PlanWindowModel
@@ -467,179 +474,68 @@ struct PlanWorkbenchSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @Environment(RealtimeClient.self) private var realtime
-    @State private var zoom: CGFloat = 1
-    @State private var pan = CGSize.zero
-    @State private var fitRequest = 0
-    @State private var fitTarget: CoordinationBoard.Fit?
-    @State private var chromeHeight: CGFloat = 0
     @State private var creatingBlank = false
 
-    private let statusBarHeight: CGFloat = TFHitTarget.min + TFSpacing.xs * 2
     private var isOwner: Bool { session.currentUser?.role == .owner }
     private var loadTrigger: String {
         "\(taskID):\(scenePhase):\(realtime.revision(for: taskID))"
     }
     private var nodes: [WorkflowCanvasNode] { model.canvasNodes }
 
-    private var sheetBinding: Binding<PlanWindowSheet?> {
-        Binding(
-            get: { model.sheet },
-            set: { newValue in
-                if model.sheet != newValue { model.sheet = newValue }
-            }
-        )
-    }
-
-    private var atFit: Bool {
-        guard let target = fitTarget else { return false }
-        return abs(zoom - target.zoom) < 0.01
-            && abs(pan.width - target.pan.width) < 0.5
-            && abs(pan.height - target.pan.height) < 0.5
-    }
-
     var body: some View {
         ZStack {
-            WorkflowCanvasBackground()
-                GeometryReader { screen in
-                    let safeTop = screen.safeAreaInsets.top
-                    let safeBottom = screen.safeAreaInsets.bottom
-                    let currentChromeHeight = chromeHeight > 0 ? chromeHeight : statusBarHeight
-                    let topInset = safeTop + currentChromeHeight + TFSpacing.xs
+            Color.tfBackground.ignoresSafeArea()
+            if model.loaded {
+                if nodes.isEmpty {
                     ScrollView(.vertical) {
-                        ZStack(alignment: .top) {
-                            if !nodes.isEmpty {
-                                WorkflowGraphCanvas(
-                                    nodes: nodes, edges: model.canvasEdges, editable: editable,
-                                    onSelect: { model.sheet = .stage($0) },
-                                    onAdd: { model.sheet = .add(id: UUID(), preset: $0) },
-                                    zoom: $zoom, pan: $pan,
-                                    fitTopInset: topInset,
-                                    fitHorizontalInset: TFSpacing.screenHorizontal,
-                                    fitBottomInset: safeBottom + TFSpacing.md,
-                                    fitRequest: fitRequest,
-                                    onFitTargetChange: { fitTarget = $0 }
-                                )
-                            } else if model.loaded {
-                                VStack(spacing: 0) {
-                                    Spacer().frame(height: topInset)
-                                    VStack(spacing: TFSpacing.sm) {
-                                        TFEmptyState(icon: "point.3.connected.trianglepath.dotted",
-                                                     text: "Рабочего процесса ещё нет",
-                                                     description: "Выберите шаблон, импортируйте схему или начните с пустого графа.")
-                                        if isOwner {
-                                            Button("Начать с пустого графа") {
-                                                creatingBlank = true
-                                                Task {
-                                                    _ = await model.factory.createBlankGraph(taskID: taskID)
-                                                    creatingBlank = false
-                                                }
-                                            }
-                                            .buttonStyle(.borderedProminent)
-                                            .tint(Color.tfRed)
-                                            .controlSize(.small)
-                                            .disabled(creatingBlank)
-                                            .accessibilityIdentifier("factory.blank.start")
-                                        }
-                                    }
-                                    Spacer(minLength: 0)
-                                }
-                            } else {
-                                VStack(spacing: 0) {
-                                    Spacer().frame(height: topInset)
-                                    TFLoading(.inline).frame(maxWidth: .infinity)
-                                    Spacer(minLength: 0)
-                                }
-                            }
-                            VStack(spacing: 0) {
-                                VStack(spacing: 0) {
-                                    statusBar
-                                    if let message = model.displayError {
-                                        TFErrorBanner(message, variant: .block)
-                                            .padding(.horizontal, TFSpacing.screenHorizontal)
-                                            .padding(.bottom, TFSpacing.xs)
+                        VStack(spacing: TFSpacing.sm) {
+                            Spacer().frame(height: 80)
+                            TFEmptyState(icon: "point.3.connected.trianglepath.dotted",
+                                         text: "Рабочего процесса ещё нет",
+                                         description: "Выберите шаблон, импортируйте схему или начните с пустого графа.")
+                            if isOwner {
+                                Button("Начать с пустого графа") {
+                                    creatingBlank = true
+                                    Task {
+                                        _ = await model.factory.createBlankGraph(taskID: taskID)
+                                        creatingBlank = false
                                     }
                                 }
-                                .padding(.top, safeTop)
-                                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { chromeHeight = $0 }
-                                Spacer(minLength: 0)
+                                .buttonStyle(.borderedProminent)
+                                .tint(Color.tfRed)
+                                .controlSize(.small)
+                                .disabled(creatingBlank)
+                                .accessibilityIdentifier("factory.blank.start")
                             }
                         }
-                        .frame(width: screen.size.width, height: screen.size.height)
+                        .padding(.horizontal, TFSpacing.screenHorizontal)
                     }
-                    .scrollDisabled(true)
-                    .tfSoftTopScrollEdge()
-                }
-            }
-            .ignoresSafeArea()
-            .tint(Color.tfText)
-            .hintAnchor(HintAnchorID.planWindowScreen)
-            .navigationBarBackButtonHidden(true)
-            .tfNativeHeader("Рабочий процесс")
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    TFIconButton("arrow.down.right.and.arrow.up.left", label: "Свернуть в превью") {
-                        dismiss()
+                } else {
+                    ScrollView(.vertical, showsIndicators: false) {
+                        WorkflowBlueprintEditor(taskID: taskID, model: model, editable: editable)
                     }
-                    .accessibilityIdentifier("plan.collapse")
+                    .scrollDismissesKeyboard(.interactively)
                 }
-                ToolbarItem(placement: .confirmationAction) {
-                    TFIconButton("viewfinder", label: "По размеру") {
-                        fitRequest += 1
-                    }
-                    .disabled(atFit)
-                    .opacity(atFit ? 0.3 : 1)
-                    .accessibilityIdentifier("plan.fit")
-                }
-            }
-            .task(id: loadTrigger) {
-                guard scenePhase == .active else { return }
-                await model.load(taskID: taskID, trigger: loadTrigger)
-            }
-            .tfSheet(item: sheetBinding) { sheet in
-                PlanWindowSheetContent(sheet: sheet, taskID: taskID, model: model, editable: editable)
-            }
-    }
-
-    private var statusBar: some View {
-        HStack(spacing: TFSpacing.sm) {
-            let done = nodes.filter(\.isDone).count
-            Text(nodes.isEmpty ? "Этапов нет" : "\(done) из \(nodes.count)")
-                .tfText(.meta)
-                .foregroundStyle(Color.tfSub)
-                .monospacedDigit()
-            if let status = model.factory.detail?.run.status {
-                Text(factoryRunStatusTitle(status))
-                    .tfText(.meta)
-                    .foregroundStyle(status == "waiting_owner" ? Color.tfOrange : Color.tfSub)
-                    .lineLimit(1)
-            }
-            Spacer(minLength: 0)
-            if isOwner, let run = model.factory.detail?.run {
-                if run.status == "waiting_owner" {
-                    Button("Отклонить") { Task { await model.factory.decide(run, approve: false, taskID: taskID) } }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
-                    Button("Одобрить") { Task { await model.factory.decide(run, approve: true, taskID: taskID) } }
-                        .buttonStyle(.borderedProminent)
-                        .tint(Color.tfGreen)
-                        .controlSize(.small)
-                }
-                if model.factory.runActive {
-                    Button("Отменить") { Task { await model.factory.cancelRun(run, taskID: taskID) } }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
-                }
-            }
-            if isOwner, !model.factory.runActive, model.factory.template != nil {
-                Button("Запустить") { Task { await model.factory.start(taskID: taskID) } }
-                    .buttonStyle(.borderedProminent)
-                    .tint(Color.tfRed)
-                    .controlSize(.small)
-                    .accessibilityIdentifier("factory.start")
+            } else {
+                TFLoading(.inline).frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .padding(.horizontal, TFSpacing.screenHorizontal)
-        .padding(.vertical, TFSpacing.xs)
+        .tint(Color.tfText)
+        .hintAnchor(HintAnchorID.planWindowScreen)
+        .navigationBarBackButtonHidden(true)
+        .tfNativeHeader("Рабочий процесс")
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                TFIconButton("arrow.down.right.and.arrow.up.left", label: "Свернуть в превью") {
+                    dismiss()
+                }
+                .accessibilityIdentifier("plan.collapse")
+            }
+        }
+        .task(id: loadTrigger) {
+            guard scenePhase == .active else { return }
+            await model.load(taskID: taskID, trigger: loadTrigger)
+        }
     }
 }
 
