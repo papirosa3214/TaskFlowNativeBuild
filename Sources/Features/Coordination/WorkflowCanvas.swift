@@ -41,30 +41,14 @@ struct WorkflowCanvasNode: Identifiable, Hashable {
         return stateLabel
     }
 
-    /// Цвет плитки узла по виду: нейтральный серый, без красных акцентов.
-    var kindTint: Color {
-        switch kind {
-        case .trigger: .tfOrange
-        case .context: .tfBlue
-        case .script: .tfOrange
-        case .skill: .tfPurple
-        case .worker: .tfSub
-        case .condition: .tfYellow
-        case .text: .tfTeal
-        case .attachment: .tfTeal
-        case .wait: .tfOrange
-        case .merge: .tfPurple
-        case .loop: .tfBlue
-        case nil: .tfSub
-        }
-    }
-
+    /// Иконка узла: в покое нейтральная серая, цвет только у статуса
+    /// (зелёный — готово, синий — в работе, оранжевый — блок/ошибка).
     var iconTint: Color {
         if isSkipped { return .tfDim }
-        if status == "failed" || status == "cancelled" { return .tfOrange }
+        if needsOwner || status == "failed" || status == "cancelled" { return .tfOrange }
         if isDone { return .tfGreen }
         if isActive { return .tfBlue }
-        return kindTint
+        return .tfSub
     }
 
     var iconSymbol: String {
