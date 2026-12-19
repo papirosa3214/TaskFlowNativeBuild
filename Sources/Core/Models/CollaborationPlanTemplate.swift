@@ -12,6 +12,10 @@ enum CollaborationPlanTemplate {
         ("ux_concept", "UX-концепция", "pencil.and.outline"),
         ("api_integration", "API-интеграция", "arrow.left.arrow.right"),
         ("audit", "Аудит", "checkmark.shield"),
+        ("parallel_sectioning", "Параллельные взгляды", "rectangle.split.3x1"),
+        ("ensemble_vote", "Ансамблевое голосование", "hand.thumbsup"),
+        ("routing", "Маршрутизация", "arrow.triangle.branch"),
+        ("simple_merge", "Выбор с объединением", "arrow.triangle.merge"),
     ]
 
     static func title(for profile: String) -> String {
@@ -36,6 +40,16 @@ enum CollaborationPlanTemplate {
         case "api_integration": return [["Исследование API"], ["Контракт интеграции"],
                                         ["Реализация интеграции", "Подготовка проверки"], ["Проверка интеграции"]]
         case "audit": return [["Рамки аудита"], ["Проверка"], ["Проверка выводов"]]
+        case "parallel_sectioning": return [["Разбиение на три взгляда"],
+                                           ["Корректность", "Простота", "Риски"],
+                                           ["Слияние"], ["Единая рекомендация"]]
+        case "ensemble_vote": return [["Формулировка вопроса"],
+                                     ["Осторожный ответ", "Прямой ответ", "Контрарный ответ"],
+                                     ["Сбор ответов"], ["Подсчёт голосов"]]
+        case "routing": return [["Классификация"], ["Подходящий специалист: баг, фича или вопрос"]]
+        case "simple_merge": return [["Классификация"],
+                                    ["Разбор причины / Эскиз решения / Ответ на вопрос"],
+                                    ["Сбор выбранной ветки"], ["Итоговый отчёт"]]
         default: return []
         }
     }
