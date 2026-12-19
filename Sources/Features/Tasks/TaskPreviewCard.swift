@@ -300,6 +300,9 @@ struct TaskWorkflowFullScreen: View {
     private var nodes: [WorkflowCanvasNode] { model.canvasNodes }
     private var runActive: Bool { model.factory.runActive }
     private var editable: Bool { isOwner && !runActive && model.factory.template != nil }
+    private var waitingOwnerBanner: Bool {
+        isOwner && model.factory.detail?.run.status == "waiting_owner"
+    }
     private var anchorKey: String {
         nodes.contains(where: { $0.key == selectedKey }) ? selectedKey : ""
     }
@@ -353,7 +356,7 @@ struct TaskWorkflowFullScreen: View {
                     onConnect: { from, to in
                         connect(from: from, to: to)
                     },
-                    toolsBottomPadding: 104
+                    toolsBottomPadding: waitingOwnerBanner ? 152 : 104
                 )
                 .ignoresSafeArea()
             } else if model.loaded {

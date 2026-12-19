@@ -827,10 +827,12 @@ struct FactoryAddNodeSheet: View {
 
     @Environment(\.dismiss) private var dismiss
     @State private var title = ""
+    @State private var autoTitle = ""
     @State private var kind: FactoryNodeKind?
     @State private var config: [String: JSONValue] = [:]
     @State private var saving = false
     @State private var error: String?
+    @FocusState private var titleFocused: Bool
 
     private var placeText: String {
         if kind == .trigger { return "В конец графа: у триггера нет входящей связи" }
@@ -865,7 +867,10 @@ struct FactoryAddNodeSheet: View {
                     chevron: .shown
                 ) {
                     kind = candidate
-                    if title.isEmpty { title = candidate.title }
+                    if title.isEmpty || title == autoTitle {
+                        title = candidate.title
+                        autoTitle = candidate.title
+                    }
                 }
                 .background(Color.tfCard2, in: RoundedRectangle(cornerRadius: TFRadius.md, style: .continuous))
                 .accessibilityIdentifier("factory.add.kindpick.\(candidate.rawValue)")
@@ -882,6 +887,10 @@ struct FactoryAddNodeSheet: View {
                         TextField("Название узла", text: $title)
                             .tfText(.body)
                             .foregroundStyle(Color.tfText)
+                            .focused($titleFocused)
+                            .onChange(of: titleFocused) { _, focused in
+                                if focused && title == autoTitle { title = "" }
+                            }
                             .padding(TFSpacing.sm)
                             .background(Color.tfFieldDark, in: RoundedRectangle(cornerRadius: TFRadius.md, style: .continuous))
                             .accessibilityIdentifier("factory.add.title")
@@ -890,7 +899,10 @@ struct FactoryAddNodeSheet: View {
                             Menu {
                                 ForEach(FactoryNodeKind.allCases, id: \.self) { candidate in
                                     Button(candidate.title) {
-                                        if title == selectedKind.title { title = candidate.title }
+                                        if title.isEmpty || title == selectedKind.title || title == autoTitle {
+                                            title = candidate.title
+                                            autoTitle = candidate.title
+                                        }
                                         kind = candidate
                                     }
                                 }
