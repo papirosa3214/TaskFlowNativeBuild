@@ -31,6 +31,23 @@ public extension View {
             content(value).environment(\.tfInSheet, true)
         }
     }
+
+    /// Шторка с высотами iOS (`.medium` → `.large`): описание задачи
+    /// выезжает снизу наполовину и растягивается на весь экран.
+    func tfSheet<Item: Identifiable>(
+        item: Binding<Item?>,
+        detents: Set<PresentationDetent>,
+        onDismiss: (() -> Void)? = nil,
+        @ViewBuilder content: @escaping (Item) -> some View
+    ) -> some View {
+        sheet(item: item, onDismiss: onDismiss) { value in
+            content(value)
+                .environment(\.tfInSheet, true)
+                .presentationDetents(detents)
+                .presentationDragIndicator(.visible)
+                .presentationCornerRadius(24)
+        }
+    }
 }
 
 /// Заливка фоном приложения во весь экран; в шторке прозрачна.

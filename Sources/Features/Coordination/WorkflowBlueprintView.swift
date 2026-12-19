@@ -320,7 +320,7 @@ struct BlueprintCanvasBackdrop: View {
                         x += 18
                     }
                 }
-                RadialGradient(colors: [Color.tfRed.opacity(0.08), Color.clear],
+                RadialGradient(colors: [Color.white.opacity(0.04), Color.clear],
                                center: .top, startRadius: 0, endRadius: max(1, proxy.size.width * 0.68))
             }
         }
@@ -351,10 +351,10 @@ struct BlueprintEdgesLayer: View {
                                         y: from.position.y + BlueprintRules.nodeHeight / 2)
                     let end = CGPoint(x: to.position.x, y: to.position.y + BlueprintRules.nodeHeight / 2)
                     let path = BlueprintRules.edgePath(from: start, to: end)
-                    context.stroke(path, with: .color(Color.tfRed.opacity(0.13)),
+                    context.stroke(path, with: .color(Color.white.opacity(0.08)),
                                    style: StrokeStyle(lineWidth: 9, lineCap: .round))
                     let selected = edge.from == selectedKey || edge.to == selectedKey
-                    let gradient = Gradient(colors: [Color.tfRed, Color.tfPurple])
+                    let gradient = Gradient(colors: [Color.white.opacity(0.60), Color.white.opacity(0.24)])
                     context.stroke(path, with: .linearGradient(gradient, startPoint: start, endPoint: end),
                                    style: StrokeStyle(lineWidth: selected ? 5 : 2.5, lineCap: .round))
                     if animated && !paused {
@@ -365,8 +365,8 @@ struct BlueprintEdgesLayer: View {
                     let radius: CGFloat = 4
                     let sourceDot = CGRect(x: start.x - radius, y: start.y - radius, width: radius * 2, height: radius * 2)
                     let targetDot = CGRect(x: end.x - radius, y: end.y - radius, width: radius * 2, height: radius * 2)
-                    context.fill(Path(ellipseIn: sourceDot), with: .color(Color.tfRed))
-                    context.fill(Path(ellipseIn: targetDot), with: .color(Color.tfRed))
+                    context.fill(Path(ellipseIn: sourceDot), with: .color(Color.white.opacity(0.60)))
+                    context.fill(Path(ellipseIn: targetDot), with: .color(Color.white.opacity(0.60)))
                 }
             }
         }
@@ -385,7 +385,7 @@ struct BlueprintConnectPreview: View {
             var path = Path()
             path.move(to: start)
             path.addLine(to: end)
-            context.stroke(path, with: .color(Color.tfRed),
+            context.stroke(path, with: .color(Color.white.opacity(0.65)),
                            style: StrokeStyle(lineWidth: 2, lineCap: .round, dash: [6, 4]))
         }
         .frame(width: viewport.width, height: viewport.height, alignment: .topLeading)
@@ -409,8 +409,8 @@ struct BlueprintNodeView: View {
 
     private var statusTint: Color {
         switch node.status {
-        case "running": .tfOrange
-        case "failed", "blocked": .tfRed
+        case "running": .tfBlue
+        case "failed", "blocked": .tfOrange
         case "succeeded": .tfGreen
         default: .tfSub
         }
@@ -477,12 +477,12 @@ struct BlueprintNodeView: View {
         .background(Color.tfCard, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .strokeBorder(Color.tfRed.opacity(0.62), lineWidth: 1)
+                .strokeBorder(Color.white.opacity(0.18), lineWidth: 1)
         }
         .overlay {
             if selected {
                 RoundedRectangle(cornerRadius: 22, style: .continuous)
-                    .strokeBorder(Color.tfRed, lineWidth: 2)
+                    .strokeBorder(Color.white.opacity(0.75), lineWidth: 2)
                     .padding(-4)
             }
         }
@@ -493,12 +493,12 @@ struct BlueprintNodeView: View {
     private var glyph: some View {
         ZStack {
             RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(Color.tfRed.opacity(0.12))
+                .fill(Color.white.opacity(0.07))
             RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .strokeBorder(Color.tfStroke.opacity(0.6), lineWidth: 1)
             Image(systemName: node.kind.symbol)
                 .tfTypeFont(size: 16, weight: .semibold)
-                .foregroundStyle(Color.tfRed)
+                .foregroundStyle(Color.tfSub)
         }
         .frame(width: 36, height: 36)
         .accessibilityHidden(true)
@@ -511,7 +511,7 @@ struct BlueprintHandleView: View {
     var body: some View {
         ZStack {
             Circle()
-                .fill(Color.tfRed)
+                .fill(Color.tfSub)
                 .frame(width: 12, height: 12)
                 .overlay { Circle().strokeBorder(Color.tfCard, lineWidth: 2) }
             Color.clear
@@ -534,6 +534,7 @@ struct WorkflowBlueprintCanvas: View {
     let onSelect: (String) -> Void
     let onMoveNode: (String, CGPoint) -> Void
     let onConnect: (String, String) -> Void
+    var toolsBottomPadding: CGFloat = 16
 
     @State private var zoom: CGFloat = 1
     @State private var pan: CGSize = .zero
@@ -572,7 +573,9 @@ struct WorkflowBlueprintCanvas: View {
                     BlueprintConnectPreview(start: screenPoint(sourcePoint(of: from)), end: drag.point, viewport: viewport)
                 }
                 tools(viewport: viewport)
-                    .padding(16)
+                    .padding(.leading, 16)
+                    .padding(.top, 16)
+                    .padding(.bottom, toolsBottomPadding)
                     .frame(width: viewport.width, height: viewport.height, alignment: .bottomLeading)
             }
             .frame(width: viewport.width, height: viewport.height, alignment: .topLeading)
@@ -880,7 +883,7 @@ struct BlueprintStackPanel: View {
                             .strokeBorder(Color.tfStroke.opacity(0.65), lineWidth: 1)
                         Image(systemName: group.symbol)
                             .tfTypeFont(size: 12, weight: .semibold)
-                            .foregroundStyle(Color.tfRed)
+                            .foregroundStyle(Color.tfSub)
                     }
                     .frame(width: 27, height: 27)
                     Text(group.title)
@@ -936,7 +939,7 @@ struct BlueprintStackPanel: View {
                 Text("+")
                     .tfText(.title)
                     .fontWeight(.regular)
-                    .foregroundStyle(Color.tfRed)
+                    .foregroundStyle(Color.tfSub)
             }
             .padding(.horizontal, 9)
             .padding(.vertical, 9)
@@ -992,7 +995,7 @@ struct BlueprintEditForm: View {
                 HStack(spacing: 8) {
                     Image(systemName: editing.kind.symbol)
                         .tfTypeFont(size: 13, weight: .semibold)
-                        .foregroundStyle(Color.tfRed)
+                        .foregroundStyle(Color.tfSub)
                     Text(editing.kind.title)
                         .tfText(.meta)
                         .foregroundStyle(Color.tfText)
@@ -1046,11 +1049,11 @@ struct BlueprintButtonLabel: View {
     var body: some View {
         Text(title)
             .tfText(.meta)
-            .foregroundStyle(primary ? Color.white : Color.tfText)
+            .foregroundStyle(Color.tfText)
             .lineLimit(1)
             .padding(.horizontal, 12)
             .frame(minHeight: 40)
-            .background(primary ? Color.tfRedSolid : Color.tfCard2,
+            .background(primary ? Color.tfCard2 : Color.tfCard2,
                         in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             .overlay {
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
@@ -1284,7 +1287,7 @@ struct BlueprintEditorPanel: View {
                                 Button("Удалить") { onRemoveEdge(edge) }
                                     .buttonStyle(.plain)
                                     .tfText(.caption)
-                                    .foregroundStyle(Color.tfRed)
+                                    .foregroundStyle(Color.tfSub)
                                     .disabled(busy)
                                     .accessibilityIdentifier("blueprint.edge.remove.\(edge.id)")
                             }
@@ -1451,10 +1454,10 @@ struct WorkflowBlueprintEditor: View {
     private var headerMark: some View {
         ZStack {
             RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(Color.tfRedSolid)
+                .fill(Color.tfCard2)
             Text("+")
                 .tfText(.title)
-                .foregroundStyle(Color.white)
+                .foregroundStyle(Color.tfText)
         }
         .frame(width: 36, height: 36)
         .accessibilityHidden(true)
@@ -1556,7 +1559,7 @@ struct WorkflowBlueprintEditor: View {
                             .controlSize(.small)
                         Button("Одобрить") { Task { await model.factory.decide(run, approve: true, taskID: taskID) } }
                             .buttonStyle(.borderedProminent)
-                            .tint(Color.tfRed)
+                            .tint(Color.tfCard2)
                             .controlSize(.small)
                     }
                     if model.factory.runActive {
@@ -1568,7 +1571,7 @@ struct WorkflowBlueprintEditor: View {
                 if isOwner, !model.factory.runActive, model.factory.template != nil {
                     Button("Запустить") { Task { await model.factory.start(taskID: taskID) } }
                         .buttonStyle(.borderedProminent)
-                        .tint(Color.tfRed)
+                        .tint(Color.tfCard2)
                         .controlSize(.small)
                         .accessibilityIdentifier("factory.start")
                 }
@@ -1644,7 +1647,7 @@ struct WorkflowBlueprintEditor: View {
     private var statusBar: some View {
         HStack(spacing: 12) {
             HStack(spacing: 5) {
-                Circle().fill(Color.tfRed).frame(width: 6, height: 6)
+                Circle().fill(Color.tfSub).frame(width: 6, height: 6)
                 Text("\(nodes.count) узлов · \(edges.count) связей")
                     .tfText(.caption)
                     .monospaced()

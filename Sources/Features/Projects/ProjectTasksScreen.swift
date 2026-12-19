@@ -32,6 +32,9 @@ struct ProjectTasksScreen: View {
     /// `server/src/routes/coordination.ts:733`). Черновик плана тут тоже есть:
     /// команда видна до утверждения (владелец 19.11.2026).
     @State private var planCards: [String: TaskPlanCardData] = [:]
+    @State private var workflowPreview: TaskPreviewWorkflow?
+    @State private var descriptionTask: ApiTask?
+    @State private var graphTask: ApiTask?
 
     private let apiClient = APIClient()
     private let logger = Logger(subsystem: "com.taskflow.apiclient", category: "project-tasks")
@@ -315,6 +318,18 @@ struct ProjectTasksScreen: View {
             await refreshRelationshipTasks()
         }
         .taskCardSheet(taskID: $pendingDetail)
+        .task { await loadWorkflowPreview() }
+        .tfSheet(item: $descriptionTask, detents: [.medium, .large]) { task in
+            TaskDescriptionSheet(task: task) { _ in
+                Task {
+                    await taskStore.load(silent: true)
+                    await refreshRelationshipTasks()
+                }
+            }
+        }
+        .fullScreenCover(item: $graphTask) { task in
+            TaskWorkflowFullScreen(taskID: task.id)
+        }
         .navigationDestination(isPresented: $showFiles) {
             if let project { ProjectFilesScreen(projectID: project.id, path: "", title: project.name) }
         }
@@ -369,10 +384,12 @@ struct ProjectTasksScreen: View {
                             .padding(.vertical, TFSpacing.sm)
                     }
                     ForEach(contents, id: \.id) { task in
-                        Button { pendingDetail = task.id } label: {
-                            TaskPlanCardBody(task: task, categoryName: nil, card: planCards[task.id])
-                        }
-                        .buttonStyle(.plain)
+                        TaskPreviewCard(
+                            task: task,
+                            workflow: workflowPreview(for: task),
+                            onOpenDescription: { descriptionTask = task },
+                            onOpenGraph: { graphTask = task }
+                        )
                         .accessibilityIdentifier("tasks.kanban.card.\(task.id)")
                     }
                 } header: {
@@ -467,6 +484,10 @@ struct ProjectTasksScreen: View {
                     planCard: planCards[task.id] ?? TaskPlanCardData(
                         planStatus: nil, steps: [], doneCount: 0, totalCount: 0, totalMinutes: nil
                     ),
+                    previewCard: true,
+                    previewWorkflow: workflowPreview(for: task),
+                    onOpenDescription: { descriptionTask = task },
+                    onOpenGraph: { graphTask = task },
                     categoryName: projectName(for: task),
                     isExpanded: isOpen
                 )
@@ -518,6 +539,35 @@ struct ProjectTasksScreen: View {
             // тост для свайпа не показывается — это быстрый жест, и отдельная
             // обработка ошибок выглядит лишней (как в существующих свайпах).
         }
+    }
+
+    /// Превью рабочего процесса для карточек списка и канбана: один
+    /// опубликованный шаблон на экран (как его выбирает карточка задачи).
+    private func loadWorkflowPreview() async {
+        guard workflowPreview == nil else { return }
+        do {
+            let templates = try await apiClient.factoryTemplates().filter { $0.status == "published" }
+            guard let first = templates.first else { return }
+            let template = try await apiClient.factoryTemplate(slug: first.slug)
+            workflowPreview = TaskPreviewWorkflow(
+                templateName: template.name,
+                nodes: template.nodes.map { TaskPreviewNode(id: $0.key, title: $0.title, kind: $0.kind) },
+                edges: (template.edges ?? []).map { TaskPreviewEdge(from: $0.from, to: $0.to) },
+                doneCount: 0
+            )
+        } catch {
+            // Превью графа в карточке — необязательное украшение списка.
+        }
+    }
+
+    private func workflowPreview(for task: ApiTask) -> TaskPreviewWorkflow? {
+        guard let workflowPreview else { return nil }
+        return TaskPreviewWorkflow(
+            templateName: workflowPreview.templateName,
+            nodes: workflowPreview.nodes,
+            edges: workflowPreview.edges,
+            doneCount: planCards[task.id]?.doneCount ?? 0
+        )
     }
 
     private func refreshRelationshipTasks() async {
