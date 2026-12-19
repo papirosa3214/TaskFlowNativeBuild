@@ -166,6 +166,52 @@ final class PlanWindowModel {
         return [:]
     }
 
+    /// Добавить узел в конец графа или после выбранного узла (с разрывом
+    /// одиночной исходящей связи, как в конструкторе полотна).
+    /// Сохраняется новой версией шаблона.
+    func addNode(key: String, title: String, kind: FactoryNodeKind,
+                 config: [String: JSONValue], after: String?) async -> String? {
+        guard let taskID else { return "Задача ещё не загружена" }
+        var ops: [JSONValue] = [.object([
+            "op": .string("add_node"),
+            "node": .object([
+                "key": .string(key),
+                "kind": .string(kind.rawValue),
+                "title": .string(title),
+                "config": .object(config),
+                "output_contract": .object([:]),
+            ]),
+        ])]
+        if let after, kind != .trigger,
+           factory.template?.nodes.contains(where: { $0.key == after }) == true {
+            ops.append(.object([
+                "op": .string("add_edge"),
+                "edge": .object([
+                    "from": .string(after),
+                    "to": .string(key),
+                    "when": .string("on_success"),
+                ]),
+            ]))
+            let outgoing = (factory.template?.edges ?? []).filter { $0.from == after }
+            if outgoing.count == 1, let successor = outgoing.first, successor.to != key {
+                ops.append(.object([
+                    "op": .string("add_edge"),
+                    "edge": .object([
+                        "from": .string(key),
+                        "to": .string(successor.to),
+                        "when": .string("on_success"),
+                    ]),
+                ]))
+                ops.append(.object([
+                    "op": .string("remove_edge"),
+                    "from": .string(after),
+                    "to": .string(successor.to),
+                ]))
+            }
+        }
+        return await factory.applyOps(ops, taskID: taskID)
+    }
+
     /// Добавить узел по плюсу полотна: узел с видом и конфигом плюс рёбра
     /// из заготовки места. Сохраняется новой версией шаблона.
     func addNode(preset: CoordinationBoard.StepPreset, key: String, title: String,
@@ -283,7 +329,7 @@ struct PlanWindowCard: View {
                                     }
                                 }
                                 .buttonStyle(.borderedProminent)
-                                .tint(Color.tfRed)
+                                .tint(Color.tfCard2)
                                 .controlSize(.small)
                                 .disabled(creatingBlank)
                                 .accessibilityIdentifier("factory.blank.start")
@@ -449,7 +495,7 @@ struct PlanWindowCard: View {
                 Task { await model.factory.start(taskID: taskID) }
             }
             .buttonStyle(.borderedProminent)
-            .tint(Color.tfRed)
+            .tint(Color.tfCard2)
             .controlSize(.small)
             .accessibilityIdentifier("factory.start")
         }
@@ -502,7 +548,7 @@ struct PlanWorkbenchSheet: View {
                                     }
                                 }
                                 .buttonStyle(.borderedProminent)
-                                .tint(Color.tfRed)
+                                .tint(Color.tfCard2)
                                 .controlSize(.small)
                                 .disabled(creatingBlank)
                                 .accessibilityIdentifier("factory.blank.start")

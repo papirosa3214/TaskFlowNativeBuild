@@ -59,6 +59,23 @@ final class FactoryWorkflowModel {
         }
     }
 
+    /// Обновить запуски и снимок последнего запуска без перезагрузки
+    /// шаблонов — для опроса, пока запуск в очереди или в работе.
+    func refresh(taskID: String) async {
+        guard !loading else { return }
+        do {
+            let fresh = try await api.factoryRuns(taskId: taskID)
+            runs = fresh
+            if let latest = fresh.first {
+                detail = try await api.factoryRunDetail(runId: latest.id)
+            } else {
+                detail = nil
+            }
+        } catch {
+            if error is CancellationError { return }
+        }
+    }
+
     func chooseTemplate(_ slug: String) async {
         chosenTemplate = slug
         await loadTemplateDetail()

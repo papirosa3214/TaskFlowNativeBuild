@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// Узел полотна рабочего процесса: фабричный узел с видом и статусом попытки.
 /// Раньше полотном рисовались шаги плана совместной работы
@@ -40,28 +41,29 @@ struct WorkflowCanvasNode: Identifiable, Hashable {
         return stateLabel
     }
 
-    /// Цвет плитки узла по виду — как цветные иконки нод в n8n.
+    /// Цвет плитки узла по виду: нейтральный серый, без красных акцентов.
     var kindTint: Color {
         switch kind {
         case .trigger: .tfOrange
         case .context: .tfBlue
         case .script: .tfOrange
         case .skill: .tfPurple
-        case .worker: .tfRed
+        case .worker: .tfSub
         case .condition: .tfYellow
         case .text: .tfTeal
         case .attachment: .tfTeal
         case .wait: .tfOrange
         case .merge: .tfPurple
         case .loop: .tfBlue
-        case nil: .tfRed
+        case nil: .tfSub
         }
     }
 
     var iconTint: Color {
         if isSkipped { return .tfDim }
-        if status == "failed" || status == "cancelled" { return .tfRed }
+        if status == "failed" || status == "cancelled" { return .tfOrange }
         if isDone { return .tfGreen }
+        if isActive { return .tfBlue }
         return kindTint
     }
 
@@ -73,18 +75,17 @@ struct WorkflowCanvasNode: Identifiable, Hashable {
 
     var subtitleTint: Color {
         if needsOwner { return .tfOrange }
-        if status == "failed" || status == "cancelled" { return .tfRed }
+        if status == "failed" || status == "cancelled" { return .tfOrange }
         if isDone { return .tfGreen }
-        if isActive { return .tfText }
+        if isActive { return .tfBlue }
         return .tfSub
     }
 
     var statusDotTint: Color {
         if needsOwner { return .tfOrange }
-        if status == "failed" || status == "cancelled" { return .tfRed }
+        if status == "failed" || status == "cancelled" { return .tfOrange }
         if isDone { return .tfGreen }
-        if isActive { return .tfGreen }
-        if status == "queued" { return .tfYellow }
+        if isActive { return .tfBlue }
         return .tfDim
     }
 }
@@ -505,29 +506,52 @@ struct FactoryConfigFields: View {
     var body: some View {
         VStack(alignment: .leading, spacing: TFSpacing.xs) {
             switch kind {
+            case .trigger:
+                field(key: "event", placeholder: "Событие (event), например task.created")
+                field(key: "events", placeholder: "События через пробел (events)", isList: true)
+            case .context:
+                field(key: "sources", placeholder: "Источники через пробел (sources)", isList: true)
             case .script:
-                field(key: "builtin", placeholder: "Встроенный скрипт (builtin)")
-                field(key: "command", placeholder: "Команда: git log -1", isCommand: true)
+                field(key: "builtin", placeholder: "Встроенный скрипт (builtin, например noop)")
+                field(key: "command", placeholder: "Команда: git log -1", isList: true)
             case .wait:
                 field(key: "seconds", placeholder: "Секунды паузы (0–300)", isNumber: true)
+                field(key: "until", placeholder: "Ждать до (ISO-дата/время)")
             case .loop:
                 field(key: "builtin", placeholder: "Скрипт цикла (builtin)")
-                field(key: "max_iterations", placeholder: "Макс. итераций", isNumber: true)
+                field(key: "max_iterations", placeholder: "Макс. итераций (1–50)", isNumber: true)
+                operatorMenu(label: "Условие повтора:")
+                field(key: "path", placeholder: "Поле результата, например status")
+                field(key: "top_key", placeholder: "Ключ верхнего результата (top_key)")
             case .condition:
                 field(key: "path", placeholder: "Поле результата, например status")
-                conditionOperatorMenu
+                operatorMenu(label: "Условие:")
                 if conditionNeedsValue {
                     field(key: "expected", placeholder: "Значение")
                 }
+                field(key: "source", placeholder: "Источник (source), если не предыдущий узел")
+                field(key: "true_key", placeholder: "Ветка «да» (true_key)")
+                field(key: "false_key", placeholder: "Ветка «нет» (false_key)")
             case .skill:
-                field(key: "skill_id", placeholder: "Навык (skill_id)")
+                field(key: "skill_id", placeholder: "Навык (skill_id): task-execute или task-review")
+                field(key: "prompt", placeholder: "Запрос навыку (prompt)")
+                field(key: "tool_preset", placeholder: "Набор инструментов (tool_preset)")
             case .worker:
                 field(key: "skill_id", placeholder: "Навык (skill_id)")
                 field(key: "instruction", placeholder: "Инструкция")
+                field(key: "prompt", placeholder: "Запрос (prompt)")
+                field(key: "tool_preset", placeholder: "Набор инструментов (tool_preset)")
             case .text:
                 field(key: "text", placeholder: "Текст узла")
-            case .trigger, .context, .merge, .attachment:
-                EmptyView()
+                field(key: "from_input", placeholder: "Входное поле (from_input)")
+                field(key: "format", placeholder: "Формат результата (format)")
+            case .merge:
+                field(key: "include", placeholder: "Ветки через пробел (include)", isList: true)
+                mergeModeMenu
+            case .attachment:
+                field(key: "paths", placeholder: "Пути через пробел (paths)", isList: true)
+                field(key: "attachment_ids", placeholder: "ID вложений через пробел", isList: true)
+                boolMenu(key: "include_task_attachments", label: "Вложения задачи", onText: "Да", offText: "Нет")
             }
         }
     }
@@ -558,9 +582,9 @@ struct FactoryConfigFields: View {
         !["exists", "not_exists", "empty", "non_empty"].contains(conditionOp)
     }
 
-    private var conditionOperatorMenu: some View {
+    private func operatorMenu(label: String) -> some View {
         HStack(spacing: TFSpacing.sm) {
-            Text("Условие:").tfText(.meta).foregroundStyle(Color.tfSub)
+            Text(label).tfText(.meta).foregroundStyle(Color.tfSub)
             Menu {
                 ForEach(Self.conditionOperators, id: \.raw) { entry in
                     Button(entry.label) { config["op"] = .string(entry.raw) }
@@ -575,8 +599,49 @@ struct FactoryConfigFields: View {
         }
     }
 
-    private func field(key: String, placeholder: String, isNumber: Bool = false, isCommand: Bool = false) -> some View {
-        TextField(placeholder, text: binding(key: key, isNumber: isNumber, isCommand: isCommand))
+    private var mergeMode: String {
+        if case .string(let value) = config["mode"] { return value }
+        return "all"
+    }
+
+    private var mergeModeMenu: some View {
+        HStack(spacing: TFSpacing.sm) {
+            Text("Режим слияния:").tfText(.meta).foregroundStyle(Color.tfSub)
+            Menu {
+                Button("Все ветки (all)") { config["mode"] = .string("all") }
+                Button("Любая ветка (any)") { config["mode"] = .string("any") }
+            } label: {
+                Text(mergeMode == "any" ? "Любая ветка (any)" : "Все ветки (all)")
+                    .tfText(.meta)
+                    .foregroundStyle(Color.tfText)
+            }
+            .accessibilityIdentifier("factory.editor.config.\(nodeKey).mode")
+            Spacer()
+        }
+    }
+
+    private func boolMenu(key: String, label: String, onText: String, offText: String) -> some View {
+        let current: Bool = {
+            if case .bool(let value) = config[key] { return value }
+            return false
+        }()
+        return HStack(spacing: TFSpacing.sm) {
+            Text(label).tfText(.meta).foregroundStyle(Color.tfSub)
+            Menu {
+                Button(onText) { config[key] = .bool(true) }
+                Button(offText) { config[key] = .bool(false) }
+            } label: {
+                Text(current ? onText : offText)
+                    .tfText(.meta)
+                    .foregroundStyle(Color.tfText)
+            }
+            .accessibilityIdentifier("factory.editor.config.\(nodeKey).\(key)")
+            Spacer()
+        }
+    }
+
+    private func field(key: String, placeholder: String, isNumber: Bool = false, isList: Bool = false) -> some View {
+        TextField(placeholder, text: binding(key: key, isNumber: isNumber, isList: isList))
             .tfText(.body)
             .foregroundStyle(Color.tfText)
             .padding(TFSpacing.sm)
@@ -584,7 +649,7 @@ struct FactoryConfigFields: View {
             .accessibilityIdentifier("factory.editor.config.\(nodeKey).\(key)")
     }
 
-    private func binding(key: String, isNumber: Bool, isCommand: Bool) -> Binding<String> {
+    private func binding(key: String, isNumber: Bool, isList: Bool) -> Binding<String> {
         Binding(
             get: {
                 switch config[key] {
@@ -602,7 +667,7 @@ struct FactoryConfigFields: View {
                 let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
                 if value.isEmpty {
                     config[key] = nil
-                } else if isCommand {
+                } else if isList {
                     config[key] = .array(value.split(whereSeparator: { $0.isWhitespace }).map { .string(String($0)) })
                 } else if isNumber, let number = Double(value) {
                     config[key] = .number(number)
@@ -768,6 +833,7 @@ struct FactoryAddNodeSheet: View {
     @State private var error: String?
 
     private var placeText: String {
+        if kind == .trigger { return "В конец графа: у триггера нет входящей связи" }
         func titles(_ keys: [String], _ labels: [String]) -> String {
             keys.enumerated().map { index, key in
                 labels.indices.contains(index) ? labels[index] : key
@@ -785,7 +851,7 @@ struct FactoryAddNodeSheet: View {
             ForEach(FactoryNodeKind.allCases, id: \.self) { candidate in
                 TFListRow(
                     icon: candidate.symbol,
-                    iconTint: .tfRed,
+                    iconTint: .tfSub,
                     content: AnyView(
                         VStack(alignment: .leading, spacing: 2) {
                             Text(candidate.title).tfText(.body).foregroundStyle(Color.tfText)
@@ -835,7 +901,7 @@ struct FactoryAddNodeSheet: View {
                             Spacer()
                             Button("Выбрать другой вид") { kind = nil }
                                 .tfText(.meta)
-                                .foregroundStyle(Color.tfRed)
+                                .foregroundStyle(Color.tfText)
                         }
                         Text(selectedKind.nodeDescription).tfText(.caption).foregroundStyle(Color.tfSub)
                         FactoryConfigFields(config: $config, nodeKey: "new", kind: selectedKind)
@@ -879,6 +945,45 @@ struct FactoryAddNodeSheet: View {
     }
 }
 
+/// Редактор JSON без системных «умных» кавычек и тире: обычный TextEditor
+/// превращает " в “”, и схема, набранная с клавиатуры, не проходит разбор.
+struct FactoryJSONEditor: UIViewRepresentable {
+    @Binding var text: String
+
+    func makeUIView(context: Context) -> UITextView {
+        let view = UITextView()
+        view.delegate = context.coordinator
+        view.backgroundColor = .clear
+        view.textColor = UIColor(Color.tfText)
+        view.font = UIFont.preferredFont(forTextStyle: .footnote)
+        view.smartQuotesType = .no
+        view.smartDashesType = .no
+        view.smartInsertDeleteType = .no
+        view.spellCheckingType = .no
+        view.autocorrectionType = .no
+        view.autocapitalizationType = .none
+        view.textContainerInset = UIEdgeInsets(top: 8, left: 6, bottom: 8, right: 6)
+        view.accessibilityIdentifier = "factory.import.text"
+        return view
+    }
+
+    func updateUIView(_ uiView: UITextView, context: Context) {
+        if uiView.text != text { uiView.text = text }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    final class Coordinator: NSObject, UITextViewDelegate {
+        let parent: FactoryJSONEditor
+
+        init(_ parent: FactoryJSONEditor) { self.parent = parent }
+
+        func textViewDidChange(_ textView: UITextView) {
+            parent.text = textView.text
+        }
+    }
+}
+
 /// Импорт JSON-схемы шаблона.
 struct FactoryImportSheet: View {
     let onImport: (_ text: String) async -> String?
@@ -890,15 +995,13 @@ struct FactoryImportSheet: View {
     var body: some View {
         NavigationStack {
             VStack(alignment: .leading, spacing: TFSpacing.sm) {
-                Text("Вставьте JSON шаблона: slug, version, name, nodes с kind, edges. Сервер проверит граф и сохранит новую версию.")
+                Text("Вставьте JSON шаблона: slug, name, nodes с kind, edges. Поле version можно не указывать — существующий slug получит следующую версию. Сервер проверит граф и опубликует его.")
                     .tfText(.meta)
                     .foregroundStyle(Color.tfSub)
-                TextEditor(text: $text)
-                    .tfText(.meta)
-                    .scrollContentBackground(.hidden)
+                FactoryJSONEditor(text: $text)
+                    .frame(minHeight: 220)
                     .padding(TFSpacing.xs)
                     .background(Color.tfFieldDark, in: RoundedRectangle(cornerRadius: TFRadius.md, style: .continuous))
-                    .accessibilityIdentifier("factory.import.text")
                 if let error { TFErrorBanner(error, variant: .block) }
             }
             .padding(TFSpacing.screenHorizontal)
