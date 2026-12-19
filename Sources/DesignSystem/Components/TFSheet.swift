@@ -32,8 +32,7 @@ public extension View {
         }
     }
 
-    /// Шторка с высотами iOS (`.medium` → `.large`): описание задачи
-    /// выезжает снизу наполовину и растягивается на весь экран.
+    /// Нативная шторка iOS с двумя высотами (`.medium` → `.large`).
     func tfSheet<Item: Identifiable>(
         item: Binding<Item?>,
         detents: Set<PresentationDetent>,

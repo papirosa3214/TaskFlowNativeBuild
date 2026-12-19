@@ -384,12 +384,16 @@ struct ProjectTasksScreen: View {
                             .padding(.vertical, TFSpacing.sm)
                     }
                     ForEach(contents, id: \.id) { task in
-                        TaskPreviewCard(
-                            task: task,
-                            workflow: workflowPreview(for: task),
-                            onOpenDescription: { descriptionTask = task },
-                            onOpenGraph: { graphTask = task }
-                        )
+                        Button { descriptionTask = task } label: {
+                            TaskPlanCardBody(
+                                task: task,
+                                categoryName: nil,
+                                card: planCards[task.id],
+                                workflowPreview: workflowPreview(for: task),
+                                onOpenGraph: { graphTask = task }
+                            )
+                        }
+                        .buttonStyle(.plain)
                         .accessibilityIdentifier("tasks.kanban.card.\(task.id)")
                     }
                 } header: {
@@ -469,7 +473,7 @@ struct ProjectTasksScreen: View {
                     index: shortId,
                     task: task,
                     isOwner: isTaskOwner,
-                    onOpen: { pendingDetail = task.id },
+                    onOpen: { descriptionTask = task },
                     onDelete: { Task { await deleteTask(task) } },
                     swipeAction: swipeAction,
                     onSwipeAction: { Task { await performSwipe(task: task, action: swipeAction) } },
@@ -484,9 +488,7 @@ struct ProjectTasksScreen: View {
                     planCard: planCards[task.id] ?? TaskPlanCardData(
                         planStatus: nil, steps: [], doneCount: 0, totalCount: 0, totalMinutes: nil
                     ),
-                    previewCard: true,
-                    previewWorkflow: workflowPreview(for: task),
-                    onOpenDescription: { descriptionTask = task },
+                    workflowPreview: workflowPreview(for: task),
                     onOpenGraph: { graphTask = task },
                     categoryName: projectName(for: task),
                     isExpanded: isOpen

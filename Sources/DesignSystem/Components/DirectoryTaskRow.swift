@@ -77,11 +77,8 @@ struct DirectoryTaskRow: View {
     /// списков (архив, «Активность», «Требует внимания»).
     var planCard: TaskPlanCardData?
 
-    /// Новый вид карточки: превью задачи (описание + превью графа) вместо
-    /// старой карточки плана. Включается только экраном «Задачи».
-    var previewCard: Bool = false
-    var previewWorkflow: TaskPreviewWorkflow?
-    var onOpenDescription: (() -> Void)?
+    /// Превью рабочего процесса вместо блока «Команда»/ганта в карточке.
+    var workflowPreview: TaskPreviewWorkflow?
     var onOpenGraph: (() -> Void)?
 
     /// Название проекта-категории для плашки в шапке карточки. `nil` — плашки нет.
@@ -136,16 +133,7 @@ struct DirectoryTaskRow: View {
             }
     }
 
-    @ViewBuilder private var row: some View {
-        if previewCard, let onOpenDescription, let onOpenGraph {
-            TaskPreviewCard(task: task, workflow: previewWorkflow,
-                            onOpenDescription: onOpenDescription, onOpenGraph: onOpenGraph)
-        } else {
-            legacyRow
-        }
-    }
-
-    private var legacyRow: some View {
+    private var row: some View {
         Button {
             onOpen()
         } label: {
@@ -156,7 +144,9 @@ struct DirectoryTaskRow: View {
                     card: planCard,
                     showsDisclosure: onAvatarTap != nil,
                     isExpanded: isExpanded,
-                    onDisclosureTap: onAvatarTap
+                    onDisclosureTap: onAvatarTap,
+                    workflowPreview: workflowPreview,
+                    onOpenGraph: onOpenGraph
                 )
             } else {
                 VStack(alignment: .leading, spacing: 0) {

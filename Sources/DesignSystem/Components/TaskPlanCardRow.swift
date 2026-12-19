@@ -45,6 +45,9 @@ struct TaskPlanCardBody: View {
     var showsDisclosure: Bool = false
     var isExpanded: Bool = false
     var onDisclosureTap: (() -> Void)?
+    /// Превью рабочего процесса вместо прежнего блока «Команда»/ганта.
+    var workflowPreview: TaskPreviewWorkflow?
+    var onOpenGraph: (() -> Void)?
     @Environment(\.colorScheme) private var colorScheme
     /// «Команда» свёрнута (владелец 20.11.2026: аккордеон, свернуть в любой момент).
     /// Выбор помнится по задаче и переживает перезапуск.
@@ -57,7 +60,10 @@ struct TaskPlanCardBody: View {
             if hasStatus {
                 statusLine.padding(.top, 5)
             }
-            if let card, card.hasPlan, !card.steps.isEmpty {
+            if let workflowPreview, !workflowPreview.nodes.isEmpty {
+                workflowBlock(workflowPreview)
+                    .padding(.top, 10)
+            } else if let card, card.hasPlan, !card.steps.isEmpty {
                 planBlock(card)
                     .padding(.top, 10)
             }
@@ -188,6 +194,46 @@ struct TaskPlanCardBody: View {
                 .foregroundStyle(Color.tfDim)
                 .lineLimit(1)
         }
+    }
+
+    /// Превью рабочего процесса вместо Ганта: та же рамка-разделитель, что у
+    /// прежнего блока «Команда», иконка разворота открывает полотно.
+    private func workflowBlock(_ workflow: TaskPreviewWorkflow) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Text("РАБОЧИЙ ПРОЦЕСС")
+                    .tfText(.caption)
+                    .fontWeight(.semibold)
+                    .tracking(0.8)
+                    .foregroundStyle(Color.tfDim)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                Spacer(minLength: 4)
+                HStack(spacing: 4) {
+                    Circle().fill(Color.tfSub).frame(width: 5, height: 5)
+                    Text("\(workflow.templateName) · \(workflow.doneCount) из \(workflow.nodes.count)")
+                        .tfText(.caption)
+                        .foregroundStyle(Color.tfSub)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.65)
+                }
+                Image(systemName: "arrow.up.left.and.arrow.down.right")
+                    .tfTypeFont(size: 9, weight: .semibold)
+                    .foregroundStyle(Color.tfText)
+                    .frame(width: 24, height: 24)
+                    .background(Color.tfCard2, in: Circle())
+                    .overlay { Circle().strokeBorder(Color.white.opacity(0.10), lineWidth: 1) }
+                    .accessibilityHidden(true)
+            }
+            TaskPreviewMiniGraph(nodes: workflow.nodes, edges: workflow.edges)
+                .frame(height: 112)
+        }
+        .contentShape(Rectangle())
+        .highPriorityGesture(TapGesture().onEnded { onOpenGraph?() }, including: onOpenGraph == nil ? .none : .all)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityLabel("Рабочий процесс, \(workflow.templateName), открыть граф")
+        .accessibilityIdentifier("task.plan.workflow")
     }
 
     /// «Команда»: заголовок со счётом (только у утверждённого плана), строки
