@@ -207,15 +207,31 @@ struct TaskWorkflowFullScreen: View {
     }
 
     private var blueprintNodes: [BlueprintNode] {
-        nodes.enumerated().map { index, item in
-            // Без связей раскладываем парами: соседи рядом по горизонтали,
-            // следующие пары ниже. Точка задаётся в вертикальном виде и
-            // переводится в систему хранения полотна.
-            let column = index % 2
-            let row = index / 2
+        // Позиции по уровням графа, а не парами по индексу: родитель над
+        // детьми, соседи одного уровня рядом и по центру. Иначе узлы
+        // сбиваются в кучу, а связи идут вверх и пересекаются.
+        let levels = CoordinationBoard.levels(slots: nodes.map(\.key), edges: model.canvasEdges)
+        var levelOf: [String: Int] = [:]
+        var columnOf: [String: Int] = [:]
+        var countOf: [Int: Int] = [:]
+        for (row, level) in levels.enumerated() {
+            countOf[row] = level.count
+            for (column, key) in level.enumerated() {
+                levelOf[key] = row
+                columnOf[key] = column
+            }
+        }
+        let widest = countOf.values.max() ?? 1
+        let stepX = BlueprintRules.nodeWidth + BlueprintRules.nodeGapX
+        let stepY = BlueprintRules.nodeHeight + BlueprintRules.nodeGapY
+        return nodes.enumerated().map { index, item in
+            let row = levelOf[item.key] ?? index / 2
+            let column = columnOf[item.key] ?? index % 2
+            let count = countOf[row] ?? 1
+            let centered = CGFloat(widest - count) / 2 * stepX
             let fallback = BlueprintRules.storedPoint(CGPoint(
-                x: 10 + CGFloat(column) * (nodeWidth + BlueprintRules.nodeGapX),
-                y: 170 + CGFloat(row) * (nodeHeight + BlueprintRules.nodeGapY)
+                x: 10 + centered + CGFloat(column) * stepX,
+                y: 170 + CGFloat(row) * stepY
             ))
             return BlueprintNode(key: item.key, title: item.title, kind: item.kind ?? .worker,
                                  config: model.nodeDef(for: item.key)?.config ?? [:],

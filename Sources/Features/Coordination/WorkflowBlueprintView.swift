@@ -737,12 +737,14 @@ struct WorkflowBlueprintCanvas: View {
         let contentWidth = max(1, maxX - minX)
         let contentHeight = max(1, maxY - minY)
         let availableWidth = max(1, size.width - size.width * padding * 2 - chromeTrailingInset)
-        let availableHeight = max(1, size.height - size.height * padding * 2)
-        let scale = min(availableWidth / contentWidth, availableHeight / contentHeight, maxZoom)
-        let newZoom = min(BlueprintRules.maxZoom, max(BlueprintRules.minZoom, scale))
+        // По ширине и сверху, а не «весь граф в экран»: на телефоне
+        // ужимать до нечитаемых 30% хуже, чем дать прокрутку пальцем.
+        let readableFloor: CGFloat = 0.6
+        let scale = min(availableWidth / contentWidth, maxZoom)
+        let newZoom = min(BlueprintRules.maxZoom, max(readableFloor, scale))
         zoom = newZoom
         pan = CGSize(width: max(TFSpacing.md, (availableWidth - contentWidth * newZoom) / 2) - minX * newZoom,
-                     height: (size.height - contentHeight * newZoom) / 2 - minY * newZoom)
+                     height: TFSpacing.md - minY * newZoom)
     }
 
     private func zoomBy(_ factor: CGFloat, viewport: CGSize) {
