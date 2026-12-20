@@ -105,16 +105,14 @@ struct WorkflowChromeSegment: View {
 /// так он не спорит с нижними панелями и шторками. В превью карточки (260 pt)
 /// он горизонтальный.
 ///
-/// Здесь только безопасные действия над видом: масштаб и, в редакторе,
-/// пауза движения связей. Запуск процесса живёт отдельной плашкой
-/// (`WorkflowRunControl`): одна иконка — одно действие.
+/// Здесь только безопасные действия над видом: масштаб и «по размеру».
+/// Запуск процесса живёт отдельной плашкой (`WorkflowRunControl`):
+/// одна иконка — одно действие, `play` ↔ квадрат стопа.
 struct WorkflowZoomChrome: View {
     let zoom: CGFloat
     let onZoomOut: () -> Void
     let onZoomIn: () -> Void
     let onFit: () -> Void
-    var onToggleMotion: (() -> Void)? = nil
-    var motionPaused: Bool = false
     /// Вертикальный блок (по умолчанию) или горизонтальный — для мест,
     /// где хром стоит строкой.
     var axis: Axis = .vertical
@@ -172,15 +170,6 @@ struct WorkflowZoomChrome: View {
                 WorkflowChromeDivider(axis: axis)
                 button(symbol: "viewfinder", label: "По размеру", identifier: "canvas.fit", action: onFit)
                     .keyboardShortcut("0", modifiers: .command)
-                if let onToggleMotion {
-                    WorkflowChromeDivider(axis: axis)
-                    // Один значок на оба состояния и никакого play.fill:
-                    // play.fill значит только «запустить процесс».
-                    button(symbol: "playpause.fill",
-                           label: motionPaused ? "Продолжить движение" : "Пауза движения",
-                           identifier: "canvas.motion", action: onToggleMotion)
-                        .keyboardShortcut("p", modifiers: .command)
-                }
             }
         }
         .accessibilityElement(children: .contain)

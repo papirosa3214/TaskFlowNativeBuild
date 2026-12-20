@@ -436,7 +436,6 @@ struct WorkflowBlueprintCanvas: View {
     @State private var zoom: CGFloat = 1
     @State private var pan: CGSize = .zero
     @State private var previousWidth: CGFloat = 0
-    @State private var motionPaused = false
     @State private var panStart: CGSize?
     @State private var pinchStart: (zoom: CGFloat, pan: CGSize)?
     @State private var nodeDrag: NodeDrag?
@@ -520,9 +519,7 @@ struct WorkflowBlueprintCanvas: View {
                         zoom: zoom,
                         onZoomOut: { zoomBy(1 / TFGraph.zoomStep, viewport: viewport) },
                         onZoomIn: { zoomBy(TFGraph.zoomStep, viewport: viewport) },
-                        onFit: { fitAll(size: viewport, padding: 0.15, maxZoom: 1) },
-                        onToggleMotion: animated ? { motionPaused.toggle() } : nil,
-                        motionPaused: motionPaused
+                        onFit: { fitAll(size: viewport, padding: 0.15, maxZoom: 1) }
                     )
                     if let onStartRun, let onStopRun {
                         WorkflowRunControl(
@@ -607,7 +604,7 @@ struct WorkflowBlueprintCanvas: View {
             )
         }
         return WorkflowEdgeLayer(edges: items, orientation: .vertical,
-                                 animated: animated, paused: motionPaused)
+                                 animated: animated, paused: false)
     }
 
     @ViewBuilder
