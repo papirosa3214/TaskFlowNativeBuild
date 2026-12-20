@@ -160,7 +160,7 @@ public struct TFTapFadeStyle: ButtonStyle {
         TFButton("Отмена", variant: .outline) {}
         TFButton("Недоступно", variant: .primary, isEnabled: false) {}
         HStack {
-            TFIconButton("line.3.horizontal.decrease", label: "Фильтры") {}
+            TFIconButton(TFSymbol.filter, label: "Фильтры") {}
             TFIconButton("ellipsis", label: "Ещё") {}
         }
     }

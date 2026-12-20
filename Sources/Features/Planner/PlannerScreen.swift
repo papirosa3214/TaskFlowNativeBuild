@@ -168,13 +168,13 @@ public struct UpcomingScreen: View {
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button { self.openDay = nil } label: {
-                        Image(systemName: "xmark")
+                        Image(systemName: TFSymbol.close)
                     }
                     .accessibilityLabel("Закрыть")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { self.openDay = nil } label: {
-                        Image(systemName: "checkmark")
+                        Image(systemName: TFSymbol.confirm)
                     }
                     .accessibilityLabel("Готово")
                 }

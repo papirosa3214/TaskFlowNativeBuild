@@ -1307,21 +1307,17 @@ struct TaskCardContent: View {
     }
 
     private func linkedTaskStatus(_ task: ApiTask) -> (icon: String, text: String, color: Color) {
-        if task.status == .completed {
-            return ("checkmark.circle.fill", "Выполнена", .tfGreen)
-        }
-        switch task.agentState {
-        case .review:
-            return ("eye.fill", "На ревью", .tfBlue)
-        case .blocked:
-            return ("exclamationmark.triangle.fill", "Заблокирована", Color.tfWarningText)
-        case .inProgress:
-            return ("play.circle.fill", "В работе", .tfReadableSecondary)
-        case .todo:
-            return ("clock.arrow.circlepath", "В очереди", .tfReadableSecondary)
-        case nil:
+        guard let status = TFTaskStatus(agentState: task.agentState, completed: task.status == .completed) else {
             return ("circle", "Открыта", .tfReadableSecondary)
         }
+        let text: String = switch status {
+        case .done: "Выполнена"
+        case .review: "На ревью"
+        case .blocked: "Заблокирована"
+        case .inProgress: "В работе"
+        case .todo: "В очереди"
+        }
+        return (status.icon, text, status.color)
     }
 
     @ViewBuilder
@@ -1997,12 +1993,7 @@ struct TaskCardContent: View {
     }
 
     private func agentStateIcon(_ state: AgentState) -> String {
-        switch state {
-        case .inProgress: "play.circle.fill"
-        case .blocked: "exclamationmark.triangle.fill"
-        case .review: "eye.fill"
-        case .todo: "clock.arrow.circlepath"
-        }
+        TFAgentStateTag.icon(state, stale: false)
     }
 
     private var isOwner: Bool { session.currentUser?.role == .owner }

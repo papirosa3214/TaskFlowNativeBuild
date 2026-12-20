@@ -51,7 +51,7 @@ struct RoleLoadScreen: View {
                         Text("Неделя").tag("week")
                     }
                 } label: {
-                    Image(systemName: "line.3.horizontal.decrease")
+                    Image(systemName: TFSymbol.filter)
                 }
                 .accessibilityLabel("Период графика")
                 .accessibilityIdentifier("role-load.period-menu")

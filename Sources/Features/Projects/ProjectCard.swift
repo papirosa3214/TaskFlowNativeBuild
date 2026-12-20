@@ -115,10 +115,12 @@ struct ProjectCard: View {
     /// FlowLayout переносит их целиком при узком экране или крупном шрифте.
     private var statusLine: some View {
         FlowLayout(spacing: TFSpacing.sm) {
+            // Цвета четырёх статусов — из общего источника `TFTaskStatus`,
+            // «Всего»/«Ожидают» нейтральные: это счётчики, а не состояния.
             statusMetric(value: status.total, color: .tfSub, label: "Всего")
-            statusMetric(value: status.inWork, color: .tfTeal, label: "В работе")
-            statusMetric(value: status.blocked, color: .tfOrange, label: "Заблокировано")
-            statusMetric(value: status.review, color: .tfPurple, label: "На проверке")
+            statusMetric(value: status.inWork, color: TFTaskStatus.inProgress.color, label: "В работе")
+            statusMetric(value: status.blocked, color: TFTaskStatus.blocked.color, label: "Заблокировано")
+            statusMetric(value: status.review, color: TFTaskStatus.review.color, label: "На проверке")
             statusMetric(value: status.pending, color: .tfSub, label: "Ожидают")
         }
     }

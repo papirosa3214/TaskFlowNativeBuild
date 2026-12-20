@@ -42,17 +42,17 @@ struct ChatListRow: View {
     /// Единственная отметка стадии на строке: подпись и цвет в одном месте.
     /// Сначала явная подпись вызывающей стороны (сессии), затем подтверждённая
     /// сервером стадия хода роли. Палитра общая со статусами задач
-    /// (`TFAgentStateTag`): в работе — зелёный, выполнено — синий.
+    /// (`TFTaskStatus`): в работе — бирюзовый, выполнено — зелёный.
     private var statusMark: (label: String, color: Color)? {
         if let status, !status.isEmpty {
             return (status, statusColor ?? .tfDim)
         }
         switch turn?.status {
-        case "working": return ("в работе", .tfGreen)
-        case "done": return ("выполнено", .tfBlue)
+        case "working": return ("в работе", TFTaskStatus.inProgress.color)
+        case "done": return ("выполнено", TFTaskStatus.done.color)
         case "waiting": return ("ожидает", .tfDim)
-        case "blocked": return ("заблокировано", .tfOrange)
-        default: return turn?.running == true ? ("в работе", .tfGreen) : nil
+        case "blocked": return ("заблокировано", TFTaskStatus.blocked.color)
+        default: return turn?.running == true ? ("в работе", TFTaskStatus.inProgress.color) : nil
         }
     }
 
