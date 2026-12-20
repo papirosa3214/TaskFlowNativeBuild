@@ -509,17 +509,15 @@ struct WorkflowBlueprintCanvas: View {
                             AccessibilityNotification.Announcement(message).post()
                         }
                 }
-                // Блок вертикальный и стоит сбоку, у правого края безопасной
-                // зоны; нижний отступ поднимает его над нижними панелями
-                // и баннером ожидания, не прижимая к низу. Запуск процесса
-                // отдельной плашкой: масштаб остаётся безопасным действием.
-                VStack(spacing: TFSpacing.sm) {
-                    Spacer(minLength: 0)
+                // Блок горизонтальный и стоит внизу экрана (решение владельца
+                // 20.12.2026): масштаб слева, запуск отдельной плашкой рядом.
+                HStack(spacing: TFSpacing.sm) {
                     WorkflowZoomChrome(
                         zoom: zoom,
                         onZoomOut: { zoomBy(1 / TFGraph.zoomStep, viewport: viewport) },
                         onZoomIn: { zoomBy(TFGraph.zoomStep, viewport: viewport) },
-                        onFit: { fitAll(size: viewport, padding: 0.15, maxZoom: 1) }
+                        onFit: { fitAll(size: viewport, padding: 0.15, maxZoom: 1) },
+                        axis: .horizontal
                     )
                     if let onStartRun, let onStopRun {
                         WorkflowRunControl(
@@ -531,10 +529,9 @@ struct WorkflowBlueprintCanvas: View {
                     }
                     Spacer(minLength: 0)
                 }
-                .padding(.top, proxy.safeAreaInsets.top)
+                .padding(.leading, TFSpacing.lg + proxy.safeAreaInsets.leading)
                 .padding(.bottom, toolsBottomPadding + proxy.safeAreaInsets.bottom)
-                .padding(.trailing, TFSpacing.lg + proxy.safeAreaInsets.trailing)
-                .frame(width: viewport.width, height: viewport.height, alignment: .trailing)
+                .frame(width: viewport.width, height: viewport.height, alignment: .bottomLeading)
             }
             .frame(width: viewport.width, height: viewport.height, alignment: .topLeading)
             .clipped()

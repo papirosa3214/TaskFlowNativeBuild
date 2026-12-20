@@ -321,6 +321,18 @@ struct PlanWindowCard: View {
                                 showEdges = true
                             } : nil
                         )
+                        // Долгое нажатие на пустом месте полотна: пока только
+                        // добавление этапа (решение владельца 20.12.2026).
+                        .contextMenu {
+                            if editable {
+                                Button {
+                                    model.sheet = .add(id: UUID(),
+                                                       preset: CoordinationBoard.atEnd(slots: nodes.map(\.key), edges: model.canvasEdges))
+                                } label: {
+                                    Label("Добавить этап", systemImage: "plus.rectangle.on.rectangle")
+                                }
+                            }
+                        }
                     } else if model.loaded {
                         VStack(spacing: TFSpacing.sm) {
                             Text("Рабочего процесса ещё нет. Выберите шаблон или импортируйте схему.")
