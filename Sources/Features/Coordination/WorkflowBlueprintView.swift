@@ -1421,27 +1421,6 @@ struct WorkflowBlueprintEditor: View {
     private var chromeRow: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: TFSpacing.sm) {
-                if isOwner {
-                    WorkflowTemplatePicker(
-                        name: model.factory.displayedTemplateName,
-                        templates: model.factory.publishedTemplates,
-                        enabled: !model.factory.runActive,
-                        identifier: "factory.template.pick",
-                        onImport: isOwner ? { showImport = true } : nil,
-                        onBlank: isOwner ? {
-                            if nodes.isEmpty { Task { await createBlank() } } else { confirmBlank = true }
-                        } : nil,
-                        exportText: exportText,
-                        exportName: blueprintTitle
-                    ) { slug in
-                        Task { await model.factory.chooseTemplate(slug) }
-                    }
-                } else {
-                    Text(model.factory.displayedTemplateName)
-                        .tfText(.caption)
-                        .foregroundStyle(Color.tfText)
-                        .lineLimit(1)
-                }
                 if isOwner, let run = model.factory.detail?.run, run.status == "waiting_owner" {
                     WorkflowChromeGroup {
                         HStack(spacing: 0) {
@@ -1470,6 +1449,41 @@ struct WorkflowBlueprintEditor: View {
         .background(Color.tfCard, in: Rectangle())
         .overlay(alignment: .bottom) {
             Rectangle().fill(Color.tfStroke.opacity(0.5)).frame(height: 1)
+        }
+        // Системная «⋯» в правом верхнем углу, как в остальном приложении:
+        // шаблон и функции схемы живут там, а не отдельной группой на полотне.
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    if isOwner {
+                        Section("Шаблон") {
+                            ForEach(model.factory.publishedTemplates) { template in
+                                Button("\(template.name) · v\(template.version)") {
+                                    Task { await model.factory.chooseTemplate(template.slug) }
+                                }
+                                .disabled(model.factory.runActive)
+                            }
+                        }
+                        Divider()
+                        Button("Импорт схемы", systemImage: "square.and.arrow.down") { showImport = true }
+                            .disabled(creatingBlank || model.factory.runActive)
+                        Button("Создать пустой граф", systemImage: "rectangle.dashed") {
+                            if nodes.isEmpty { Task { await createBlank() } } else { confirmBlank = true }
+                        }
+                        .disabled(creatingBlank || model.factory.runActive)
+                        if !exportText.isEmpty {
+                            ShareLink(item: exportText, preview: SharePreview(blueprintTitle)) {
+                                Label("Экспорт схемы", systemImage: "square.and.arrow.up")
+                            }
+                        }
+                    }
+                } label: {
+                    Image(systemName: "ellipsis")
+                }
+                .accessibilityLabel("Ещё")
+                .accessibilityHint("Шаблон, импорт, пустой граф, экспорт")
+                .accessibilityIdentifier("graph.more")
+            }
         }
     }
 
