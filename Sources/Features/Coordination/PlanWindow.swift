@@ -442,36 +442,16 @@ struct PlanWindowCard: View {
                     name: model.factory.displayedTemplateName,
                     templates: model.factory.publishedTemplates,
                     enabled: !model.factory.runActive,
-                    identifier: "factory.template.pick"
+                    identifier: "factory.template.pick",
+                    onImport: { showImport = true },
+                    onBlank: {
+                        if nodes.isEmpty { createBlank() } else { confirmBlank = true }
+                    },
+                    exportText: model.factory.exportTemplateText,
+                    exportName: model.factory.displayedTemplateName
                 ) { slug in
                     Task { await model.factory.chooseTemplate(slug) }
                 }
-            }
-            ScrollView(.horizontal, showsIndicators: false) {
-                WorkflowChromeBar(
-                    identifierPrefix: "factory",
-                    addEnabled: editable && nodes.count < BlueprintRules.maxNodes,
-                    onAdd: {
-                        model.sheet = .add(
-                            id: UUID(),
-                            preset: CoordinationBoard.atEnd(slots: nodes.map(\.key), edges: model.canvasEdges)
-                        )
-                    },
-                    importEnabled: !creatingBlank && !model.factory.runActive,
-                    onImport: { showImport = true },
-                    blankEnabled: !creatingBlank && !model.factory.runActive,
-                    onBlank: {
-                        if nodes.isEmpty {
-                            createBlank()
-                        } else {
-                            confirmBlank = true
-                        }
-                    },
-                    edgesCount: model.canvasEdges.count,
-                    onEdges: nodes.isEmpty ? nil : { showEdges = true },
-                    exportText: model.factory.exportTemplateText,
-                    exportName: model.factory.displayedTemplateName
-                )
             }
         }
     }

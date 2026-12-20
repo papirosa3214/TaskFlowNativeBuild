@@ -453,6 +453,35 @@ struct WorkflowBlueprintCanvas: View {
         let origin: CGPoint
     }
 
+    /// Одна кнопка запуска: play стартует, квадрат стопа останавливает.
+    private var runToggleAction: (() -> Void)? {
+        guard let onStartRun, let onStopRun else { return nil }
+        return {
+            if runActive { onStopRun() } else { onStartRun() }
+        }
+    }
+
+    // Блок горизонтальный и стоит внизу экрана (решение владельца
+    // 20.12.2026): масштаб слева, запуск внутри того же блока.
+    private func chromeBar(viewport: CGSize, insets: EdgeInsets) -> some View {
+        HStack(spacing: TFSpacing.sm) {
+            WorkflowZoomChrome(
+                zoom: zoom,
+                onZoomOut: { zoomBy(1 / TFGraph.zoomStep, viewport: viewport) },
+                onZoomIn: { zoomBy(TFGraph.zoomStep, viewport: viewport) },
+                onFit: { fitAll(size: viewport, padding: 0.15, maxZoom: 1) },
+                axis: .horizontal,
+                runActive: runActive,
+                canStartRun: canStartRun,
+                onToggleRun: runToggleAction
+            )
+            Spacer(minLength: 0)
+        }
+        .padding(.leading, TFSpacing.lg + insets.leading)
+        .padding(.bottom, toolsBottomPadding + insets.bottom)
+        .frame(width: viewport.width, height: viewport.height, alignment: .bottomLeading)
+    }
+
     private struct ConnectDrag {
         let from: String
         let point: CGPoint
@@ -489,49 +518,9 @@ struct WorkflowBlueprintCanvas: View {
                     BlueprintConnectPreview(start: screenPoint(sourcePoint(of: from)), end: drag.point, viewport: viewport)
                 }
                 if let feedback {
-                    Text(feedback)
-                        .tfText(.caption)
-                        .foregroundStyle(Color.tfText)
-                        .multilineTextAlignment(.leading)
-                        .padding(.horizontal, TFSpacing.md)
-                        .padding(.vertical, TFSpacing.sm)
-                        .background(Color.tfCard2, in: RoundedRectangle(cornerRadius: TFRadius.lg, style: .continuous))
-                        .overlay {
-                            RoundedRectangle(cornerRadius: TFRadius.lg, style: .continuous)
-                                .strokeBorder(Color.tfStroke, lineWidth: 1)
-                        }
-                        .padding(.horizontal, TFSpacing.screenHorizontal)
-                        .padding(.bottom, toolsBottomPadding + proxy.safeAreaInsets.bottom + TFHitTarget.min + TFSpacing.sm)
-                        .frame(width: viewport.width, height: viewport.height, alignment: .bottom)
-                        .allowsHitTesting(false)
-                        .transition(.opacity)
-                        .onChange(of: feedback) { _, message in
-                            AccessibilityNotification.Announcement(message).post()
-                        }
+                    feedbackBanner(feedback, viewport: viewport, bottomInset: proxy.safeAreaInsets.bottom)
                 }
-                // Блок горизонтальный и стоит внизу экрана (решение владельца
-                // 20.12.2026): масштаб слева, запуск отдельной плашкой рядом.
-                HStack(spacing: TFSpacing.sm) {
-                    WorkflowZoomChrome(
-                        zoom: zoom,
-                        onZoomOut: { zoomBy(1 / TFGraph.zoomStep, viewport: viewport) },
-                        onZoomIn: { zoomBy(TFGraph.zoomStep, viewport: viewport) },
-                        onFit: { fitAll(size: viewport, padding: 0.15, maxZoom: 1) },
-                        axis: .horizontal
-                    )
-                    if let onStartRun, let onStopRun {
-                        WorkflowRunControl(
-                            runActive: runActive,
-                            canStart: canStartRun,
-                            onStart: onStartRun,
-                            onStop: onStopRun
-                        )
-                    }
-                    Spacer(minLength: 0)
-                }
-                .padding(.leading, TFSpacing.lg + proxy.safeAreaInsets.leading)
-                .padding(.bottom, toolsBottomPadding + proxy.safeAreaInsets.bottom)
-                .frame(width: viewport.width, height: viewport.height, alignment: .bottomLeading)
+                chromeBar(viewport: viewport, insets: proxy.safeAreaInsets)
             }
             .frame(width: viewport.width, height: viewport.height, alignment: .topLeading)
             .clipped()
@@ -685,6 +674,30 @@ struct WorkflowBlueprintCanvas: View {
                 }
             }
         }
+    }
+
+    /// Короткая подсказка на полотне. Отдельной функцией с явным типом:
+    /// в общем ZStack эта цепочка модификаторов упиралась в предел типчекера.
+    private func feedbackBanner(_ message: String, viewport: CGSize, bottomInset: CGFloat) -> some View {
+        Text(message)
+            .tfText(.caption)
+            .foregroundStyle(Color.tfText)
+            .multilineTextAlignment(.leading)
+            .padding(.horizontal, TFSpacing.md)
+            .padding(.vertical, TFSpacing.sm)
+            .background(Color.tfCard2, in: RoundedRectangle(cornerRadius: TFRadius.lg, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: TFRadius.lg, style: .continuous)
+                    .strokeBorder(Color.tfStroke, lineWidth: 1)
+            }
+            .padding(.horizontal, TFSpacing.screenHorizontal)
+            .padding(.bottom, toolsBottomPadding + bottomInset + TFHitTarget.min + TFSpacing.sm)
+            .frame(width: viewport.width, height: viewport.height, alignment: .bottom)
+            .allowsHitTesting(false)
+            .transition(.opacity)
+            .onChange(of: message) { _, value in
+                AccessibilityNotification.Announcement(value).post()
+            }
     }
 
     /// Начало новой связи в экранных координатах: нижний порт источника.
@@ -1372,13 +1385,10 @@ struct WorkflowBlueprintEditor: View {
             if width > 0 && width < 480 {
                 VStack(alignment: .leading, spacing: 12) {
                     headerHeading
-                    headerActions
                 }
             } else {
                 HStack(spacing: 12) {
                     headerHeading
-                    Spacer(minLength: 8)
-                    headerActions
                 }
             }
         }
@@ -1402,31 +1412,6 @@ struct WorkflowBlueprintEditor: View {
         }
     }
 
-    /// Действия шапки — одна панель на всех поверхностях:
-    /// [«Добавить этап» | «⋯»]. Панель добавления предлагает все виды узлов,
-    /// не только исполнителя.
-    private var headerActions: some View {
-        WorkflowChromeBar(
-            identifierPrefix: "blueprint",
-            addEnabled: editable && !busy && nodes.count < BlueprintRules.maxNodes,
-            onAdd: { showAdd = true },
-            importEnabled: !creatingBlank && !model.factory.runActive,
-            onImport: isOwner ? { showImport = true } : nil,
-            blankEnabled: !creatingBlank && !model.factory.runActive,
-            onBlank: isOwner ? {
-                if nodes.isEmpty {
-                    Task { await createBlank() }
-                } else {
-                    confirmBlank = true
-                }
-            } : nil,
-            edgesCount: edges.count,
-            onEdges: nodes.isEmpty ? nil : { showEdges = true },
-            exportText: exportText,
-            exportName: blueprintTitle
-        )
-    }
-
     /// Строка выбора шаблона и решений по запуску. Селектор шаблона живёт
     /// своей группой и никогда не смешивается с действиями; решения по
     /// запуску — отдельная группа. Запуск и остановка живут ровно в одном
@@ -1439,7 +1424,13 @@ struct WorkflowBlueprintEditor: View {
                         name: model.factory.displayedTemplateName,
                         templates: model.factory.publishedTemplates,
                         enabled: !model.factory.runActive,
-                        identifier: "factory.template.pick"
+                        identifier: "factory.template.pick",
+                        onImport: isOwner ? { showImport = true } : nil,
+                        onBlank: isOwner ? {
+                            if nodes.isEmpty { Task { await createBlank() } } else { confirmBlank = true }
+                        } : nil,
+                        exportText: exportText,
+                        exportName: blueprintTitle
                     ) { slug in
                         Task { await model.factory.chooseTemplate(slug) }
                     }
@@ -1538,6 +1529,15 @@ struct WorkflowBlueprintEditor: View {
                 onStartRun: isOwner ? { startRun() } : nil,
                 onStopRun: isOwner ? { stopRun() } : nil
             )
+            // Долгое нажатие на пустом месте: только добавление этапа
+            // (решение владельца 20.12.2026).
+            .contextMenu {
+                if editable {
+                    Button { showAdd = true } label: {
+                        Label("Добавить этап", systemImage: "plus.rectangle.on.rectangle")
+                    }
+                }
+            }
             .frame(height: canvasHeight)
 
             statusBar

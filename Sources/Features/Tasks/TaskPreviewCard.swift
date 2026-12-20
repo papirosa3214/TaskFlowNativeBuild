@@ -386,7 +386,13 @@ struct TaskWorkflowFullScreen: View {
                         name: model.factory.displayedTemplateName,
                         templates: model.factory.publishedTemplates,
                         enabled: !runActive,
-                        identifier: "task.graph.template"
+                        identifier: "task.graph.template",
+                        onImport: { showImport = true },
+                        onBlank: {
+                            if nodes.isEmpty { Task { await createBlank() } } else { confirmBlank = true }
+                        },
+                        exportText: model.factory.exportTemplateText,
+                        exportName: model.factory.displayedTemplateName
                     ) { slug in
                         Task { await model.factory.chooseTemplate(slug) }
                     }
@@ -405,32 +411,6 @@ struct TaskWorkflowFullScreen: View {
                 }
             }
             .padding(.horizontal, 18)
-            if isOwner {
-                // Одна панель действий на всех поверхностях:
-                // [«Добавить этап» | «⋯» меню].
-                ScrollView(.horizontal, showsIndicators: false) {
-                    WorkflowChromeBar(
-                        identifierPrefix: "task.graph",
-                        addEnabled: editable && nodes.count < BlueprintRules.maxNodes,
-                        onAdd: { showAddNode = true },
-                        importEnabled: !creatingBlank && !model.factory.runActive,
-                        onImport: { showImport = true },
-                        blankEnabled: !creatingBlank && !model.factory.runActive,
-                        onBlank: {
-                            if nodes.isEmpty {
-                                Task { await createBlank() }
-                            } else {
-                                confirmBlank = true
-                            }
-                        },
-                        edgesCount: model.canvasEdges.count,
-                        onEdges: nodes.isEmpty ? nil : { showEdges = true },
-                        exportText: model.factory.exportTemplateText,
-                        exportName: model.factory.displayedTemplateName
-                    )
-                    .padding(.horizontal, 18)
-                }
-            }
             if let message = model.factory.error {
                 errorLine(message)
                     .padding(.horizontal, 18)

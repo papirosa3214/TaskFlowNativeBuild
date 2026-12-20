@@ -117,6 +117,15 @@ struct WorkflowZoomChrome: View {
     /// где хром стоит строкой.
     var axis: Axis = .vertical
 
+    /// Запуск процесса внутри того же блока, что и масштаб: одна кнопка
+    /// play ↔ квадрат стопа (решение владельца 20.12.2026).
+    var runActive: Bool = false
+    var canStartRun: Bool = false
+    var onToggleRun: (() -> Void)? = nil
+
+    @State private var confirming = false
+    @State private var confirmingStop = false
+
     /// Кнопка остаётся не меньше 44 pt и растёт вместе с текстом, но с
     /// потолком: блок живёт поверх полотна фиксированной высоты (260 pt
     /// в превью карточки), и при максимальном размере шрифта без потолка
@@ -170,7 +179,32 @@ struct WorkflowZoomChrome: View {
                 WorkflowChromeDivider(axis: axis)
                 button(symbol: "viewfinder", label: "По размеру", identifier: "canvas.fit", action: onFit)
                     .keyboardShortcut("0", modifiers: .command)
+                // Запуск доступен: владелец, есть шаблон, процесс не идёт.
+                // у не-владельца плашки нет вовсе — её просто не передают.
+                if let onToggleRun {
+                    WorkflowChromeDivider(axis: axis)
+                    button(symbol: runActive ? "stop.fill" : "play.fill",
+                           label: runActive ? "Остановить процесс" : "Запустить процесс",
+                           identifier: "canvas.run",
+                           tint: runActive ? Color.tfRed : Color.tfGreen,
+                           enabled: runActive || canStartRun,
+                           action: {
+                               confirmingStop = runActive
+                               confirming = true
+                           })
+                }
             }
+        }
+        .confirmationDialog(confirmingStop ? "Остановить процесс?" : "Запустить процесс?",
+                            isPresented: $confirming, titleVisibility: .visible) {
+            if confirmingStop {
+                Button("Остановить", role: .destructive) { onToggleRun?() }
+            } else {
+                Button("Запустить") { onToggleRun?() }
+            }
+            Button("Отмена", role: .cancel) {}
+        } message: {
+            Text(confirmingStop ? "Текущий процесс остановится." : "Это потратит токены.")
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Управление полотном")
@@ -194,10 +228,74 @@ struct WorkflowZoomChrome: View {
     }
 }
 
-/// Запуск процесса отдельной плашкой: одна кнопка, одно действие.
-/// Запуск доступен: владелец, есть шаблон, процесс не идёт.
-/// `play.fill` всегда запускает, `stop.fill` всегда останавливает;
-/// у не-владельца плашки нет вовсе — её просто не передают.
+
+/// Селектор шаблона отдельной группой над полотном. На время запуска
+/// выключен и показывает имя запущенного шаблона, а не выбранного.
+struct WorkflowTemplatePicker: View {
+    let name: String
+    let templates: [ApiFactoryTemplateSummary]
+    var enabled: Bool = true
+    var identifier: String = "graph.template"
+    /// Управление схемой живёт здесь, а не отдельной панелью на полотне:
+    /// импорт и пустой граф создают шаблон, экспорт выгружает текущий.
+    var onImport: (() -> Void)? = nil
+    var onBlank: (() -> Void)? = nil
+    var exportText: String? = nil
+    var exportName: String = "Рабочий процесс"
+    let onChoose: (String) -> Void
+
+    var body: some View {
+        WorkflowChromeGroup {
+            Menu {
+                ForEach(templates) { template in
+                    Button("\(template.name) · v\(template.version)") {
+                        onChoose(template.slug)
+                    }
+                }
+                if onImport != nil || onBlank != nil || exportText != nil {
+                    Divider()
+                }
+                if let onImport {
+                    Button(action: onImport) {
+                        Label("Импорт схемы", systemImage: "square.and.arrow.down")
+                    }
+                    .accessibilityIdentifier("graph.import")
+                }
+                if let onBlank {
+                    Button(action: onBlank) {
+                        Label("Создать пустой граф", systemImage: "rectangle.dashed")
+                    }
+                    .accessibilityIdentifier("graph.blank")
+                }
+                if let exportText {
+                    ShareLink(item: exportText, preview: SharePreview(exportName)) {
+                        Label("Экспорт схемы", systemImage: "square.and.arrow.up")
+                    }
+                    .accessibilityIdentifier("graph.export")
+                }
+            } label: {
+                HStack(spacing: TFSpacing.xs) {
+                    Text(name)
+                        .tfText(.caption)
+                        .foregroundStyle(enabled ? Color.tfText : Color.tfSub)
+                        .lineLimit(1)
+                    Image(systemName: "chevron.down")
+                        .tfTypeFont(size: 10, weight: .regular)
+                        .foregroundStyle(Color.tfSub)
+                }
+                .padding(.horizontal, TFSpacing.sm)
+                .frame(minHeight: TFHitTarget.min)
+                .contentShape(Rectangle())
+            }
+            .disabled(!enabled)
+            .accessibilityLabel("Шаблон: \(name)")
+            .accessibilityHint(enabled ? "Выберите шаблон" : "Недоступно во время запуска")
+            .accessibilityIdentifier(identifier)
+        }
+        .fixedSize()
+    }
+}
+
 /// Оба действия спрашивают подтверждение: запуск тратит токены.
 struct WorkflowRunControl: View {
     let runActive: Bool
@@ -253,106 +351,11 @@ struct WorkflowRunControl: View {
     }
 }
 
+
+
 /// Одна панель действий графа на всех поверхностях (полотно запуска,
 /// конструктор, шапка карточки): все действия видны сегментами одного блока.
 ///
 /// Никакого «⋯»: кнопка-загадка прячет смысл, а в этом разделе действий мало.
 /// Недоступный пункт не показывается вовсе
 /// (правило владельца в DESIGN.md), серым он бывает только на время запроса.
-struct WorkflowChromeBar: View {
-    var identifierPrefix: String = "graph"
-    var addTitle: String = "Добавить этап"
-    var addEnabled: Bool = true
-    let onAdd: () -> Void
-
-    /// Запрос уже идёт: пункты гаснут, чтобы двойной тап не создал два шаблона.
-    var importEnabled: Bool = true
-    var onImport: (() -> Void)? = nil
-    var blankEnabled: Bool = true
-    var onBlank: (() -> Void)? = nil
-    var edgesCount: Int = 0
-    var onEdges: (() -> Void)? = nil
-    /// Готовый JSON шаблона для «Экспорт схемы»; nil — пункт скрыт.
-    var exportText: String? = nil
-    var exportName: String = "Рабочий процесс"
-
-    var body: some View {
-        WorkflowChromeGroup {
-            HStack(spacing: 0) {
-                WorkflowChromeSegment(
-                    title: addTitle,
-                    identifier: "\(identifierPrefix).add",
-                    enabled: addEnabled,
-                    prominent: true,
-                    action: onAdd
-                )
-                if let onImport {
-                    WorkflowChromeDivider(axis: .horizontal)
-                    WorkflowChromeSegment(title: "Импорт", symbol: "square.and.arrow.down",
-                                          identifier: "\(identifierPrefix).import",
-                                          enabled: importEnabled, action: onImport)
-                }
-                if let onBlank {
-                    WorkflowChromeDivider(axis: .horizontal)
-                    WorkflowChromeSegment(title: "Пустой граф", symbol: "rectangle.dashed",
-                                          identifier: "\(identifierPrefix).blank",
-                                          enabled: blankEnabled, action: onBlank)
-                }
-                if let onEdges {
-                    WorkflowChromeDivider(axis: .horizontal)
-                    WorkflowChromeSegment(title: "Связи (\(edgesCount))", symbol: "arrow.triangle.branch",
-                                          identifier: "\(identifierPrefix).edges", action: onEdges)
-                }
-                if let exportText {
-                    WorkflowChromeDivider(axis: .horizontal)
-                    ShareLink(item: exportText, preview: SharePreview(exportName)) {
-                        WorkflowChromeSegmentLabel(title: "Экспорт", symbol: "square.and.arrow.up")
-                    }
-                    .accessibilityLabel("Экспорт схемы")
-                    .accessibilityIdentifier("\(identifierPrefix).export")
-                }
-            }
-        }
-        .fixedSize()
-    }
-}
-
-/// Селектор шаблона отдельной группой над полотном. На время запуска
-/// выключен и показывает имя запущенного шаблона, а не выбранного.
-struct WorkflowTemplatePicker: View {
-    let name: String
-    let templates: [ApiFactoryTemplateSummary]
-    var enabled: Bool = true
-    var identifier: String = "graph.template"
-    let onChoose: (String) -> Void
-
-    var body: some View {
-        WorkflowChromeGroup {
-            Menu {
-                ForEach(templates) { template in
-                    Button("\(template.name) · v\(template.version)") {
-                        onChoose(template.slug)
-                    }
-                }
-            } label: {
-                HStack(spacing: TFSpacing.xs) {
-                    Text(name)
-                        .tfText(.caption)
-                        .foregroundStyle(enabled ? Color.tfText : Color.tfSub)
-                        .lineLimit(1)
-                    Image(systemName: "chevron.down")
-                        .tfTypeFont(size: 10, weight: .regular)
-                        .foregroundStyle(Color.tfSub)
-                }
-                .padding(.horizontal, TFSpacing.sm)
-                .frame(minHeight: TFHitTarget.min)
-                .contentShape(Rectangle())
-            }
-            .disabled(!enabled)
-            .accessibilityLabel("Шаблон: \(name)")
-            .accessibilityHint(enabled ? "Выберите шаблон" : "Недоступно во время запуска")
-            .accessibilityIdentifier(identifier)
-        }
-        .fixedSize()
-    }
-}
