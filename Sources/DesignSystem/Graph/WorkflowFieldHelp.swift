@@ -385,38 +385,21 @@ struct WorkflowLabeledField<Control: View>: View {
 struct WorkflowFieldHelpContent: View {
     let entry: WorkflowFieldHelpEntry
 
-    @Environment(\.dismiss) private var dismiss
-
     var body: some View {
+        // Оформление пузыря даёт система: без своей шапки, кнопки закрытия,
+        // фона и прокрутки, чтобы это был обычный нативный поповер.
         VStack(alignment: .leading, spacing: TFSpacing.md) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(entry.title)
-                    .tfText(.meta)
-                    .foregroundStyle(Color.tfText)
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
-                Button("Готово") { dismiss() }
-                    .tfText(.caption)
-                    .foregroundStyle(Color.tfText)
-                    .frame(minHeight: TFHitTarget.min)
-                    .accessibilityIdentifier("workflow.fieldhelp.done")
+            if let placeholder = entry.placeholder {
+                example(placeholder)
             }
-            ScrollView {
-                VStack(alignment: .leading, spacing: TFSpacing.md) {
-                    if let placeholder = entry.placeholder {
-                        example(placeholder)
-                    }
-                    block("Что вписать", text: entry.what)
-                    block("На что влияет", text: entry.affects)
-                    if !entry.node.isEmpty {
-                        block("Как работает узел", text: entry.node)
-                    }
-                }
+            block("Что вписать", text: entry.what)
+            block("На что влияет", text: entry.affects)
+            if !entry.node.isEmpty {
+                block("Как работает узел", text: entry.node)
             }
         }
         .padding(TFSpacing.md)
-        .frame(idealWidth: 320, maxHeight: 420)
-        .background(Color.tfSheetBackground)
+        .frame(idealWidth: 300)
         .accessibilityIdentifier("workflow.fieldhelp")
     }
 
