@@ -461,11 +461,9 @@ struct FactoryConfigFields: View {
             Text(label)
                 .tfText(.meta)
                 .foregroundStyle(Color.tfSub)
-            HStack(spacing: TFSpacing.xs) {
-                control()
-                if let entry {
-                    WorkflowFieldHelpButton(entry: entry)
-                }
+            control()
+            if let entry {
+                WorkflowFieldHelpDisclosure(entry: entry)
             }
         }
     }
@@ -1073,12 +1071,12 @@ struct FactoryAddNodeSheet: View {
                                 Text("Вид: \(selectedKind.title)").tfText(.meta).foregroundStyle(Color.tfText)
                             }
                             .accessibilityIdentifier("factory.add.kind")
-                            WorkflowFieldHelpButton(entry: WorkflowFieldHelp.nodeEntry(selectedKind))
                             Spacer()
                             Button("Выбрать другой вид") { kind = nil }
                                 .tfText(.meta)
                                 .foregroundStyle(Color.tfText)
                         }
+                        WorkflowFieldHelpDisclosure(entry: WorkflowFieldHelp.nodeEntry(selectedKind))
                         Text(selectedKind.nodeDescription).tfText(.caption).foregroundStyle(Color.tfSub)
                         FactoryConfigFields(config: $config, nodeKey: "new", kind: selectedKind)
                     } else {
