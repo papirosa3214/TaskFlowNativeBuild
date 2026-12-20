@@ -244,7 +244,10 @@ struct TaskWorkflowFullScreen: View {
                     onConnect: { from, to in
                         connect(from: from, to: to)
                     },
-                    toolsBottomPadding: waitingOwnerBanner ? 152 : 104
+                    toolsBottomPadding: waitingOwnerBanner ? 152 : 104,
+                    runActive: runActive,
+                    canStartRun: isOwner && !runActive && model.factory.template != nil,
+                    onToggleRun: isOwner ? { toggleRun() } : nil
                 )
                 .ignoresSafeArea()
             } else if model.loaded {
@@ -305,12 +308,18 @@ struct TaskWorkflowFullScreen: View {
                          text: "Рабочего процесса ещё нет",
                          description: "Выберите шаблон в шапке, импортируйте схему или начните с пустого графа.")
             if isOwner {
-                VStack(spacing: TFSpacing.sm) {
-                    footerPill("Начать с пустого графа", identifier: "task.graph.blank", enabled: !creatingBlank) {
-                        Task { await createBlank() }
-                    }
-                    footerPill("Импорт JSON-схемы", identifier: "task.graph.import.empty") {
-                        showImport = true
+                WorkflowChromeGroup {
+                    VStack(spacing: 0) {
+                        WorkflowChromeSegment(title: "Начать с пустого графа",
+                                              identifier: "task.graph.blank",
+                                              enabled: !creatingBlank) {
+                            Task { await createBlank() }
+                        }
+                        WorkflowChromeDivider(axis: .vertical)
+                        WorkflowChromeSegment(title: "Импорт JSON-схемы",
+                                              identifier: "task.graph.import.empty") {
+                            showImport = true
+                        }
                     }
                 }
             }
@@ -343,19 +352,30 @@ struct TaskWorkflowFullScreen: View {
             .padding(.horizontal, 16)
             HStack(spacing: 8) {
                 if isOwner, !model.factory.publishedTemplates.isEmpty {
-                    Menu {
-                        ForEach(model.factory.publishedTemplates) { template in
-                            Button("\(template.name) · v\(template.version)") {
-                                Task { await model.factory.chooseTemplate(template.slug) }
+                    WorkflowChromeGroup {
+                        Menu {
+                            ForEach(model.factory.publishedTemplates) { template in
+                                Button("\(template.name) · v\(template.version)") {
+                                    Task { await model.factory.chooseTemplate(template.slug) }
+                                }
                             }
+                        } label: {
+                            HStack(spacing: TFSpacing.xs) {
+                                Text(model.factory.currentTemplateName)
+                                    .tfText(.caption)
+                                    .foregroundStyle(Color.tfText)
+                                    .lineLimit(1)
+                                Image(systemName: "chevron.down")
+                                    .tfTypeFont(size: 10, weight: .regular)
+                                    .foregroundStyle(Color.tfSub)
+                            }
+                            .padding(.horizontal, TFSpacing.sm)
+                            .frame(minHeight: TFHitTarget.min)
+                            .contentShape(Rectangle())
                         }
-                    } label: {
-                        Text("\(model.factory.currentTemplateName) ⌄")
-                            .tfText(.meta)
-                            .foregroundStyle(Color.tfText)
-                            .lineLimit(1)
+                        .accessibilityIdentifier("task.graph.template")
                     }
-                    .accessibilityIdentifier("task.graph.template")
+                    .fixedSize()
                 } else {
                     Text(model.factory.currentTemplateName)
                         .tfText(.meta)
@@ -373,25 +393,36 @@ struct TaskWorkflowFullScreen: View {
             .padding(.horizontal, 18)
             if isOwner {
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        headerPill("+ Узел", identifier: "task.graph.add",
-                                   enabled: editable && nodes.count < BlueprintRules.maxNodes) {
-                            showAddNode = true
-                        }
-                        headerPill("Импорт", identifier: "task.graph.import", enabled: !creatingBlank) {
-                            showImport = true
-                        }
-                        headerPill("Пустой граф", identifier: "task.graph.blank", enabled: !creatingBlank) {
-                            if nodes.isEmpty {
-                                Task { await createBlank() }
-                            } else {
-                                confirmBlank = true
+                    WorkflowChromeGroup {
+                        HStack(spacing: 0) {
+                            WorkflowChromeSegment(
+                                title: "+ Узел", identifier: "task.graph.add",
+                                enabled: editable && nodes.count < BlueprintRules.maxNodes
+                            ) { showAddNode = true }
+                            WorkflowChromeDivider(axis: .horizontal)
+                            WorkflowChromeSegment(
+                                title: "Импорт", symbol: "square.and.arrow.down",
+                                identifier: "task.graph.import", enabled: !creatingBlank
+                            ) { showImport = true }
+                            WorkflowChromeDivider(axis: .horizontal)
+                            WorkflowChromeSegment(
+                                title: "Пустой граф", identifier: "task.graph.blank",
+                                enabled: !creatingBlank
+                            ) {
+                                if nodes.isEmpty {
+                                    Task { await createBlank() }
+                                } else {
+                                    confirmBlank = true
+                                }
                             }
-                        }
-                        headerPill("Связи (\(model.canvasEdges.count))", identifier: "task.graph.edges",
-                                   enabled: !nodes.isEmpty) {
-                            edgeError = nil
-                            showEdges = true
+                            WorkflowChromeDivider(axis: .horizontal)
+                            WorkflowChromeSegment(
+                                title: "Связи (\(model.canvasEdges.count))",
+                                identifier: "task.graph.edges", enabled: !nodes.isEmpty
+                            ) {
+                                edgeError = nil
+                                showEdges = true
+                            }
                         }
                     }
                     .padding(.horizontal, 18)
@@ -446,32 +477,32 @@ struct TaskWorkflowFullScreen: View {
                             .lineLimit(1)
                     }
                     Spacer(minLength: 6)
-                    footerPill("Отклонить", identifier: "task.graph.reject", enabled: !deciding) {
-                        Task { await decide(run, approve: false) }
-                    }
-                    footerPill("Одобрить", identifier: "task.graph.approve", enabled: !deciding, prominent: true) {
-                        Task { await decide(run, approve: true) }
+                    WorkflowChromeGroup {
+                        HStack(spacing: 0) {
+                            WorkflowChromeSegment(title: "Отклонить",
+                                                  identifier: "task.graph.reject",
+                                                  enabled: !deciding) {
+                                Task { await decide(run, approve: false) }
+                            }
+                            WorkflowChromeDivider(axis: .horizontal)
+                            WorkflowChromeSegment(title: "Одобрить",
+                                                  identifier: "task.graph.approve",
+                                                  enabled: !deciding, prominent: true,
+                                                  tint: Color.tfGreen) {
+                                Task { await decide(run, approve: true) }
+                            }
+                        }
                     }
                 }
             }
+            // Запуск и остановка живут ровно в одном месте — в сгруппированном
+            // хроме на полотне. Отдельных пилюль «Запустить»/«Стоп» нет.
             HStack(spacing: 10) {
                 Text("\(nodes.count) узлов · \(model.canvasEdges.count) связей")
                     .tfText(.caption)
                     .foregroundStyle(Color.tfSub)
                     .lineLimit(1)
                 Spacer(minLength: 6)
-                footerPill(runActive ? "■ Отменить" : "■ Стоп",
-                           identifier: "task.graph.stop",
-                           enabled: runActive && isOwner) {
-                    if let run = model.factory.detail?.run, runActive {
-                        Task { await model.factory.cancelRun(run, taskID: taskID) }
-                    }
-                }
-                footerPill("▶ Запустить", identifier: "task.graph.start",
-                           enabled: !runActive && isOwner && model.factory.template != nil,
-                           prominent: true) {
-                    Task { await model.factory.start(taskID: taskID) }
-                }
             }
         }
         .padding(.horizontal, 18)
@@ -485,41 +516,13 @@ struct TaskWorkflowFullScreen: View {
         }
     }
 
-    private func headerPill(_ title: String, identifier: String, enabled: Bool = true,
-                            action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title)
-                .tfText(.caption)
-                .foregroundStyle(enabled ? Color.tfText : Color.tfSub)
-                .lineLimit(1)
-                .padding(.horizontal, 10)
-                .frame(minHeight: 32)
-                .background(Color.tfCard2, in: Capsule())
-                .overlay { Capsule().strokeBorder(Color.white.opacity(0.10), lineWidth: 1) }
+    /// Одна кнопка play/stop в хроме полотна вместо дублей «Запустить»/«Стоп».
+    private func toggleRun() {
+        if runActive, let run = model.factory.detail?.run {
+            Task { await model.factory.cancelRun(run, taskID: taskID) }
+        } else {
+            Task { await model.factory.start(taskID: taskID) }
         }
-        .buttonStyle(.plain)
-        .disabled(!enabled)
-        .opacity(enabled ? 1 : 0.5)
-        .accessibilityIdentifier(identifier)
-    }
-
-    private func footerPill(_ title: String, identifier: String, enabled: Bool = true,
-                            prominent: Bool = false, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title)
-                .tfText(.meta)
-                .fontWeight(prominent ? .semibold : .regular)
-                .foregroundStyle(enabled ? Color.tfText : Color.tfSub)
-                .lineLimit(1)
-                .padding(.horizontal, 14)
-                .frame(height: 40)
-                .background(Color.tfCard2, in: Capsule())
-                .overlay { Capsule().strokeBorder(Color.white.opacity(prominent ? 0.18 : 0.10), lineWidth: 1) }
-        }
-        .buttonStyle(.plain)
-        .disabled(!enabled)
-        .opacity(enabled ? 1 : 0.5)
-        .accessibilityIdentifier(identifier)
     }
 
     private func errorLine(_ message: String) -> some View {
@@ -631,7 +634,7 @@ struct TaskWorkflowFullScreen: View {
             let info = model.runInfo(for: key)
             FactoryNodeSheet(
                 nodeKey: key, title: def.title, kind: def.kind, config: def.config,
-                statusLabel: info.label, statusError: info.error, output: info.output,
+                status: info.status, statusLabel: info.label, statusError: info.error, output: info.output,
                 artifacts: info.artifacts, editable: editable,
                 onSave: { title, kind, config in
                     await model.updateNode(key: key, title: title, kind: kind, config: config)
@@ -686,19 +689,16 @@ struct TaskWorkflowFullScreen: View {
                                 }
                                 Spacer(minLength: 0)
                                 if editable {
-                                    Button {
-                                        Task { await removeEdge(edge) }
-                                    } label: {
-                                        Text("Удалить")
-                                            .tfText(.meta)
-                                            .foregroundStyle(Color.tfText)
-                                            .padding(.horizontal, 12)
-                                            .frame(height: 36)
-                                            .background(Color.tfCard2, in: Capsule())
-                                            .overlay { Capsule().strokeBorder(Color.white.opacity(0.12), lineWidth: 1) }
+                                    WorkflowChromeGroup {
+                                        WorkflowChromeSegment(
+                                            title: "Удалить", symbol: "trash",
+                                            identifier: "task.graph.edge.remove.\(edge.from)-\(edge.to)",
+                                            tint: Color.tfRed
+                                        ) {
+                                            Task { await removeEdge(edge) }
+                                        }
                                     }
-                                    .buttonStyle(.plain)
-                                    .accessibilityIdentifier("task.graph.edge.remove.\(edge.from)-\(edge.to)")
+                                    .fixedSize()
                                 }
                             }
                             .padding(TFSpacing.sm)
@@ -727,5 +727,7 @@ struct TaskWorkflowFullScreen: View {
                 }
             }
         }
+        .tint(Color.tfText)
+        .presentationBackground(Color.tfSheetBackground)
     }
 }

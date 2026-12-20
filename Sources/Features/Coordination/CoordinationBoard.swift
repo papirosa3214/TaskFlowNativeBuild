@@ -204,17 +204,27 @@ enum CoordinationBoard {
 
     /// Расчёт «по размеру» для окна и полноэкранного полотна. Один и тот же
     /// расчёт используется при открытии, смене размера окна и по кнопке.
+    ///
+    /// `trailingInset` — место под хром справа (вертикальный блок кнопок
+    /// масштаба и запуска): содержимое не должно уезжать под него. Это
+    /// добавка к `horizontalInset` только с правой стороны, поэтому слева
+    /// поля остаются симметричными прежним.
     static func fit(size: CGSize, viewport: CGSize, topInset: CGFloat = 0,
-                    horizontalInset: CGFloat = 0, bottomInset: CGFloat = 0) -> Fit {
+                    horizontalInset: CGFloat = 0, bottomInset: CGFloat = 0,
+                    trailingInset: CGFloat = 0) -> Fit {
         guard size.width > 0, size.height > 0, viewport.width > 0, viewport.height > 0 else {
             return Fit(zoom: 1, pan: CGSize(width: horizontalInset, height: topInset))
         }
-        let availableWidth = max(1, viewport.width - horizontalInset * 2)
+        let leading = horizontalInset
+        let trailing = horizontalInset + trailingInset
+        let availableWidth = max(1, viewport.width - leading - trailing)
         let availableHeight = max(1, viewport.height - topInset - bottomInset)
         let scale = min(1, min(availableWidth / size.width, availableHeight / size.height))
-        let zoom = min(1, max(0.35, scale))
+        // Нижняя граница та же, что у общего диапазона зума: иначе «по размеру»
+        // на широком графе упирается в 35% и обрезает края, хотя полотно умеет 30%.
+        let zoom = min(1, max(TFGraph.zoom.lowerBound, scale))
         let pan = CGSize(
-            width: (viewport.width - size.width * zoom) / 2,
+            width: leading + (availableWidth - size.width * zoom) / 2,
             height: topInset + max(0, (availableHeight - size.height * zoom) / 2)
         )
         return Fit(zoom: zoom, pan: pan)

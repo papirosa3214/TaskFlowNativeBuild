@@ -43,6 +43,10 @@ struct WorkflowGraphCanvas: View {
     var fitBottomInset: CGFloat = 0
     var fitRequest: Int = 0
     var onFitTargetChange: (CoordinationBoard.Fit) -> Void = { _ in }
+    /// Запуск процесса: одна кнопка play/stop в сгруппированном хроме.
+    var runActive: Bool = false
+    var canStartRun: Bool = false
+    var onToggleRun: (() -> Void)? = nil
 
     @ScaledMetric(relativeTo: .body) private var cardHeight: CGFloat = TFGraph.compactSize.height
     @ScaledMetric(relativeTo: .body) private var cardWidth: CGFloat = TFGraph.compactSize.width
@@ -58,9 +62,14 @@ struct WorkflowGraphCanvas: View {
         Dictionary(nodes.map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first })
     }
 
+    /// Логическая карточка чуть больше нарисованной, а зазоры шире прежних:
+    /// при «по размеру» (около 30%) узлы и плюсы перестают слипаться в пятно.
     private var metrics: CoordinationBoard.Metrics {
-        CoordinationBoard.Metrics(cardWidth: cardWidth, cardHeight: cardHeight, columnGap: TFSpacing.md,
-                                  levelGap: 44, plusSize: TFHitTarget.min)
+        CoordinationBoard.Metrics(cardWidth: cardWidth + TFSpacing.md,
+                                  cardHeight: cardHeight + TFSpacing.sm,
+                                  columnGap: TFSpacing.lg,
+                                  levelGap: 56,
+                                  plusSize: TFHitTarget.min)
     }
 
     var body: some View {
@@ -75,6 +84,12 @@ struct WorkflowGraphCanvas: View {
             )
             let links = CoordinationBoard.visibleLinks(slots: Set(slots), edges: edges)
             ZStack(alignment: .topLeading) {
+                // Сетка живёт на всём видимом полотне и едет вместе с ним:
+                // точки привязаны к мировым координатам через pan и zoom.
+                // Внутри слоя содержимого её быть не должно — иначе на краю
+                // виден обрезанный прямоугольник сетки.
+                WorkflowGridBackground(scale: zoom, offset: pan)
+                    .frame(width: viewport.width, height: viewport.height)
                 canvas(levels: levels, links: links, layout: layout)
                     .frame(width: layout.size.width, height: layout.size.height, alignment: .topLeading)
                     .scaleEffect(zoom, anchor: .topLeading)
@@ -82,10 +97,16 @@ struct WorkflowGraphCanvas: View {
                 if editable {
                     pluses(levels: levels, links: links, layout: layout, zoom: zoom, pan: pan)
                 }
-                zoomControls(viewport: viewport, contentSize: layout.size)
-                    .padding(.leading, TFSpacing.sm)
-                    .padding(.bottom, TFSpacing.sm)
-                    .frame(width: viewport.width, height: viewport.height, alignment: .bottomLeading)
+                // Блок вертикальный и стоит сбоку. Нижний отступ оставляет
+                // место кнопке разворота в углу превью, чтобы они не наезжали.
+                VStack(spacing: 0) {
+                    Spacer(minLength: 0)
+                    zoomControls(viewport: viewport, contentSize: layout.size)
+                    Spacer(minLength: 0)
+                }
+                .padding(.bottom, TFHitTarget.min + TFSpacing.xs)
+                .padding(.trailing, TFSpacing.sm)
+                .frame(width: viewport.width, height: viewport.height, alignment: .trailing)
             }
             .frame(width: viewport.width, height: viewport.height, alignment: .topLeading)
             .clipped()
@@ -111,7 +132,15 @@ struct WorkflowGraphCanvas: View {
 
     private func currentFit(size: CGSize, viewport: CGSize) -> CoordinationBoard.Fit {
         CoordinationBoard.fit(size: size, viewport: viewport, topInset: fitTopInset,
-                              horizontalInset: fitHorizontalInset, bottomInset: fitBottomInset)
+                              horizontalInset: fitHorizontalInset, bottomInset: fitBottomInset,
+                              trailingInset: chromeTrailingInset)
+    }
+
+    /// Правое поле под вертикальный хром: кнопки 44, отступ хрома 8 и зазор
+    /// до содержимого 8. Без него при «по размеру» правый столбец узлов и
+    /// плюсы оказывались под кнопками.
+    private var chromeTrailingInset: CGFloat {
+        TFGraph.hitTarget + TFSpacing.sm * 2
     }
 
     private func fitIfNeeded(size: CGSize, viewport: CGSize) {
@@ -131,10 +160,6 @@ struct WorkflowGraphCanvas: View {
     private func canvas(levels: [[String]], links: [CoordinationBoard.Link],
                         layout: CoordinationBoard.Layout) -> some View {
         ZStack(alignment: .topLeading) {
-            // Сетка — часть полотна (как в n8n): едет вместе с узлами
-            // при панораме и зуме, а не висит неподвижно под окном.
-            WorkflowGridBackground()
-                .frame(width: layout.size.width, height: layout.size.height)
             edgeLayer(links: links, layout: layout)
                 .frame(width: layout.size.width, height: layout.size.height)
             if let trigger = layout.triggerCenter {
@@ -220,13 +245,17 @@ struct WorkflowGraphCanvas: View {
             .overlay { Circle().strokeBorder(Color.tfSub.opacity(0.75), lineWidth: 1.5) }
     }
 
-    /// Панель масштаба в духе n8n: минус, процент, плюс, «по размеру».
+    /// Панель управления в духе n8n: минус, процент, плюс, «по размеру»
+    /// и единственная кнопка запуска play/stop.
     private func zoomControls(viewport: CGSize, contentSize: CGSize) -> some View {
         WorkflowZoomChrome(
             zoom: zoom,
             onZoomOut: { changeZoom(1 / TFGraph.zoomStep, viewport: viewport) },
             onZoomIn: { changeZoom(TFGraph.zoomStep, viewport: viewport) },
-            onFit: { applyFit(size: contentSize, viewport: viewport, animated: true) }
+            onFit: { applyFit(size: contentSize, viewport: viewport, animated: true) },
+            runActive: runActive,
+            canStartRun: canStartRun,
+            onToggleRun: onToggleRun
         )
     }
 
@@ -263,7 +292,7 @@ struct WorkflowGraphCanvas: View {
         }
         ForEach(links.filter { pending.contains($0.to) && levelOf[$0.to] == (levelOf[$0.from] ?? -2) + 1 }, id: \.self) { link in
             if let from = layout.centers[link.from], let to = layout.centers[link.to] {
-                plus(label: "Вставить этап между") {
+                plus(label: "Вставить этап между", zoom: zoom) {
                     onAdd(CoordinationBoard.insert(between: link.from, and: link.to))
                 }
                 .position(screenPoint(x: (from.x + to.x) / 2, y: (from.y + to.y) / 2, zoom: zoom, pan: pan))
@@ -271,14 +300,14 @@ struct WorkflowGraphCanvas: View {
         }
         ForEach(Array(levels.enumerated()), id: \.offset) { index, level in
             if index < layout.besidePlus.count {
-                plus(label: "Добавить параллельный этап") {
+                plus(label: "Добавить параллельный этап", zoom: zoom) {
                     onAdd(CoordinationBoard.beside(level: level, order: order, edges: edges, pending: pending))
                 }
                 .position(screenPoint(layout.besidePlus[index], zoom: zoom, pan: pan))
             }
         }
         if let end = layout.endPlus {
-            plus(label: "Добавить этап в конец") {
+            plus(label: "Добавить этап в конец", zoom: zoom) {
                 onAdd(CoordinationBoard.atEnd(slots: order, edges: edges))
             }
             .position(screenPoint(end, zoom: zoom, pan: pan))
@@ -293,15 +322,20 @@ struct WorkflowGraphCanvas: View {
         screenPoint(x: point.x, y: point.y, zoom: zoom, pan: pan)
     }
 
-    private func plus(label: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+    /// Плюс остаётся тап-зоной 44×44, но его видимый кружок и глиф
+    /// уменьшаются вместе с полотном: при «по размеру» кнопка не наезжает
+    /// на узлы, хотя нажать в неё по-прежнему легко.
+    private func plus(label: String, zoom: CGFloat, action: @escaping () -> Void) -> some View {
+        let circle = max(18, min(28, 28 * zoom))
+        let glyph = max(11, min(14, 14 * zoom))
+        return Button(action: action) {
             Image(systemName: "plus")
-                .tfTypeFont(size: 14, weight: .semibold)
+                .tfTypeFont(size: glyph, weight: .semibold)
                 .foregroundStyle(Color.tfText)
-                .frame(width: 28, height: 28)
+                .frame(width: circle, height: circle)
                 .background(Color.tfCard2, in: Circle())
                 .overlay { Circle().strokeBorder(Color.tfDim.opacity(0.45), lineWidth: 1) }
-                .frame(width: 44, height: 44)
+                .frame(width: TFHitTarget.min, height: TFHitTarget.min)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -340,61 +374,124 @@ struct WorkflowGraphCanvas: View {
 }
 
 /// Поля конфига узла под его вид. Остальные ключи конфига не трогаются.
+///
+/// Подписи, примеры и пояснения берутся из одной таблицы `WorkflowFieldHelp`.
+/// У каждого поля есть знак вопроса: на iPad он открывает поповер, на iPhone —
+/// шторку с ответом, что вписать, на что это влияет и как работает узел.
+/// Подсказка не живёт в placeholder: placeholder исчезает с первым символом,
+/// а пояснение нужно и когда поле уже заполнено (владелец 20.12.2026).
 struct FactoryConfigFields: View {
     @Binding var config: [String: JSONValue]
     let nodeKey: String
     let kind: FactoryNodeKind
 
     var body: some View {
-        VStack(alignment: .leading, spacing: TFSpacing.xs) {
-            switch kind {
-            case .trigger:
-                field(key: "event", placeholder: "Событие (event), например task.created")
-                field(key: "events", placeholder: "События через пробел (events)", isList: true)
-            case .context:
-                field(key: "sources", placeholder: "Источники через пробел (sources)", isList: true)
-            case .script:
-                field(key: "builtin", placeholder: "Встроенный скрипт (builtin, например noop)")
-                field(key: "command", placeholder: "Команда: git log -1", isList: true)
-            case .wait:
-                field(key: "seconds", placeholder: "Секунды паузы (0–300)", isNumber: true)
-                field(key: "until", placeholder: "Ждать до (ISO-дата/время)")
-            case .loop:
-                field(key: "builtin", placeholder: "Скрипт цикла (builtin)")
-                field(key: "max_iterations", placeholder: "Макс. итераций (1–50)", isNumber: true)
-                operatorMenu(label: "Условие повтора:")
-                field(key: "path", placeholder: "Поле результата, например status")
-                field(key: "top_key", placeholder: "Ключ верхнего результата (top_key)")
-            case .condition:
-                field(key: "path", placeholder: "Поле результата, например status")
-                operatorMenu(label: "Условие:")
-                if conditionNeedsValue {
-                    field(key: "expected", placeholder: "Значение")
-                }
-                field(key: "source", placeholder: "Источник (source), если не предыдущий узел")
-                field(key: "true_key", placeholder: "Ветка «да» (true_key)")
-                field(key: "false_key", placeholder: "Ветка «нет» (false_key)")
-            case .skill:
-                field(key: "skill_id", placeholder: "Навык (skill_id): task-execute или task-review")
-                field(key: "prompt", placeholder: "Запрос навыку (prompt)")
-                field(key: "tool_preset", placeholder: "Набор инструментов (tool_preset)")
-            case .worker:
-                field(key: "skill_id", placeholder: "Навык (skill_id)")
-                field(key: "instruction", placeholder: "Инструкция")
-                field(key: "prompt", placeholder: "Запрос (prompt)")
-                field(key: "tool_preset", placeholder: "Набор инструментов (tool_preset)")
-            case .text:
-                field(key: "text", placeholder: "Текст узла")
-                field(key: "from_input", placeholder: "Входное поле (from_input)")
-                field(key: "format", placeholder: "Формат результата (format)")
-            case .merge:
-                field(key: "include", placeholder: "Ветки через пробел (include)", isList: true)
-                mergeModeMenu
-            case .attachment:
-                field(key: "paths", placeholder: "Пути через пробел (paths)", isList: true)
-                field(key: "attachment_ids", placeholder: "ID вложений через пробел", isList: true)
-                boolMenu(key: "include_task_attachments", label: "Вложения задачи", onText: "Да", offText: "Нет")
+        VStack(alignment: .leading, spacing: TFSpacing.md) {
+            fields
+        }
+    }
+
+    @ViewBuilder
+    private var fields: some View {
+        switch kind {
+        case .trigger:
+            field(key: "event", label: "Событие")
+            field(key: "events", label: "События", isList: true)
+        case .context:
+            field(key: "sources", label: "Источники контекста", isList: true)
+        case .script:
+            field(key: "builtin", label: "Встроенный скрипт")
+            field(key: "command", label: "Команда", isList: true)
+        case .wait:
+            field(key: "seconds", label: "Секунды паузы", isNumber: true)
+            field(key: "until", label: "Ждать до")
+        case .loop:
+            field(key: "builtin", label: "Скрипт цикла")
+            field(key: "max_iterations", label: "Максимум итераций", isNumber: true)
+            operatorMenu(label: "Условие повтора")
+            // Значение нужно тем же операторам, что и у условия: без поля
+            // «равно», «содержит» и «больше» проверять не с чем, а подсказка
+            // обещала блок «Значение».
+            if conditionNeedsValue {
+                field(key: "expected", label: "Значение")
             }
+            field(key: "path", label: "Поле результата")
+            field(key: "top_key", label: "Ключ итога")
+        case .condition:
+            field(key: "path", label: "Поле результата")
+            operatorMenu(label: "Условие")
+            if conditionNeedsValue {
+                field(key: "expected", label: "Значение")
+            }
+            field(key: "source", label: "Источник")
+            field(key: "true_key", label: "Ветка «да»")
+            field(key: "false_key", label: "Ветка «нет»")
+        case .skill:
+            field(key: "skill_id", label: "Навык")
+            field(key: "prompt", label: "Запрос навыку")
+            field(key: "tool_preset", label: "Набор инструментов")
+        case .worker:
+            field(key: "skill_id", label: "Навык")
+            field(key: "instruction", label: "Инструкция")
+            field(key: "prompt", label: "Запрос")
+            field(key: "tool_preset", label: "Набор инструментов")
+        case .text:
+            field(key: "text", label: "Текст")
+            field(key: "from_input", label: "Входное поле")
+            field(key: "format", label: "Формат результата")
+        case .merge:
+            field(key: "include", label: "Ветки", isList: true)
+            mergeModeMenu
+        case .attachment:
+            field(key: "paths", label: "Пути к файлам", isList: true)
+            field(key: "attachment_ids", label: "ID вложений", isList: true)
+            boolMenu(key: "include_task_attachments", label: "Вложения задачи",
+                     onText: "Да", offText: "Нет")
+        }
+    }
+
+    // MARK: Поля и меню
+
+    /// Строка поля: подпись, контрол и «?» рядом с контролом.
+    /// Высота строки не растёт: тап-зона «?» совпадает с высотой поля.
+    private func fieldRow<Control: View>(label: String, key: String,
+                                         @ViewBuilder control: () -> Control) -> some View {
+        let entry = WorkflowFieldHelp.entry(key, kind: kind)
+        return VStack(alignment: .leading, spacing: TFSpacing.xs) {
+            Text(label)
+                .tfText(.meta)
+                .foregroundStyle(Color.tfSub)
+            HStack(spacing: TFSpacing.xs) {
+                control()
+                if let entry {
+                    WorkflowFieldHelpButton(entry: entry)
+                }
+            }
+        }
+    }
+
+    /// Общее меню-контрол для оператора, режима слияния и переключателя:
+    /// текущее значение слева, список по тапу, «?» справа.
+    private func menuRow<Items: View, Current: View>(label: String, key: String,
+                                                     @ViewBuilder items: () -> Items,
+                                                     @ViewBuilder current: () -> Current) -> some View {
+        fieldRow(label: label, key: key) {
+            Menu {
+                items()
+            } label: {
+                HStack(spacing: TFSpacing.xs) {
+                    current()
+                        .tfText(.meta)
+                        .foregroundStyle(Color.tfText)
+                    Image(systemName: "chevron.up.chevron.down")
+                        .tfTypeFont(size: 10, weight: .semibold)
+                        .foregroundStyle(Color.tfDim)
+                    Spacer(minLength: 0)
+                }
+                .frame(maxWidth: .infinity, minHeight: TFHitTarget.min, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .accessibilityIdentifier("factory.editor.config.\(nodeKey).\(key)")
         }
     }
 
@@ -425,19 +522,12 @@ struct FactoryConfigFields: View {
     }
 
     private func operatorMenu(label: String) -> some View {
-        HStack(spacing: TFSpacing.sm) {
-            Text(label).tfText(.meta).foregroundStyle(Color.tfSub)
-            Menu {
-                ForEach(Self.conditionOperators, id: \.raw) { entry in
-                    Button(entry.label) { config["op"] = .string(entry.raw) }
-                }
-            } label: {
-                Text(Self.conditionOperators.first(where: { $0.raw == conditionOp })?.label ?? conditionOp)
-                    .tfText(.meta)
-                    .foregroundStyle(Color.tfText)
+        menuRow(label: label, key: "op") {
+            ForEach(Self.conditionOperators, id: \.raw) { entry in
+                Button(entry.label) { config["op"] = .string(entry.raw) }
             }
-            .accessibilityIdentifier("factory.editor.config.\(nodeKey).op")
-            Spacer()
+        } current: {
+            Text(Self.conditionOperators.first(where: { $0.raw == conditionOp })?.label ?? conditionOp)
         }
     }
 
@@ -447,18 +537,11 @@ struct FactoryConfigFields: View {
     }
 
     private var mergeModeMenu: some View {
-        HStack(spacing: TFSpacing.sm) {
-            Text("Режим слияния:").tfText(.meta).foregroundStyle(Color.tfSub)
-            Menu {
-                Button("Все ветки (all)") { config["mode"] = .string("all") }
-                Button("Любая ветка (any)") { config["mode"] = .string("any") }
-            } label: {
-                Text(mergeMode == "any" ? "Любая ветка (any)" : "Все ветки (all)")
-                    .tfText(.meta)
-                    .foregroundStyle(Color.tfText)
-            }
-            .accessibilityIdentifier("factory.editor.config.\(nodeKey).mode")
-            Spacer()
+        menuRow(label: "Режим слияния", key: "mode") {
+            Button("Все ветки") { config["mode"] = .string("all") }
+            Button("Любая ветка") { config["mode"] = .string("any") }
+        } current: {
+            Text(mergeMode == "any" ? "Любая ветка" : "Все ветки")
         }
     }
 
@@ -467,28 +550,27 @@ struct FactoryConfigFields: View {
             if case .bool(let value) = config[key] { return value }
             return false
         }()
-        return HStack(spacing: TFSpacing.sm) {
-            Text(label).tfText(.meta).foregroundStyle(Color.tfSub)
-            Menu {
-                Button(onText) { config[key] = .bool(true) }
-                Button(offText) { config[key] = .bool(false) }
-            } label: {
-                Text(current ? onText : offText)
-                    .tfText(.meta)
-                    .foregroundStyle(Color.tfText)
-            }
-            .accessibilityIdentifier("factory.editor.config.\(nodeKey).\(key)")
-            Spacer()
+        return menuRow(label: label, key: key) {
+            Button(onText) { config[key] = .bool(true) }
+            Button(offText) { config[key] = .bool(false) }
+        } current: {
+            Text(current ? onText : offText)
         }
     }
 
-    private func field(key: String, placeholder: String, isNumber: Bool = false, isList: Bool = false) -> some View {
-        TextField(placeholder, text: binding(key: key, isNumber: isNumber, isList: isList))
-            .tfText(.body)
-            .foregroundStyle(Color.tfText)
-            .padding(TFSpacing.sm)
-            .background(Color.tfFieldDark, in: RoundedRectangle(cornerRadius: TFRadius.md, style: .continuous))
-            .accessibilityIdentifier("factory.editor.config.\(nodeKey).\(key)")
+    private func field(key: String, label: String,
+                       isNumber: Bool = false, isList: Bool = false) -> some View {
+        let entry = WorkflowFieldHelp.entry(key, kind: kind)
+        return fieldRow(label: label, key: key) {
+            TextField(entry?.placeholder ?? label,
+                      text: binding(key: key, isNumber: isNumber, isList: isList))
+                .tfText(.body)
+                .foregroundStyle(Color.tfText)
+                .padding(TFSpacing.sm)
+                .background(Color.tfFieldDark, in: RoundedRectangle(cornerRadius: TFRadius.md, style: .continuous))
+                .accessibilityLabel(label)
+                .accessibilityIdentifier("factory.editor.config.\(nodeKey).\(key)")
+        }
     }
 
     private func binding(key: String, isNumber: Bool, isList: Bool) -> Binding<String> {
@@ -520,17 +602,184 @@ struct FactoryConfigFields: View {
     }
 }
 
-func factoryJSONText(_ value: JSONValue) -> String {
-    let encoder = JSONEncoder()
-    encoder.outputFormatting = [.sortedKeys]
-    guard let data = try? encoder.encode(value), let text = String(data: data, encoding: .utf8) else { return "—" }
-    return text
+/// Человеческое представление результата узла: вместо JSON-простыни —
+/// короткий итог и плоский список полей. Одна строка на значение, вложенность
+/// показывается отступом, длинные тексты переносятся, а не обрезаются.
+struct FactoryOutputRow: Identifiable {
+    let id: String
+    let label: String
+    let value: String
+    let depth: Int
+    var isLong: Bool { value.count > 80 || value.contains("\n") }
+}
+
+enum FactoryOutput {
+    /// Сколько строк показываем, прежде чем свернуть остаток.
+    static let rowLimit = 80
+
+    /// Короткий итог для шапки результата.
+    static func summary(_ value: JSONValue) -> String {
+        switch value {
+        case .object(let dict):
+            for key in ["summary", "message", "status", "error", "result", "text", "output"] {
+                if let item = dict[key], let text = plain(item), !text.isEmpty { return clipped(text, 240) }
+            }
+            return dict.isEmpty ? "Пустой результат" : "Полей: \(dict.count)"
+        case .array(let items):
+            return "Элементов: \(items.count)"
+        case .null:
+            return "Результата нет"
+        default:
+            return clipped(plain(value) ?? "Результат", 240)
+        }
+    }
+
+    /// Плоский список полей: объекты и массивы разворачиваются, скаляры
+    /// остаются одной строкой.
+    static func rows(_ value: JSONValue) -> [FactoryOutputRow] {
+        var result: [FactoryOutputRow] = []
+        var hidden = 0
+        func add(_ item: JSONValue, label: String, path: String, depth: Int) {
+            guard result.count < rowLimit else { hidden += 1; return }
+            switch item {
+            case .object(let dict):
+                let meaningful = dict.filter { !isEmptyValue($0.value) }.sorted { $0.key < $1.key }
+                if meaningful.isEmpty {
+                    result.append(FactoryOutputRow(id: path, label: title(label), value: "—", depth: depth))
+                    return
+                }
+                for (key, nested) in meaningful {
+                    add(nested, label: human(key), path: "\(path).\(key)", depth: label.isEmpty ? depth : depth + 1)
+                }
+            case .array(let items):
+                if items.isEmpty {
+                    result.append(FactoryOutputRow(id: path, label: title(label), value: "—", depth: depth))
+                } else if items.allSatisfy(isScalar) {
+                    let text = items.compactMap(plain).joined(separator: ", ")
+                    result.append(FactoryOutputRow(id: path, label: title(label), value: text, depth: depth))
+                } else {
+                    for (index, nested) in items.enumerated() {
+                        add(nested, label: "\(title(label)) \(index + 1)", path: "\(path)[\(index)]", depth: depth)
+                    }
+                }
+            case .string(let text) where text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty:
+                result.append(FactoryOutputRow(id: path, label: title(label), value: "Пусто", depth: depth))
+            case .null:
+                result.append(FactoryOutputRow(id: path, label: title(label), value: "—", depth: depth))
+            default:
+                result.append(FactoryOutputRow(id: path, label: title(label), value: plain(item) ?? "—", depth: depth))
+            }
+        }
+        add(value, label: "", path: "root", depth: 0)
+        if hidden > 0 {
+            result.append(FactoryOutputRow(id: "hidden", label: "Остальное", value: "Ещё \(hidden)", depth: 0))
+        }
+        return result
+    }
+
+    /// Человеческое имя технического ключа. Известные поля переведены,
+    /// незнакомые остаются читаемыми: `my_field` → «My field».
+    static func human(_ key: String) -> String {
+        if let known = names[key] { return known }
+        let spaced = key.replacingOccurrences(of: "_", with: " ")
+        return spaced.prefix(1).uppercased() + spaced.dropFirst()
+    }
+
+    private static let names: [String: String] = [
+        "status": "Статус", "error": "Ошибка", "message": "Сообщение", "summary": "Итог",
+        "result": "Результат", "output": "Результат", "text": "Текст", "title": "Название",
+        "path": "Путь", "command": "Команда", "stdout": "Вывод", "stderr": "Ошибки",
+        "exit_code": "Код завершения", "duration_ms": "Длительность, мс", "tokens": "Токены",
+        "model": "Модель", "artifacts": "Артефакты", "items": "Элементы", "count": "Количество",
+        "ok": "Успех", "reason": "Причина", "source": "Источник", "target": "Цель",
+        "from": "Откуда", "to": "Куда", "when": "Условие", "branch": "Ветка",
+        "iterations": "Итерации", "condition": "Условие", "value": "Значение",
+        "created_at": "Создано", "updated_at": "Обновлено", "node_key": "Узел",
+        "run_id": "Запуск", "output_contract": "Контракт результата", "config": "Настройки",
+    ]
+
+    private static func title(_ label: String) -> String { label.isEmpty ? "Значение" : label }
+
+    private static func isScalar(_ value: JSONValue) -> Bool {
+        if case .object = value { return false }
+        if case .array = value { return false }
+        return true
+    }
+
+    private static func isEmptyValue(_ value: JSONValue) -> Bool {
+        switch value {
+        case .null: return true
+        case .string(let text): return text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        case .object(let dict): return dict.isEmpty
+        case .array(let items): return items.isEmpty
+        default: return false
+        }
+    }
+
+    private static func plain(_ value: JSONValue) -> String? {
+        switch value {
+        case .string(let text): return text
+        case .number(let number):
+            if number.rounded() == number, abs(number) < 9e15 { return String(Int(number)) }
+            return number.formatted(.number.precision(.fractionLength(0...2)))
+        case .bool(let flag): return flag ? "Да" : "Нет"
+        case .null: return "—"
+        case .object, .array: return nil
+        }
+    }
+
+    private static func clipped(_ text: String, _ limit: Int) -> String {
+        let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return clean.count > limit ? String(clean.prefix(limit)) + "…" : clean
+    }
+}
+
+/// Одна строка результата: обычная пара «подпись — значение» или
+/// вертикальный блок для длинного текста, чтобы он переносился целиком.
+struct FactoryOutputRowView: View {
+    let row: FactoryOutputRow
+
+    var body: some View {
+        Group {
+            if row.isLong {
+                VStack(alignment: .leading, spacing: TFSpacing.xs) {
+                    label
+                    Text(row.value)
+                        .tfText(.meta)
+                        .foregroundStyle(Color.tfText)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
+                }
+            } else {
+                LabeledContent {
+                    Text(row.value)
+                        .tfText(.meta)
+                        .foregroundStyle(Color.tfText)
+                        .multilineTextAlignment(.trailing)
+                } label: {
+                    label
+                }
+            }
+        }
+        .padding(.leading, CGFloat(row.depth) * TFSpacing.md)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var label: some View {
+        Text(row.label)
+            .tfText(.action)
+            .foregroundStyle(Color.tfSub)
+    }
 }
 
 /// Шторка узла графа: вид и конфиг правятся для владельца, статус попытки
-/// и артефакты показываются из снимка запуска.
+/// и артефакты показываются из снимка запуска. Всё на системной шторке
+/// и `Form`: шапка с названием и «Закрыть»/«Сохранить», секции полей.
 struct FactoryNodeSheet: View {
     let nodeKey: String
+    /// Сырой статус попытки (`running`, `blocked`, …): по нему общая палитра
+    /// `WorkflowStatusStyle` даёт цвет, одинаковый с узлом на полотне.
+    let status: String?
     let statusLabel: String?
     let statusError: String?
     let output: JSONValue?
@@ -548,11 +797,12 @@ struct FactoryNodeSheet: View {
     @State private var confirmRemove = false
 
     init(nodeKey: String, title: String, kind: FactoryNodeKind, config: [String: JSONValue],
-         statusLabel: String?, statusError: String?, output: JSONValue?,
+         status: String?, statusLabel: String?, statusError: String?, output: JSONValue?,
          artifacts: [ApiFactoryArtifact], editable: Bool,
          onSave: @escaping (_ title: String, _ kind: FactoryNodeKind, _ config: [String: JSONValue]) async -> String?,
          onRemove: @escaping () async -> String?) {
         self.nodeKey = nodeKey
+        self.status = status
         self.statusLabel = statusLabel
         self.statusError = statusError
         self.output = output
@@ -566,75 +816,26 @@ struct FactoryNodeSheet: View {
     }
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: TFSpacing.sm) {
-                    if let statusLabel {
-                        VStack(alignment: .leading, spacing: TFSpacing.xs) {
-                            Text("Статус: \(statusLabel)").tfText(.action).foregroundStyle(Color.tfText)
-                            if let statusError, !statusError.isEmpty {
-                                TFErrorBanner(statusError, variant: .block)
-                            }
-                            if let output {
-                                Text(factoryJSONText(output)).tfText(.meta).foregroundStyle(Color.tfSub)
-                            }
-                            ForEach(artifacts) { artifact in
-                                Text("\(artifact.artifactKey): \(artifact.summary)")
-                                    .tfText(.meta).foregroundStyle(Color.tfSub)
-                            }
-                        }
-                        .padding(TFSpacing.sm)
-                        .background(Color.tfCard2, in: RoundedRectangle(cornerRadius: TFRadius.md, style: .continuous))
-                    }
-                    if editable {
-                        TextField("Название узла", text: $title)
-                            .tfText(.body)
-                            .foregroundStyle(Color.tfText)
-                            .padding(TFSpacing.sm)
-                            .background(Color.tfFieldDark, in: RoundedRectangle(cornerRadius: TFRadius.md, style: .continuous))
-                            .accessibilityIdentifier("factory.node.title.\(nodeKey)")
-                        HStack(spacing: TFSpacing.sm) {
-                            Image(systemName: kind.symbol).foregroundStyle(Color.tfSub)
-                            Menu {
-                                ForEach(FactoryNodeKind.allCases, id: \.self) { candidate in
-                                    Button(candidate.title) { kind = candidate }
-                                }
-                            } label: {
-                                Text("Вид: \(kind.title)").tfText(.meta).foregroundStyle(Color.tfText)
-                            }
-                            .accessibilityIdentifier("factory.node.kind.\(nodeKey)")
-                            Spacer()
-                        }
-                        FactoryConfigFields(config: $config, nodeKey: nodeKey, kind: kind)
-                        Button(role: .destructive) { confirmRemove = true } label: {
-                            Label("Удалить узел", systemImage: "trash")
-                        }
-                        .accessibilityIdentifier("factory.node.remove.\(nodeKey)")
-                    } else {
-                        Text("\(kind.title)").tfText(.action).foregroundStyle(Color.tfText)
-                        if !config.isEmpty {
-                            Text(factoryJSONText(.object(config))).tfText(.meta).foregroundStyle(Color.tfSub)
-                        }
-                    }
-                    if let error { TFErrorBanner(error, variant: .block) }
-                }
-                .padding(TFSpacing.screenHorizontal)
+        WorkflowInspectorSheet(
+            title: title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Узел" : title,
+            kind: kind,
+            statusText: statusLabel,
+            statusTint: runStatusTint,
+            onClose: { dismiss() },
+            primaryActionTitle: editable ? "Сохранить" : nil,
+            primaryAction: editable ? { Task { await save() } } : nil,
+            primaryActionDisabled: saving,
+            primaryActionIdentifier: "factory.node.save.\(nodeKey)"
+        ) {
+            if editable { editSections } else { readOnlySections }
+            runSection
+            outputSection
+            artifactsSection
+            readOnlyConfigSection
+            if let error {
+                Section { TFErrorBanner(error, variant: .block) }
             }
-            .tfScreenBackground()
-            .navigationTitle("Узел")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Закрыть") { dismiss() }
-                }
-                if editable {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Сохранить") { Task { await save() } }
-                            .disabled(saving)
-                            .accessibilityIdentifier("factory.node.save.\(nodeKey)")
-                    }
-                }
-            }
+            if editable { removeSection }
         }
         .confirmationDialog("Удалить узел?", isPresented: $confirmRemove, titleVisibility: .visible) {
             Button("Удалить", role: .destructive) { Task { await remove() } }
@@ -642,6 +843,123 @@ struct FactoryNodeSheet: View {
         } message: {
             Text("Узел исчезнет из графа шаблона вместе со связями.")
         }
+    }
+
+    // MARK: Секции
+
+    @ViewBuilder
+    private var editSections: some View {
+        Section("Узел") {
+            WorkflowLabeledField(label: "Название узла",
+                                 entry: WorkflowFieldHelp.entry("title", kind: kind)) {
+                TextField("Например: Проверить отчёт", text: $title)
+                    .tfText(.body)
+                    .foregroundStyle(Color.tfText)
+                    .accessibilityIdentifier("factory.node.title.\(nodeKey)")
+            }
+            WorkflowLabeledField(label: "Вид",
+                                 entry: WorkflowFieldHelp.nodeEntry(kind)) {
+                Picker("Вид", selection: $kind) {
+                    ForEach(FactoryNodeKind.allCases, id: \.self) { candidate in
+                        Label(candidate.title, systemImage: candidate.symbol).tag(candidate)
+                    }
+                }
+                .labelsHidden()
+                .accessibilityIdentifier("factory.node.kind.\(nodeKey)")
+            }
+        }
+        Section("Параметры") {
+            FactoryConfigFields(config: $config, nodeKey: nodeKey, kind: kind)
+        }
+    }
+
+    @ViewBuilder
+    private var readOnlySections: some View {
+        // Описание вида уже в шапке шторки — здесь только сам вид, без повтора.
+        Section("Узел") {
+            LabeledContent("Вид", value: kind.title)
+        }
+    }
+
+    @ViewBuilder
+    private var runSection: some View {
+        if statusLabel != nil || statusError != nil {
+            Section("Выполнение") {
+                if let statusLabel {
+                    LabeledContent("Статус") {
+                        HStack(spacing: 4) {
+                            Circle()
+                                .fill(runStatusTint)
+                                .frame(width: 8, height: 8)
+                            Text(statusLabel)
+                                .tfText(.meta)
+                                .foregroundStyle(runStatusTint)
+                        }
+                    }
+                }
+                if let statusError, !statusError.isEmpty {
+                    TFErrorBanner(statusError, variant: .block)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var outputSection: some View {
+        if let output {
+            let rows = FactoryOutput.rows(output)
+            Section("Результат") {
+                LabeledContent("Итог") {
+                    Text(FactoryOutput.summary(output))
+                        .tfText(.meta)
+                        .foregroundStyle(Color.tfSub)
+                        .multilineTextAlignment(.trailing)
+                }
+                ForEach(rows) { row in
+                    FactoryOutputRowView(row: row)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var artifactsSection: some View {
+        if !artifacts.isEmpty {
+            Section("Артефакты") {
+                ForEach(artifacts) { artifact in
+                    LabeledContent(artifact.artifactKey) {
+                        Text(artifact.summary)
+                            .tfText(.meta)
+                            .foregroundStyle(Color.tfText)
+                            .multilineTextAlignment(.trailing)
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var readOnlyConfigSection: some View {
+        if !editable, !config.isEmpty {
+            let rows = FactoryOutput.rows(.object(config))
+            Section("Настройки узла") {
+                ForEach(rows) { row in
+                    FactoryOutputRowView(row: row)
+                }
+            }
+        }
+    }
+
+    private var removeSection: some View {
+        Section {
+            Button("Удалить узел", role: .destructive) { confirmRemove = true }
+                .accessibilityIdentifier("factory.node.remove.\(nodeKey)")
+        }
+    }
+
+    private var runStatusTint: Color {
+        guard let status else { return .tfSub }
+        return WorkflowStatusStyle(status).tint
     }
 
     private func save() async {
@@ -726,16 +1044,19 @@ struct FactoryAddNodeSheet: View {
                 VStack(alignment: .leading, spacing: TFSpacing.sm) {
                     if let selectedKind = kind {
                         Text(placeText).tfText(.meta).foregroundStyle(Color.tfSub)
-                        TextField("Название узла", text: $title)
-                            .tfText(.body)
-                            .foregroundStyle(Color.tfText)
-                            .focused($titleFocused)
-                            .onChange(of: titleFocused) { _, focused in
-                                if focused && title == autoTitle { title = "" }
-                            }
-                            .padding(TFSpacing.sm)
-                            .background(Color.tfFieldDark, in: RoundedRectangle(cornerRadius: TFRadius.md, style: .continuous))
-                            .accessibilityIdentifier("factory.add.title")
+                        WorkflowLabeledField(label: "Название узла",
+                                             entry: WorkflowFieldHelp.entry("title", kind: selectedKind)) {
+                            TextField("Например: Проверить отчёт", text: $title)
+                                .tfText(.body)
+                                .foregroundStyle(Color.tfText)
+                                .focused($titleFocused)
+                                .onChange(of: titleFocused) { _, focused in
+                                    if focused && title == autoTitle { title = "" }
+                                }
+                                .padding(TFSpacing.sm)
+                                .background(Color.tfFieldDark, in: RoundedRectangle(cornerRadius: TFRadius.md, style: .continuous))
+                                .accessibilityIdentifier("factory.add.title")
+                        }
                         HStack(spacing: TFSpacing.sm) {
                             Image(systemName: selectedKind.symbol).foregroundStyle(Color.tfSub)
                             Menu {
@@ -752,6 +1073,7 @@ struct FactoryAddNodeSheet: View {
                                 Text("Вид: \(selectedKind.title)").tfText(.meta).foregroundStyle(Color.tfText)
                             }
                             .accessibilityIdentifier("factory.add.kind")
+                            WorkflowFieldHelpButton(entry: WorkflowFieldHelp.nodeEntry(selectedKind))
                             Spacer()
                             Button("Выбрать другой вид") { kind = nil }
                                 .tfText(.meta)
@@ -782,6 +1104,8 @@ struct FactoryAddNodeSheet: View {
                 }
             }
         }
+        .tint(Color.tfText)
+        .presentationBackground(Color.tfSheetBackground)
     }
 
     private func save() async {
@@ -873,6 +1197,8 @@ struct FactoryImportSheet: View {
                 }
             }
         }
+        .tint(Color.tfText)
+        .presentationBackground(Color.tfSheetBackground)
     }
 
     private func submit() async {

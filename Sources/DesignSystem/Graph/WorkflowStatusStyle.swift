@@ -94,10 +94,28 @@ struct WorkflowStatusStyle: Equatable {
     /// Узел ещё не стартовал: перед ним можно вставлять этапы.
     var isPending: Bool { status == "pending" || status == "queued" }
 
-    /// Мета-строка узла: «Вид · Статус».
-    func meta(kind: FactoryNodeKind?) -> String {
-        guard let kind else { return label }
-        return "\(kind.title) · \(label)"
+    /// Акцент вида узла — чтобы вид читался даже на «по размеру», где текст
+    /// уже не разобрать. Это опознание вида, а не состояние: состояние
+    /// остаётся за точкой, кольцом, подписью и значком.
+    ///
+    /// Второй палитры нет: берутся только существующие акценты приложения из
+    /// `Color+Palette`, те же, что у статусов и меток, поэтому они одинаково
+    /// ведут себя в тёмной и светлой теме.
+    static func kindAccent(_ kind: FactoryNodeKind?) -> Color {
+        guard let kind else { return .tfSub }
+        switch kind {
+        case .trigger: return .tfYellow
+        case .context: return .tfBlue
+        case .script: return .tfGreen
+        case .skill: return .tfPurple
+        case .worker: return .tfTeal
+        case .condition: return .tfOrange
+        case .text: return .tfDim
+        case .attachment: return .tfPink
+        case .wait: return .tfSub
+        case .merge: return .tfCoral
+        case .loop: return .tfRed
+        }
     }
 
     /// VoiceOver: «Этап, <название>, <вид>, <статус>».

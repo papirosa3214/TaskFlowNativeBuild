@@ -65,14 +65,22 @@ final class CoordinationBoardTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(fit.pan.height, 100)
     }
 
-    /// Слишком высокий план не сжимается в точку: нижняя граница 0,35,
-    /// а верхний узел всё равно остаётся ниже шапки.
+    /// Слишком высокий план не сжимается в точку: нижняя граница та же, что
+    /// у общего диапазона зума (0,3), а верхний узел всё равно остаётся ниже шапки.
     func testFitClampsZoomAndKeepsTopNodeBelowHeader() {
+        // 666 доступной высоты на 2000 высоты плана: 0,333 — ещё выше границы.
         let fit = CoordinationBoard.fit(size: CGSize(width: 300, height: 2000),
                                         viewport: CGSize(width: 400, height: 800),
                                         topInset: 100, horizontalInset: 16, bottomInset: 34)
-        XCTAssertEqual(fit.zoom, 0.35)
+        XCTAssertEqual(fit.zoom, 666.0 / 2000.0, accuracy: 0.001)
         XCTAssertEqual(fit.pan.height, 100, accuracy: 0.5)
+
+        // 3000 высоты — уже ниже границы: упирается ровно в общий минимум зума.
+        let clamped = CoordinationBoard.fit(size: CGSize(width: 300, height: 3000),
+                                            viewport: CGSize(width: 400, height: 800),
+                                            topInset: 100, horizontalInset: 16, bottomInset: 34)
+        XCTAssertEqual(clamped.zoom, TFGraph.zoom.lowerBound)
+        XCTAssertEqual(clamped.pan.height, 100, accuracy: 0.5)
     }
 
     /// Идентификатор шторки нового этапа привязан к UUID, а не к подсказке

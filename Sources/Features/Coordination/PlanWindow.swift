@@ -131,11 +131,13 @@ final class PlanWindowModel {
     }
 
     /// Статус попытки, ошибка, выход и артефакты узла из снимка запуска.
-    func runInfo(for key: String) -> (label: String?, error: String?, output: JSONValue?, artifacts: [ApiFactoryArtifact]) {
-        guard let run = latestNodeRuns[key] else { return (nil, nil, nil, []) }
+    /// Сырой статус отдаётся рядом с подписью: цвет берётся из общей палитры
+    /// `WorkflowStatusStyle`, а не пересчитывается по русской подписи.
+    func runInfo(for key: String) -> (status: String?, label: String?, error: String?, output: JSONValue?, artifacts: [ApiFactoryArtifact]) {
+        guard let run = latestNodeRuns[key] else { return (nil, nil, nil, nil, []) }
         let node = WorkflowCanvasNode(key: key, title: "", kind: nil, status: run.status)
         let artifacts = (factory.detail?.artifacts ?? []).filter { $0.nodeKey == key }
-        return (node.stateLabel, run.error, run.output, artifacts)
+        return (run.status, node.stateLabel, run.error, run.output, artifacts)
     }
 
     private static func configDict(_ value: JSONValue) -> [String: JSONValue] {
@@ -289,7 +291,10 @@ struct PlanWindowCard: View {
                             zoom: $zoom, pan: $pan,
                             fitTopInset: TFSpacing.sm,
                             fitHorizontalInset: TFSpacing.sm,
-                            fitBottomInset: TFSpacing.sm
+                            fitBottomInset: TFSpacing.sm,
+                            runActive: model.factory.runActive,
+                            canStartRun: isOwner && !model.factory.runActive && model.factory.template != nil,
+                            onToggleRun: isOwner ? { toggleRun() } : nil
                         )
                     } else if model.loaded {
                         VStack(spacing: TFSpacing.sm) {
@@ -298,18 +303,21 @@ struct PlanWindowCard: View {
                                 .foregroundStyle(Color.tfSub)
                                 .multilineTextAlignment(.center)
                             if isOwner {
-                                Button("Начать с пустого графа") {
-                                    creatingBlank = true
-                                    Task {
-                                        _ = await model.factory.createBlankGraph(taskID: taskID)
-                                        creatingBlank = false
+                                WorkflowChromeGroup {
+                                    WorkflowChromeSegment(
+                                        title: "Начать с пустого графа",
+                                        symbol: "plus",
+                                        identifier: "factory.blank.start",
+                                        enabled: !creatingBlank
+                                    ) {
+                                        creatingBlank = true
+                                        Task {
+                                            _ = await model.factory.createBlankGraph(taskID: taskID)
+                                            creatingBlank = false
+                                        }
                                     }
                                 }
-                                .buttonStyle(.borderedProminent)
-                                .tint(Color.tfCard2)
-                                .controlSize(.small)
-                                .disabled(creatingBlank)
-                                .accessibilityIdentifier("factory.blank.start")
+                                .fixedSize()
                             }
                         }
                         .padding(.horizontal, TFSpacing.screenHorizontal)
@@ -382,31 +390,50 @@ struct PlanWindowCard: View {
         }
     }
 
+    /// Верхние элементы управления — тот же сгруппированный блок, что и хром
+    /// полотна: без отдельных капсул и без разъехавшихся кнопок по краям.
     private var controlsRow: some View {
-        HStack(spacing: TFSpacing.sm) {
-            Menu {
-                ForEach(model.factory.publishedTemplates) { template in
-                    Button("\(template.name) · v\(template.version)") {
-                        Task { await model.factory.chooseTemplate(template.slug) }
+        HStack(spacing: 0) {
+            WorkflowChromeGroup {
+                HStack(spacing: 0) {
+                    Menu {
+                        ForEach(model.factory.publishedTemplates) { template in
+                            Button("\(template.name) · v\(template.version)") {
+                                Task { await model.factory.chooseTemplate(template.slug) }
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: TFSpacing.xs) {
+                            Text(model.factory.currentTemplateName)
+                                .tfText(.caption)
+                                .foregroundStyle(Color.tfText)
+                                .lineLimit(1)
+                            Image(systemName: "chevron.down")
+                                .tfTypeFont(size: 10, weight: .regular)
+                                .foregroundStyle(Color.tfSub)
+                        }
+                        .padding(.horizontal, TFSpacing.sm)
+                        .frame(minHeight: TFHitTarget.min)
+                        .contentShape(Rectangle())
+                    }
+                    .accessibilityIdentifier("factory.template.pick")
+                    WorkflowChromeDivider(axis: .horizontal)
+                    WorkflowChromeSegment(title: "Импорт", symbol: "square.and.arrow.down",
+                                          identifier: "factory.import") {
+                        showImport = true
                     }
                 }
-            } label: {
-                HStack(spacing: 4) {
-                    Text(model.factory.currentTemplateName)
-                    Image(systemName: "chevron.down")
-                }
-                .tfText(.meta)
-                .foregroundStyle(Color.tfText)
-                .padding(.horizontal, TFSpacing.sm)
-                .padding(.vertical, 6)
-                .background(Color.tfCard2, in: Capsule())
             }
-            .accessibilityIdentifier("factory.template.pick")
             Spacer(minLength: 0)
-            TFIconButton("square.and.arrow.down", label: "Импорт схемы") {
-                showImport = true
-            }
-            .accessibilityIdentifier("factory.import")
+        }
+    }
+
+    /// Одна кнопка play/stop в хроме полотна вместо дублей «Запустить»/«Отменить».
+    private func toggleRun() {
+        if model.factory.runActive, let run = model.factory.detail?.run {
+            Task { await model.factory.cancelRun(run, taskID: taskID) }
+        } else {
+            Task { await model.factory.start(taskID: taskID) }
         }
     }
 
@@ -453,28 +480,21 @@ struct PlanWindowCard: View {
     private var runControls: some View {
         if isOwner, let run = model.factory.detail?.run {
             if run.status == "waiting_owner" {
-                Button("Отклонить") { Task { await model.factory.decide(run, approve: false, taskID: taskID) } }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-                Button("Одобрить") { Task { await model.factory.decide(run, approve: true, taskID: taskID) } }
-                    .buttonStyle(.borderedProminent)
-                    .tint(Color.tfGreen)
-                    .controlSize(.small)
+                WorkflowChromeGroup {
+                    HStack(spacing: 0) {
+                        WorkflowChromeSegment(title: "Отклонить",
+                                              identifier: "factory.run.reject") {
+                            Task { await model.factory.decide(run, approve: false, taskID: taskID) }
+                        }
+                        WorkflowChromeDivider(axis: .horizontal)
+                        WorkflowChromeSegment(title: "Одобрить", identifier: "factory.run.approve",
+                                              prominent: true, tint: Color.tfGreen) {
+                            Task { await model.factory.decide(run, approve: true, taskID: taskID) }
+                        }
+                    }
+                }
+                .fixedSize()
             }
-            if model.factory.runActive {
-                Button("Отменить") { Task { await model.factory.cancelRun(run, taskID: taskID) } }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-            }
-        }
-        if isOwner, !model.factory.runActive, model.factory.template != nil {
-            Button("Запустить «\(model.factory.currentTemplateName)»") {
-                Task { await model.factory.start(taskID: taskID) }
-            }
-            .buttonStyle(.borderedProminent)
-            .tint(Color.tfCard2)
-            .controlSize(.small)
-            .accessibilityIdentifier("factory.start")
         }
     }
 
@@ -517,18 +537,21 @@ struct PlanWorkbenchSheet: View {
                                          text: "Рабочего процесса ещё нет",
                                          description: "Выберите шаблон, импортируйте схему или начните с пустого графа.")
                             if isOwner {
-                                Button("Начать с пустого графа") {
-                                    creatingBlank = true
-                                    Task {
-                                        _ = await model.factory.createBlankGraph(taskID: taskID)
-                                        creatingBlank = false
+                                WorkflowChromeGroup {
+                                    WorkflowChromeSegment(
+                                        title: "Начать с пустого графа",
+                                        symbol: "plus",
+                                        identifier: "factory.blank.start",
+                                        enabled: !creatingBlank
+                                    ) {
+                                        creatingBlank = true
+                                        Task {
+                                            _ = await model.factory.createBlankGraph(taskID: taskID)
+                                            creatingBlank = false
+                                        }
                                     }
                                 }
-                                .buttonStyle(.borderedProminent)
-                                .tint(Color.tfCard2)
-                                .controlSize(.small)
-                                .disabled(creatingBlank)
-                                .accessibilityIdentifier("factory.blank.start")
+                                .fixedSize()
                             }
                         }
                         .padding(.horizontal, TFSpacing.screenHorizontal)
@@ -591,7 +614,7 @@ private struct PlanWindowSheetContent: View {
                 let info = model.runInfo(for: key)
                 FactoryNodeSheet(
                     nodeKey: key, title: def.title, kind: def.kind, config: def.config,
-                    statusLabel: info.label, statusError: info.error, output: info.output,
+                    status: info.status, statusLabel: info.label, statusError: info.error, output: info.output,
                     artifacts: info.artifacts, editable: editable,
                     onSave: { title, kind, config in
                         await model.updateNode(key: key, title: title, kind: kind, config: config)

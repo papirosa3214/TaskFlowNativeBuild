@@ -360,6 +360,10 @@ struct WorkflowBlueprintCanvas: View {
     let onMoveNode: (String, CGPoint) -> Void
     let onConnect: (String, String) -> Void
     var toolsBottomPadding: CGFloat = 16
+    /// Запуск процесса: одна кнопка play/stop в сгруппированном хроме.
+    var runActive: Bool = false
+    var canStartRun: Bool = false
+    var onToggleRun: (() -> Void)? = nil
 
     @ScaledMetric(relativeTo: .body) private var nodeWidth: CGFloat = TFGraph.nodeWidth
     @ScaledMetric(relativeTo: .body) private var nodeHeight: CGFloat = TFGraph.editorSize.height
@@ -389,7 +393,10 @@ struct WorkflowBlueprintCanvas: View {
             let viewport = proxy.size
             let world = worldSize(viewport: viewport)
             ZStack(alignment: .topLeading) {
-                Color.tfCardDeep
+                // Сетка на всё полотно и под движением: точки привязаны к
+                // мировым координатам, поэтому панорама и зум двигают их,
+                // а край вида остаётся без обрезанного прямоугольника.
+                WorkflowGridBackground(scale: zoom, offset: pan, showsGlow: true)
                 Color.clear
                     .frame(width: viewport.width, height: viewport.height)
                     .contentShape(Rectangle())
@@ -399,18 +406,28 @@ struct WorkflowBlueprintCanvas: View {
                 if let drag = connectDrag, let from = nodes.first(where: { $0.key == drag.from }) {
                     BlueprintConnectPreview(start: screenPoint(sourcePoint(of: from)), end: drag.point, viewport: viewport)
                 }
-                WorkflowZoomChrome(
-                    zoom: zoom,
-                    onZoomOut: { zoomBy(1 / TFGraph.zoomStep, viewport: viewport) },
-                    onZoomIn: { zoomBy(TFGraph.zoomStep, viewport: viewport) },
-                    onFit: { fitAll(size: viewport, padding: 0.15, maxZoom: 1) },
-                    onToggleMotion: animated ? { motionPaused.toggle() } : nil,
-                    motionPaused: motionPaused
-                )
-                .padding(.leading, 16)
-                .padding(.top, 16)
-                .padding(.bottom, toolsBottomPadding)
-                .frame(width: viewport.width, height: viewport.height, alignment: .bottomLeading)
+                // Блок вертикальный и стоит сбоку, у правого края безопасной
+                // зоны; нижний отступ поднимает его над нижними панелями
+                // и баннером ожидания, не прижимая к низу.
+                VStack(spacing: 0) {
+                    Spacer(minLength: 0)
+                    WorkflowZoomChrome(
+                        zoom: zoom,
+                        onZoomOut: { zoomBy(1 / TFGraph.zoomStep, viewport: viewport) },
+                        onZoomIn: { zoomBy(TFGraph.zoomStep, viewport: viewport) },
+                        onFit: { fitAll(size: viewport, padding: 0.15, maxZoom: 1) },
+                        onToggleMotion: animated ? { motionPaused.toggle() } : nil,
+                        motionPaused: motionPaused,
+                        runActive: runActive,
+                        canStartRun: canStartRun,
+                        onToggleRun: onToggleRun
+                    )
+                    Spacer(minLength: 0)
+                }
+                .padding(.top, proxy.safeAreaInsets.top)
+                .padding(.bottom, toolsBottomPadding + proxy.safeAreaInsets.bottom)
+                .padding(.trailing, TFSpacing.lg + proxy.safeAreaInsets.trailing)
+                .frame(width: viewport.width, height: viewport.height, alignment: .trailing)
             }
             .frame(width: viewport.width, height: viewport.height, alignment: .topLeading)
             .clipped()
@@ -438,8 +455,6 @@ struct WorkflowBlueprintCanvas: View {
     @ViewBuilder
     private func worldLayer(viewport: CGSize, worldSize: CGSize) -> some View {
         ZStack(alignment: .topLeading) {
-            WorkflowGridBackground(showsGlow: true)
-                .frame(width: worldSize.width, height: worldSize.height)
             edgeLayer
             ForEach(nodes) { node in
                 nodeLayer(node, viewport: viewport)
@@ -786,10 +801,15 @@ struct BlueprintEditForm: View {
     let onCancel: () -> Void
 
     var body: some View {
-        Section("Название шага") {
-            TextField("Название шага", text: $editing.title)
-                .tfText(.body)
-                .accessibilityIdentifier("blueprint.edit.title")
+        Section("Название узла") {
+            HStack(spacing: TFSpacing.xs) {
+                TextField("Например: Проверить отчёт", text: $editing.title)
+                    .tfText(.body)
+                    .accessibilityIdentifier("blueprint.edit.title")
+                if let entry = WorkflowFieldHelp.entry("title", kind: editing.kind) {
+                    WorkflowFieldHelpButton(entry: entry)
+                }
+            }
         }
         Section("Вид") {
             Picker("Вид", selection: $editing.kind) {
@@ -798,9 +818,13 @@ struct BlueprintEditForm: View {
                 }
             }
             .accessibilityIdentifier("blueprint.edit.kind")
-            Text(editing.kind.nodeDescription)
-                .tfText(.caption)
-                .foregroundStyle(Color.tfSub)
+            HStack(alignment: .top, spacing: TFSpacing.xs) {
+                Text(editing.kind.nodeDescription)
+                    .tfText(.caption)
+                    .foregroundStyle(Color.tfSub)
+                    .fixedSize(horizontal: false, vertical: true)
+                WorkflowFieldHelpButton(entry: WorkflowFieldHelp.nodeEntry(editing.kind))
+            }
         }
         Section("Параметры") {
             FactoryConfigFields(config: Binding(
@@ -809,31 +833,12 @@ struct BlueprintEditForm: View {
             ), nodeKey: editing.key, kind: editing.kind)
         }
         Section {
-            Button("Сохранить шаг", action: onSave)
+            Button("Сохранить узел", action: onSave)
                 .disabled(busy)
                 .accessibilityIdentifier("blueprint.edit.save")
             Button("Отмена", role: .cancel, action: onCancel)
                 .accessibilityIdentifier("blueprint.edit.cancel")
         }
-    }
-}
-
-struct BlueprintButtonLabel: View {
-    let title: String
-    var primary = false
-    var body: some View {
-        Text(title)
-            .tfText(.meta)
-            .foregroundStyle(Color.tfText)
-            .lineLimit(1)
-            .padding(.horizontal, 12)
-            .frame(minHeight: 40)
-            .background(primary ? Color.tfCard2 : Color.tfCard2,
-                        in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .strokeBorder(Color.tfStroke.opacity(0.55), lineWidth: 1)
-            }
     }
 }
 
@@ -864,7 +869,7 @@ struct BlueprintEditorPanel: View {
         Group {
             if editable {
                 Section("Выбранный узел") {
-                    Picker("Вставить после", selection: Binding(
+                    Picker("Узел", selection: Binding(
                         get: { selectedNode?.key ?? "" },
                         set: { onFocus($0) }
                     )) {
@@ -874,12 +879,15 @@ struct BlueprintEditorPanel: View {
                         }
                     }
                     .accessibilityIdentifier("blueprint.selected.pick")
+                    Text("Новый узел встанет после выбранного; «Новый узел без связей» ставит его отдельно.")
+                        .tfText(.caption)
+                        .foregroundStyle(Color.tfDim)
                 }
                 Section {
-                    Button("Изменить шаг", action: onEdit)
+                    Button("Изменить узел", action: onEdit)
                         .disabled(selectedNode == nil || busy)
                         .accessibilityIdentifier("blueprint.edit.open")
-                    Button("Удалить выбранный", role: .destructive, action: onRemove)
+                    Button("Удалить выбранный узел", role: .destructive, action: onRemove)
                         .disabled(selectedNode == nil || busy)
                         .accessibilityIdentifier("blueprint.remove")
                 }
@@ -893,8 +901,10 @@ struct BlueprintEditorPanel: View {
                     )
                 }
                 Section("Соединить узлы") {
-                    connectPicker(title: "Откуда", selection: $sourceKey, emptyLabel: "Выберите откуда")
-                    connectPicker(title: "Куда", selection: $targetKey, emptyLabel: "Выберите куда")
+                    connectPicker(title: "Откуда", selection: $sourceKey, emptyLabel: "Выберите откуда",
+                                  help: "Узел, от которого идёт связь.")
+                    connectPicker(title: "Куда", selection: $targetKey, emptyLabel: "Выберите куда",
+                                  help: "Узел, к которому идёт связь.")
                     connectButton
                 }
             } else {
@@ -923,9 +933,17 @@ struct BlueprintEditorPanel: View {
             if let selectedNode {
                 LabeledContent("Узел", value: selectedNode.title)
                 LabeledContent("Вид", value: selectedNode.kind.title)
-                Text(selectedNode.detail)
-                    .tfText(.caption)
-                    .foregroundStyle(Color.tfSub)
+                LabeledContent("Статус") {
+                    Text(WorkflowStatusStyle(selectedNode.status).label)
+                        .tfText(.meta)
+                        .foregroundStyle(WorkflowStatusStyle(selectedNode.status).tint)
+                }
+                if !selectedNode.detail.isEmpty {
+                    Text(selectedNode.detail)
+                        .tfText(.caption)
+                        .foregroundStyle(Color.tfSub)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             } else {
                 Text("Правка недоступна во время запуска или без прав владельца.")
                     .tfText(.caption)
@@ -934,12 +952,18 @@ struct BlueprintEditorPanel: View {
         }
     }
 
-    private func connectPicker(title: String, selection: Binding<String>, emptyLabel: String) -> some View {
-        Picker(title, selection: selection) {
-            Text(emptyLabel).tag("")
-            ForEach(nodes) { node in
-                Text(node.title).tag(node.key)
+    private func connectPicker(title: String, selection: Binding<String>, emptyLabel: String,
+                               help: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Picker(title, selection: selection) {
+                Text(emptyLabel).tag("")
+                ForEach(nodes) { node in
+                    Text(node.title).tag(node.key)
+                }
             }
+            Text(help)
+                .tfText(.caption)
+                .foregroundStyle(Color.tfDim)
         }
     }
 
@@ -972,9 +996,12 @@ struct BlueprintEditorPanel: View {
                     }
                 }
             }
-            Text("Тап по узлу выбирает его; перетаскивание узла двигает его по полотну в пределах видимой области. Тяните связь от правой точки к другому узлу или используйте форму соединения. Удаление шага восстанавливает связь соседей, если была одна входящая и одна исходящая связь; ветки соединяются вручную. Отмена правки возвращает последнее добавление, удаление или связь.")
-                .tfText(.caption)
-                .foregroundStyle(Color.tfSub)
+            DisclosureGroup("Как это работает") {
+                Text("Тап по узлу выбирает его, перетаскивание двигает узел по полотну. Связь можно протянуть от правой точки узла к другому узлу или задать формой соединения выше. При удалении узла соседи соединяются, если была одна входящая и одна исходящая связь; ветки соединяются вручную. Отмена возвращает последнее добавление, удаление или связь.")
+                    .tfText(.caption)
+                    .foregroundStyle(Color.tfSub)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 }
@@ -1101,22 +1128,14 @@ struct WorkflowBlueprintEditor: View {
                         headerHeading
                         Spacer(minLength: 0)
                     }
-                    HStack(spacing: 8) {
-                        addNodeHeaderButton
-                        undoButton
-                        exportButton
-                    }
+                    headerActions
                 }
             } else {
                 HStack(spacing: 12) {
                     headerMark
                     headerHeading
                     Spacer(minLength: 8)
-                    HStack(spacing: 8) {
-                        addNodeHeaderButton
-                        undoButton
-                        exportButton
-                    }
+                    headerActions
                 }
             }
         }
@@ -1152,102 +1171,92 @@ struct WorkflowBlueprintEditor: View {
         }
     }
 
-    private var addNodeHeaderButton: some View {
-        Button {
-            Task { await addNode(kind: .worker, editNow: true) }
-        } label: {
-            BlueprintButtonLabel(title: "+ Исполнитель")
+    /// Действия шапки — тот же сгруппированный блок, что и хром полотна:
+    /// отдельных капсул в разделе не остаётся.
+    private var headerActions: some View {
+        WorkflowChromeGroup {
+            HStack(spacing: 0) {
+                WorkflowChromeSegment(title: "+ Исполнитель",
+                                      identifier: "blueprint.add.worker.header",
+                                      enabled: editable && !busy && nodes.count < BlueprintRules.maxNodes) {
+                    Task { await addNode(kind: .worker, editNow: true) }
+                }
+                WorkflowChromeDivider(axis: .horizontal)
+                WorkflowChromeSegment(title: "Отменить", identifier: "blueprint.undo",
+                                      enabled: editable && !busy && !history.isEmpty) {
+                    Task { await undo() }
+                }
+                WorkflowChromeDivider(axis: .horizontal)
+                exportButton
+            }
         }
-        .buttonStyle(.plain)
-        .disabled(!editable || busy || nodes.count >= BlueprintRules.maxNodes)
-        .opacity(editable ? 1 : 0.45)
-        .accessibilityIdentifier("blueprint.add.worker.header")
-    }
-
-    private var undoButton: some View {
-        Button {
-            Task { await undo() }
-        } label: {
-            BlueprintButtonLabel(title: "Отменить")
-        }
-        .buttonStyle(.plain)
-        .disabled(!editable || busy || history.isEmpty)
-        .opacity(history.isEmpty ? 0.45 : 1)
-        .accessibilityIdentifier("blueprint.undo")
+        .fixedSize()
     }
 
     private var exportButton: some View {
         ShareLink(item: exportText) {
-            BlueprintButtonLabel(title: "Экспорт JSON ↗")
+            WorkflowChromeSegmentLabel(title: "Экспорт JSON ↗")
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("blueprint.export")
     }
 
-    /// Строка выбора шаблона, импорта схемы и запуска — сервисная обвязка
-    /// приложения вокруг полотна.
+    /// Строка выбора шаблона, импорта схемы и решений по запуску — тот же
+    /// сгруппированный блок, что и хром полотна: отдельных капсул и системных
+    /// bordered-кнопок в разделе не остаётся. Запуск и остановка живут ровно
+    /// в одном месте — в хроме полотна справа.
     private var chromeRow: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                if isOwner {
-                    Menu {
-                        ForEach(model.factory.publishedTemplates) { template in
-                            Button("\(template.name) · v\(template.version)") {
-                                Task { await model.factory.chooseTemplate(template.slug) }
+            HStack(spacing: TFSpacing.sm) {
+                WorkflowChromeGroup {
+                    HStack(spacing: 0) {
+                        if isOwner {
+                            Menu {
+                                ForEach(model.factory.publishedTemplates) { template in
+                                    Button("\(template.name) · v\(template.version)") {
+                                        Task { await model.factory.chooseTemplate(template.slug) }
+                                    }
+                                }
+                            } label: {
+                                HStack(spacing: TFSpacing.xs) {
+                                    Text(model.factory.currentTemplateName)
+                                        .tfText(.caption)
+                                        .foregroundStyle(Color.tfText)
+                                        .lineLimit(1)
+                                    Image(systemName: "chevron.down")
+                                        .tfTypeFont(size: 10, weight: .regular)
+                                        .foregroundStyle(Color.tfSub)
+                                }
+                                .padding(.horizontal, TFSpacing.sm)
+                                .frame(minHeight: TFHitTarget.min)
+                                .contentShape(Rectangle())
+                            }
+                            .accessibilityIdentifier("factory.template.pick")
+                            WorkflowChromeDivider(axis: .horizontal)
+                            WorkflowChromeSegment(title: "Импорт", symbol: "square.and.arrow.down",
+                                                  identifier: "factory.import") {
+                                showImport = true
                             }
                         }
-                    } label: {
-                        HStack(spacing: 4) {
-                            Text(model.factory.currentTemplateName)
-                                .tfText(.caption)
-                                .foregroundStyle(Color.tfText)
-                            Image(systemName: "chevron.down")
-                                .tfTypeFont(size: 10, weight: .regular)
-                                .foregroundStyle(Color.tfSub)
+                        if isOwner, let run = model.factory.detail?.run, run.status == "waiting_owner" {
+                            WorkflowChromeDivider(axis: .horizontal)
+                            WorkflowChromeSegment(title: "Отклонить", identifier: "factory.run.reject") {
+                                Task { await model.factory.decide(run, approve: false, taskID: taskID) }
+                            }
+                            WorkflowChromeDivider(axis: .horizontal)
+                            WorkflowChromeSegment(title: "Одобрить", identifier: "factory.run.approve",
+                                                  prominent: true, tint: Color.tfGreen) {
+                                Task { await model.factory.decide(run, approve: true, taskID: taskID) }
+                            }
                         }
-                        .padding(.horizontal, 10)
-                        .frame(minHeight: 32)
-                        .background(Color.tfCard2, in: Capsule())
                     }
-                    .accessibilityIdentifier("factory.template.pick")
-                    Button { showImport = true } label: {
-                        Image(systemName: "square.and.arrow.down")
-                            .tfTypeFont(size: 14, weight: .regular)
-                            .foregroundStyle(Color.tfText)
-                            .frame(width: 32, height: 32)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Импорт схемы")
-                    .accessibilityIdentifier("factory.import")
                 }
+                .fixedSize()
                 if let status = model.factory.detail?.run.status {
                     Text(factoryRunStatusTitle(status))
                         .tfText(.caption)
                         .foregroundStyle(status == "waiting_owner" ? Color.tfOrange : Color.tfSub)
                         .lineLimit(1)
-                }
-                if isOwner, let run = model.factory.detail?.run {
-                    if run.status == "waiting_owner" {
-                        Button("Отклонить") { Task { await model.factory.decide(run, approve: false, taskID: taskID) } }
-                            .buttonStyle(.bordered)
-                            .controlSize(.small)
-                        Button("Одобрить") { Task { await model.factory.decide(run, approve: true, taskID: taskID) } }
-                            .buttonStyle(.borderedProminent)
-                            .tint(Color.tfCard2)
-                            .controlSize(.small)
-                    }
-                    if model.factory.runActive {
-                        Button("Отменить") { Task { await model.factory.cancelRun(run, taskID: taskID) } }
-                            .buttonStyle(.bordered)
-                            .controlSize(.small)
-                    }
-                }
-                if isOwner, !model.factory.runActive, model.factory.template != nil {
-                    Button("Запустить") { Task { await model.factory.start(taskID: taskID) } }
-                        .buttonStyle(.borderedProminent)
-                        .tint(Color.tfCard2)
-                        .controlSize(.small)
-                        .accessibilityIdentifier("factory.start")
                 }
             }
             .padding(.horizontal, 16)
@@ -1289,11 +1298,24 @@ struct WorkflowBlueprintEditor: View {
                 },
                 onConnect: { from, to in
                     Task { await connect(from: from, to: to) }
-                }
+                },
+                runActive: model.factory.runActive,
+                canStartRun: isOwner && !model.factory.runActive && model.factory.template != nil,
+                onToggleRun: isOwner ? { toggleRun() } : nil
             )
             .frame(height: canvasHeight)
 
             statusBar
+        }
+    }
+
+    /// Одна кнопка play/stop в хроме полотна вместо дублей «Запустить»/«Отменить»
+    /// в шапке.
+    private func toggleRun() {
+        if model.factory.runActive, let run = model.factory.detail?.run {
+            Task { await model.factory.cancelRun(run, taskID: taskID) }
+        } else {
+            Task { await model.factory.start(taskID: taskID) }
         }
     }
 
@@ -1342,21 +1364,13 @@ struct WorkflowBlueprintEditor: View {
                     .foregroundStyle(Color.tfSub)
             }
             Spacer(minLength: 8)
-            Button { inspectorPresented = true } label: {
-                HStack(spacing: 4) {
-                    Image(systemName: "sidebar.right")
-                        .tfTypeFont(size: 12, weight: .semibold)
-                    Text("Инспектор")
-                        .tfText(.caption)
+            WorkflowChromeGroup {
+                WorkflowChromeSegment(title: "Инспектор", symbol: "sidebar.right",
+                                      identifier: "blueprint.inspector.open") {
+                    inspectorPresented = true
                 }
-                .foregroundStyle(Color.tfText)
-                .padding(.horizontal, 10)
-                .frame(minHeight: 32)
-                .background(Color.tfCard2, in: Capsule())
-                .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("blueprint.inspector.open")
+            .fixedSize()
             Text("Локальное полотно · сервисы не подключены")
                 .tfText(.caption)
                 .monospaced()
