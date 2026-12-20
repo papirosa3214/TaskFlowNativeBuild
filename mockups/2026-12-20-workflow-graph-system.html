@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Граф рабочего процесса — единая система</title>
+<style>
+  :root {
+    --bg:#171717; --card:#242424; --card2:#2b2b2b; --sheet:#1d1d1d;
+    --text:#ffffff; --sub:#a6a6a6; --dim:#949494; --stroke:rgba(255,255,255,.09);
+    --red:#e44332; --orange:#ff9a14; --blue:#4a9fd8; --green:#15937e; --purple:#a78bfa;
+    --radius:14px;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin:0; padding:0; background:#0c0c0c; color:var(--text);
+    font-family:-apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif; }
+  .phone { width:100%; max-width:430px; margin:0 auto; background:var(--bg); min-height:100vh;
+    display:flex; flex-direction:column; position:relative; overflow:hidden; }
+  .statusbar { display:flex; justify-content:space-between; padding:14px 22px 6px;
+    font-size:13px; font-weight:600; color:var(--text); }
+  .nav { display:flex; align-items:center; gap:12px; padding:8px 20px 12px; }
+  .nav .back { width:36px; height:36px; border-radius:999px; display:grid; place-items:center;
+    background:var(--card); color:var(--text); font-size:18px; }
+  .nav h1 { font-size:17px; font-weight:600; margin:0; }
+  .nav .more { margin-left:auto; color:var(--sub); font-size:20px; letter-spacing:2px; }
+  .chips { display:flex; gap:8px; padding:0 20px 14px; overflow-x:auto; }
+  .chip { flex:0 0 auto; padding:7px 12px; border-radius:999px; font-size:13px;
+    color:var(--sub); background:var(--card); border:1px solid var(--stroke); }
+  .chip.on { color:var(--text); background:var(--card2); border-color:rgba(255,255,255,.18); }
+
+  /* Полотно */
+  .canvas { position:relative; flex:1; height:560px; margin:0 12px; border-radius:20px;
+    overflow:hidden; background:
+      radial-gradient(circle at 50% 0%, rgba(255,255,255,.04), transparent 60%),
+      radial-gradient(rgba(166,166,166,.34) 1px, transparent 1.2px) 0 0/18px 18px,
+      #141414; border:1px solid var(--stroke); }
+  svg.edges { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
+  .edge { fill:none; stroke:rgba(166,166,166,.42); stroke-width:1.5; }
+  .edge.active { stroke:rgba(74,159,216,.7); stroke-width:2.5; }
+  .edge.error { stroke:rgba(255,154,20,.85); }
+  .node { position:absolute; width:170px; background:var(--card); border-radius:var(--radius);
+    border:1px solid rgba(255,255,255,.18); box-shadow:0 7px 12px rgba(0,0,0,.32);
+    padding:12px 12px 10px; }
+  .node.running { border-color:rgba(74,159,216,.85); box-shadow:0 0 0 1px rgba(74,159,216,.35), 0 8px 18px rgba(74,159,216,.18); }
+  .node.blocked { border-color:rgba(255,154,20,.75); }
+  .node.selected { outline:2px solid rgba(255,255,255,.75); outline-offset:4px; }
+  .node.skipped { opacity:.45; }
+  .row { display:flex; gap:10px; align-items:flex-start; }
+  .glyph { width:36px; height:36px; border-radius:10px; flex:0 0 auto; display:grid; place-items:center;
+    background:rgba(255,255,255,.07); border:1px solid rgba(255,255,255,.09);
+    color:var(--sub); font-size:16px; }
+  .title { font-size:15px; line-height:1.25; font-weight:600; margin:0; }
+  .kind { font-size:11px; letter-spacing:.08em; text-transform:uppercase; margin-top:4px;
+    font-family:ui-monospace, SFMono-Regular, Menlo, monospace; color:var(--sub); }
+  .kind.running { color:var(--blue); } .kind.blocked { color:var(--orange); }
+  .kind.done { color:var(--green); } .kind.failed { color:var(--red); }
+  .divider { height:1px; background:rgba(255,255,255,.09); margin:10px 0 8px; }
+  .detail { font-size:13px; color:var(--sub); line-height:1.35; }
+  .port { position:absolute; left:50%; width:12px; height:12px; border-radius:50%;
+    background:var(--card2); border:2px solid var(--sub); transform:translateX(-50%); }
+  .port.top { top:-6px; } .port.bottom { bottom:-6px; }
+  .badge { position:absolute; right:-8px; top:-8px; width:20px; height:20px; border-radius:999px;
+    display:grid; place-items:center; font-size:11px; font-weight:700; color:#111; }
+  .badge.warn { background:var(--orange); } .badge.err { background:var(--red); color:#fff; }
+
+  .plus { position:absolute; width:28px; height:28px; border-radius:50%; background:var(--card2);
+    border:1px solid rgba(148,148,148,.45); display:grid; place-items:center;
+    color:var(--text); font-size:14px; font-weight:600; }
+
+  .zoom { position:absolute; left:12px; bottom:12px; display:flex; align-items:center;
+    background:var(--sheet); border:1px solid rgba(148,148,148,.28); border-radius:12px; overflow:hidden; }
+  .zoom button { all:unset; width:44px; height:44px; display:grid; place-items:center;
+    color:var(--text); font-size:15px; }
+  .zoom .pct { font-size:11px; color:var(--sub); min-width:42px; text-align:center;
+    font-variant-numeric:tabular-nums; }
+  .zoom .sep { width:1px; height:18px; background:rgba(148,148,148,.3); }
+
+  /* Шторка инспектора */
+  .sheet { position:absolute; left:0; right:0; bottom:0; background:var(--sheet);
+    border-radius:20px 20px 0 0; padding:10px 20px 24px; box-shadow:0 -12px 30px rgba(0,0,0,.45);
+    border-top:1px solid var(--stroke); }
+  .grabber { width:36px; height:5px; border-radius:999px; background:rgba(255,255,255,.22);
+    margin:0 auto 14px; }
+  .sheet h2 { font-size:17px; margin:0 0 6px; }
+  .sheet .meta { font-size:13px; color:var(--sub); margin-bottom:14px; }
+  .actions { display:flex; gap:10px; }
+  .btn { flex:1; padding:12px; border-radius:12px; text-align:center; font-size:15px; font-weight:600; }
+  .btn.primary { background:var(--card2); color:var(--text); border:1px solid rgba(255,255,255,.12); }
+  .btn.ghost { background:transparent; color:var(--sub); border:1px solid var(--stroke); }
+
+  .legend { padding:14px 20px 20px; font-size:12px; color:var(--dim); display:flex;
+    gap:14px; flex-wrap:wrap; }
+  .dot { width:8px; height:8px; border-radius:50%; display:inline-block; margin-right:5px; vertical-align:1px; }
+</style>
+</head>
+<body>
+<div class="phone">
+  <div class="statusbar"><span>9:41</span><span>●●●</span></div>
+  <div class="nav">
+    <div class="back">‹</div>
+    <h1>Рабочий процесс</h1>
+    <div class="more">⋯</div>
+  </div>
+  <div class="chips">
+    <div class="chip on">Схема</div>
+    <div class="chip">Этапы</div>
+    <div class="chip">История</div>
+  </div>
+
+  <div class="canvas">
+    <svg class="edges">
+      <path class="edge active" data-from="n1" data-to="n2" d="M 97 110 C 97 120, 285 98, 285 108" />
+      <path class="edge" data-from="n2" data-to="n3" d="M 285 257 C 285 264, 97 260, 97 268" />
+      <path class="edge error" data-from="n3" data-to="n4" d="M 97 417 C 97 430, 285 424, 285 438" />
+    </svg>
+
+    <div class="node running" id="n1" style="left:12px; top:18px;">
+      <span class="port top"></span><span class="port bottom"></span>
+      <div class="row">
+        <div class="glyph">⚡</div>
+        <div>
+          <p class="title">Триггер: новая задача</p>
+          <div class="kind running">trigger · в работе</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="node" id="n2" style="left:200px; top:108px;">
+      <span class="port top"></span><span class="port bottom"></span>
+      <div class="row">
+        <div class="glyph">⌘</div>
+        <div>
+          <p class="title">Разбор задания</p>
+          <div class="kind done">worker · готово</div>
+        </div>
+      </div>
+      <div class="divider"></div>
+      <div class="detail">Роль прочитала карточку и собрала план этапов.</div>
+    </div>
+
+    <div class="node blocked" id="n3" style="left:12px; top:268px;">
+      <span class="port top"></span><span class="port bottom"></span>
+      <span class="badge warn">!</span>
+      <div class="row">
+        <div class="glyph">◇</div>
+        <div>
+          <p class="title">Проверка плана</p>
+          <div class="kind blocked">condition · заблокирован</div>
+        </div>
+      </div>
+      <div class="divider"></div>
+      <div class="detail">Ждёт ответа владельца: продолжать или разбить задачу.</div>
+    </div>
+
+    <div class="node" id="n4" style="left:200px; top:438px;">
+      <span class="port top"></span>
+      <span class="badge err">×</span>
+      <div class="row">
+        <div class="glyph">⚙︎</div>
+        <div>
+          <p class="title">Сборка отчёта</p>
+          <div class="kind failed">script · ошибка</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="plus" style="left:190px; top:190px;">＋</div>
+    <div class="plus" style="left:190px; top:356px;">＋</div>
+
+    <div class="zoom">
+      <button>−</button><span class="pct">86%</span><button>＋</button>
+      <span class="sep"></span><button>⌖</button>
+    </div>
+
+    <div class="sheet">
+      <div class="grabber"></div>
+      <h2>Проверка плана</h2>
+      <div class="meta">condition · заблокирован · ждёт владельца</div>
+      <div class="actions">
+        <div class="btn primary">Ответить</div>
+        <div class="btn ghost">Аргументы</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="legend">
+    <span><span class="dot" style="background:var(--blue)"></span>в работе</span>
+    <span><span class="dot" style="background:var(--green)"></span>готово</span>
+    <span><span class="dot" style="background:var(--orange)"></span>ждёт человека</span>
+    <span><span class="dot" style="background:var(--red)"></span>ошибка</span>
+    <span><span class="dot" style="background:var(--dim)"></span>не начат</span>
+  </div>
+</div>
+<script>
+  function drawEdges() {
+    const canvas = document.querySelector('.canvas');
+    const box = canvas.getBoundingClientRect();
+    document.querySelectorAll('svg.edges path').forEach((path) => {
+      const from = document.querySelector('#' + path.dataset.from + ' .port.bottom');
+      const to = document.querySelector('#' + path.dataset.to + ' .port.top');
+      if (!from || !to) return;
+      const a = from.getBoundingClientRect();
+      const b = to.getBoundingClientRect();
+      const x1 = a.left + a.width / 2 - box.left;
+      const y1 = a.top + a.height / 2 - box.top;
+      const x2 = b.left + b.width / 2 - box.left;
+      const y2 = b.top + b.height / 2 - box.top;
+      const dy = Math.max(24, (y2 - y1) / 2);
+      path.setAttribute('d', 'M ' + x1 + ' ' + y1 + ' C ' + x1 + ' ' + (y1 + dy) + ', ' + x2 + ' ' + (y2 - dy) + ', ' + x2 + ' ' + y2);
+    });
+  }
+  drawEdges();
+  addEventListener('resize', drawEdges);
+</script>
+</body>
+</html>
