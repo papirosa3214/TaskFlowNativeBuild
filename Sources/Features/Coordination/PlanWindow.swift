@@ -303,7 +303,6 @@ struct PlanWindowCard: View {
                 collapsedRow
             } else {
                 header
-                if isOwner { controlsRow }
                 ZStack(alignment: .bottomTrailing) {
                     WorkflowCanvasBackground()
                     if !nodes.isEmpty {
@@ -321,18 +320,6 @@ struct PlanWindowCard: View {
                                 showEdges = true
                             } : nil
                         )
-                        // Долгое нажатие на пустом месте полотна: пока только
-                        // добавление этапа (решение владельца 20.12.2026).
-                        .contextMenu {
-                            if editable {
-                                Button {
-                                    model.sheet = .add(id: UUID(),
-                                                       preset: CoordinationBoard.atEnd(slots: nodes.map(\.key), edges: model.canvasEdges))
-                                } label: {
-                                    Label("Добавить этап", systemImage: "plus.rectangle.on.rectangle")
-                                }
-                            }
-                        }
                     } else if model.loaded {
                         VStack(spacing: TFSpacing.sm) {
                             Text("Рабочего процесса ещё нет. Выберите шаблон или импортируйте схему.")
@@ -381,7 +368,7 @@ struct PlanWindowCard: View {
         // внутри второй fullScreenCover шторка узла пересоздавала рабочий
         // стол на каждом кадре анимации (окно бесконечно дёргалось).
         .navigationDestination(isPresented: $isFullScreen) {
-            PlanWorkbenchSheet(taskID: taskID, model: model, editable: editable)
+            PlanWorkbenchSheet(taskID: taskID, model: model, editable: editable, onImport: { showImport = true })
         }
         .tfSheet(isPresented: $showImport) {
             FactoryImportSheet { text in
@@ -434,28 +421,6 @@ struct PlanWindowCard: View {
 
     /// Верхние элементы управления: селектор шаблона своей группой над
     /// полотном, ниже одна панель действий [«Добавить этап» | «⋯»].
-    /// На время запуска селектор выключен и показывает запущенный шаблон.
-    private var controlsRow: some View {
-        VStack(alignment: .leading, spacing: TFSpacing.sm) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                WorkflowTemplatePicker(
-                    name: model.factory.displayedTemplateName,
-                    templates: model.factory.publishedTemplates,
-                    enabled: !model.factory.runActive,
-                    identifier: "factory.template.pick",
-                    onImport: { showImport = true },
-                    onBlank: {
-                        if nodes.isEmpty { createBlank() } else { confirmBlank = true }
-                    },
-                    exportText: model.factory.exportTemplateText,
-                    exportName: model.factory.displayedTemplateName
-                ) { slug in
-                    Task { await model.factory.chooseTemplate(slug) }
-                }
-            }
-        }
-    }
-
     /// Две явные команды вместо переключателя: подтверждение «стоп» не должно
     /// запустить новый процесс, если старый завершился, пока владелец читал
     /// вопрос.
@@ -606,12 +571,14 @@ struct PlanWorkbenchSheet: View {
     let taskID: String
     var model: PlanWindowModel
     let editable: Bool
+    var onImport: (() -> Void)? = nil
 
     @Environment(SessionStore.self) private var session
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @Environment(RealtimeClient.self) private var realtime
     @State private var creatingBlank = false
+    @State private var confirmingBlank = false
 
     private var isOwner: Bool { session.currentUser?.role == .owner }
     private var loadTrigger: String {
@@ -671,10 +638,56 @@ struct PlanWorkbenchSheet: View {
                 }
                 .accessibilityIdentifier("plan.collapse")
             }
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    graphMenuItems
+                } label: {
+                    Image(systemName: "ellipsis")
+                }
+                .accessibilityLabel("Ещё")
+                .accessibilityHint("Шаблон, импорт, пустой граф, экспорт")
+                .accessibilityIdentifier("graph.more")
+            }
+        }
+        .confirmationDialog("Создать пустой граф?", isPresented: $confirmingBlank, titleVisibility: .visible) {
+            Button("Создать") { Task { await model.factory.createBlankGraph(taskID: taskID) } }
+            Button("Отмена", role: .cancel) {}
+        } message: {
+            Text("Текущий граф заменится новым шаблоном с одним узлом «Триггер».")
         }
         .task(id: loadTrigger) {
             guard scenePhase == .active else { return }
             await model.load(taskID: taskID, trigger: loadTrigger)
+        }
+    }
+}
+
+/// Пункты меню «⋯» на полном экране рабочего процесса.
+private extension PlanWorkbenchSheet {
+    @ViewBuilder
+    var graphMenuItems: some View {
+        if isOwner {
+            Section("Шаблон") {
+                ForEach(model.factory.publishedTemplates.latestBySlug) { template in
+                    Button("\(template.name) · v\(template.version)") {
+                        Task { await model.factory.chooseTemplate(template.slug) }
+                    }
+                    .disabled(model.factory.runActive)
+                }
+            }
+            Divider()
+            if let onImport {
+                Button("Импорт схемы", systemImage: "square.and.arrow.down") { onImport() }
+                    .disabled(model.factory.runActive)
+            }
+            Button("Создать пустой граф", systemImage: "rectangle.dashed") { confirmingBlank = true }
+                .disabled(model.factory.runActive)
+            if let exportText = model.factory.exportTemplateText, !exportText.isEmpty {
+                ShareLink(item: exportText,
+                          preview: SharePreview(model.factory.displayedTemplateName)) {
+                    Label("Экспорт схемы", systemImage: "square.and.arrow.up")
+                }
+            }
         }
     }
 }
@@ -701,7 +714,7 @@ private struct PlanWindowSheetContent: View {
                 FactoryNodeSheet(
                     nodeKey: key, title: def.title, kind: def.kind, config: def.config,
                     status: info.status, statusLabel: info.label, statusError: info.error, output: info.output,
-                    artifacts: info.artifacts, editable: editable,
+                    artifacts: info.artifacts, editable: editable, nodeKeys: model.canvasNodes.map(\.key),
                     onSave: { title, kind, config in
                         await model.updateNode(key: key, title: title, kind: kind, config: config)
                     },

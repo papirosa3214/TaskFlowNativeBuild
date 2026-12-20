@@ -617,7 +617,7 @@ struct WorkflowBlueprintCanvas: View {
             .accessibilityAddTraits(.isButton)
             .accessibilityActions {
                 if let onInspect {
-                    Button("Открыть инспектор") { onInspect(node.key) }
+                    Button("Открыть настройки узла") { onInspect(node.key) }
                 }
                 if editable, let onRequestConnect {
                     Button("Соединить") { onRequestConnect(node.key) }
@@ -659,7 +659,7 @@ struct WorkflowBlueprintCanvas: View {
                 onSelect(node.key)
                 onInspect(node.key)
             } label: {
-                Label("Инспектор", systemImage: "info.circle")
+                Label("Настройки узла", systemImage: "info.circle")
             }
         }
         if editable {
@@ -1036,6 +1036,8 @@ struct BlueprintStackPanel: View {
 struct BlueprintEditForm: View {
     @Binding var editing: BlueprintEditing
     let busy: Bool
+    /// Ключи узлов графа для полей-ссылок.
+    var nodeKeys: [String] = []
     let onSave: () -> Void
     let onCancel: () -> Void
 
@@ -1061,7 +1063,7 @@ struct BlueprintEditForm: View {
             FactoryConfigFields(config: Binding(
                 get: { editing.config },
                 set: { editing.config = $0 }
-            ), nodeKey: editing.key, kind: editing.kind)
+            ), nodeKey: editing.key, kind: editing.kind, nodeKeys: nodeKeys)
         }
         Section {
             Button("Сохранить узел", action: onSave)
@@ -1130,7 +1132,7 @@ struct BlueprintEditorPanel: View {
                             get: { editing ?? BlueprintEditing(key: "", title: "", kind: .worker, config: [:]) },
                             set: { editing = $0 }
                         ),
-                        busy: busy, onSave: onSave, onCancel: onCancelEdit
+                        busy: busy, nodeKeys: nodes.map(\.key), onSave: onSave, onCancel: onCancelEdit
                     )
                 }
             } else {
@@ -1315,6 +1317,41 @@ struct WorkflowBlueprintEditor: View {
         } message: {
             Text("Текущий граф заменится новым шаблоном с одним узлом «Триггер».")
         }
+        // Системная «⋯» в правом верхнем углу, как в остальном приложении:
+        // шаблон и функции схемы живут там, а не отдельной группой на полотне.
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    if isOwner {
+                        Section("Шаблон") {
+                            ForEach(model.factory.publishedTemplates) { template in
+                                Button("\(template.name) · v\(template.version)") {
+                                    Task { await model.factory.chooseTemplate(template.slug) }
+                                }
+                                .disabled(model.factory.runActive)
+                            }
+                        }
+                        Divider()
+                        Button("Импорт схемы", systemImage: "square.and.arrow.down") { showImport = true }
+                            .disabled(creatingBlank || model.factory.runActive)
+                        Button("Создать пустой граф", systemImage: "rectangle.dashed") {
+                            if nodes.isEmpty { Task { await createBlank() } } else { confirmBlank = true }
+                        }
+                        .disabled(creatingBlank || model.factory.runActive)
+                        if !exportText.isEmpty {
+                            ShareLink(item: exportText, preview: SharePreview(blueprintTitle)) {
+                                Label("Экспорт схемы", systemImage: "square.and.arrow.up")
+                            }
+                        }
+                    }
+                } label: {
+                    Image(systemName: "ellipsis")
+                }
+                .accessibilityLabel("Ещё")
+                .accessibilityHint("Шаблон, импорт, пустой граф, экспорт")
+                .accessibilityIdentifier("graph.more")
+            }
+        }
     }
 
     /// Связи правятся только здесь: шторка из меню «⋯». Второго редактора
@@ -1449,41 +1486,6 @@ struct WorkflowBlueprintEditor: View {
         .background(Color.tfCard, in: Rectangle())
         .overlay(alignment: .bottom) {
             Rectangle().fill(Color.tfStroke.opacity(0.5)).frame(height: 1)
-        }
-        // Системная «⋯» в правом верхнем углу, как в остальном приложении:
-        // шаблон и функции схемы живут там, а не отдельной группой на полотне.
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    if isOwner {
-                        Section("Шаблон") {
-                            ForEach(model.factory.publishedTemplates) { template in
-                                Button("\(template.name) · v\(template.version)") {
-                                    Task { await model.factory.chooseTemplate(template.slug) }
-                                }
-                                .disabled(model.factory.runActive)
-                            }
-                        }
-                        Divider()
-                        Button("Импорт схемы", systemImage: "square.and.arrow.down") { showImport = true }
-                            .disabled(creatingBlank || model.factory.runActive)
-                        Button("Создать пустой граф", systemImage: "rectangle.dashed") {
-                            if nodes.isEmpty { Task { await createBlank() } } else { confirmBlank = true }
-                        }
-                        .disabled(creatingBlank || model.factory.runActive)
-                        if !exportText.isEmpty {
-                            ShareLink(item: exportText, preview: SharePreview(blueprintTitle)) {
-                                Label("Экспорт схемы", systemImage: "square.and.arrow.up")
-                            }
-                        }
-                    }
-                } label: {
-                    Image(systemName: "ellipsis")
-                }
-                .accessibilityLabel("Ещё")
-                .accessibilityHint("Шаблон, импорт, пустой граф, экспорт")
-                .accessibilityIdentifier("graph.more")
-            }
         }
     }
 
@@ -1621,7 +1623,7 @@ struct WorkflowBlueprintEditor: View {
             Spacer(minLength: 0)
             if !selectedKey.isEmpty {
                 WorkflowChromeGroup {
-                    WorkflowChromeSegment(title: "Инспектор", symbol: "info.circle",
+                    WorkflowChromeSegment(title: "Настройки узла", symbol: "info.circle",
                                           identifier: "blueprint.inspector.open") {
                         inspectorPresented = true
                     }

@@ -510,7 +510,7 @@ struct TaskWorkflowFullScreen: View {
                 Spacer(minLength: 6)
                 if !selectedKey.isEmpty {
                     WorkflowChromeGroup {
-                        WorkflowChromeSegment(title: "Инспектор", symbol: "info.circle",
+                        WorkflowChromeSegment(title: "Настройки узла", symbol: "info.circle",
                                               identifier: "task.graph.inspector.open") {
                             nodeSheetID = NodeSheetID(id: selectedKey)
                         }
@@ -652,7 +652,7 @@ struct TaskWorkflowFullScreen: View {
             FactoryNodeSheet(
                 nodeKey: key, title: def.title, kind: def.kind, config: def.config,
                 status: info.status, statusLabel: info.label, statusError: info.error, output: info.output,
-                artifacts: info.artifacts, editable: editable,
+                artifacts: info.artifacts, editable: editable, nodeKeys: nodes.map(\.key),
                 onSave: { title, kind, config in
                     await model.updateNode(key: key, title: title, kind: kind, config: config)
                 },

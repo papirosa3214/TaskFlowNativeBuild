@@ -69,6 +69,8 @@ struct WorkflowGraphCanvas: View {
     /// не перефиттится от каждой правки (как в n8n: вид двигает владелец,
     /// кнопка «По размеру» возвращает вручную), иначе граф прыгает.
     @State private var didFitContent = false
+    /// Долгое нажатие на пустом месте: пока только добавление этапа.
+    @State private var showCanvasMenu = false
 
     private var nodeByKey: [String: WorkflowCanvasNode] {
         Dictionary(nodes.map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first })
@@ -118,6 +120,15 @@ struct WorkflowGraphCanvas: View {
             .contentShape(Rectangle())
             .simultaneousGesture(dragGesture)
             .simultaneousGesture(magnifyGesture(in: viewport))
+            .simultaneousGesture(LongPressGesture(minimumDuration: 0.6).onEnded { _ in
+                if editable { showCanvasMenu = true }
+            })
+            .confirmationDialog("Полотно", isPresented: $showCanvasMenu, titleVisibility: .hidden) {
+                Button("Добавить этап") {
+                    onAdd(CoordinationBoard.atEnd(slots: nodes.map(\.key), edges: edges))
+                }
+                Button("Отмена", role: .cancel) {}
+            }
             .onAppear { fitIfNeeded(size: layout.size, viewport: viewport) }
             .onChange(of: fitRequest) { _, _ in applyFit(size: layout.size, viewport: viewport, animated: true) }
             .onChange(of: viewport) { _, _ in fitIfNeeded(size: layout.size, viewport: viewport) }
@@ -453,6 +464,8 @@ struct FactoryConfigFields: View {
     @Binding var config: [String: JSONValue]
     let nodeKey: String
     let kind: FactoryNodeKind
+    /// Ключи узлов графа: поля-ссылки выбираются из них, а не вводятся текстом.
+    var nodeKeys: [String] = []
 
     @State private var nodeHelpOpen = false
 
@@ -487,8 +500,8 @@ struct FactoryConfigFields: View {
             field(key: "builtin", label: "Встроенный скрипт")
             field(key: "command", label: "Команда", isList: true)
         case .wait:
-            field(key: "seconds", label: "Секунды паузы", isNumber: true)
-            field(key: "until", label: "Ждать до")
+            secondsStepper
+            untilPicker
         case .loop:
             field(key: "builtin", label: "Скрипт цикла")
             field(key: "max_iterations", label: "Максимум итераций", isNumber: true)
@@ -507,9 +520,9 @@ struct FactoryConfigFields: View {
             if conditionNeedsValue {
                 field(key: "expected", label: "Значение")
             }
-            field(key: "source", label: "Источник")
-            field(key: "true_key", label: "Ветка «да»")
-            field(key: "false_key", label: "Ветка «нет»")
+            keyMenu(key: "source", label: "Источник")
+            keyMenu(key: "true_key", label: "Ветка «да»")
+            keyMenu(key: "false_key", label: "Ветка «нет»")
         case .skill:
             field(key: "skill_id", label: "Навык")
             field(key: "prompt", label: "Запрос навыку")
@@ -531,6 +544,77 @@ struct FactoryConfigFields: View {
             field(key: "attachment_ids", label: "ID вложений", isList: true)
             boolMenu(key: "include_task_attachments", label: "Вложения задачи",
                      onText: "Да", offText: "Нет")
+        }
+    }
+
+    /// Ссылка на узел графа: только выбор из существующих ключей.
+    private func keyMenu(key: String, label: String) -> some View {
+        let current: String = {
+            if case .string(let value) = config[key] { return value }
+            return ""
+        }()
+        return menuRow(label: label, key: key) {
+            ForEach(nodeKeys.filter { $0 != nodeKey }, id: \.self) { candidate in
+                Button(candidate) { config[key] = .string(candidate) }
+            }
+            if !current.isEmpty {
+                Divider()
+                Button("Очистить") { config[key] = nil }
+            }
+        } current: {
+            Text(current.isEmpty ? "Не задано" : current)
+        }
+    }
+
+    /// Пауза в секундах: степпер в допустимом диапазоне сервера 0…300.
+    private var secondsStepper: some View {
+        let seconds: Int = {
+            if case .number(let value) = config["seconds"] { return Int(value) }
+            return 0
+        }()
+        return fieldRow(label: "Секунды паузы", key: "seconds") {
+            Stepper(value: Binding(
+                get: { seconds },
+                set: { config["seconds"] = .number(Double($0)) }
+            ), in: 0...300) {
+                Text("\(seconds) с")
+                    .tfText(.meta)
+                    .foregroundStyle(Color.tfText)
+            }
+            .accessibilityIdentifier("factory.editor.config.\(nodeKey).seconds")
+        }
+    }
+
+    /// «Ждать до»: системный выбор даты и времени вместо строки ISO.
+    private var untilPicker: some View {
+        let formatter = ISO8601DateFormatter()
+        let stored: String = {
+            if case .string(let value) = config["until"] { return value }
+            return ""
+        }()
+        let date = formatter.date(from: stored)
+        return fieldRow(label: "Ждать до", key: "until") {
+            if let date {
+                HStack(spacing: TFSpacing.sm) {
+                    DatePicker("", selection: Binding(
+                        get: { date },
+                        set: { config["until"] = .string(formatter.string(from: $0)) }
+                    ), displayedComponents: [.date, .hourAndMinute])
+                        .labelsHidden()
+                    Button("Сбросить") { config["until"] = nil }
+                        .tfText(.caption)
+                        .foregroundStyle(Color.tfText)
+                        .frame(minHeight: TFHitTarget.min)
+                }
+            } else {
+                Button("Задать время") {
+                    config["until"] = .string(formatter.string(from: Date()))
+                }
+                .tfText(.meta)
+                .foregroundStyle(Color.tfText)
+                .frame(maxWidth: .infinity, minHeight: TFHitTarget.min, alignment: .leading)
+                .contentShape(Rectangle())
+            }
         }
     }
 
@@ -860,6 +944,8 @@ struct FactoryOutputRowView: View {
 /// и `Form`: шапка с названием и «Закрыть»/«Сохранить», секции полей.
 struct FactoryNodeSheet: View {
     let nodeKey: String
+    /// Все ключи узлов запуска: поля-ссылки выбираются из них.
+    var nodeKeys: [String] = []
     /// Сырой статус попытки (`running`, `blocked`, …): по нему общая палитра
     /// `WorkflowStatusStyle` даёт цвет, одинаковый с узлом на полотне.
     let status: String?
@@ -881,7 +967,7 @@ struct FactoryNodeSheet: View {
 
     init(nodeKey: String, title: String, kind: FactoryNodeKind, config: [String: JSONValue],
          status: String?, statusLabel: String?, statusError: String?, output: JSONValue?,
-         artifacts: [ApiFactoryArtifact], editable: Bool,
+         artifacts: [ApiFactoryArtifact], editable: Bool, nodeKeys: [String] = [],
          onSave: @escaping (_ title: String, _ kind: FactoryNodeKind, _ config: [String: JSONValue]) async -> String?,
          onRemove: @escaping () async -> String?) {
         self.nodeKey = nodeKey
@@ -891,6 +977,8 @@ struct FactoryNodeSheet: View {
         self.output = output
         self.artifacts = artifacts
         self.editable = editable
+        self.nodeKeys = nodeKeys
+        self.nodeKeys = nodeKeys
         self.onSave = onSave
         self.onRemove = onRemove
         _title = State(initialValue: title)
@@ -949,7 +1037,7 @@ struct FactoryNodeSheet: View {
             }
         }
         Section("Параметры") {
-            FactoryConfigFields(config: $config, nodeKey: nodeKey, kind: kind)
+            FactoryConfigFields(config: $config, nodeKey: nodeKey, kind: kind, nodeKeys: nodeKeys)
         }
     }
 
@@ -1159,7 +1247,7 @@ struct FactoryAddNodeSheet: View {
                                     .foregroundStyle(Color.tfText)
                             }
                             Text(selectedKind.nodeDescription).tfText(.caption).foregroundStyle(Color.tfSub)
-                            FactoryConfigFields(config: $config, nodeKey: "new", kind: selectedKind)
+                            FactoryConfigFields(config: $config, nodeKey: "new", kind: selectedKind, nodeKeys: Array(existingKeys))
                         } else {
                             kindPicker
                         }

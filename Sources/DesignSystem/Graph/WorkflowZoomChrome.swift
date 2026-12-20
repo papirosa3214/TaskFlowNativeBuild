@@ -244,10 +244,11 @@ struct WorkflowTemplatePicker: View {
     var exportName: String = "Рабочий процесс"
     let onChoose: (String) -> Void
 
+
     var body: some View {
         WorkflowChromeGroup {
             Menu {
-                ForEach(templates) { template in
+                ForEach(templates.latestBySlug) { template in
                     Button("\(template.name) · v\(template.version)") {
                         onChoose(template.slug)
                     }
@@ -359,3 +360,16 @@ struct WorkflowRunControl: View {
 /// Никакого «⋯»: кнопка-загадка прячет смысл, а в этом разделе действий мало.
 /// Недоступный пункт не показывается вовсе
 /// (правило владельца в DESIGN.md), серым он бывает только на время запроса.
+
+extension Array where Element == ApiFactoryTemplateSummary {
+    /// Одна строка на шаблон: последняя версия. Иначе меню превращается в
+    /// простыню «API-интеграция · v14 … v1» - все опубликованные версии.
+    var latestBySlug: [ApiFactoryTemplateSummary] {
+        var bySlug: [String: ApiFactoryTemplateSummary] = [:]
+        for template in self {
+            if let existing = bySlug[template.slug], existing.version >= template.version { continue }
+            bySlug[template.slug] = template
+        }
+        return bySlug.values.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+}
