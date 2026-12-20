@@ -413,9 +413,9 @@ struct TaskWorkflowFullScreen: View {
                         identifierPrefix: "task.graph",
                         addEnabled: editable && nodes.count < BlueprintRules.maxNodes,
                         onAdd: { showAddNode = true },
-                        importEnabled: !creatingBlank,
+                        importEnabled: !creatingBlank && !model.factory.runActive,
                         onImport: { showImport = true },
-                        blankEnabled: !creatingBlank,
+                        blankEnabled: !creatingBlank && !model.factory.runActive,
                         onBlank: {
                             if nodes.isEmpty {
                                 Task { await createBlank() }

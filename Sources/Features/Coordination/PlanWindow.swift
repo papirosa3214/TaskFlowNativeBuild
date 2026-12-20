@@ -445,9 +445,9 @@ struct PlanWindowCard: View {
                             preset: CoordinationBoard.atEnd(slots: nodes.map(\.key), edges: model.canvasEdges)
                         )
                     },
-                    importEnabled: !creatingBlank,
+                    importEnabled: !creatingBlank && !model.factory.runActive,
                     onImport: { showImport = true },
-                    blankEnabled: !creatingBlank,
+                    blankEnabled: !creatingBlank && !model.factory.runActive,
                     onBlank: {
                         if nodes.isEmpty {
                             createBlank()
@@ -688,16 +688,8 @@ struct PlanWorkbenchSheet: View {
 }
 
 func factoryRunStatusTitle(_ status: String) -> String {
-    switch status {
-    case "queued": "В очереди"
-    case "running": "В работе"
-    case "blocked": "Заблокирован"
-    case "waiting_owner": "Ждёт одобрения"
-    case "succeeded": "Завершён"
-    case "failed": "Ошибка"
-    case "cancelled": "Отменён"
-    default: status
-    }
+    // Один источник подписей: те же слова, что у узлов и полотна.
+    WorkflowStatusStyle(status).label
 }
 
 /// Содержимое шторки полотна: узел графа или редактор нового узла.

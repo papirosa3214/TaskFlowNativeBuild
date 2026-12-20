@@ -254,10 +254,10 @@ struct WorkflowRunControl: View {
 }
 
 /// Одна панель действий графа на всех поверхностях (полотно запуска,
-/// конструктор, шапка карточки): [«Добавить этап» | разделитель | «⋯» меню].
+/// конструктор, шапка карточки): все действия видны сегментами одного блока.
 ///
-/// В меню один и тот же набор: «Импорт схемы», «Создать пустой граф»,
-/// «Связи (N)», «Экспорт схемы». Недоступный пункт не показывается вовсе
+/// Никакого «⋯»: кнопка-загадка прячет смысл, а в этом разделе действий мало.
+/// Недоступный пункт не показывается вовсе
 /// (правило владельца в DESIGN.md), серым он бывает только на время запроса.
 struct WorkflowChromeBar: View {
     var identifierPrefix: String = "graph"
@@ -276,10 +276,6 @@ struct WorkflowChromeBar: View {
     var exportText: String? = nil
     var exportName: String = "Рабочий процесс"
 
-    private var hasMenu: Bool {
-        onImport != nil || onBlank != nil || onEdges != nil || exportText != nil
-    }
-
     var body: some View {
         WorkflowChromeGroup {
             HStack(spacing: 0) {
@@ -290,53 +286,34 @@ struct WorkflowChromeBar: View {
                     prominent: true,
                     action: onAdd
                 )
-                if hasMenu {
+                if let onImport {
                     WorkflowChromeDivider(axis: .horizontal)
-                    Menu {
-                        menuContent
-                    } label: {
-                        WorkflowChromeSegmentLabel(title: "", symbol: "ellipsis")
+                    WorkflowChromeSegment(title: "Импорт", symbol: "square.and.arrow.down",
+                                          identifier: "\(identifierPrefix).import",
+                                          enabled: importEnabled, action: onImport)
+                }
+                if let onBlank {
+                    WorkflowChromeDivider(axis: .horizontal)
+                    WorkflowChromeSegment(title: "Пустой граф", symbol: "rectangle.dashed",
+                                          identifier: "\(identifierPrefix).blank",
+                                          enabled: blankEnabled, action: onBlank)
+                }
+                if let onEdges {
+                    WorkflowChromeDivider(axis: .horizontal)
+                    WorkflowChromeSegment(title: "Связи (\(edgesCount))", symbol: "arrow.triangle.branch",
+                                          identifier: "\(identifierPrefix).edges", action: onEdges)
+                }
+                if let exportText {
+                    WorkflowChromeDivider(axis: .horizontal)
+                    ShareLink(item: exportText, preview: SharePreview(exportName)) {
+                        WorkflowChromeSegmentLabel(title: "Экспорт", symbol: "square.and.arrow.up")
                     }
-                    .accessibilityLabel("Ещё действия с графом")
-                    .accessibilityIdentifier("\(identifierPrefix).more")
+                    .accessibilityLabel("Экспорт схемы")
+                    .accessibilityIdentifier("\(identifierPrefix).export")
                 }
             }
         }
         .fixedSize()
-    }
-
-    @ViewBuilder
-    private var menuContent: some View {
-        if let onImport {
-            Button(action: onImport) {
-                Label("Импорт схемы", systemImage: "square.and.arrow.down")
-            }
-            .disabled(!importEnabled)
-            .accessibilityLabel("Импорт схемы")
-            .accessibilityIdentifier("\(identifierPrefix).import")
-        }
-        if let onBlank {
-            Button(action: onBlank) {
-                Label("Создать пустой граф", systemImage: "rectangle.dashed")
-            }
-            .disabled(!blankEnabled)
-            .accessibilityLabel("Создать пустой граф")
-            .accessibilityIdentifier("\(identifierPrefix).blank")
-        }
-        if let onEdges {
-            Button(action: onEdges) {
-                Label("Связи (\(edgesCount))", systemImage: "arrow.triangle.branch")
-            }
-            .accessibilityLabel("Связи, \(edgesCount)")
-            .accessibilityIdentifier("\(identifierPrefix).edges")
-        }
-        if let exportText {
-            ShareLink(item: exportText, preview: SharePreview(exportName)) {
-                Label("Экспорт схемы", systemImage: "square.and.arrow.up")
-            }
-            .accessibilityLabel("Экспорт схемы")
-            .accessibilityIdentifier("\(identifierPrefix).export")
-        }
     }
 }
 

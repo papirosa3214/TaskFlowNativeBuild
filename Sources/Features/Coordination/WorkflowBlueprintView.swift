@@ -731,7 +731,7 @@ struct WorkflowBlueprintCanvas: View {
         let scale = min(availableWidth / contentWidth, availableHeight / contentHeight, maxZoom)
         let newZoom = min(BlueprintRules.maxZoom, max(BlueprintRules.minZoom, scale))
         zoom = newZoom
-        pan = CGSize(width: (availableWidth - contentWidth * newZoom) / 2 - minX * newZoom,
+        pan = CGSize(width: max(TFSpacing.md, (availableWidth - contentWidth * newZoom) / 2) - minX * newZoom,
                      height: (size.height - contentHeight * newZoom) / 2 - minY * newZoom)
     }
 
@@ -1413,9 +1413,9 @@ struct WorkflowBlueprintEditor: View {
             identifierPrefix: "blueprint",
             addEnabled: editable && !busy && nodes.count < BlueprintRules.maxNodes,
             onAdd: { showAdd = true },
-            importEnabled: !creatingBlank,
+            importEnabled: !creatingBlank && !model.factory.runActive,
             onImport: isOwner ? { showImport = true } : nil,
-            blankEnabled: !creatingBlank,
+            blankEnabled: !creatingBlank && !model.factory.runActive,
             onBlank: isOwner ? {
                 if nodes.isEmpty {
                     Task { await createBlank() }
