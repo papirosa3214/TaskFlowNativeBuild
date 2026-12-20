@@ -333,29 +333,27 @@ enum WorkflowFieldHelp {
     ]
 }
 
-/// Кнопка «?» у поля: тап-зона 44×44, открывает пояснение пузырём-поповером.
-/// На iPhone это тоже поповер (`presentationCompactAdaptation`), а не шторка.
+/// Кнопка «?» у поля: тап-зона 44×44, раскрывает пояснение на месте и
+/// сворачивает обратно. Системный поповер всегда со стрелкой-хвостом, поэтому
+/// безхвостый вариант здесь свой, но без анимации роста: просто вкл/выкл.
 struct WorkflowFieldHelpButton: View {
     let entry: WorkflowFieldHelpEntry
-    @State private var presented = false
+    @Binding var presented: Bool
 
     var body: some View {
         Button {
-            presented = true
+            withAnimation(TFMotion.standard) { presented.toggle() }
         } label: {
-            Image(systemName: "questionmark.circle")
+            Image(systemName: presented ? "questionmark.circle.fill" : "questionmark.circle")
                 .tfTypeFont(size: TFIconSize.xs, weight: .semibold)
-                .foregroundStyle(Color.tfDim)
+                .foregroundStyle(presented ? Color.tfText : Color.tfDim)
                 .frame(width: TFHitTarget.min, height: TFHitTarget.min)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Пояснение к полю «\(entry.title)»")
         .accessibilityHint("Что вписать, на что влияет и как работает узел")
-        .popover(isPresented: $presented, arrowEdge: .bottom) {
-            WorkflowFieldHelpContent(entry: entry)
-                .presentationCompactAdaptation(.popover)
-        }
+        .accessibilityAddTraits(presented ? .isSelected : [])
     }
 }
 
@@ -366,6 +364,8 @@ struct WorkflowLabeledField<Control: View>: View {
     let entry: WorkflowFieldHelpEntry?
     @ViewBuilder var control: () -> Control
 
+    @State private var helpOpen = false
+
     var body: some View {
         VStack(alignment: .leading, spacing: TFSpacing.xs) {
             Text(label)
@@ -374,8 +374,29 @@ struct WorkflowLabeledField<Control: View>: View {
             HStack(spacing: TFSpacing.xs) {
                 control()
                 if let entry {
-                    WorkflowFieldHelpButton(entry: entry)
+                    WorkflowFieldHelpButton(entry: entry, presented: $helpOpen)
                 }
+            }
+            if helpOpen, let entry {
+                WorkflowFieldHelpContent(entry: entry)
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+        }
+    }
+}
+
+/// «?» отдельным блоком там, где нет общей строки поля: пояснение
+/// раскрывается под кнопкой и сворачивается обратно без анимации.
+struct WorkflowFieldHelpDisclosure: View {
+    let entry: WorkflowFieldHelpEntry
+    @State private var presented = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: TFSpacing.xs) {
+            WorkflowFieldHelpButton(entry: entry, presented: $presented)
+            if presented {
+                WorkflowFieldHelpContent(entry: entry)
+                    .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
     }
@@ -386,9 +407,11 @@ struct WorkflowFieldHelpContent: View {
     let entry: WorkflowFieldHelpEntry
 
     var body: some View {
-        // Оформление пузыря даёт система: без своей шапки, кнопки закрытия,
-        // фона и прокрутки, чтобы это был обычный нативный поповер.
         VStack(alignment: .leading, spacing: TFSpacing.md) {
+            Text(entry.title)
+                .tfText(.meta)
+                .foregroundStyle(Color.tfText)
+                .fixedSize(horizontal: false, vertical: true)
             if let placeholder = entry.placeholder {
                 example(placeholder)
             }
@@ -399,8 +422,13 @@ struct WorkflowFieldHelpContent: View {
             }
         }
         .padding(TFSpacing.md)
-        .frame(idealWidth: 300)
-        .accessibilityIdentifier("workflow.fieldhelp")
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.tfCard2, in: RoundedRectangle(cornerRadius: TFRadius.md, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: TFRadius.md, style: .continuous)
+                .strokeBorder(Color.tfStroke, lineWidth: 1)
+        }
+        .accessibilityIdentifier("workflow.fieldhelp.inline")
     }
 
     private func example(_ placeholder: String) -> some View {
