@@ -14,8 +14,7 @@ import SwiftUI
 /// Вызывается как содержимое `.sheet`:
 /// ```
 /// .sheet(isPresented: $open) {
-///     WorkflowInspectorSheet(title: node.title, kind: node.kind, status: node.status,
-///                            onClose: { open = false }) {
+///     WorkflowInspectorSheet(title: node.title, kind: node.kind, status: node.status) {
 ///         Section("Действия") { ... }
 ///     }
 /// }
@@ -30,7 +29,6 @@ struct WorkflowInspectorSheet<Content: View>: View {
     var statusTint: Color = .tfSub
     var detail: String? = nil
     var tool: String? = nil
-    var onClose: (() -> Void)? = nil
     var primaryActionTitle: String? = nil
     var primaryAction: (() -> Void)? = nil
     var primaryActionDisabled: Bool = false
@@ -41,38 +39,39 @@ struct WorkflowInspectorSheet<Content: View>: View {
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section {
-                    header
-                }
-                if detail != nil || tool != nil {
-                    Section("Детали") {
-                        if let detail, !detail.isEmpty {
-                            Text(detail)
-                                .tfText(.meta)
-                                .foregroundStyle(Color.tfSub)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        if let tool, !tool.isEmpty {
-                            LabeledContent("Инструмент") {
-                                Text(tool)
-                                    .tfText(.caption)
-                                    .monospaced()
+            ScrollViewReader { proxy in
+                Form {
+                    Section {
+                        header
+                    }
+                    if detail != nil || tool != nil {
+                        Section("Детали") {
+                            if let detail, !detail.isEmpty {
+                                Text(detail)
+                                    .tfText(.meta)
                                     .foregroundStyle(Color.tfSub)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            if let tool, !tool.isEmpty {
+                                LabeledContent("Инструмент") {
+                                    Text(tool)
+                                        .tfText(.caption)
+                                        .monospaced()
+                                        .foregroundStyle(Color.tfSub)
+                                }
                             }
                         }
                     }
+                    content()
                 }
-                content()
+                .onPreferenceChange(WorkflowHelpRevealPreferenceKey.self) { anchor in
+                    guard let anchor else { return }
+                    withAnimation(TFMotion.standard) { proxy.scrollTo(anchor, anchor: .center) }
+                }
             }
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                if let onClose {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("Закрыть", action: onClose)
-                    }
-                }
                 if let primaryActionTitle, let primaryAction {
                     ToolbarItem(placement: .confirmationAction) {
                         Button(primaryActionTitle, action: primaryAction)

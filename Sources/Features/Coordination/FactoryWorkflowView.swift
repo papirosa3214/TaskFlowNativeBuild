@@ -1,6 +1,38 @@
 import SwiftUI
 import Observation
 
+/// Схема шаблона для экспорта: ровно тот JSON, который принимает импорт
+/// (`POST /api/factories/templates`): slug, name, nodes, edges. Экспорт и
+/// импорт ходят одним контрактом, поэтому выгруженное читается обратно.
+struct FactoryTemplateExport: Encodable {
+    let slug: String
+    let name: String
+    let finishPolicy: String
+    let nodes: [ApiFactoryNodeDef]
+    let edges: [ApiFactoryEdgeDef]
+    enum CodingKeys: String, CodingKey {
+        case slug, name, nodes, edges
+        case finishPolicy = "finish_policy"
+    }
+
+    init(slug: String, name: String, finishPolicy: String = "auto",
+         nodes: [ApiFactoryNodeDef], edges: [ApiFactoryEdgeDef]) {
+        self.slug = slug
+        self.name = name
+        self.finishPolicy = finishPolicy
+        self.nodes = nodes
+        self.edges = edges
+    }
+
+    func text() -> String {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        guard let data = try? encoder.encode(self),
+              let text = String(data: data, encoding: .utf8) else { return "{}" }
+        return text
+    }
+}
+
 /// Фабрика TaskFlow: данные рабочего процесса карточки — шаблоны, запуски,
 /// снимок графа запуска. Экранные шторки живут рядом с полотном
 /// (`WorkflowCanvas.swift`, `PlanWindow.swift`). Контракт —
@@ -24,6 +56,28 @@ final class FactoryWorkflowModel {
     var currentTemplateName: String {
         publishedTemplates.first(where: { $0.slug == chosenTemplate })?.name
             ?? publishedTemplates.first?.name ?? "Шаблон"
+    }
+
+    /// Имя для селектора шаблона: во время запуска показываем шаблон
+    /// запущенного процесса, а не выбранный в списке.
+    var displayedTemplateName: String {
+        if runActive, let slug = detail?.run.templateSlug,
+           let running = publishedTemplates.first(where: { $0.slug == slug }) {
+            return running.name
+        }
+        return currentTemplateName
+    }
+
+    /// Текущий шаблон как JSON схемы для экспорта (slug/name/nodes/edges).
+    var exportTemplateText: String? {
+        guard let template else { return nil }
+        return FactoryTemplateExport(
+            slug: template.slug,
+            name: template.name,
+            finishPolicy: template.finishPolicy ?? "auto",
+            nodes: template.nodes,
+            edges: template.edges ?? []
+        ).text()
     }
 
     /// Запуск идёт (или ждёт владельца): снимок графа неизменяем, правки —

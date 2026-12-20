@@ -11,7 +11,7 @@ enum WorkflowEdgeStyle: Equatable {
         switch self {
         case .normal: Color.tfSub.opacity(0.42)
         case .active: Color.tfBlue.opacity(0.70)
-        case .error: Color.tfOrange
+        case .error: WorkflowStatusStyle("failed").tint
         case .selected: Color.tfText.opacity(0.75)
         }
     }
@@ -24,8 +24,9 @@ enum WorkflowEdgeStyle: Equatable {
     }
 }
 
-/// Геометрия связи: вертикальная дуга «низ → верх» на полотне запуска и
-/// горизонтальная «право → лево» в редакторе. Одна формула на обе поверхности.
+/// Геометрия связи: вертикальная дуга «низ → верх» на обеих поверхностях
+/// (полотно запуска и редактор); горизонтальная «право → лево» оставлена для
+/// цепочек, выстроенных в ряд. Одна формула на все поверхности.
 enum WorkflowEdgePath {
     enum Orientation {
         case vertical

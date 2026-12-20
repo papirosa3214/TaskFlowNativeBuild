@@ -177,10 +177,15 @@ struct TaskWorkflowFullScreen: View {
     @State private var showAddNode = false
     @State private var showImport = false
     @State private var showEdges = false
+    @State private var connectSource = ""
     @State private var confirmBlank = false
     @State private var creatingBlank = false
     @State private var deciding = false
-    @State private var edgeError: String?
+
+    /// Тот же масштабируемый размер, что рисует полотно: проверка свободного
+    /// места при вставке не должна расходиться с отрисовкой.
+    @ScaledMetric(relativeTo: .body) private var nodeWidth: CGFloat = TFGraph.nodeWidth
+    @ScaledMetric(relativeTo: .body) private var nodeHeight: CGFloat = TFGraph.editorSize.height
 
     private struct NodeSheetID: Identifiable { let id: String }
 
@@ -203,9 +208,15 @@ struct TaskWorkflowFullScreen: View {
 
     private var blueprintNodes: [BlueprintNode] {
         nodes.enumerated().map { index, item in
+            // Без связей раскладываем парами: соседи рядом по горизонтали,
+            // следующие пары ниже. Точка задаётся в вертикальном виде и
+            // переводится в систему хранения полотна.
             let column = index % 2
             let row = index / 2
-            let fallback = CGPoint(x: column == 0 ? 10 : 270, y: 170 + CGFloat(row) * 150)
+            let fallback = BlueprintRules.storedPoint(CGPoint(
+                x: 10 + CGFloat(column) * (nodeWidth + BlueprintRules.nodeGapX),
+                y: 170 + CGFloat(row) * (nodeHeight + BlueprintRules.nodeGapY)
+            ))
             return BlueprintNode(key: item.key, title: item.title, kind: item.kind ?? .worker,
                                  config: model.nodeDef(for: item.key)?.config ?? [:],
                                  position: movedPositions[item.key] ?? fallback,
@@ -233,21 +244,41 @@ struct TaskWorkflowFullScreen: View {
                         if key.isEmpty {
                             selectedKey = ""
                             nodeSheetID = nil
+                        } else if key == selectedKey {
+                            // Первый тап выбирает узел, второй открывает детали.
+                            nodeSheetID = NodeSheetID(id: key)
                         } else {
                             selectedKey = key
-                            nodeSheetID = NodeSheetID(id: key)
                         }
                     },
                     onMoveNode: { key, position in
                         movedPositions[key] = position
                     },
                     onConnect: { from, to in
-                        connect(from: from, to: to)
+                        Task { _ = await connect(from: from, to: to, when: WorkflowEdgeWhen.defaultRaw) }
+                    },
+                    onInspect: { key in
+                        selectedKey = key
+                        nodeSheetID = NodeSheetID(id: key)
+                    },
+                    onRemoveNode: { key in
+                        Task {
+                            let failure = await model.removeNode(key: key)
+                            if failure == nil {
+                                movedPositions[key] = nil
+                                if selectedKey == key { selectedKey = "" }
+                            }
+                        }
+                    },
+                    onRequestConnect: { key in
+                        connectSource = key
+                        showEdges = true
                     },
                     toolsBottomPadding: waitingOwnerBanner ? 152 : 104,
                     runActive: runActive,
                     canStartRun: isOwner && !runActive && model.factory.template != nil,
-                    onToggleRun: isOwner ? { toggleRun() } : nil
+                    onStartRun: isOwner ? { startRun() } : nil,
+                    onStopRun: isOwner ? { stopRun() } : nil
                 )
                 .ignoresSafeArea()
             } else if model.loaded {
@@ -296,7 +327,6 @@ struct TaskWorkflowFullScreen: View {
             movedPositions = [:]
             selectedKey = ""
             nodeSheetID = nil
-            edgeError = nil
         }
         .accessibilityIdentifier("task.graph.fullscreen")
         .hintAnchor(HintAnchorID.planWindowScreen)
@@ -352,32 +382,16 @@ struct TaskWorkflowFullScreen: View {
             .padding(.horizontal, 16)
             HStack(spacing: 8) {
                 if isOwner, !model.factory.publishedTemplates.isEmpty {
-                    WorkflowChromeGroup {
-                        Menu {
-                            ForEach(model.factory.publishedTemplates) { template in
-                                Button("\(template.name) · v\(template.version)") {
-                                    Task { await model.factory.chooseTemplate(template.slug) }
-                                }
-                            }
-                        } label: {
-                            HStack(spacing: TFSpacing.xs) {
-                                Text(model.factory.currentTemplateName)
-                                    .tfText(.caption)
-                                    .foregroundStyle(Color.tfText)
-                                    .lineLimit(1)
-                                Image(systemName: "chevron.down")
-                                    .tfTypeFont(size: 10, weight: .regular)
-                                    .foregroundStyle(Color.tfSub)
-                            }
-                            .padding(.horizontal, TFSpacing.sm)
-                            .frame(minHeight: TFHitTarget.min)
-                            .contentShape(Rectangle())
-                        }
-                        .accessibilityIdentifier("task.graph.template")
+                    WorkflowTemplatePicker(
+                        name: model.factory.displayedTemplateName,
+                        templates: model.factory.publishedTemplates,
+                        enabled: !runActive,
+                        identifier: "task.graph.template"
+                    ) { slug in
+                        Task { await model.factory.chooseTemplate(slug) }
                     }
-                    .fixedSize()
                 } else {
-                    Text(model.factory.currentTemplateName)
+                    Text(model.factory.displayedTemplateName)
                         .tfText(.meta)
                         .foregroundStyle(Color.tfText)
                 }
@@ -392,39 +406,28 @@ struct TaskWorkflowFullScreen: View {
             }
             .padding(.horizontal, 18)
             if isOwner {
+                // Одна панель действий на всех поверхностях:
+                // [«Добавить этап» | «⋯» меню].
                 ScrollView(.horizontal, showsIndicators: false) {
-                    WorkflowChromeGroup {
-                        HStack(spacing: 0) {
-                            WorkflowChromeSegment(
-                                title: "+ Узел", identifier: "task.graph.add",
-                                enabled: editable && nodes.count < BlueprintRules.maxNodes
-                            ) { showAddNode = true }
-                            WorkflowChromeDivider(axis: .horizontal)
-                            WorkflowChromeSegment(
-                                title: "Импорт", symbol: "square.and.arrow.down",
-                                identifier: "task.graph.import", enabled: !creatingBlank
-                            ) { showImport = true }
-                            WorkflowChromeDivider(axis: .horizontal)
-                            WorkflowChromeSegment(
-                                title: "Пустой граф", identifier: "task.graph.blank",
-                                enabled: !creatingBlank
-                            ) {
-                                if nodes.isEmpty {
-                                    Task { await createBlank() }
-                                } else {
-                                    confirmBlank = true
-                                }
+                    WorkflowChromeBar(
+                        identifierPrefix: "task.graph",
+                        addEnabled: editable && nodes.count < BlueprintRules.maxNodes,
+                        onAdd: { showAddNode = true },
+                        importEnabled: !creatingBlank,
+                        onImport: { showImport = true },
+                        blankEnabled: !creatingBlank,
+                        onBlank: {
+                            if nodes.isEmpty {
+                                Task { await createBlank() }
+                            } else {
+                                confirmBlank = true
                             }
-                            WorkflowChromeDivider(axis: .horizontal)
-                            WorkflowChromeSegment(
-                                title: "Связи (\(model.canvasEdges.count))",
-                                identifier: "task.graph.edges", enabled: !nodes.isEmpty
-                            ) {
-                                edgeError = nil
-                                showEdges = true
-                            }
-                        }
-                    }
+                        },
+                        edgesCount: model.canvasEdges.count,
+                        onEdges: nodes.isEmpty ? nil : { showEdges = true },
+                        exportText: model.factory.exportTemplateText,
+                        exportName: model.factory.displayedTemplateName
+                    )
                     .padding(.horizontal, 18)
                 }
             }
@@ -457,12 +460,7 @@ struct TaskWorkflowFullScreen: View {
 
     private var statusTint: Color {
         guard let status = model.factory.detail?.run.status else { return Color.tfSub }
-        switch status {
-        case "running": return .tfBlue
-        case "succeeded": return .tfGreen
-        case "failed", "blocked": return .tfOrange
-        default: return .tfSub
-        }
+        return WorkflowStatusStyle(status).tint
     }
 
     private var footer: some View {
@@ -498,11 +496,22 @@ struct TaskWorkflowFullScreen: View {
             // Запуск и остановка живут ровно в одном месте — в сгруппированном
             // хроме на полотне. Отдельных пилюль «Запустить»/«Стоп» нет.
             HStack(spacing: 10) {
-                Text("\(nodes.count) узлов · \(model.canvasEdges.count) связей")
+                Text("\(WorkflowStatusStyle.nodesText(nodes.count)) · \(WorkflowStatusStyle.edgesText(model.canvasEdges.count)) · \(nodes.count) из \(BlueprintRules.maxNodes)")
                     .tfText(.caption)
                     .foregroundStyle(Color.tfSub)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .accessibilityLabel("В графе \(WorkflowStatusStyle.nodesText(nodes.count)) и \(WorkflowStatusStyle.edgesText(model.canvasEdges.count)), лимит \(BlueprintRules.maxNodes)")
                 Spacer(minLength: 6)
+                if !selectedKey.isEmpty {
+                    WorkflowChromeGroup {
+                        WorkflowChromeSegment(title: "Инспектор", symbol: "info.circle",
+                                              identifier: "task.graph.inspector.open") {
+                            nodeSheetID = NodeSheetID(id: selectedKey)
+                        }
+                    }
+                    .fixedSize()
+                }
             }
         }
         .padding(.horizontal, 18)
@@ -516,13 +525,16 @@ struct TaskWorkflowFullScreen: View {
         }
     }
 
-    /// Одна кнопка play/stop в хроме полотна вместо дублей «Запустить»/«Стоп».
-    private func toggleRun() {
-        if runActive, let run = model.factory.detail?.run {
-            Task { await model.factory.cancelRun(run, taskID: taskID) }
-        } else {
-            Task { await model.factory.start(taskID: taskID) }
-        }
+    /// Две явные команды вместо переключателя: подтверждение «стоп» не должно
+    /// запустить новый процесс, если старый завершился, пока владелец читал
+    /// вопрос.
+    private func startRun() {
+        Task { await model.factory.start(taskID: taskID) }
+    }
+
+    private func stopRun() {
+        guard let run = model.factory.detail?.run else { return }
+        Task { await model.factory.cancelRun(run, taskID: taskID) }
     }
 
     private func errorLine(_ message: String) -> some View {
@@ -548,39 +560,35 @@ struct TaskWorkflowFullScreen: View {
         .accessibilityIdentifier("task.graph.error")
     }
 
-    private func nodeTitle(_ key: String) -> String {
-        model.canvasNodes.first(where: { $0.key == key })?.title ?? key
-    }
-
-    private func connect(from: String, to: String) {
-        guard editable,
-              BlueprintRules.canConnect(from: from, to: to, nodes: blueprintNodes, edges: blueprintEdges) else { return }
-        let ops: [JSONValue] = [.object([
-            "op": .string("add_edge"),
-            "edge": .object([
-                "from": .string(from),
-                "to": .string(to),
-                "when": .string("on_success"),
-            ]),
-        ])]
-        Task { _ = await model.factory.applyOps(ops, taskID: taskID) }
+    @discardableResult
+    private func connect(from: String, to: String, when: String) async -> String? {
+        guard editable else { return "Правка недоступна во время запуска или без прав владельца" }
+        if let problem = BlueprintRules.connectProblem(from: from, to: to, nodes: blueprintNodes, edges: blueprintEdges) {
+            return problem
+        }
+        return await model.factory.applyOps(
+            [FactoryEdgeOps.add(from: from, to: to, when: when)], taskID: taskID
+        )
     }
 
     private func freeSlot(excluding existing: [BlueprintNode]) -> CGPoint {
-        let columns: [CGFloat] = [10, 270]
+        // Место ищем в том же вертикальном виде, в каком граф читается:
+        // две колонки соседей, ряды вниз. Наружу отдаём координаты хранения.
+        let columns: [CGFloat] = [10, 10 + nodeWidth + BlueprintRules.nodeGapX]
         var y: CGFloat = 170
         while y < 6000 {
             for x in columns {
                 let point = CGPoint(x: x, y: y)
                 let overlaps = existing.contains { node in
-                    abs(node.position.x - point.x) < BlueprintRules.nodeWidth + 8
-                        && abs(node.position.y - point.y) < BlueprintRules.nodeHeight + 8
+                    let shown = BlueprintRules.displayPoint(node.position)
+                    return abs(shown.x - point.x) < nodeWidth + 8
+                        && abs(shown.y - point.y) < nodeHeight + 8
                 }
-                if !overlaps { return point }
+                if !overlaps { return BlueprintRules.storedPoint(point) }
             }
-            y += 150
+            y += nodeHeight + BlueprintRules.nodeGapY
         }
-        return CGPoint(x: 10, y: y)
+        return BlueprintRules.storedPoint(CGPoint(x: 10, y: y))
     }
 
     private func addNode(key: String, title: String, kind: FactoryNodeKind,
@@ -603,17 +611,21 @@ struct TaskWorkflowFullScreen: View {
         return nil
     }
 
-    private func removeEdge(_ edge: BlueprintEdge) async {
-        guard editable else { return }
-        edgeError = nil
-        let ops: [JSONValue] = [.object([
-            "op": .string("remove_edge"),
-            "from": .string(edge.from),
-            "to": .string(edge.to),
-        ])]
-        if let failure = await model.factory.applyOps(ops, taskID: taskID) {
-            edgeError = failure
-        }
+    private func removeEdge(_ edge: WorkflowEdgeItem) async -> String? {
+        guard editable else { return "Правка недоступна во время запуска или без прав владельца" }
+        return await model.factory.applyOps(
+            [FactoryEdgeOps.remove(from: edge.from, to: edge.to)], taskID: taskID
+        )
+    }
+
+    /// Смена условия связи: серверного «update_edge» нет, поэтому пара
+    /// «удалить → добавить с новым условием».
+    private func updateWhen(_ edge: WorkflowEdgeItem, when: String) async -> String? {
+        guard editable else { return "Правка недоступна во время запуска или без прав владельца" }
+        return await model.factory.applyOps([
+            FactoryEdgeOps.remove(from: edge.from, to: edge.to),
+            FactoryEdgeOps.add(from: edge.from, to: edge.to, when: when),
+        ], taskID: taskID)
     }
 
     private func createBlank() async {
@@ -668,66 +680,20 @@ struct TaskWorkflowFullScreen: View {
     }
 
     private var edgesSheet: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: TFSpacing.sm) {
-                    if blueprintEdges.isEmpty {
-                        Text("Связей пока нет.")
-                            .tfText(.meta)
-                            .foregroundStyle(Color.tfSub)
-                    } else {
-                        ForEach(blueprintEdges) { edge in
-                            HStack(spacing: 10) {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text("\(nodeTitle(edge.from)) → \(nodeTitle(edge.to))")
-                                        .tfText(.body)
-                                        .foregroundStyle(Color.tfText)
-                                        .lineLimit(2)
-                                    Text(edge.when == "on_success" ? "После успеха" : edge.when)
-                                        .tfText(.caption)
-                                        .foregroundStyle(Color.tfSub)
-                                }
-                                Spacer(minLength: 0)
-                                if editable {
-                                    WorkflowChromeGroup {
-                                        WorkflowChromeSegment(
-                                            title: "Удалить", symbol: "trash",
-                                            identifier: "task.graph.edge.remove.\(edge.from)-\(edge.to)",
-                                            tint: Color.tfRed
-                                        ) {
-                                            Task { await removeEdge(edge) }
-                                        }
-                                    }
-                                    .fixedSize()
-                                }
-                            }
-                            .padding(TFSpacing.sm)
-                            .background(Color.tfCard, in: RoundedRectangle(cornerRadius: TFRadius.md, style: .continuous))
-                            .overlay {
-                                RoundedRectangle(cornerRadius: TFRadius.md, style: .continuous)
-                                    .strokeBorder(Color.white.opacity(0.08), lineWidth: 1)
-                            }
-                        }
-                    }
-                    if let edgeError {
-                        Text(edgeError)
-                            .tfText(.meta)
-                            .foregroundStyle(Color.tfOrange)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                .padding(TFSpacing.screenHorizontal)
+        WorkflowEdgesSheet(
+            nodes: nodes.map { (key: $0.key, title: $0.title) },
+            edges: blueprintEdges.map {
+                WorkflowEdgeItem(from: $0.from, to: $0.to, when: $0.when, artifactKey: $0.artifactKey)
+            },
+            editable: editable,
+            initialSource: connectSource,
+            onConnect: { from, to, when in await connect(from: from, to: to, when: when) },
+            onRemove: { edge in await removeEdge(edge) },
+            onUpdateWhen: { edge, when in await updateWhen(edge, when: when) },
+            onClose: {
+                showEdges = false
+                connectSource = ""
             }
-            .tfScreenBackground()
-            .navigationTitle("Связи графа")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Закрыть") { showEdges = false }
-                }
-            }
-        }
-        .tint(Color.tfText)
-        .presentationBackground(Color.tfSheetBackground)
+        )
     }
 }

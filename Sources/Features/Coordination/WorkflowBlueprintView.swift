@@ -1,4 +1,5 @@
 import SwiftUI
+import Accessibility
 
 // Конструктор рабочего процесса по образцу React-компонента WorkflowBlueprint
 // (WorkflowBlueprint.tsx / @xyflow/react): шапка «Build canvas», полотно с
@@ -174,20 +175,33 @@ enum BlueprintRules {
     static let nodeWidth: CGFloat = TFGraph.nodeWidth
     static let nodeHeight: CGFloat = TFGraph.editorSize.height
     static let snap: CGFloat = 10
-    static let stepX: CGFloat = 290
-    static let stepY: CGFloat = 170
+    /// Зазор между узлами в раскладке. От него же считается «свободно ли место»
+    /// при вставке, чтобы проверка совпадала с тем, что нарисовано.
+    static let nodeGapX: CGFloat = 50
+    static let nodeGapY: CGFloat = 50
     static let minZoom: CGFloat = TFGraph.zoom.lowerBound
     static let maxZoom: CGFloat = TFGraph.zoom.upperBound
 
     /// Дубликаты, петли, циклы и входящие в триггер запрещены — как в образце
     /// и на сервере фабрики (`factoryTemplateSchema.ts`).
     static func canConnect(from: String, to: String, nodes: [BlueprintNode], edges: [BlueprintEdge]) -> Bool {
-        guard from != to else { return false }
-        guard nodes.contains(where: { $0.key == from }) else { return false }
-        guard let target = nodes.first(where: { $0.key == to }) else { return false }
-        if target.kind == .trigger { return false }
-        if edges.contains(where: { $0.from == from && $0.to == to }) { return false }
-        return !reaches(from: to, target: from, edges: edges)
+        connectProblem(from: from, to: to, nodes: nodes, edges: edges) == nil
+    }
+
+    /// Почему соединить нельзя, человеческим языком. Одна проверка на все
+    /// поверхности: полотно подсвечивает цель и говорит причину, форма связей
+    /// возвращает ту же причину ошибкой, а не общую фразу.
+    static func connectProblem(from: String, to: String, nodes: [BlueprintNode],
+                               edges: [BlueprintEdge]) -> String? {
+        if from == to { return "Узел нельзя соединить с самим собой." }
+        guard nodes.contains(where: { $0.key == from }) else { return "Исходный узел не найден." }
+        guard let target = nodes.first(where: { $0.key == to }) else { return "Целевой узел не найден." }
+        if target.kind == .trigger { return "В триггер нельзя входить: у него нет входящих связей." }
+        if edges.contains(where: { $0.from == from && $0.to == to }) { return "Такая связь уже есть." }
+        if reaches(from: to, target: from, edges: edges) {
+            return "Получится цикл: узлы уже связаны в обратную сторону."
+        }
+        return nil
     }
 
     private static func reaches(from start: String, target: String, edges: [BlueprintEdge]) -> Bool {
@@ -212,13 +226,41 @@ enum BlueprintRules {
         return candidate
     }
 
-    /// Раскладка по колонкам слева направо (DAG): колонка = уровень, ряд = 194.
-    static func layout(keys: [String], edges: [CoordinationBoard.Link]) -> [String: CGPoint] {
+    // MARK: Координаты: хранение горизонтальное, показ вертикальный
+
+    /// Позиции узлов хранятся в прежней «горизонтальной» системе: x = уровень
+    /// (слева направо), y = ряд внутри уровня. Редактор с 20.12.2026 читается
+    /// сверху вниз, как полотно запуска, поэтому оси меняются только при
+    /// отрисовке: display.x = stored.y, display.y = stored.x.
+    /// Сохранённые координаты не мигрируются: наружу (`onMoveNode`) уходят
+    /// обратно в системе хранения через `storedPoint`.
+    static func displayPoint(_ stored: CGPoint) -> CGPoint {
+        CGPoint(x: stored.y, y: stored.x)
+    }
+
+    static func storedPoint(_ display: CGPoint) -> CGPoint {
+        CGPoint(x: display.y, y: display.x)
+    }
+
+    /// Левый верхний угол графа: 30 по горизонтали, 80 сверху в показе.
+    static let origin = storedPoint(CGPoint(x: 30, y: 80))
+
+    /// Раскладка по уровням сверху вниз (DAG): уровень = ряд, соседи внутри
+    /// уровня стоят рядом. Шаг считается от реального размера узла, а не от
+    /// константы: при крупном Dynamic Type узлы не наезжают друг на друга.
+    /// Возвращает координаты хранения, поэтому шаги задаются «наоборот»:
+    /// после транспонирования уровни расходятся по высоте узла, соседи — по
+    /// ширине.
+    static func layout(keys: [String], edges: [CoordinationBoard.Link],
+                       nodeSize: CGSize = CGSize(width: nodeWidth, height: nodeHeight)) -> [String: CGPoint] {
         let levels = CoordinationBoard.levels(slots: keys, edges: edges)
+        let levelStep = nodeSize.height + nodeGapY // станет шагом вниз
+        let rowStep = nodeSize.width + nodeGapX    // станет шагом вбок
         var result: [String: CGPoint] = [:]
         for (levelIndex, level) in levels.enumerated() {
             for (row, key) in level.enumerated() {
-                result[key] = CGPoint(x: 30 + CGFloat(levelIndex) * stepX, y: 80 + CGFloat(row) * stepY)
+                result[key] = CGPoint(x: origin.x + CGFloat(levelIndex) * levelStep,
+                                      y: origin.y + CGFloat(row) * rowStep)
             }
         }
         return result
@@ -300,9 +342,9 @@ struct BlueprintConnectPreview: View {
 
     var body: some View {
         Canvas { context, _ in
-            var path = Path()
-            path.move(to: start)
-            path.addLine(to: end)
+            // Та же вертикальная геометрия, что у готовых связей: тянем из
+            // нижнего порта, читаем сверху вниз.
+            let path = WorkflowEdgePath.path(from: start, to: end, orientation: .vertical)
             context.stroke(path, with: .color(Color.tfText.opacity(0.65)),
                            style: StrokeStyle(lineWidth: 2, lineCap: .round, dash: [6, 4]))
         }
@@ -336,6 +378,11 @@ struct BlueprintNodeView: View {
 struct BlueprintHandleView: View {
     let isSource: Bool
     let label: String
+    /// Действие для VoiceOver: порт — единственный жест «протянуть связь»,
+    /// который экранный диктор выполнить не может. С действием порт
+    /// становится кнопкой с именованным действием «Соединить».
+    var action: (() -> Void)? = nil
+
     var body: some View {
         ZStack {
             Circle()
@@ -348,6 +395,12 @@ struct BlueprintHandleView: View {
         }
         .frame(width: TFGraph.hitTarget, height: TFGraph.hitTarget)
         .accessibilityLabel(label)
+        .accessibilityAddTraits(action == nil ? AccessibilityTraits() : .isButton)
+        .accessibilityActions {
+            if let action {
+                Button("Соединить", action: action)
+            }
+        }
     }
 }
 
@@ -362,11 +415,21 @@ struct WorkflowBlueprintCanvas: View {
     let onSelect: (String) -> Void
     let onMoveNode: (String, CGPoint) -> Void
     let onConnect: (String, String) -> Void
+    /// Открыть инспектор узла из контекстного меню.
+    var onInspect: ((String) -> Void)? = nil
+    /// Удалить узел из контекстного меню. Триггер не удаляется и не предлагается.
+    var onRemoveNode: ((String) -> Void)? = nil
+    /// Начать соединение с узла: VoiceOver-действие и пункт меню открывают
+    /// форму связей с подставленным источником.
+    var onRequestConnect: ((String) -> Void)? = nil
+    /// Короткое сообщение владельцу: почему соединение не удалось.
+    var onMessage: ((String) -> Void)? = nil
     var toolsBottomPadding: CGFloat = 16
-    /// Запуск процесса: одна кнопка play/stop в сгруппированном хроме.
+    /// Запуск процесса: отдельная плашка рядом с масштабом.
     var runActive: Bool = false
     var canStartRun: Bool = false
-    var onToggleRun: (() -> Void)? = nil
+    var onStartRun: (() -> Void)? = nil
+    var onStopRun: (() -> Void)? = nil
 
     @ScaledMetric(relativeTo: .body) private var nodeWidth: CGFloat = TFGraph.nodeWidth
     @ScaledMetric(relativeTo: .body) private var nodeHeight: CGFloat = TFGraph.editorSize.height
@@ -378,6 +441,13 @@ struct WorkflowBlueprintCanvas: View {
     @State private var pinchStart: (zoom: CGFloat, pan: CGSize)?
     @State private var nodeDrag: NodeDrag?
     @State private var connectDrag: ConnectDrag?
+    /// Узел под пальцем во время протягивания связи: подсвечивается зелёным,
+    /// если соединить можно, красным — если нельзя.
+    @State private var connectTarget: String?
+    /// Короткая подсказка на полотне, когда связь не получилась: причина
+    /// видна там, где жест, а не только в шторке инспектора.
+    @State private var feedback: String?
+    @State private var feedbackTask: Task<Void, Never>?
 
     private struct NodeDrag {
         let key: String
@@ -406,13 +476,45 @@ struct WorkflowBlueprintCanvas: View {
                     .gesture(panGesture)
                     .onTapGesture { if !selectedKey.isEmpty { onSelect("") } }
                 worldLayer(viewport: viewport, worldSize: world)
+                if nodes.isEmpty {
+                    TFEmptyState(
+                        icon: "point.3.connected.trianglepath.dotted",
+                        text: "В графе пока нет узлов",
+                        description: "Добавьте этап из стека соединений или начните с пустого графа."
+                    )
+                    .padding(.horizontal, TFSpacing.screenHorizontal)
+                    .frame(width: viewport.width, height: viewport.height)
+                    .allowsHitTesting(false)
+                }
                 if let drag = connectDrag, let from = nodes.first(where: { $0.key == drag.from }) {
                     BlueprintConnectPreview(start: screenPoint(sourcePoint(of: from)), end: drag.point, viewport: viewport)
                 }
+                if let feedback {
+                    Text(feedback)
+                        .tfText(.caption)
+                        .foregroundStyle(Color.tfText)
+                        .multilineTextAlignment(.leading)
+                        .padding(.horizontal, TFSpacing.md)
+                        .padding(.vertical, TFSpacing.sm)
+                        .background(Color.tfCard2, in: RoundedRectangle(cornerRadius: TFRadius.lg, style: .continuous))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: TFRadius.lg, style: .continuous)
+                                .strokeBorder(Color.tfStroke, lineWidth: 1)
+                        }
+                        .padding(.horizontal, TFSpacing.screenHorizontal)
+                        .padding(.bottom, toolsBottomPadding + proxy.safeAreaInsets.bottom + TFHitTarget.min + TFSpacing.sm)
+                        .frame(width: viewport.width, height: viewport.height, alignment: .bottom)
+                        .allowsHitTesting(false)
+                        .transition(.opacity)
+                        .onChange(of: feedback) { _, message in
+                            AccessibilityNotification.Announcement(message).post()
+                        }
+                }
                 // Блок вертикальный и стоит сбоку, у правого края безопасной
                 // зоны; нижний отступ поднимает его над нижними панелями
-                // и баннером ожидания, не прижимая к низу.
-                VStack(spacing: 0) {
+                // и баннером ожидания, не прижимая к низу. Запуск процесса
+                // отдельной плашкой: масштаб остаётся безопасным действием.
+                VStack(spacing: TFSpacing.sm) {
                     Spacer(minLength: 0)
                     WorkflowZoomChrome(
                         zoom: zoom,
@@ -420,11 +522,16 @@ struct WorkflowBlueprintCanvas: View {
                         onZoomIn: { zoomBy(TFGraph.zoomStep, viewport: viewport) },
                         onFit: { fitAll(size: viewport, padding: 0.15, maxZoom: 1) },
                         onToggleMotion: animated ? { motionPaused.toggle() } : nil,
-                        motionPaused: motionPaused,
-                        runActive: runActive,
-                        canStartRun: canStartRun,
-                        onToggleRun: onToggleRun
+                        motionPaused: motionPaused
                     )
+                    if let onStartRun, let onStopRun {
+                        WorkflowRunControl(
+                            runActive: runActive,
+                            canStart: canStartRun,
+                            onStart: onStartRun,
+                            onStop: onStopRun
+                        )
+                    }
                     Spacer(minLength: 0)
                 }
                 .padding(.top, proxy.safeAreaInsets.top)
@@ -436,22 +543,27 @@ struct WorkflowBlueprintCanvas: View {
             .clipped()
             .coordinateSpace(name: "blueprintCanvas")
             .simultaneousGesture(magnifyGesture(viewport: viewport))
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Граф, \(WorkflowStatusStyle.nodesText(nodes.count))")
             .accessibilityIdentifier("coord.board")
             .onAppear { applyInitialViewport(size: viewport) }
+            .onDisappear { feedbackTask?.cancel() }
             .onChange(of: viewport) { _, newValue in applyInitialViewport(size: newValue) }
             .onChange(of: nodes.isEmpty) { _, isEmpty in if !isEmpty { applyInitialViewport(size: viewport, force: true) } }
             .onChange(of: focusRequest) { _, request in
                 guard let request, let node = nodes.first(where: { $0.key == request.key }) else { return }
+                let point = BlueprintRules.displayPoint(node.position)
                 zoom = 1
-                pan = CGSize(width: viewport.width / 2 - (node.position.x + nodeWidth / 2),
-                             height: viewport.height / 2 - (node.position.y + nodeHeight / 2))
+                pan = CGSize(width: viewport.width / 2 - (point.x + nodeWidth / 2),
+                             height: viewport.height / 2 - (point.y + nodeHeight / 2))
             }
         }
     }
 
     private func worldSize(viewport: CGSize) -> CGSize {
-        let maxX = nodes.map { abs($0.position.x) + nodeWidth }.max() ?? 0
-        let maxY = nodes.map { abs($0.position.y) + nodeHeight }.max() ?? 0
+        let shown = nodes.map { BlueprintRules.displayPoint($0.position) }
+        let maxX = shown.map { abs($0.x) + nodeWidth }.max() ?? 0
+        let maxY = shown.map { abs($0.y) + nodeHeight }.max() ?? 0
         return CGSize(width: max(viewport.width, maxX + 400), height: max(viewport.height, maxY + 400))
     }
 
@@ -468,8 +580,9 @@ struct WorkflowBlueprintCanvas: View {
         .offset(x: pan.width, y: pan.height)
     }
 
-    /// Связи редактора: узлы по горизонтали, стиль по состоянию концов,
-    /// выбранный узел подсвечивает свои связи.
+    /// Связи редактора: уровни идут сверху вниз, поэтому связь выходит из
+    /// НИЖНЕГО порта источника и входит в ВЕРХНИЙ порт цели. Стиль по
+    /// состоянию концов, выбранный узел подсвечивает свои связи.
     private var edgeLayer: some View {
         let map = Dictionary(nodes.map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first })
         let items = edges.compactMap { edge -> WorkflowEdgeLayer.Edge? in
@@ -484,38 +597,106 @@ struct WorkflowBlueprintCanvas: View {
             } else {
                 style = .normal
             }
+            let fromPoint = BlueprintRules.displayPoint(from.position)
+            let toPoint = BlueprintRules.displayPoint(to.position)
             return WorkflowEdgeLayer.Edge(
                 id: edge.id,
-                from: CGPoint(x: from.position.x + nodeWidth, y: from.position.y + nodeHeight / 2),
-                to: CGPoint(x: to.position.x, y: to.position.y + nodeHeight / 2),
+                from: CGPoint(x: fromPoint.x + nodeWidth / 2, y: fromPoint.y + nodeHeight),
+                to: CGPoint(x: toPoint.x + nodeWidth / 2, y: toPoint.y),
                 style: style
             )
         }
-        return WorkflowEdgeLayer(edges: items, orientation: .horizontal,
+        return WorkflowEdgeLayer(edges: items, orientation: .vertical,
                                  animated: animated, paused: motionPaused)
     }
 
     @ViewBuilder
     private func nodeLayer(_ node: BlueprintNode, viewport: CGSize) -> some View {
+        let point = BlueprintRules.displayPoint(node.position)
+        let isTarget = connectTarget == node.key
+        let targetValid = isTarget && BlueprintRules.canConnect(
+            from: connectDrag?.from ?? "", to: node.key, nodes: nodes, edges: edges
+        )
         BlueprintNodeView(node: node, selected: selectedKey == node.key,
                           size: CGSize(width: nodeWidth, height: nodeHeight))
-            .position(x: node.position.x + nodeWidth / 2,
-                      y: node.position.y + nodeHeight / 2)
+            .overlay {
+                if isTarget {
+                    RoundedRectangle(cornerRadius: TFGraph.nodeRadius + 4, style: .continuous)
+                        .strokeBorder(targetValid ? Color.tfGreen : Color.tfRed, lineWidth: 2)
+                        .padding(-4)
+                        .allowsHitTesting(false)
+                }
+            }
+            .position(x: point.x + nodeWidth / 2,
+                      y: point.y + nodeHeight / 2)
             .onTapGesture { onSelect(node.key) }
             .gesture(dragGesture(node, viewport: viewport), isEnabled: editable)
             .accessibilityAddTraits(.isButton)
+            .accessibilityActions {
+                if let onInspect {
+                    Button("Открыть инспектор") { onInspect(node.key) }
+                }
+                if editable, let onRequestConnect {
+                    Button("Соединить") { onRequestConnect(node.key) }
+                }
+                if editable, node.kind != .trigger, let onRemoveNode {
+                    Button("Удалить узел") { onRemoveNode(node.key) }
+                }
+            }
+            .contextMenu { nodeMenu(node) }
             .accessibilityIdentifier("coord.node.\(node.key)")
+        // Вход сверху, выход снизу: граф читается сверху вниз. Вход
+        // декоративный, выход — точка старта связи и кнопка для VoiceOver.
         BlueprintHandleView(isSource: false, label: "Вход узла \(node.title)")
-            .position(x: node.position.x, y: node.position.y + nodeHeight / 2)
+            .position(x: point.x + nodeWidth / 2, y: point.y)
             .allowsHitTesting(false)
-        BlueprintHandleView(isSource: true, label: "Выход узла \(node.title) — потяните к другому узлу")
-            .position(x: node.position.x + nodeWidth, y: node.position.y + nodeHeight / 2)
-            .allowsHitTesting(editable)
-            .gesture(handleGesture(node), isEnabled: editable)
+            .accessibilityHidden(true)
+        BlueprintHandleView(
+            isSource: true,
+            label: editable ? "Соединить узел \(node.title) с другим" : "Выход узла \(node.title)",
+            action: connectAction(for: node)
+        )
+        .position(x: point.x + nodeWidth / 2, y: point.y + nodeHeight)
+        .allowsHitTesting(editable)
+        .gesture(handleGesture(node), isEnabled: editable)
     }
 
+    /// Действие VoiceOver у порта: открыть форму связей с этим узлом.
+    private func connectAction(for node: BlueprintNode) -> (() -> Void)? {
+        guard editable, let onRequestConnect else { return nil }
+        return { onRequestConnect(node.key) }
+    }
+
+    /// Долгое нажатие по узлу: системное меню тех же действий, что есть
+    /// у кнопки для VoiceOver и у панели инспектора.
+    @ViewBuilder
+    private func nodeMenu(_ node: BlueprintNode) -> some View {
+        if let onInspect {
+            Button {
+                onSelect(node.key)
+                onInspect(node.key)
+            } label: {
+                Label("Инспектор", systemImage: "info.circle")
+            }
+        }
+        if editable {
+            if let onRequestConnect {
+                Button { onRequestConnect(node.key) } label: {
+                    Label("Соединить с узлом…", systemImage: "arrow.triangle.branch")
+                }
+            }
+            if node.kind != .trigger, let onRemoveNode {
+                Button(role: .destructive) { onRemoveNode(node.key) } label: {
+                    Label("Удалить узел", systemImage: "trash")
+                }
+            }
+        }
+    }
+
+    /// Начало новой связи в экранных координатах: нижний порт источника.
     private func sourcePoint(of node: BlueprintNode) -> CGPoint {
-        CGPoint(x: node.position.x + nodeWidth, y: node.position.y + nodeHeight / 2)
+        let point = BlueprintRules.displayPoint(node.position)
+        return CGPoint(x: point.x + nodeWidth / 2, y: point.y + nodeHeight)
     }
 
     private func screenPoint(_ point: CGPoint) -> CGPoint {
@@ -528,28 +709,32 @@ struct WorkflowBlueprintCanvas: View {
         guard !nodes.isEmpty, size.width > 0, size.height > 0 else { return }
         guard force || previousWidth != size.width else { return }
         previousWidth = size.width
-        if size.width < 600 {
-            zoom = 0.9
-            pan = CGSize(width: 24, height: 20)
-        } else {
-            fitAll(size: size, padding: 0.10, maxZoom: 1)
-        }
+        // Вертикальная раскладка: «по размеру» — единственный вид, в котором
+        // пара соседей гарантированно влезает по ширине на телефоне.
+        fitAll(size: size, padding: size.width < 600 ? 0.12 : 0.10, maxZoom: 1)
+    }
+
+    /// Правое поле под вертикальный хром: кнопка 44, отступ блока 16 и зазор.
+    /// Без него «по размеру» прятало правый столбец узлов под кнопками.
+    private var chromeTrailingInset: CGFloat {
+        TFGraph.hitTarget + TFSpacing.lg * 2
     }
 
     private func fitAll(size: CGSize, padding: CGFloat, maxZoom: CGFloat) {
         guard !nodes.isEmpty, size.width > 0, size.height > 0 else { return }
-        let minX = nodes.map(\.position.x).min() ?? 0
-        let minY = nodes.map(\.position.y).min() ?? 0
-        let maxX = nodes.map { $0.position.x + nodeWidth }.max() ?? nodeWidth
-        let maxY = nodes.map { $0.position.y + nodeHeight }.max() ?? nodeHeight
+        let shown = nodes.map { BlueprintRules.displayPoint($0.position) }
+        let minX = shown.map(\.x).min() ?? 0
+        let minY = shown.map(\.y).min() ?? 0
+        let maxX = shown.map { $0.x + nodeWidth }.max() ?? nodeWidth
+        let maxY = shown.map { $0.y + nodeHeight }.max() ?? nodeHeight
         let contentWidth = max(1, maxX - minX)
         let contentHeight = max(1, maxY - minY)
-        let availableWidth = max(1, size.width - size.width * padding * 2)
+        let availableWidth = max(1, size.width - size.width * padding * 2 - chromeTrailingInset)
         let availableHeight = max(1, size.height - size.height * padding * 2)
         let scale = min(availableWidth / contentWidth, availableHeight / contentHeight, maxZoom)
         let newZoom = min(BlueprintRules.maxZoom, max(BlueprintRules.minZoom, scale))
         zoom = newZoom
-        pan = CGSize(width: (size.width - contentWidth * newZoom) / 2 - minX * newZoom,
+        pan = CGSize(width: (availableWidth - contentWidth * newZoom) / 2 - minX * newZoom,
                      height: (size.height - contentHeight * newZoom) / 2 - minY * newZoom)
     }
 
@@ -597,8 +782,9 @@ struct WorkflowBlueprintCanvas: View {
     private func dragGesture(_ node: BlueprintNode, viewport: CGSize) -> some Gesture {
         DragGesture(minimumDistance: 2, coordinateSpace: .named("blueprintCanvas"))
             .onChanged { value in
+                let shownOrigin = BlueprintRules.displayPoint(node.position)
                 if nodeDrag == nil || nodeDrag?.key != node.key {
-                    nodeDrag = NodeDrag(key: node.key, origin: node.position)
+                    nodeDrag = NodeDrag(key: node.key, origin: shownOrigin)
                 }
                 guard let drag = nodeDrag, drag.key == node.key else { return }
                 let safeZoom = max(zoom, 0.001)
@@ -613,28 +799,69 @@ struct WorkflowBlueprintCanvas: View {
                 let maxY = (viewport.height - inset - pan.height) / safeZoom - nodeHeight
                 next.x = max(minX, min(next.x, max(minX, maxX)))
                 next.y = max(minY, min(next.y, max(minY, maxY)))
-                onMoveNode(node.key, next)
+                // Наружу — в системе хранения: редактор не мигрирует координаты.
+                onMoveNode(node.key, BlueprintRules.storedPoint(next))
             }
             .onEnded { _ in nodeDrag = nil }
+    }
+
+    /// Узел под точкой жеста (в мировых координатах). Порог тот же, что был
+    /// у попадания при отпускании, плюс запас вокруг узла.
+    private func hoveredTarget(_ location: CGPoint, from source: String) -> String? {
+        let worldX = (location.x - pan.width) / max(zoom, 0.001)
+        let worldY = (location.y - pan.height) / max(zoom, 0.001)
+        return nodes.first { target in
+            let point = BlueprintRules.displayPoint(target.position)
+            return target.key != source && CGRect(
+                x: point.x - 12, y: point.y - 12,
+                width: nodeWidth + 24, height: nodeHeight + 24
+            ).contains(CGPoint(x: worldX, y: worldY))
+        }?.key
     }
 
     private func handleGesture(_ node: BlueprintNode) -> some Gesture {
         DragGesture(minimumDistance: 1, coordinateSpace: .named("blueprintCanvas"))
             .onChanged { value in
+                feedbackTask?.cancel()
+                feedback = nil
                 connectDrag = ConnectDrag(from: node.key, point: value.location)
+                connectTarget = hoveredTarget(value.location, from: node.key)
             }
             .onEnded { value in
-                defer { connectDrag = nil }
-                let worldX = (value.location.x - pan.width) / max(zoom, 0.001)
-                let worldY = (value.location.y - pan.height) / max(zoom, 0.001)
-                let hit = nodes.first { target in
-                    target.key != node.key && CGRect(
-                        x: target.position.x - 12, y: target.position.y - 12,
-                        width: nodeWidth + 24, height: nodeHeight + 24
-                    ).contains(CGPoint(x: worldX, y: worldY))
+                let target = hoveredTarget(value.location, from: node.key)
+                defer {
+                    connectDrag = nil
+                    connectTarget = nil
                 }
-                if let hit { onConnect(node.key, hit.key) }
+                guard let target else {
+                    // Молчание только при случайном тапе: если связь реально
+                    // тянули и бросили в пустоте, объясняем, что делать.
+                    if abs(value.translation.width) + abs(value.translation.height) > 12 {
+                        showFeedback("Отпустите связь на другом узле.")
+                    }
+                    return
+                }
+                if let problem = BlueprintRules.connectProblem(
+                    from: node.key, to: target, nodes: nodes, edges: edges
+                ) {
+                    showFeedback(problem)
+                } else {
+                    onConnect(node.key, target)
+                }
             }
+    }
+
+    /// Подсказка на полотне на несколько секунд: экранный диктор читает её
+    /// сразу (живой регион), зрячий владелец видит причину у места жеста.
+    private func showFeedback(_ text: String) {
+        onMessage?(text)
+        feedback = text
+        feedbackTask?.cancel()
+        feedbackTask = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(4))
+            guard !Task.isCancelled else { return }
+            feedback = nil
+        }
     }
 }
 
@@ -808,9 +1035,6 @@ struct BlueprintEditForm: View {
             TextField("Например: Проверить отчёт", text: $editing.title)
                 .tfText(.body)
                 .accessibilityIdentifier("blueprint.edit.title")
-            if let entry = WorkflowFieldHelp.entry("title", kind: editing.kind) {
-                WorkflowFieldHelpDisclosure(entry: entry)
-            }
         }
         Section("Вид") {
             Picker("Вид", selection: $editing.kind) {
@@ -823,7 +1047,6 @@ struct BlueprintEditForm: View {
                 .tfText(.caption)
                 .foregroundStyle(Color.tfSub)
                 .fixedSize(horizontal: false, vertical: true)
-            WorkflowFieldHelpDisclosure(entry: WorkflowFieldHelp.nodeEntry(editing.kind))
         }
         Section("Параметры") {
             FactoryConfigFields(config: Binding(
@@ -853,15 +1076,12 @@ struct BlueprintEditorPanel: View {
     let canUndo: Bool
     let canReset: Bool
     @Binding var editing: BlueprintEditing?
-    @Binding var sourceKey: String
-    @Binding var targetKey: String
     let onFocus: (String) -> Void
     let onEdit: () -> Void
     let onRemove: () -> Void
     let onSave: () -> Void
     let onCancelEdit: () -> Void
-    let onConnect: () -> Void
-    let onRemoveEdge: (BlueprintEdge) -> Void
+    let onUndo: () -> Void
     let onReset: () -> Void
 
     var body: some View {
@@ -887,8 +1107,13 @@ struct BlueprintEditorPanel: View {
                         .disabled(selectedNode == nil || busy)
                         .accessibilityIdentifier("blueprint.edit.open")
                     Button("Удалить выбранный узел", role: .destructive, action: onRemove)
-                        .disabled(selectedNode == nil || busy)
+                        .disabled(selectedNode == nil || busy || selectedNode?.kind == .trigger)
                         .accessibilityIdentifier("blueprint.remove")
+                    if selectedNode?.kind == .trigger {
+                        Text("Триггер нельзя удалить: это точка входа графа.")
+                            .tfText(.caption)
+                            .foregroundStyle(Color.tfDim)
+                    }
                 }
                 if editing != nil {
                     BlueprintEditForm(
@@ -899,32 +1124,23 @@ struct BlueprintEditorPanel: View {
                         busy: busy, onSave: onSave, onCancel: onCancelEdit
                     )
                 }
-                Section("Соединить узлы") {
-                    connectPicker(title: "Откуда", selection: $sourceKey, emptyLabel: "Выберите откуда",
-                                  help: "Узел, от которого идёт связь.")
-                    connectPicker(title: "Куда", selection: $targetKey, emptyLabel: "Выберите куда",
-                                  help: "Узел, к которому идёт связь.")
-                    connectButton
-                }
             } else {
                 readOnlyNotice
             }
-            connectionsSection
             Section {
                 Text(message)
                     .tfText(.meta)
                     .foregroundStyle(Color.tfText)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("blueprint.message")
+                Button("Отменить последнее изменение", action: onUndo)
+                    .disabled(!editable || busy || !canUndo)
+                    .accessibilityIdentifier("blueprint.undo")
                 Button("Восстановить исходный рабочий процесс", action: onReset)
                     .disabled(!editable || busy || !canReset)
                     .accessibilityIdentifier("blueprint.reset")
             }
         }
-    }
-
-    private func nodeTitle(_ key: String) -> String? {
-        nodes.first(where: { $0.key == key })?.title
     }
 
     private var readOnlyNotice: some View {
@@ -950,59 +1166,6 @@ struct BlueprintEditorPanel: View {
             }
         }
     }
-
-    private func connectPicker(title: String, selection: Binding<String>, emptyLabel: String,
-                               help: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Picker(title, selection: selection) {
-                Text(emptyLabel).tag("")
-                ForEach(nodes) { node in
-                    Text(node.title).tag(node.key)
-                }
-            }
-            Text(help)
-                .tfText(.caption)
-                .foregroundStyle(Color.tfDim)
-        }
-    }
-
-    private var connectButton: some View {
-        Button("Соединить узлы", action: onConnect)
-            .disabled(!editable || busy || sourceKey.isEmpty || targetKey.isEmpty)
-            .accessibilityIdentifier("blueprint.connect")
-    }
-
-    private var connectionsSection: some View {
-        Section("Связи (\(edges.count))") {
-            if edges.isEmpty {
-                Text("Связей пока нет.")
-                    .tfText(.caption)
-                    .foregroundStyle(Color.tfSub)
-            } else {
-                ForEach(edges) { edge in
-                    HStack(spacing: 10) {
-                        Text("\(nodeTitle(edge.from) ?? edge.from) → \(nodeTitle(edge.to) ?? edge.to)")
-                            .tfText(.caption)
-                            .foregroundStyle(Color.tfText)
-                            .lineLimit(2)
-                        Spacer(minLength: 0)
-                        if editable {
-                            Button("Удалить", role: .destructive) { onRemoveEdge(edge) }
-                                .tfText(.caption)
-                                .disabled(busy)
-                                .accessibilityIdentifier("blueprint.edge.remove.\(edge.id)")
-                        }
-                    }
-                }
-            }
-            DisclosureGroup("Как это работает") {
-                Text("Тап по узлу выбирает его, перетаскивание двигает узел по полотну. Связь можно протянуть от правой точки узла к другому узлу или задать формой соединения выше. При удалении узла соседи соединяются, если была одна входящая и одна исходящая связь; ветки соединяются вручную. Отмена возвращает последнее добавление, удаление или связь.")
-                    .tfText(.caption)
-                    .foregroundStyle(Color.tfSub)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-    }
 }
 
 // MARK: - Экран конструктора
@@ -1018,9 +1181,11 @@ struct WorkflowBlueprintEditor: View {
     @State private var edges: [BlueprintEdge] = []
     @State private var positions: [String: CGPoint] = [:]
     @State private var selectedKey = ""
+    /// Последний тап по узлу: первый тап выбирает, второй по тому же узлу
+    /// открывает инспектор. Отдельно от `selectedKey`, потому что узел может
+    /// быть выбран и без тапа (первый узел после синхронизации).
+    @State private var lastTappedKey = ""
     @State private var editing: BlueprintEditing?
-    @State private var sourceKey = ""
-    @State private var targetKey = ""
     @State private var message = "Выберите действие справа или перетащите узел, чтобы начать."
     @State private var history: [BlueprintSnapshot] = []
     @State private var initialSnapshot: BlueprintSnapshot?
@@ -1032,6 +1197,22 @@ struct WorkflowBlueprintEditor: View {
     @State private var focusToken = 0
     @State private var showImport = false
     @State private var inspectorPresented = false
+    @State private var showEdges = false
+    /// Источник, подставленный в форму связей из узла (VoiceOver или меню).
+    @State private var connectSource = ""
+    @State private var showAdd = false
+    @State private var creatingBlank = false
+    @State private var confirmBlank = false
+
+    /// Тот же масштабируемый размер, что рисует полотно: от него считаются
+    /// раскладка и проверка свободного места при вставке.
+    @ScaledMetric(relativeTo: .body) private var nodeWidth: CGFloat = TFGraph.nodeWidth
+    @ScaledMetric(relativeTo: .body) private var nodeHeight: CGFloat = TFGraph.editorSize.height
+
+    /// Шаги в системе хранения: полотно читается сверху вниз, поэтому
+    /// следующий уровень уходит по stored.x, а сосед по уровню — по stored.y.
+    private var stepLevel: CGFloat { nodeHeight + BlueprintRules.nodeGapY }
+    private var stepSibling: CGFloat { nodeWidth + BlueprintRules.nodeGapX }
 
     private var isOwner: Bool { session.currentUser?.role == .owner }
 
@@ -1052,28 +1233,27 @@ struct WorkflowBlueprintEditor: View {
         return name.isEmpty || name == "Шаблон" ? "Рабочий процесс" : name
     }
 
+    /// Экспорт тем же контрактом, что принимает импорт: slug/name/nodes/edges.
+    /// Координаты полотна в схему не входят, поэтому выгруженное читается
+    /// обратно без потерь по составу графа.
     private var exportText: String {
-        let nodeObjects: [[String: Any]] = nodes.map { node in
-            var data: [String: Any] = [
-                "label": node.title,
-                "kind": node.kind.rawValue,
-                "detail": node.detail,
-            ]
-            if let tool = node.tool { data["tool"] = tool }
-            return [
-                "id": node.key,
-                "type": "blueprint",
-                "position": ["x": Double(node.position.x), "y": Double(node.position.y)],
-                "data": data,
-            ]
-        }
-        let edgeObjects: [[String: Any]] = edges.map { edge in
-            ["id": edge.id, "source": edge.from, "target": edge.to, "type": "blueprint"]
-        }
-        let root: [String: Any] = ["nodes": nodeObjects, "edges": edgeObjects]
-        guard let data = try? JSONSerialization.data(withJSONObject: root, options: [.prettyPrinted, .sortedKeys]),
-              let text = String(data: data, encoding: .utf8) else { return "{}" }
-        return text
+        FactoryTemplateExport(
+            slug: templateSlug ?? model.factory.chosenTemplate ?? "workflow-export",
+            name: blueprintTitle,
+            finishPolicy: model.factory.template?.finishPolicy ?? "auto",
+            nodes: nodes.map {
+                ApiFactoryNodeDef(
+                    key: $0.key,
+                    kind: $0.kind,
+                    title: $0.title,
+                    config: .object($0.config),
+                    outputContract: .object([:])
+                )
+            },
+            edges: edges.map {
+                ApiFactoryEdgeDef(from: $0.from, to: $0.to, when: $0.when, artifactKey: $0.artifactKey)
+            }
+        ).text()
     }
 
     var body: some View {
@@ -1111,9 +1291,84 @@ struct WorkflowBlueprintEditor: View {
                 await model.factory.importSchema(text, taskID: taskID)
             }
         }
+        .tfSheet(isPresented: $showEdges) {
+            edgesSheet
+        }
+        .tfSheet(isPresented: $showAdd) {
+            addStageSheet
+        }
         .tfSheet(isPresented: $inspectorPresented) {
             inspector
         }
+        .confirmationDialog("Создать пустой граф?", isPresented: $confirmBlank, titleVisibility: .visible) {
+            Button("Создать") { Task { await createBlank() } }
+            Button("Отмена", role: .cancel) {}
+        } message: {
+            Text("Текущий граф заменится новым шаблоном с одним узлом «Триггер».")
+        }
+    }
+
+    /// Связи правятся только здесь: шторка из меню «⋯». Второго редактора
+    /// связей в инспекторе узла нет.
+    private var edgesSheet: some View {
+        WorkflowEdgesSheet(
+            nodes: nodes.map { (key: $0.key, title: $0.title) },
+            edges: edges.map {
+                WorkflowEdgeItem(from: $0.from, to: $0.to, when: $0.when, artifactKey: $0.artifactKey)
+            },
+            editable: editable,
+            initialSource: connectSource,
+            onConnect: { from, to, when in
+                guard editable, !busy else { return "Правка недоступна во время запуска или без прав владельца" }
+                if let problem = BlueprintRules.connectProblem(from: from, to: to, nodes: nodes, edges: edges) {
+                    return problem
+                }
+                let failure = await model.factory.applyOps(
+                    [FactoryEdgeOps.add(from: from, to: to, when: when)], taskID: taskID
+                )
+                if failure == nil { sync(force: true) }
+                return failure
+            },
+            onRemove: { edge in
+                guard editable, !busy else { return "Правка недоступна во время запуска или без прав владельца" }
+                let failure = await model.factory.applyOps(
+                    [FactoryEdgeOps.remove(from: edge.from, to: edge.to)], taskID: taskID
+                )
+                if failure == nil { sync(force: true) }
+                return failure
+            },
+            onUpdateWhen: { edge, when in
+                guard editable, !busy else { return "Правка недоступна во время запуска или без прав владельца" }
+                guard when != edge.when else { return nil }
+                let failure = await model.factory.applyOps([
+                    FactoryEdgeOps.remove(from: edge.from, to: edge.to),
+                    FactoryEdgeOps.add(from: edge.from, to: edge.to, when: when),
+                ], taskID: taskID)
+                if failure == nil { sync(force: true) }
+                return failure
+            },
+            onClose: {
+                showEdges = false
+                connectSource = ""
+            }
+        )
+    }
+
+    private var addStageSheet: some View {
+        let preset = CoordinationBoard.atEnd(
+            slots: nodes.map(\.key),
+            edges: edges.map { CoordinationBoard.Link(from: $0.from, to: $0.to) }
+        )
+        let titles = Dictionary(nodes.map { ($0.key, $0.title) }, uniquingKeysWith: { first, _ in first })
+        return FactoryAddNodeSheet(
+            preset: preset,
+            existingKeys: Set(nodes.map(\.key)),
+            afterTitles: preset.after.map { titles[$0] ?? $0 },
+            beforeTitles: preset.before.map { titles[$0] ?? $0 },
+            onSave: { key, title, kind, config in
+                await addNode(kind: kind, key: key, title: title, config: config)
+            }
+        )
     }
 
     // MARK: Шапка
@@ -1122,16 +1377,11 @@ struct WorkflowBlueprintEditor: View {
         Group {
             if width > 0 && width < 480 {
                 VStack(alignment: .leading, spacing: 12) {
-                    HStack(spacing: 12) {
-                        headerMark
-                        headerHeading
-                        Spacer(minLength: 0)
-                    }
+                    headerHeading
                     headerActions
                 }
             } else {
                 HStack(spacing: 12) {
-                    headerMark
                     headerHeading
                     Spacer(minLength: 8)
                     headerActions
@@ -1141,18 +1391,6 @@ struct WorkflowBlueprintEditor: View {
         .padding(.horizontal, 18)
         .padding(.vertical, 16)
         .background(Color.tfCard, in: Rectangle())
-    }
-
-    private var headerMark: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(Color.tfCard2)
-            Text("+")
-                .tfText(.title)
-                .foregroundStyle(Color.tfText)
-        }
-        .frame(width: 36, height: 36)
-        .accessibilityHidden(true)
     }
 
     private var headerHeading: some View {
@@ -1170,75 +1408,56 @@ struct WorkflowBlueprintEditor: View {
         }
     }
 
-    /// Действия шапки — тот же сгруппированный блок, что и хром полотна:
-    /// отдельных капсул в разделе не остаётся.
+    /// Действия шапки — одна панель на всех поверхностях:
+    /// [«Добавить этап» | «⋯»]. Панель добавления предлагает все виды узлов,
+    /// не только исполнителя.
     private var headerActions: some View {
-        WorkflowChromeGroup {
-            HStack(spacing: 0) {
-                WorkflowChromeSegment(title: "+ Исполнитель",
-                                      identifier: "blueprint.add.worker.header",
-                                      enabled: editable && !busy && nodes.count < BlueprintRules.maxNodes) {
-                    Task { await addNode(kind: .worker, editNow: true) }
+        WorkflowChromeBar(
+            identifierPrefix: "blueprint",
+            addEnabled: editable && !busy && nodes.count < BlueprintRules.maxNodes,
+            onAdd: { showAdd = true },
+            importEnabled: !creatingBlank,
+            onImport: isOwner ? { showImport = true } : nil,
+            blankEnabled: !creatingBlank,
+            onBlank: isOwner ? {
+                if nodes.isEmpty {
+                    Task { await createBlank() }
+                } else {
+                    confirmBlank = true
                 }
-                WorkflowChromeDivider(axis: .horizontal)
-                WorkflowChromeSegment(title: "Отменить", identifier: "blueprint.undo",
-                                      enabled: editable && !busy && !history.isEmpty) {
-                    Task { await undo() }
-                }
-                WorkflowChromeDivider(axis: .horizontal)
-                exportButton
-            }
-        }
-        .fixedSize()
+            } : nil,
+            edgesCount: edges.count,
+            onEdges: nodes.isEmpty ? nil : { showEdges = true },
+            exportText: exportText,
+            exportName: blueprintTitle
+        )
     }
 
-    private var exportButton: some View {
-        ShareLink(item: exportText) {
-            WorkflowChromeSegmentLabel(title: "Экспорт JSON ↗")
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("blueprint.export")
-    }
-
-    /// Строка выбора шаблона, импорта схемы и решений по запуску — тот же
-    /// сгруппированный блок, что и хром полотна: отдельных капсул и системных
-    /// bordered-кнопок в разделе не остаётся. Запуск и остановка живут ровно
-    /// в одном месте — в хроме полотна справа.
+    /// Строка выбора шаблона и решений по запуску. Селектор шаблона живёт
+    /// своей группой и никогда не смешивается с действиями; решения по
+    /// запуску — отдельная группа. Запуск и остановка живут ровно в одном
+    /// месте — в хроме полотна справа.
     private var chromeRow: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: TFSpacing.sm) {
-                WorkflowChromeGroup {
-                    HStack(spacing: 0) {
-                        if isOwner {
-                            Menu {
-                                ForEach(model.factory.publishedTemplates) { template in
-                                    Button("\(template.name) · v\(template.version)") {
-                                        Task { await model.factory.chooseTemplate(template.slug) }
-                                    }
-                                }
-                            } label: {
-                                HStack(spacing: TFSpacing.xs) {
-                                    Text(model.factory.currentTemplateName)
-                                        .tfText(.caption)
-                                        .foregroundStyle(Color.tfText)
-                                        .lineLimit(1)
-                                    Image(systemName: "chevron.down")
-                                        .tfTypeFont(size: 10, weight: .regular)
-                                        .foregroundStyle(Color.tfSub)
-                                }
-                                .padding(.horizontal, TFSpacing.sm)
-                                .frame(minHeight: TFHitTarget.min)
-                                .contentShape(Rectangle())
-                            }
-                            .accessibilityIdentifier("factory.template.pick")
-                            WorkflowChromeDivider(axis: .horizontal)
-                            WorkflowChromeSegment(title: "Импорт", symbol: "square.and.arrow.down",
-                                                  identifier: "factory.import") {
-                                showImport = true
-                            }
-                        }
-                        if isOwner, let run = model.factory.detail?.run, run.status == "waiting_owner" {
-                            WorkflowChromeDivider(axis: .horizontal)
+                if isOwner {
+                    WorkflowTemplatePicker(
+                        name: model.factory.displayedTemplateName,
+                        templates: model.factory.publishedTemplates,
+                        enabled: !model.factory.runActive,
+                        identifier: "factory.template.pick"
+                    ) { slug in
+                        Task { await model.factory.chooseTemplate(slug) }
+                    }
+                } else {
+                    Text(model.factory.displayedTemplateName)
+                        .tfText(.caption)
+                        .foregroundStyle(Color.tfText)
+                        .lineLimit(1)
+                }
+                if isOwner, let run = model.factory.detail?.run, run.status == "waiting_owner" {
+                    WorkflowChromeGroup {
+                        HStack(spacing: 0) {
                             WorkflowChromeSegment(title: "Отклонить", identifier: "factory.run.reject") {
                                 Task { await model.factory.decide(run, approve: false, taskID: taskID) }
                             }
@@ -1249,12 +1468,12 @@ struct WorkflowBlueprintEditor: View {
                             }
                         }
                     }
+                    .fixedSize()
                 }
-                .fixedSize()
                 if let status = model.factory.detail?.run.status {
                     Text(factoryRunStatusTitle(status))
                         .tfText(.caption)
-                        .foregroundStyle(status == "waiting_owner" ? Color.tfOrange : Color.tfSub)
+                        .foregroundStyle(WorkflowStatusStyle(status).tint)
                         .lineLimit(1)
                 }
             }
@@ -1284,9 +1503,18 @@ struct WorkflowBlueprintEditor: View {
                 editable: editable,
                 focusRequest: focusRequest,
                 onSelect: { key in
+                    let secondTap = !key.isEmpty && key == lastTappedKey
+                    lastTappedKey = key
                     selectedKey = key
                     editing = nil
-                    inspectorPresented = !key.isEmpty
+                    if key.isEmpty {
+                        inspectorPresented = false
+                    } else if secondTap {
+                        // Первый тап только выбирает узел: он подсвечен, его связи
+                        // подсвечены, и он готов как якорь вставки. Шторка
+                        // открывается вторым тапом (или кнопкой «Инспектор»).
+                        inspectorPresented = true
+                    }
                 },
                 onMoveNode: { key, position in
                     guard editable else { return }
@@ -1298,9 +1526,23 @@ struct WorkflowBlueprintEditor: View {
                 onConnect: { from, to in
                     Task { await connect(from: from, to: to) }
                 },
+                onInspect: { key in
+                    selectedKey = key
+                    lastTappedKey = key
+                    inspectorPresented = true
+                },
+                onRemoveNode: { key in
+                    Task { await removeNode(key: key) }
+                },
+                onRequestConnect: { key in
+                    connectSource = key
+                    showEdges = true
+                },
+                onMessage: { text in message = text },
                 runActive: model.factory.runActive,
                 canStartRun: isOwner && !model.factory.runActive && model.factory.template != nil,
-                onToggleRun: isOwner ? { toggleRun() } : nil
+                onStartRun: isOwner ? { startRun() } : nil,
+                onStopRun: isOwner ? { stopRun() } : nil
             )
             .frame(height: canvasHeight)
 
@@ -1308,14 +1550,16 @@ struct WorkflowBlueprintEditor: View {
         }
     }
 
-    /// Одна кнопка play/stop в хроме полотна вместо дублей «Запустить»/«Отменить»
-    /// в шапке.
-    private func toggleRun() {
-        if model.factory.runActive, let run = model.factory.detail?.run {
-            Task { await model.factory.cancelRun(run, taskID: taskID) }
-        } else {
-            Task { await model.factory.start(taskID: taskID) }
-        }
+    /// Две явные команды вместо переключателя: подтверждение «стоп» не должно
+    /// запустить новый процесс, если старый завершился, пока владелец читал
+    /// вопрос.
+    private func startRun() {
+        Task { await model.factory.start(taskID: taskID) }
+    }
+
+    private func stopRun() {
+        guard let run = model.factory.detail?.run else { return }
+        Task { await model.factory.cancelRun(run, taskID: taskID) }
     }
 
     /// Инспектор узла — снизу, на системной шторке: детали и инструмент
@@ -1326,8 +1570,7 @@ struct WorkflowBlueprintEditor: View {
             kind: selectedNode?.kind,
             status: selectedNode?.status,
             detail: selectedNode?.detail,
-            tool: selectedNode?.tool,
-            onClose: { inspectorPresented = false }
+            tool: selectedNode?.tool
         ) {
             BlueprintEditorPanel(
                 nodes: nodes,
@@ -1339,43 +1582,42 @@ struct WorkflowBlueprintEditor: View {
                 canUndo: !history.isEmpty,
                 canReset: initialSnapshot != nil,
                 editing: $editing,
-                sourceKey: $sourceKey,
-                targetKey: $targetKey,
                 onFocus: { key in focusNode(key) },
                 onEdit: { openEditor() },
                 onRemove: { Task { await removeSelected() } },
                 onSave: { Task { await saveEditing() } },
                 onCancelEdit: { editing = nil },
-                onConnect: { Task { await connectFromForm() } },
-                onRemoveEdge: { edge in Task { await removeEdge(edge) } },
+                onUndo: { Task { await undo() } },
                 onReset: { Task { await restoreInitial() } }
             )
         }
     }
 
+    /// Низ полотна: размер графа и вход в инспектор выбранного узла.
+    /// Кнопок правки здесь нет: действия живут в шапке и в хроме полотна.
     private var statusBar: some View {
         HStack(spacing: 12) {
             HStack(spacing: 5) {
                 Circle().fill(Color.tfSub).frame(width: 6, height: 6)
-                Text("\(nodes.count) узлов · \(edges.count) связей")
+                Text("\(WorkflowStatusStyle.nodesText(nodes.count)) · \(WorkflowStatusStyle.edgesText(edges.count)) · \(nodes.count) из \(BlueprintRules.maxNodes)")
                     .tfText(.caption)
                     .monospaced()
                     .foregroundStyle(Color.tfSub)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
             }
-            Spacer(minLength: 8)
-            WorkflowChromeGroup {
-                WorkflowChromeSegment(title: "Инспектор", symbol: "sidebar.right",
-                                      identifier: "blueprint.inspector.open") {
-                    inspectorPresented = true
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("В графе \(WorkflowStatusStyle.nodesText(nodes.count)) и \(WorkflowStatusStyle.edgesText(edges.count)), лимит \(BlueprintRules.maxNodes)")
+            Spacer(minLength: 0)
+            if !selectedKey.isEmpty {
+                WorkflowChromeGroup {
+                    WorkflowChromeSegment(title: "Инспектор", symbol: "info.circle",
+                                          identifier: "blueprint.inspector.open") {
+                        inspectorPresented = true
+                    }
                 }
+                .fixedSize()
             }
-            .fixedSize()
-            Text("Локальное полотно · сервисы не подключены")
-                .tfText(.caption)
-                .monospaced()
-                .foregroundStyle(Color.tfSub)
-                .lineLimit(1)
-                .minimumScaleFactor(0.75)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 9)
@@ -1397,20 +1639,22 @@ struct WorkflowBlueprintEditor: View {
             history = []
             initialSnapshot = nil
             selectedKey = ""
+            lastTappedKey = ""
             editing = nil
-            sourceKey = ""
-            targetKey = ""
             focusRequest = nil
         }
         let incoming = model.canvasNodes
         let links = model.canvasEdges
-        let layout = BlueprintRules.layout(keys: incoming.map(\.key), edges: links)
+        let layout = BlueprintRules.layout(
+            keys: incoming.map(\.key), edges: links,
+            nodeSize: CGSize(width: nodeWidth, height: nodeHeight)
+        )
         var nextNodes: [BlueprintNode] = []
         for item in incoming {
             let definition = model.nodeDef(for: item.key)
             let kind = definition?.kind ?? item.kind ?? .worker
             let config = definition?.config ?? [:]
-            let position = positions[item.key] ?? layout[item.key] ?? CGPoint(x: 30, y: 80)
+            let position = positions[item.key] ?? layout[item.key] ?? BlueprintRules.origin
             positions[item.key] = position
             nextNodes.append(BlueprintNode(key: item.key, title: item.title, kind: kind,
                                            config: config, position: position, status: item.status))
@@ -1420,8 +1664,6 @@ struct WorkflowBlueprintEditor: View {
         }
         nodes = nextNodes
         edges = nextEdges
-        if !sourceKey.isEmpty && !nextNodes.contains(where: { $0.key == sourceKey }) { sourceKey = "" }
-        if !targetKey.isEmpty && !nextNodes.contains(where: { $0.key == targetKey }) { targetKey = "" }
         if initialSnapshot == nil {
             initialSnapshot = BlueprintSnapshot(nodes: nextNodes, edges: nextEdges)
             if selectedKey.isEmpty, let first = nextNodes.first { selectedKey = first.key }
@@ -1433,14 +1675,11 @@ struct WorkflowBlueprintEditor: View {
     // MARK: Операции с графом
 
     private static func addEdgeOp(from: String, to: String) -> JSONValue {
-        .object([
-            "op": .string("add_edge"),
-            "edge": .object(["from": .string(from), "to": .string(to), "when": .string("on_success")]),
-        ])
+        FactoryEdgeOps.add(from: from, to: to)
     }
 
     private static func removeEdgeOp(from: String, to: String) -> JSONValue {
-        .object(["op": .string("remove_edge"), "from": .string(from), "to": .string(to)])
+        FactoryEdgeOps.remove(from: from, to: to)
     }
 
     @discardableResult
@@ -1463,22 +1702,34 @@ struct WorkflowBlueprintEditor: View {
         return true
     }
 
-    private func addNode(kind: FactoryNodeKind, editNow: Bool) async {
-        guard editable, !busy else { return }
+    /// Добавить узел. Из панели добавления приходят готовые ключ, название и
+    /// конфиг; из бокового списка видов — только вид, остальное по умолчанию.
+    @discardableResult
+    private func addNode(kind: FactoryNodeKind, editNow: Bool = false,
+                         key requestedKey: String? = nil,
+                         title requestedTitle: String? = nil,
+                         config: [String: JSONValue] = [:]) async -> String? {
+        guard editable, !busy else { return "Правка недоступна во время запуска или без прав владельца" }
         if nodes.count >= BlueprintRules.maxNodes {
-            message = "Полотно поддерживает до 20 узлов. Удалите узел, чтобы добавить новый."
-            return
+            message = "Полотно поддерживает до \(BlueprintRules.maxNodes) узлов. Удалите узел, чтобы добавить новый."
+            return message
         }
         let selected = selectedNode
-        let key = BlueprintRules.nextKey(existing: Set(nodes.map(\.key)))
-        let label = kind.title
+        let key = requestedKey ?? BlueprintRules.nextKey(existing: Set(nodes.map(\.key)))
+        guard !nodes.contains(where: { $0.key == key }) else {
+            message = "Узел с ключом \(key) уже есть."
+            return message
+        }
+        let label = requestedTitle ?? kind.title
+        // Новый узел встаёт на уровень ниже выбранного (stored.x), а при
+        // занятом месте сдвигается вбок к соседям (stored.y).
         var position = selected.map {
-            CGPoint(x: $0.position.x + BlueprintRules.stepX, y: $0.position.y)
-        } ?? CGPoint(x: 30, y: 80)
+            CGPoint(x: $0.position.x + stepLevel, y: $0.position.y)
+        } ?? BlueprintRules.origin
         while nodes.contains(where: {
-            abs($0.position.x - position.x) < 212 && abs($0.position.y - position.y) < 184
+            abs($0.position.x - position.x) < stepLevel && abs($0.position.y - position.y) < stepSibling
         }) {
-            position.y += BlueprintRules.stepY
+            position.y += stepSibling
         }
         var ops: [JSONValue] = [.object([
             "op": .string("add_node"),
@@ -1486,7 +1737,7 @@ struct WorkflowBlueprintEditor: View {
                 "key": .string(key),
                 "kind": .string(kind.rawValue),
                 "title": .string(label),
-                "config": .object([:]),
+                "config": .object(config),
                 "output_contract": .object([:]),
             ]),
         ])]
@@ -1510,9 +1761,22 @@ struct WorkflowBlueprintEditor: View {
         if ok {
             selectedKey = key
             if editNow {
-                editing = BlueprintEditing(key: key, title: label, kind: kind, config: [:])
+                editing = BlueprintEditing(key: key, title: label, kind: kind, config: config)
             }
         }
+        return ok ? nil : message
+    }
+
+    /// Новый пустой граф: создаём и сразу синхронизируем полотно.
+    private func createBlank() async {
+        guard !creatingBlank else { return }
+        creatingBlank = true
+        defer { creatingBlank = false }
+        selectedKey = ""
+        lastTappedKey = ""
+        editing = nil
+        _ = await model.factory.createBlankGraph(taskID: taskID)
+        sync(force: true)
     }
 
     private func openEditor() {
@@ -1550,7 +1814,16 @@ struct WorkflowBlueprintEditor: View {
     }
 
     private func removeSelected() async {
-        guard editable, !busy, let node = selectedNode else { return }
+        guard let key = selectedNode?.key else { return }
+        await removeNode(key: key)
+    }
+
+    private func removeNode(key: String) async {
+        guard editable, !busy, let node = nodes.first(where: { $0.key == key }) else { return }
+        guard node.kind != .trigger else {
+            message = "Триггер удалить нельзя: это точка входа графа."
+            return
+        }
         let incoming = edges.filter { $0.to == node.key }
         let outgoing = edges.filter { $0.from == node.key }
         var ops: [JSONValue] = [.object(["op": .string("remove_node"), "key": .string(node.key)])]
@@ -1576,26 +1849,19 @@ struct WorkflowBlueprintEditor: View {
         )
         if ok {
             selectedKey = ""
+            lastTappedKey = ""
             editing = nil
+            if nodes.isEmpty { inspectorPresented = false }
         }
     }
 
     private func connect(from: String, to: String) async {
         guard editable, !busy else { return }
-        guard BlueprintRules.canConnect(from: from, to: to, nodes: nodes, edges: edges) else {
-            message = "Нельзя соединить: нужны два разных узла, без существующей связи и цикла; в триггер входящих связей нет."
+        if let problem = BlueprintRules.connectProblem(from: from, to: to, nodes: nodes, edges: edges) {
+            message = problem
             return
         }
         _ = await commit([Self.addEdgeOp(from: from, to: to)], success: "Связь добавлена.")
-    }
-
-    private func connectFromForm() async {
-        guard !sourceKey.isEmpty, !targetKey.isEmpty else { return }
-        await connect(from: sourceKey, to: targetKey)
-    }
-
-    private func removeEdge(_ edge: BlueprintEdge) async {
-        _ = await commit([Self.removeEdgeOp(from: edge.from, to: edge.to)], success: "Связь удалена.")
     }
 
     private func undo() async {

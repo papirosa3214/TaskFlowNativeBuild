@@ -55,6 +55,14 @@ struct WorkflowStatusStyle: Equatable {
             dot = .filled
             opacity = 1
             badge = "exclamationmark.circle.fill"
+        case "waiting_owner":
+            // Статус запуска, а не этапа: владелец должен решить, продолжать
+            // или нет. Тот же оранжевый, что у blocked, и с тем же «!».
+            label = "Ждёт одобрения"
+            tint = .tfOrange
+            dot = .filled
+            opacity = 1
+            badge = "exclamationmark.circle.fill"
         case "failed":
             label = "Ошибка"
             tint = .tfRed
@@ -116,6 +124,24 @@ struct WorkflowStatusStyle: Equatable {
         case .merge: return .tfCoral
         case .loop: return .tfRed
         }
+    }
+
+    /// Русское склонение по числу: 1 узел, 2 узла, 5 узлов, 11 узлов, 21 узел.
+    static func plural(_ count: Int, one: String, few: String, many: String) -> String {
+        let mod100 = abs(count) % 100
+        let mod10 = mod100 % 10
+        if mod100 >= 11 && mod100 <= 14 { return "\(count) \(many)" }
+        if mod10 == 1 { return "\(count) \(one)" }
+        if (2...4).contains(mod10) { return "\(count) \(few)" }
+        return "\(count) \(many)"
+    }
+
+    static func nodesText(_ count: Int) -> String {
+        plural(count, one: "узел", few: "узла", many: "узлов")
+    }
+
+    static func edgesText(_ count: Int) -> String {
+        plural(count, one: "связь", few: "связи", many: "связей")
     }
 
     /// VoiceOver: «Этап, <название>, <вид>, <статус>».

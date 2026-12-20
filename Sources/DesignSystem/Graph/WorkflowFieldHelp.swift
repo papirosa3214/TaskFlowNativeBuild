@@ -11,6 +11,10 @@ struct WorkflowFieldHelpEntry: Hashable {
     let what: String
     let affects: String
     let node: String
+
+    /// Якорь для прокрутки к раскрытому пояснению: подпись плюс пример,
+    /// чтобы два поля с одинаковой подписью не совпали.
+    var revealID: String { "workflow.help.\(title).\(placeholder ?? "menu")" }
 }
 
 /// Одна таблица подсказок на все поверхности графа: шторку узла запуска,
@@ -35,6 +39,18 @@ enum WorkflowFieldHelp {
             affects: "Вид решает, какие поля появятся ниже и что узел сделает при запуске.",
             node: nodeHow[kind] ?? ""
         )
+    }
+
+    /// Поля, у которых формат и так понятен по подписи: у них «?» не нужен.
+    /// Знак вопроса остаётся только там, где легко ошибиться в формате
+    /// (имя события, дата, путь, ключ, список).
+    private static let obviousFields: Set<String> = [
+        "title", "seconds", "max_iterations", "op", "mode",
+        "include_task_attachments", "prompt", "instruction",
+    ]
+
+    static func needsInlineHelp(_ field: String) -> Bool {
+        !obviousFields.contains(field)
     }
 
     // MARK: Общие поля
@@ -335,7 +351,7 @@ enum WorkflowFieldHelp {
 
 /// Кнопка «?» у поля: тап-зона 44×44, раскрывает пояснение на месте и
 /// сворачивает обратно. Системный поповер всегда со стрелкой-хвостом, поэтому
-/// безхвостый вариант здесь свой, но без анимации роста: просто вкл/выкл.
+/// безхвостый вариант здесь свой; раскрытие анимируется токеном движения.
 struct WorkflowFieldHelpButton: View {
     let entry: WorkflowFieldHelpEntry
     @Binding var presented: Bool
@@ -386,7 +402,7 @@ struct WorkflowLabeledField<Control: View>: View {
 }
 
 /// «?» отдельным блоком там, где нет общей строки поля: пояснение
-/// раскрывается под кнопкой и сворачивается обратно без анимации.
+/// раскрывается под кнопкой с тем же переходом, что и у строки поля.
 struct WorkflowFieldHelpDisclosure: View {
     let entry: WorkflowFieldHelpEntry
     @State private var presented = false
@@ -399,6 +415,16 @@ struct WorkflowFieldHelpDisclosure: View {
                     .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
+    }
+}
+
+/// Якорь раскрытого пояснения для внешней прокрутки: форма читает
+/// последнее раскрытое пояснение и прокручивает к нему, чтобы ответ не
+/// появлялся за нижним краем.
+struct WorkflowHelpRevealPreferenceKey: PreferenceKey {
+    static var defaultValue: String? { nil }
+    static func reduce(value: inout String?, nextValue: () -> String?) {
+        if let next = nextValue() { value = next }
     }
 }
 
@@ -429,6 +455,8 @@ struct WorkflowFieldHelpContent: View {
                 .strokeBorder(Color.tfStroke, lineWidth: 1)
         }
         .accessibilityIdentifier("workflow.fieldhelp.inline")
+        .id(entry.revealID)
+        .preference(key: WorkflowHelpRevealPreferenceKey.self, value: entry.revealID)
     }
 
     private func example(_ placeholder: String) -> some View {

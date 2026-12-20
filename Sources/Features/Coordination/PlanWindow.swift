@@ -233,6 +233,9 @@ final class PlanWindowModel {
 
     func removeNode(key: String) async -> String? {
         guard let taskID else { return "Задача ещё не загружена" }
+        if factory.template?.nodes.first(where: { $0.key == key })?.kind == .trigger {
+            return "Триггер удалить нельзя: это точка входа графа."
+        }
         let ops: [JSONValue] = [.object(["op": .string("remove_node"), "key": .string(key)])]
         return await factory.applyOps(ops, taskID: taskID)
     }
@@ -252,6 +255,11 @@ struct PlanWindowCard: View {
     @State private var collapsed = false
     @State private var showImport = false
     @State private var creatingBlank = false
+    @State private var confirmBlank = false
+    @State private var showEdges = false
+    /// Узел, с которого VoiceOver начал соединение: форма связей откроется
+    /// с подставленным источником.
+    @State private var connectSource = ""
     @State private var zoom: CGFloat = 1
     @State private var pan = CGSize.zero
     private let previewHeight: CGFloat = 260
@@ -264,6 +272,21 @@ struct PlanWindowCard: View {
         "\(taskID):\(scenePhase):\(realtime.revision(for: taskID))"
     }
     private var nodes: [WorkflowCanvasNode] { model.canvasNodes }
+
+    /// Тот же вид графа, что у редактора, для общей проверки соединений
+    /// (`BlueprintRules.connectProblem`): правила одни на все поверхности.
+    private var blueprintNodes: [BlueprintNode] {
+        nodes.map {
+            BlueprintNode(key: $0.key, title: $0.title, kind: $0.kind ?? .worker,
+                          config: [:], position: .zero, status: $0.status)
+        }
+    }
+
+    private var blueprintEdges: [BlueprintEdge] {
+        model.canvasEdgeDefs.map {
+            BlueprintEdge(from: $0.from, to: $0.to, when: $0.when, artifactKey: $0.artifactKey)
+        }
+    }
 
     private var sheetBinding: Binding<PlanWindowSheet?> {
         Binding(
@@ -292,9 +315,11 @@ struct PlanWindowCard: View {
                             fitTopInset: TFSpacing.sm,
                             fitHorizontalInset: TFSpacing.sm,
                             fitBottomInset: TFSpacing.sm,
-                            runActive: model.factory.runActive,
-                            canStartRun: isOwner && !model.factory.runActive && model.factory.template != nil,
-                            onToggleRun: isOwner ? { toggleRun() } : nil
+                            horizontalChrome: true,
+                            onRequestConnect: editable ? { key in
+                                connectSource = key
+                                showEdges = true
+                            } : nil
                         )
                     } else if model.loaded {
                         VStack(spacing: TFSpacing.sm) {
@@ -310,11 +335,7 @@ struct PlanWindowCard: View {
                                         identifier: "factory.blank.start",
                                         enabled: !creatingBlank
                                     ) {
-                                        creatingBlank = true
-                                        Task {
-                                            _ = await model.factory.createBlankGraph(taskID: taskID)
-                                            creatingBlank = false
-                                        }
+                                        createBlank()
                                     }
                                 }
                                 .fixedSize()
@@ -355,6 +376,15 @@ struct PlanWindowCard: View {
                 await model.factory.importSchema(text, taskID: taskID)
             }
         }
+        .tfSheet(isPresented: $showEdges) {
+            edgesSheet
+        }
+        .confirmationDialog("Создать пустой граф?", isPresented: $confirmBlank, titleVisibility: .visible) {
+            Button("Создать") { createBlank() }
+            Button("Отмена", role: .cancel) {}
+        } message: {
+            Text("Текущий граф заменится новым шаблоном с одним узлом «Триггер».")
+        }
         .accessibilityIdentifier("card.plan.window")
         .hintAnchor(HintAnchorID.planWindow)
     }
@@ -390,51 +420,109 @@ struct PlanWindowCard: View {
         }
     }
 
-    /// Верхние элементы управления — тот же сгруппированный блок, что и хром
-    /// полотна: без отдельных капсул и без разъехавшихся кнопок по краям.
+    /// Верхние элементы управления: селектор шаблона своей группой над
+    /// полотном, ниже одна панель действий [«Добавить этап» | «⋯»].
+    /// На время запуска селектор выключен и показывает запущенный шаблон.
     private var controlsRow: some View {
-        HStack(spacing: 0) {
-            WorkflowChromeGroup {
-                HStack(spacing: 0) {
-                    Menu {
-                        ForEach(model.factory.publishedTemplates) { template in
-                            Button("\(template.name) · v\(template.version)") {
-                                Task { await model.factory.chooseTemplate(template.slug) }
-                            }
-                        }
-                    } label: {
-                        HStack(spacing: TFSpacing.xs) {
-                            Text(model.factory.currentTemplateName)
-                                .tfText(.caption)
-                                .foregroundStyle(Color.tfText)
-                                .lineLimit(1)
-                            Image(systemName: "chevron.down")
-                                .tfTypeFont(size: 10, weight: .regular)
-                                .foregroundStyle(Color.tfSub)
-                        }
-                        .padding(.horizontal, TFSpacing.sm)
-                        .frame(minHeight: TFHitTarget.min)
-                        .contentShape(Rectangle())
-                    }
-                    .accessibilityIdentifier("factory.template.pick")
-                    WorkflowChromeDivider(axis: .horizontal)
-                    WorkflowChromeSegment(title: "Импорт", symbol: "square.and.arrow.down",
-                                          identifier: "factory.import") {
-                        showImport = true
-                    }
+        VStack(alignment: .leading, spacing: TFSpacing.sm) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                WorkflowTemplatePicker(
+                    name: model.factory.displayedTemplateName,
+                    templates: model.factory.publishedTemplates,
+                    enabled: !model.factory.runActive,
+                    identifier: "factory.template.pick"
+                ) { slug in
+                    Task { await model.factory.chooseTemplate(slug) }
                 }
             }
-            Spacer(minLength: 0)
+            ScrollView(.horizontal, showsIndicators: false) {
+                WorkflowChromeBar(
+                    identifierPrefix: "factory",
+                    addEnabled: editable && nodes.count < BlueprintRules.maxNodes,
+                    onAdd: {
+                        model.sheet = .add(
+                            id: UUID(),
+                            preset: CoordinationBoard.atEnd(slots: nodes.map(\.key), edges: model.canvasEdges)
+                        )
+                    },
+                    importEnabled: !creatingBlank,
+                    onImport: { showImport = true },
+                    blankEnabled: !creatingBlank,
+                    onBlank: {
+                        if nodes.isEmpty {
+                            createBlank()
+                        } else {
+                            confirmBlank = true
+                        }
+                    },
+                    edgesCount: model.canvasEdges.count,
+                    onEdges: nodes.isEmpty ? nil : { showEdges = true },
+                    exportText: model.factory.exportTemplateText,
+                    exportName: model.factory.displayedTemplateName
+                )
+            }
         }
     }
 
-    /// Одна кнопка play/stop в хроме полотна вместо дублей «Запустить»/«Отменить».
-    private func toggleRun() {
-        if model.factory.runActive, let run = model.factory.detail?.run {
-            Task { await model.factory.cancelRun(run, taskID: taskID) }
-        } else {
-            Task { await model.factory.start(taskID: taskID) }
+    /// Две явные команды вместо переключателя: подтверждение «стоп» не должно
+    /// запустить новый процесс, если старый завершился, пока владелец читал
+    /// вопрос.
+    private func startRun() {
+        Task { await model.factory.start(taskID: taskID) }
+    }
+
+    private func stopRun() {
+        guard let run = model.factory.detail?.run else { return }
+        Task { await model.factory.cancelRun(run, taskID: taskID) }
+    }
+
+    /// Новый пустой граф: один узел «Триггер». Держим занятость, пока сервер
+    /// не ответит, чтобы меню не запускало создание дважды.
+    private func createBlank() {
+        guard !creatingBlank else { return }
+        creatingBlank = true
+        Task {
+            _ = await model.factory.createBlankGraph(taskID: taskID)
+            creatingBlank = false
         }
+    }
+
+    /// Единственный редактор связей: та же шторка, что на полотне запуска
+    /// и в конструкторе. Вторых мест правки связей нет.
+    private var edgesSheet: some View {
+        WorkflowEdgesSheet(
+            nodes: nodes.map { (key: $0.key, title: $0.title) },
+            edges: model.canvasEdgeDefs.map {
+                WorkflowEdgeItem(from: $0.from, to: $0.to, when: $0.when, artifactKey: $0.artifactKey)
+            },
+            editable: editable,
+            initialSource: connectSource,
+            onConnect: { from, to, when in
+                guard editable else { return "Правка недоступна во время запуска или без прав владельца" }
+                if let problem = BlueprintRules.connectProblem(
+                    from: from, to: to, nodes: blueprintNodes, edges: blueprintEdges
+                ) {
+                    return problem
+                }
+                return await model.factory.applyOps(
+                    [FactoryEdgeOps.add(from: from, to: to, when: when)], taskID: taskID
+                )
+            },
+            onRemove: { edge in
+                await model.factory.applyOps([FactoryEdgeOps.remove(from: edge.from, to: edge.to)], taskID: taskID)
+            },
+            onUpdateWhen: { edge, when in
+                guard editable else { return "Правка недоступна во время запуска или без прав владельца" }
+                return await model.factory.applyOps([
+                    FactoryEdgeOps.remove(from: edge.from, to: edge.to),
+                    FactoryEdgeOps.add(from: edge.from, to: edge.to, when: when),
+                ], taskID: taskID)
+            },
+            onClose: {
+                showEdges = false
+                connectSource = ""
+            }
+        )
     }
 
     private var collapsedRow: some View {
@@ -458,19 +546,33 @@ struct PlanWindowCard: View {
     private var footer: some View {
         VStack(alignment: .leading, spacing: TFSpacing.xs) {
             HStack(spacing: TFSpacing.sm) {
-                Text(progressText).tfText(.meta).foregroundStyle(Color.tfSub).monospacedDigit()
+                Text("\(WorkflowStatusStyle.nodesText(nodes.count)) · \(WorkflowStatusStyle.edgesText(model.canvasEdges.count)) · \(nodes.count) из \(BlueprintRules.maxNodes)")
+                    .tfText(.meta)
+                    .foregroundStyle(Color.tfSub)
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .accessibilityLabel("В графе \(WorkflowStatusStyle.nodesText(nodes.count)) и \(WorkflowStatusStyle.edgesText(model.canvasEdges.count)), лимит \(BlueprintRules.maxNodes)")
                 if let waiting = nodes.first(where: \.needsOwner) {
                     Text("· ждёт вас: \(waiting.title)")
                         .tfText(.meta)
-                        .foregroundStyle(Color.tfOrange)
+                        .foregroundStyle(WorkflowStatusStyle("blocked").tint)
                         .lineLimit(1)
                 }
                 if let status = model.factory.detail?.run.status, status == "waiting_owner" {
                     Text("· нужно одобрение")
                         .tfText(.meta)
-                        .foregroundStyle(Color.tfOrange)
+                        .foregroundStyle(WorkflowStatusStyle("waiting_owner").tint)
                 }
                 Spacer(minLength: 0)
+                if isOwner {
+                    WorkflowRunControl(
+                        runActive: model.factory.runActive,
+                        canStart: !model.factory.runActive && model.factory.template != nil,
+                        onStart: startRun,
+                        onStop: stopRun
+                    )
+                }
                 runControls
             }
         }

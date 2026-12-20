@@ -212,6 +212,7 @@ struct WorkflowNodeCard: View {
                     .tfText(.meta)
                     .foregroundStyle(style.tint)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.8)
                 Spacer(minLength: 0)
                 toolChip
             }
