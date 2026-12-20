@@ -82,6 +82,7 @@ struct TaskDescriptionSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var title: String
     @State private var notes: String
+    @State private var expected: String
     @State private var due: Date
     @State private var saving = false
     @State private var error: String?
@@ -93,21 +94,27 @@ struct TaskDescriptionSheet: View {
         self.onSaved = onSaved
         _title = State(initialValue: task.title)
         _notes = State(initialValue: task.description ?? "")
+        _expected = State(initialValue: task.expectedResult ?? "")
         _due = State(initialValue: TaskPreviewFormat.dueDate(for: task))
     }
 
     var body: some View {
         NavigationStack {
             Form {
-                Section("Название") {
-                    TextField("Название задачи", text: $title, axis: .vertical)
+                Section("Проблема / цель") {
+                    TextField("Что нужно решить", text: $title, axis: .vertical)
                         .lineLimit(1...3)
                         .accessibilityIdentifier("task.description.title")
                 }
-                Section("Описание") {
-                    TextField("Описание задачи", text: $notes, axis: .vertical)
+                Section("Контекст") {
+                    TextField("Что уже известно, где смотреть", text: $notes, axis: .vertical)
                         .lineLimit(4...10)
                         .accessibilityIdentifier("task.description.notes")
+                }
+                Section("Желаемый результат") {
+                    TextField("Чем должен кончиться процесс", text: $expected, axis: .vertical)
+                        .lineLimit(2...6)
+                        .accessibilityIdentifier("task.description.expected")
                 }
                 Section("Срок") {
                     DatePicker("Срок", selection: $due, displayedComponents: [.date, .hourAndMinute])
@@ -147,9 +154,11 @@ struct TaskDescriptionSheet: View {
         let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedTitle.isEmpty else { return }
         let trimmedNotes = notes.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedExpected = expected.trimmingCharacters(in: .whitespacesAndNewlines)
         let fields: [String: JSONValue] = [
             "title": .string(trimmedTitle),
             "description": trimmedNotes.isEmpty ? .null : .string(trimmedNotes),
+            "expected_result": trimmedExpected.isEmpty ? .null : .string(trimmedExpected),
             "due_date": .string(TaskPreviewFormat.storageString(from: due)),
             "start_time": .string(TaskPreviewFormat.timeString(from: due)),
         ]

@@ -956,7 +956,14 @@ struct TaskCardContent: View {
 
         headerSection
 
-        collapsibleSection(.description, title: "Описание") {
+        collapsibleSection(.description, title: "Контекст") {
+            if let expected = viewModel.loadedTask?.expectedResult, !expected.isEmpty {
+                VStack(alignment: .leading, spacing: TFSpacing.xs) {
+                    Text("Желаемый результат").tfText(.meta).foregroundStyle(Color.tfSub)
+                    Text(expected).tfText(.body).foregroundStyle(Color.tfText)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
             // Тот же редактор, что в заметке: те же строки блоков, та же
             // лента над клавиатурой, тот же Enter/Backspace. Владелец
             // 13.09.2026 — «один единый формат с заметками».

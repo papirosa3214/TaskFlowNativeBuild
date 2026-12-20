@@ -47,6 +47,8 @@ public struct ApiTask: Codable, Identifiable, Sendable, Hashable {
     public let id: String
     public let title: String
     public let description: String?
+    /// Желаемый результат: чем должен кончиться процесс карточки.
+    public let expectedResult: String?
     public var titleDocument: JSONValue? = nil
     public var descriptionDocument: JSONValue? = nil
     public var descriptionRenderBlocks: JSONValue? = nil
@@ -235,6 +237,7 @@ public struct ApiTask: Codable, Identifiable, Sendable, Hashable {
 
     enum CodingKeys: String, CodingKey {
         case id, title, description
+        case expectedResult = "expected_result"
         case titleDocument = "title_document"
         case descriptionDocument = "description_document"
         case descriptionRenderBlocks = "description_blocks"
@@ -311,6 +314,7 @@ public struct ApiTask: Codable, Identifiable, Sendable, Hashable {
         id = try c.decode(String.self, forKey: .id)
         title = try c.decode(String.self, forKey: .title)
         description = try c.decodeIfPresent(String.self, forKey: .description)
+        expectedResult = try c.decodeIfPresent(String.self, forKey: .expectedResult)
         titleDocument = try c.decodeIfPresent(JSONValue.self, forKey: .titleDocument)
         descriptionDocument = try c.decodeIfPresent(JSONValue.self, forKey: .descriptionDocument)
         descriptionRenderBlocks = try c.decodeIfPresent(JSONValue.self, forKey: .descriptionRenderBlocks)
