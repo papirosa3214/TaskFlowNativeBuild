@@ -21,57 +21,9 @@ struct WorkflowCanvasNode: Identifiable, Hashable {
     /// Узел ещё не стартовал: перед ним можно вставлять этапы.
     var isPending: Bool { status == "pending" || status == "queued" }
 
-    var stateLabel: String {
-        switch status {
-        case "pending": "Не начат"
-        case "queued": "В очереди"
-        case "running": "В работе"
-        case "waiting": "Ждёт"
-        case "blocked": "Заблокирован"
-        case "succeeded": "Готово"
-        case "failed": "Ошибка"
-        case "skipped": "Пропущен"
-        case "cancelled": "Отменён"
-        default: status
-        }
-    }
-
-    var subtitle: String {
-        if let kind { return "\(kind.title) · \(stateLabel)" }
-        return stateLabel
-    }
-
-    /// Иконка узла: в покое нейтральная серая, цвет только у статуса
-    /// (зелёный — готово, синий — в работе, оранжевый — блок/ошибка).
-    var iconTint: Color {
-        if isSkipped { return .tfDim }
-        if needsOwner || status == "failed" || status == "cancelled" { return .tfOrange }
-        if isDone { return .tfGreen }
-        if isActive { return .tfBlue }
-        return .tfSub
-    }
-
-    var iconSymbol: String {
-        if isDone { return "checkmark" }
-        if status == "failed" { return "exclamationmark.triangle.fill" }
-        return kind?.symbol ?? "gearshape.fill"
-    }
-
-    var subtitleTint: Color {
-        if needsOwner { return .tfOrange }
-        if status == "failed" || status == "cancelled" { return .tfOrange }
-        if isDone { return .tfGreen }
-        if isActive { return .tfBlue }
-        return .tfSub
-    }
-
-    var statusDotTint: Color {
-        if needsOwner { return .tfOrange }
-        if status == "failed" || status == "cancelled" { return .tfOrange }
-        if isDone { return .tfGreen }
-        if isActive { return .tfBlue }
-        return .tfDim
-    }
+    /// Цвет, подпись и значок состояния — из общей палитры графа.
+    var style: WorkflowStatusStyle { WorkflowStatusStyle(status) }
+    var stateLabel: String { style.label }
 }
 
 /// Полотно графа: сверху вниз, параллельные рядом. Раскладку считает
@@ -92,8 +44,8 @@ struct WorkflowGraphCanvas: View {
     var fitRequest: Int = 0
     var onFitTargetChange: (CoordinationBoard.Fit) -> Void = { _ in }
 
-    @ScaledMetric(relativeTo: .body) private var cardHeight: CGFloat = 78
-    @ScaledMetric(relativeTo: .body) private var cardWidth: CGFloat = 240
+    @ScaledMetric(relativeTo: .body) private var cardHeight: CGFloat = TFGraph.compactSize.height
+    @ScaledMetric(relativeTo: .body) private var cardWidth: CGFloat = TFGraph.compactSize.width
     @State private var dragStart: CGSize?
     @State private var pinchStart: (zoom: CGFloat, pan: CGSize)?
     @State private var fitKey: String?
@@ -183,25 +135,49 @@ struct WorkflowGraphCanvas: View {
             // при панораме и зуме, а не висит неподвижно под окном.
             WorkflowGridBackground()
                 .frame(width: layout.size.width, height: layout.size.height)
+            edgeLayer(links: links, layout: layout)
+                .frame(width: layout.size.width, height: layout.size.height)
             if let trigger = layout.triggerCenter {
-                CoordinationTriggerLinks(roots: layout.rootSlots, centers: layout.centers,
-                                         triggerCenter: trigger, cardHeight: cardHeight)
-                    .stroke(Color.tfText.opacity(0.04), style: StrokeStyle(lineWidth: 6, lineCap: .round))
-                CoordinationTriggerLinks(roots: layout.rootSlots, centers: layout.centers,
-                                         triggerCenter: trigger, cardHeight: cardHeight)
-                    .stroke(Color.tfSub.opacity(0.48), style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
                 triggerNode.position(trigger)
             }
-            CoordinationLinks(links: links, centers: layout.centers, cardHeight: cardHeight)
-                .stroke(Color.tfText.opacity(0.04), style: StrokeStyle(lineWidth: 6, lineCap: .round))
-            CoordinationLinks(links: links, centers: layout.centers, cardHeight: cardHeight)
-                .stroke(linkStroke(links), style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
             ForEach(levels.flatMap { $0 }, id: \.self) { key in
                 if let node = nodeByKey[key], let center = layout.centers[key] {
                     card(node).position(center)
                 }
             }
         }
+    }
+
+    /// Все связи одним слоем: от триггера к корням и между узлами.
+    /// Стиль связи читается из состояний её концов.
+    private func edgeLayer(links: [CoordinationBoard.Link], layout: CoordinationBoard.Layout) -> some View {
+        var edges: [WorkflowEdgeLayer.Edge] = []
+        if let trigger = layout.triggerCenter {
+            for root in layout.rootSlots {
+                guard let center = layout.centers[root] else { continue }
+                edges.append(WorkflowEdgeLayer.Edge(
+                    id: "trigger->\(root)",
+                    from: CGPoint(x: trigger.x, y: trigger.y + CoordinationBoard.triggerSize.height / 2),
+                    to: CGPoint(x: center.x, y: center.y - cardHeight / 2)
+                ))
+            }
+        }
+        for link in links {
+            guard let from = layout.centers[link.from], let to = layout.centers[link.to] else { continue }
+            edges.append(WorkflowEdgeLayer.Edge(
+                id: "\(link.from)->\(link.to)",
+                from: CGPoint(x: from.x, y: from.y + cardHeight / 2),
+                to: CGPoint(x: to.x, y: to.y - cardHeight / 2),
+                style: edgeStyle(from: link.from, to: link.to)
+            ))
+        }
+        return WorkflowEdgeLayer(edges: edges, orientation: .vertical)
+    }
+
+    private func edgeStyle(from: String, to: String) -> WorkflowEdgeStyle {
+        if nodeByKey[from]?.isActive == true || nodeByKey[to]?.isActive == true { return .active }
+        if nodeByKey[from]?.status == "failed" || nodeByKey[to]?.status == "failed" { return .error }
+        return .normal
     }
 
     private var triggerNode: some View {
@@ -232,7 +208,7 @@ struct WorkflowGraphCanvas: View {
                 .strokeBorder(Color.tfSub.opacity(0.25), lineWidth: 1)
         }
         .shadow(color: .black.opacity(0.28), radius: 8, x: 0, y: 3)
-        .overlay(alignment: .bottom) { portDot }
+        .overlay(alignment: .bottom) { portDot.offset(y: TFGraph.portDot / 2) }
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("coord.trigger")
     }
@@ -240,54 +216,23 @@ struct WorkflowGraphCanvas: View {
     private var portDot: some View {
         Circle()
             .fill(Color.tfCardDeep)
-            .frame(width: 9, height: 9)
+            .frame(width: TFGraph.portDot, height: TFGraph.portDot)
             .overlay { Circle().strokeBorder(Color.tfSub.opacity(0.75), lineWidth: 1.5) }
-            .offset(y: 4)
-    }
-
-    private func linkStroke(_ links: [CoordinationBoard.Link]) -> Color {
-        let active = links.contains { link in
-            nodeByKey[link.from]?.status == "running" || nodeByKey[link.to]?.status == "running"
-                || nodeByKey[link.to]?.status == "running"
-        }
-        return active ? Color.tfText.opacity(0.75) : Color.tfSub.opacity(0.42)
     }
 
     /// Панель масштаба в духе n8n: минус, процент, плюс, «по размеру».
     private func zoomControls(viewport: CGSize, contentSize: CGSize) -> some View {
-        HStack(spacing: 0) {
-            Button { changeZoom(1 / 1.18, viewport: viewport) } label: {
-                Image(systemName: "minus").frame(width: 34, height: 34)
-            }
-            .accessibilityLabel("Уменьшить")
-            Text("\(Int((zoom * 100).rounded()))%")
-                .tfText(.caption)
-                .foregroundStyle(Color.tfSub)
-                .monospacedDigit()
-                .frame(minWidth: 42)
-            Button { changeZoom(1.18, viewport: viewport) } label: {
-                Image(systemName: "plus").frame(width: 34, height: 34)
-            }
-            .accessibilityLabel("Увеличить")
-            Divider().frame(height: 18).overlay(Color.tfDim.opacity(0.3))
-            Button { applyFit(size: contentSize, viewport: viewport, animated: true) } label: {
-                Image(systemName: "viewfinder").frame(width: 34, height: 34)
-            }
-            .accessibilityLabel("По размеру")
-        }
-        .font(.system(size: 13, weight: .medium))
-        .foregroundStyle(Color.tfText)
-        .buttonStyle(.plain)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(Color.tfDim.opacity(0.28), lineWidth: 1)
-        }
+        WorkflowZoomChrome(
+            zoom: zoom,
+            onZoomOut: { changeZoom(1 / TFGraph.zoomStep, viewport: viewport) },
+            onZoomIn: { changeZoom(TFGraph.zoomStep, viewport: viewport) },
+            onFit: { applyFit(size: contentSize, viewport: viewport, animated: true) }
+        )
     }
 
     private func changeZoom(_ factor: CGFloat, viewport: CGSize) {
         let old = max(zoom, 0.001)
-        let next = min(2, max(0.35, old * factor))
+        let next = min(TFGraph.zoom.upperBound, max(TFGraph.zoom.lowerBound, old * factor))
         let center = CGPoint(x: viewport.width / 2, y: viewport.height / 2)
         let ratio = next / old
         pan = CGSize(width: center.x - (center.x - pan.width) * ratio,
@@ -297,54 +242,13 @@ struct WorkflowGraphCanvas: View {
 
     private func card(_ node: WorkflowCanvasNode) -> some View {
         Button { onSelect(node.key) } label: {
-            HStack(spacing: TFSpacing.sm) {
-                Image(systemName: node.iconSymbol)
-                    .tfTypeFont(size: 14, weight: .semibold)
-                    .foregroundStyle(node.iconTint)
-                    .frame(width: 36, height: 36)
-                    .background(node.iconTint.opacity(0.16), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .strokeBorder(node.iconTint.opacity(0.30), lineWidth: 1)
-                    }
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(node.title)
-                        .tfText(.body)
-                        .foregroundStyle(Color.tfText)
-                        .lineLimit(2)
-                        .multilineTextAlignment(.leading)
-                    HStack(spacing: 5) {
-                        Circle()
-                            .fill(node.statusDotTint)
-                            .frame(width: 6, height: 6)
-                        Text(node.subtitle)
-                            .tfText(.caption)
-                            .foregroundStyle(node.subtitleTint)
-                            .lineLimit(1)
-                    }
-                }
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, TFSpacing.sm)
-            .frame(width: cardWidth, height: cardHeight, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: TFRadius.lg, style: .continuous)
-                    .fill(Color.tfCard2)
-            )
-            .overlay {
-                RoundedRectangle(cornerRadius: TFRadius.lg, style: .continuous)
-                    .strokeBorder(node.isActive ? node.iconTint.opacity(0.85) : Color.tfDim.opacity(0.24),
-                                  lineWidth: node.isActive ? 1.5 : 1)
-            }
-            .overlay(alignment: .top) { portDot.offset(y: -4) }
-            .overlay(alignment: .bottom) { portDot.offset(y: 4) }
-            .shadow(color: node.isActive ? node.iconTint.opacity(0.25) : .black.opacity(0.30),
-                    radius: node.isActive ? 12 : 8, x: 0, y: 3)
-            .opacity(node.isSkipped ? 0.45 : 1)
+            WorkflowNodeCard(title: node.title, kind: node.kind, status: node.status,
+                             size: CGSize(width: cardWidth, height: cardHeight))
+                .overlay(alignment: .top) { portDot.offset(y: -TFGraph.portDot / 2) }
+                .overlay(alignment: .bottom) { portDot.offset(y: TFGraph.portDot / 2) }
         }
         .buttonStyle(.plain)
-        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier("coord.node.\(node.key)")
     }
 
@@ -423,7 +327,7 @@ struct WorkflowGraphCanvas: View {
                 guard dragStart == nil else { return }
                 if pinchStart == nil { pinchStart = (zoom: zoom, pan: pan) }
                 guard let start = pinchStart else { return }
-                let newZoom = min(2, max(0.35, start.zoom * value.magnification))
+                let newZoom = min(TFGraph.zoom.upperBound, max(TFGraph.zoom.lowerBound, start.zoom * value.magnification))
                 let anchor = CGPoint(x: value.startAnchor.x * viewport.width,
                                      y: value.startAnchor.y * viewport.height)
                 let ratio = newZoom / max(start.zoom, 0.001)
@@ -432,52 +336,6 @@ struct WorkflowGraphCanvas: View {
                 zoom = newZoom
             }
             .onEnded { _ in pinchStart = nil }
-    }
-}
-
-/// Связи от входного узла «Триггер» к корневым этапам графа.
-struct CoordinationTriggerLinks: Shape {
-    let roots: [String]
-    let centers: [String: CGPoint]
-    let triggerCenter: CGPoint
-    let cardHeight: CGFloat
-    var triggerHeight: CGFloat = CoordinationBoard.triggerSize.height
-
-    func path(in rect: CGRect) -> Path {
-        var path = Path()
-        let start = CGPoint(x: triggerCenter.x, y: triggerCenter.y + triggerHeight / 2)
-        for root in roots {
-            guard let to = centers[root] else { continue }
-            let end = CGPoint(x: to.x, y: to.y - cardHeight / 2)
-            let bend = max(10, (end.y - start.y) / 2)
-            path.move(to: start)
-            path.addCurve(to: end,
-                          control1: CGPoint(x: start.x, y: start.y + bend),
-                          control2: CGPoint(x: end.x, y: end.y - bend))
-        }
-        return path
-    }
-}
-
-/// Связи между узлами: плавная линия от низа карточки к верху следующей.
-struct CoordinationLinks: Shape {
-    let links: [CoordinationBoard.Link]
-    let centers: [String: CGPoint]
-    let cardHeight: CGFloat
-
-    func path(in rect: CGRect) -> Path {
-        var path = Path()
-        for link in links {
-            guard let from = centers[link.from], let to = centers[link.to] else { continue }
-            let start = CGPoint(x: from.x, y: from.y + cardHeight / 2)
-            let end = CGPoint(x: to.x, y: to.y - cardHeight / 2)
-            let bend = max(12, (end.y - start.y) / 2)
-            path.move(to: start)
-            path.addCurve(to: end,
-                          control1: CGPoint(x: start.x, y: start.y + bend),
-                          control2: CGPoint(x: end.x, y: end.y - bend))
-        }
-        return path
     }
 }
 

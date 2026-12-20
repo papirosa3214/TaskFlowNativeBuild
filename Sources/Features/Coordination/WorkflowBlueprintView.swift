@@ -168,13 +168,13 @@ enum BlueprintText {
 
 enum BlueprintRules {
     static let maxNodes = 20
-    static let nodeWidth: CGFloat = 196
-    static let nodeHeight: CGFloat = 166
+    static let nodeWidth: CGFloat = TFGraph.nodeWidth
+    static let nodeHeight: CGFloat = TFGraph.editorSize.height
     static let snap: CGFloat = 10
-    static let stepX: CGFloat = 260
-    static let stepY: CGFloat = 194
-    static let minZoom: CGFloat = 0.3
-    static let maxZoom: CGFloat = 1.5
+    static let stepX: CGFloat = 290
+    static let stepY: CGFloat = 170
+    static let minZoom: CGFloat = TFGraph.zoom.lowerBound
+    static let maxZoom: CGFloat = TFGraph.zoom.upperBound
 
     /// Дубликаты, петли, циклы и входящие в триггер запрещены — как в образце
     /// и на сервере фабрики (`factoryTemplateSchema.ts`).
@@ -222,21 +222,7 @@ enum BlueprintRules {
     }
 
     /// Горизонтальная кривая связи: правая точка узла-источника → левая цель.
-    static func edgePath(from start: CGPoint, to end: CGPoint) -> Path {
-        let distance = end.x - start.x
-        let curvature: CGFloat = 0.25
-        func offset(_ value: CGFloat) -> CGFloat {
-            if value >= 0 { return 0.5 * value }
-            return curvature * 25 * sqrt(-value)
-        }
-        let delta = offset(distance)
-        let control1 = CGPoint(x: start.x + delta, y: start.y)
-        let control2 = CGPoint(x: end.x - delta, y: end.y)
-        var path = Path()
-        path.move(to: start)
-        path.addCurve(to: end, control1: control1, control2: control2)
-        return path
-    }
+    /// Геометрия живёт в общем `WorkflowEdgePath` (`DesignSystem/Graph`).
 
     private static func nodeJSON(_ node: BlueprintNode) -> JSONValue {
         .object([
@@ -300,81 +286,10 @@ enum BlueprintRules {
     }
 }
 
-// MARK: - Фон полотна
-
-/// Точечная сетка и тёплый акцент сверху — как `.wb-canvas` в образце.
-struct BlueprintCanvasBackdrop: View {
-    var body: some View {
-        GeometryReader { proxy in
-            ZStack {
-                Color.tfCardDeep
-                Canvas { context, size in
-                    var x: CGFloat = 9
-                    while x < size.width {
-                        var y: CGFloat = 9
-                        while y < size.height {
-                            let dot = Path(ellipseIn: CGRect(x: x - 1, y: y - 1, width: 2, height: 2))
-                            context.fill(dot, with: .color(Color.tfSub.opacity(0.34)))
-                            y += 18
-                        }
-                        x += 18
-                    }
-                }
-                RadialGradient(colors: [Color.white.opacity(0.04), Color.clear],
-                               center: .top, startRadius: 0, endRadius: max(1, proxy.size.width * 0.68))
-            }
-        }
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
-    }
-}
-
 // MARK: - Связи
 
-struct BlueprintEdgesLayer: View {
-    let nodes: [BlueprintNode]
-    let edges: [BlueprintEdge]
-    let selectedKey: String
-    let animated: Bool
-    let paused: Bool
-
-    var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !animated || paused)) { timeline in
-            Canvas { context, _ in
-                let map = Dictionary(nodes.map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first })
-                let phase = animated && !paused
-                    ? -CGFloat(timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 6)) * 32
-                    : 0
-                for edge in edges {
-                    guard let from = map[edge.from], let to = map[edge.to] else { continue }
-                    let start = CGPoint(x: from.position.x + BlueprintRules.nodeWidth,
-                                        y: from.position.y + BlueprintRules.nodeHeight / 2)
-                    let end = CGPoint(x: to.position.x, y: to.position.y + BlueprintRules.nodeHeight / 2)
-                    let path = BlueprintRules.edgePath(from: start, to: end)
-                    context.stroke(path, with: .color(Color.white.opacity(0.08)),
-                                   style: StrokeStyle(lineWidth: 9, lineCap: .round))
-                    let selected = edge.from == selectedKey || edge.to == selectedKey
-                    let gradient = Gradient(colors: [Color.white.opacity(0.60), Color.white.opacity(0.24)])
-                    context.stroke(path, with: .linearGradient(gradient, startPoint: start, endPoint: end),
-                                   style: StrokeStyle(lineWidth: selected ? 5 : 2.5, lineCap: .round))
-                    if animated && !paused {
-                        context.stroke(path, with: .color(Color.tfText.opacity(0.45)),
-                                       style: StrokeStyle(lineWidth: 2, lineCap: .round,
-                                                          dash: [3, 45], dashPhase: phase))
-                    }
-                    let radius: CGFloat = 4
-                    let sourceDot = CGRect(x: start.x - radius, y: start.y - radius, width: radius * 2, height: radius * 2)
-                    let targetDot = CGRect(x: end.x - radius, y: end.y - radius, width: radius * 2, height: radius * 2)
-                    context.fill(Path(ellipseIn: sourceDot), with: .color(Color.white.opacity(0.60)))
-                    context.fill(Path(ellipseIn: targetDot), with: .color(Color.white.opacity(0.60)))
-                }
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .allowsHitTesting(false)
-    }
-}
-
+/// Предпросмотр новой связи, которую тянут от порта: системная пунктирная
+/// линия по токенам, без сырого белого.
 struct BlueprintConnectPreview: View {
     let start: CGPoint
     let end: CGPoint
@@ -385,7 +300,7 @@ struct BlueprintConnectPreview: View {
             var path = Path()
             path.move(to: start)
             path.addLine(to: end)
-            context.stroke(path, with: .color(Color.white.opacity(0.65)),
+            context.stroke(path, with: .color(Color.tfText.opacity(0.65)),
                            style: StrokeStyle(lineWidth: 2, lineCap: .round, dash: [6, 4]))
         }
         .frame(width: viewport.width, height: viewport.height, alignment: .topLeading)
@@ -395,113 +310,23 @@ struct BlueprintConnectPreview: View {
 
 // MARK: - Карточка узла и порты
 
+/// Узел редактора: та же карточка, что на полотне запуска, в редакторском
+/// размере 240×120. Детали и инструмент сюда не кладутся — они в шторке
+/// инспектора (решение владельца 20.12.2026).
 struct BlueprintNodeView: View {
     let node: BlueprintNode
     let selected: Bool
-
-    private var kindLine: String {
-        if node.status == "pending" || node.status.isEmpty {
-            return node.kind.title.uppercased()
-        }
-        let canvas = WorkflowCanvasNode(key: node.key, title: node.title, kind: node.kind, status: node.status)
-        return "\(node.kind.title.uppercased()) · \(canvas.stateLabel.uppercased())"
-    }
-
-    private var statusTint: Color {
-        switch node.status {
-        case "running": .tfBlue
-        case "failed", "blocked": .tfOrange
-        case "succeeded": .tfGreen
-        default: .tfSub
-        }
-    }
+    let size: CGSize
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 10) {
-                glyph
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(node.title)
-                        .tfText(.body)
-                        .fontWeight(.semibold)
-                        .foregroundStyle(Color.tfText)
-                        .lineLimit(2)
-                        .multilineTextAlignment(.leading)
-                    Text(kindLine)
-                        .tfText(.caption)
-                        .monospaced()
-                        .tracking(0.8)
-                        .foregroundStyle(node.status == "pending" ? Color.tfSub : statusTint)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
-                }
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 13)
-            .padding(.top, 15)
-            .padding(.bottom, 12)
-
-            Rectangle()
-                .fill(Color.tfStroke.opacity(0.55))
-                .frame(height: 1)
-
-            VStack(alignment: .leading, spacing: 9) {
-                Text(node.detail)
-                    .tfText(.meta)
-                    .foregroundStyle(Color.tfSub)
-                    .lineLimit(3)
-                    .multilineTextAlignment(.leading)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                if let tool = node.tool {
-                    Text(tool)
-                        .textCase(.uppercase)
-                        .tfText(.caption)
-                        .monospaced()
-                        .foregroundStyle(Color.tfSub)
-                        .lineLimit(1)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .overlay {
-                            RoundedRectangle(cornerRadius: 5, style: .continuous)
-                                .strokeBorder(Color.tfStroke.opacity(0.7), lineWidth: 1)
-                        }
-                }
-            }
-            .padding(.horizontal, 13)
-            .padding(.top, 10)
-            .padding(.bottom, 12)
-
-            Spacer(minLength: 0)
-        }
-        .frame(width: BlueprintRules.nodeWidth, height: BlueprintRules.nodeHeight, alignment: .topLeading)
-        .background(Color.tfCard, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.18), lineWidth: 1)
-        }
-        .overlay {
-            if selected {
-                RoundedRectangle(cornerRadius: 22, style: .continuous)
-                    .strokeBorder(Color.white.opacity(0.75), lineWidth: 2)
-                    .padding(-4)
-            }
-        }
-        .shadow(color: Color.black.opacity(0.32), radius: 12, x: 0, y: 7)
-        .opacity(node.status == "skipped" || node.status == "cancelled" ? 0.45 : 1)
-    }
-
-    private var glyph: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(Color.white.opacity(0.07))
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(Color.tfStroke.opacity(0.6), lineWidth: 1)
-            Image(systemName: node.kind.symbol)
-                .tfTypeFont(size: 16, weight: .semibold)
-                .foregroundStyle(Color.tfSub)
-        }
-        .frame(width: 36, height: 36)
-        .accessibilityHidden(true)
+        WorkflowNodeCard(
+            title: node.title,
+            kind: node.kind,
+            status: node.status,
+            mode: .editor,
+            selected: selected,
+            size: size
+        )
     }
 }
 
@@ -512,13 +337,13 @@ struct BlueprintHandleView: View {
         ZStack {
             Circle()
                 .fill(Color.tfSub)
-                .frame(width: 12, height: 12)
+                .frame(width: TFGraph.portDot, height: TFGraph.portDot)
                 .overlay { Circle().strokeBorder(Color.tfCard, lineWidth: 2) }
             Color.clear
-                .frame(width: 34, height: 34)
+                .frame(width: TFGraph.hitTarget, height: TFGraph.hitTarget)
                 .contentShape(Rectangle())
         }
-        .frame(width: 34, height: 34)
+        .frame(width: TFGraph.hitTarget, height: TFGraph.hitTarget)
         .accessibilityLabel(label)
     }
 }
@@ -536,6 +361,8 @@ struct WorkflowBlueprintCanvas: View {
     let onConnect: (String, String) -> Void
     var toolsBottomPadding: CGFloat = 16
 
+    @ScaledMetric(relativeTo: .body) private var nodeWidth: CGFloat = TFGraph.nodeWidth
+    @ScaledMetric(relativeTo: .body) private var nodeHeight: CGFloat = TFGraph.editorSize.height
     @State private var zoom: CGFloat = 1
     @State private var pan: CGSize = .zero
     @State private var previousWidth: CGFloat = 0
@@ -562,7 +389,7 @@ struct WorkflowBlueprintCanvas: View {
             let viewport = proxy.size
             let world = worldSize(viewport: viewport)
             ZStack(alignment: .topLeading) {
-                BlueprintCanvasBackdrop()
+                Color.tfCardDeep
                 Color.clear
                     .frame(width: viewport.width, height: viewport.height)
                     .contentShape(Rectangle())
@@ -572,11 +399,18 @@ struct WorkflowBlueprintCanvas: View {
                 if let drag = connectDrag, let from = nodes.first(where: { $0.key == drag.from }) {
                     BlueprintConnectPreview(start: screenPoint(sourcePoint(of: from)), end: drag.point, viewport: viewport)
                 }
-                tools(viewport: viewport)
-                    .padding(.leading, 16)
-                    .padding(.top, 16)
-                    .padding(.bottom, toolsBottomPadding)
-                    .frame(width: viewport.width, height: viewport.height, alignment: .bottomLeading)
+                WorkflowZoomChrome(
+                    zoom: zoom,
+                    onZoomOut: { zoomBy(1 / TFGraph.zoomStep, viewport: viewport) },
+                    onZoomIn: { zoomBy(TFGraph.zoomStep, viewport: viewport) },
+                    onFit: { fitAll(size: viewport, padding: 0.15, maxZoom: 1) },
+                    onToggleMotion: animated ? { motionPaused.toggle() } : nil,
+                    motionPaused: motionPaused
+                )
+                .padding(.leading, 16)
+                .padding(.top, 16)
+                .padding(.bottom, toolsBottomPadding)
+                .frame(width: viewport.width, height: viewport.height, alignment: .bottomLeading)
             }
             .frame(width: viewport.width, height: viewport.height, alignment: .topLeading)
             .clipped()
@@ -589,23 +423,24 @@ struct WorkflowBlueprintCanvas: View {
             .onChange(of: focusRequest) { _, request in
                 guard let request, let node = nodes.first(where: { $0.key == request.key }) else { return }
                 zoom = 1
-                pan = CGSize(width: viewport.width / 2 - (node.position.x + BlueprintRules.nodeWidth / 2),
-                             height: viewport.height / 2 - (node.position.y + BlueprintRules.nodeHeight / 2))
+                pan = CGSize(width: viewport.width / 2 - (node.position.x + nodeWidth / 2),
+                             height: viewport.height / 2 - (node.position.y + nodeHeight / 2))
             }
         }
     }
 
     private func worldSize(viewport: CGSize) -> CGSize {
-        let maxX = nodes.map { abs($0.position.x) + BlueprintRules.nodeWidth }.max() ?? 0
-        let maxY = nodes.map { abs($0.position.y) + BlueprintRules.nodeHeight }.max() ?? 0
+        let maxX = nodes.map { abs($0.position.x) + nodeWidth }.max() ?? 0
+        let maxY = nodes.map { abs($0.position.y) + nodeHeight }.max() ?? 0
         return CGSize(width: max(viewport.width, maxX + 400), height: max(viewport.height, maxY + 400))
     }
 
     @ViewBuilder
     private func worldLayer(viewport: CGSize, worldSize: CGSize) -> some View {
         ZStack(alignment: .topLeading) {
-            BlueprintEdgesLayer(nodes: nodes, edges: edges, selectedKey: selectedKey,
-                                animated: animated, paused: motionPaused)
+            WorkflowGridBackground(showsGlow: true)
+                .frame(width: worldSize.width, height: worldSize.height)
+            edgeLayer
             ForEach(nodes) { node in
                 nodeLayer(node, viewport: viewport)
             }
@@ -615,28 +450,54 @@ struct WorkflowBlueprintCanvas: View {
         .offset(x: pan.width, y: pan.height)
     }
 
+    /// Связи редактора: узлы по горизонтали, стиль по состоянию концов,
+    /// выбранный узел подсвечивает свои связи.
+    private var edgeLayer: some View {
+        let map = Dictionary(nodes.map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first })
+        let items = edges.compactMap { edge -> WorkflowEdgeLayer.Edge? in
+            guard let from = map[edge.from], let to = map[edge.to] else { return nil }
+            let style: WorkflowEdgeStyle
+            if edge.from == selectedKey || edge.to == selectedKey {
+                style = .selected
+            } else if from.status == "running" || to.status == "running" {
+                style = .active
+            } else if from.status == "failed" || to.status == "failed" {
+                style = .error
+            } else {
+                style = .normal
+            }
+            return WorkflowEdgeLayer.Edge(
+                id: edge.id,
+                from: CGPoint(x: from.position.x + nodeWidth, y: from.position.y + nodeHeight / 2),
+                to: CGPoint(x: to.position.x, y: to.position.y + nodeHeight / 2),
+                style: style
+            )
+        }
+        return WorkflowEdgeLayer(edges: items, orientation: .horizontal,
+                                 animated: animated, paused: motionPaused)
+    }
+
     @ViewBuilder
     private func nodeLayer(_ node: BlueprintNode, viewport: CGSize) -> some View {
-        BlueprintNodeView(node: node, selected: selectedKey == node.key)
-            .position(x: node.position.x + BlueprintRules.nodeWidth / 2,
-                      y: node.position.y + BlueprintRules.nodeHeight / 2)
+        BlueprintNodeView(node: node, selected: selectedKey == node.key,
+                          size: CGSize(width: nodeWidth, height: nodeHeight))
+            .position(x: node.position.x + nodeWidth / 2,
+                      y: node.position.y + nodeHeight / 2)
             .onTapGesture { onSelect(node.key) }
             .gesture(dragGesture(node, viewport: viewport), isEnabled: editable)
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel("\(node.title). \(node.kind.title). \(node.detail)")
             .accessibilityAddTraits(.isButton)
             .accessibilityIdentifier("coord.node.\(node.key)")
         BlueprintHandleView(isSource: false, label: "Вход узла \(node.title)")
-            .position(x: node.position.x, y: node.position.y + BlueprintRules.nodeHeight / 2)
+            .position(x: node.position.x, y: node.position.y + nodeHeight / 2)
             .allowsHitTesting(false)
         BlueprintHandleView(isSource: true, label: "Выход узла \(node.title) — потяните к другому узлу")
-            .position(x: node.position.x + BlueprintRules.nodeWidth, y: node.position.y + BlueprintRules.nodeHeight / 2)
+            .position(x: node.position.x + nodeWidth, y: node.position.y + nodeHeight / 2)
             .allowsHitTesting(editable)
             .gesture(handleGesture(node), isEnabled: editable)
     }
 
     private func sourcePoint(of node: BlueprintNode) -> CGPoint {
-        CGPoint(x: node.position.x + BlueprintRules.nodeWidth, y: node.position.y + BlueprintRules.nodeHeight / 2)
+        CGPoint(x: node.position.x + nodeWidth, y: node.position.y + nodeHeight / 2)
     }
 
     private func screenPoint(_ point: CGPoint) -> CGPoint {
@@ -661,8 +522,8 @@ struct WorkflowBlueprintCanvas: View {
         guard !nodes.isEmpty, size.width > 0, size.height > 0 else { return }
         let minX = nodes.map(\.position.x).min() ?? 0
         let minY = nodes.map(\.position.y).min() ?? 0
-        let maxX = nodes.map { $0.position.x + BlueprintRules.nodeWidth }.max() ?? BlueprintRules.nodeWidth
-        let maxY = nodes.map { $0.position.y + BlueprintRules.nodeHeight }.max() ?? BlueprintRules.nodeHeight
+        let maxX = nodes.map { $0.position.x + nodeWidth }.max() ?? nodeWidth
+        let maxY = nodes.map { $0.position.y + nodeHeight }.max() ?? nodeHeight
         let contentWidth = max(1, maxX - minX)
         let contentHeight = max(1, maxY - minY)
         let availableWidth = max(1, size.width - size.width * padding * 2)
@@ -682,50 +543,6 @@ struct WorkflowBlueprintCanvas: View {
         pan = CGSize(width: center.x - (center.x - pan.width) * ratio,
                      height: center.y - (center.y - pan.height) * ratio)
         zoom = next
-    }
-
-    /// Нижний левый кластер как `.wb-tools`: −, «Вписать всё», +, пауза движения.
-    private func tools(viewport: CGSize) -> some View {
-        HStack(spacing: 3) {
-            toolButton(label: "−", accessibility: "Уменьшить", identifier: "canvas.zoomOut") {
-                zoomBy(1 / 1.2, viewport: viewport)
-            }
-            toolButton(label: "Вписать всё", accessibility: "Вписать всё", identifier: "canvas.fit") {
-                fitAll(size: viewport, padding: 0.15, maxZoom: 1)
-            }
-            toolButton(label: "+", accessibility: "Увеличить", identifier: "canvas.zoomIn") {
-                zoomBy(1.2, viewport: viewport)
-            }
-            if animated {
-                toolButton(label: motionPaused ? "Продолжить движение" : "Пауза движения",
-                           accessibility: motionPaused ? "Продолжить движение" : "Пауза движения",
-                           identifier: "canvas.motion") {
-                    motionPaused.toggle()
-                }
-            }
-        }
-        .padding(4)
-        .background(Color.tfCard, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(Color.tfStroke.opacity(0.7), lineWidth: 1)
-        }
-    }
-
-    private func toolButton(label: String, accessibility: String, identifier: String,
-                            action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(label)
-                .tfText(.meta)
-                .foregroundStyle(Color.tfText)
-                .lineLimit(1)
-                .padding(.horizontal, 9)
-                .frame(minWidth: 36, minHeight: 36)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(accessibility)
-        .accessibilityIdentifier(identifier)
     }
 
     // MARK: Жесты
@@ -774,8 +591,8 @@ struct WorkflowBlueprintCanvas: View {
                 let inset: CGFloat = 4
                 let minX = (inset - pan.width) / safeZoom
                 let minY = (inset - pan.height) / safeZoom
-                let maxX = (viewport.width - inset - pan.width) / safeZoom - BlueprintRules.nodeWidth
-                let maxY = (viewport.height - inset - pan.height) / safeZoom - BlueprintRules.nodeHeight
+                let maxX = (viewport.width - inset - pan.width) / safeZoom - nodeWidth
+                let maxY = (viewport.height - inset - pan.height) / safeZoom - nodeHeight
                 next.x = max(minX, min(next.x, max(minX, maxX)))
                 next.y = max(minY, min(next.y, max(minY, maxY)))
                 onMoveNode(node.key, next)
@@ -795,7 +612,7 @@ struct WorkflowBlueprintCanvas: View {
                 let hit = nodes.first { target in
                     target.key != node.key && CGRect(
                         x: target.position.x - 12, y: target.position.y - 12,
-                        width: BlueprintRules.nodeWidth + 24, height: BlueprintRules.nodeHeight + 24
+                        width: nodeWidth + 24, height: nodeHeight + 24
                     ).contains(CGPoint(x: worldX, y: worldY))
                 }
                 if let hit { onConnect(node.key, hit.key) }
@@ -969,76 +786,34 @@ struct BlueprintEditForm: View {
     let onCancel: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Название шага")
-                .tfText(.caption)
-                .foregroundStyle(Color.tfSub)
+        Section("Название шага") {
             TextField("Название шага", text: $editing.title)
                 .tfText(.body)
-                .foregroundStyle(Color.tfText)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 9)
-                .background(Color.tfCard2, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .strokeBorder(Color.tfStroke.opacity(0.6), lineWidth: 1)
-                }
                 .accessibilityIdentifier("blueprint.edit.title")
-            Text("Вид")
-                .tfText(.caption)
-                .foregroundStyle(Color.tfSub)
-            Menu {
+        }
+        Section("Вид") {
+            Picker("Вид", selection: $editing.kind) {
                 ForEach(FactoryNodeKind.allCases, id: \.self) { candidate in
-                    Button(candidate.title) { editing.kind = candidate }
-                }
-            } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: editing.kind.symbol)
-                        .tfTypeFont(size: 13, weight: .semibold)
-                        .foregroundStyle(Color.tfSub)
-                    Text(editing.kind.title)
-                        .tfText(.meta)
-                        .foregroundStyle(Color.tfText)
-                    Spacer(minLength: 0)
-                    Image(systemName: "chevron.up.chevron.down")
-                        .tfTypeFont(size: 11, weight: .regular)
-                        .foregroundStyle(Color.tfSub)
-                }
-                .padding(.horizontal, 10)
-                .frame(minHeight: 40)
-                .background(Color.tfCard2, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .strokeBorder(Color.tfStroke.opacity(0.6), lineWidth: 1)
+                    Label(candidate.title, systemImage: candidate.symbol).tag(candidate)
                 }
             }
             .accessibilityIdentifier("blueprint.edit.kind")
             Text(editing.kind.nodeDescription)
                 .tfText(.caption)
                 .foregroundStyle(Color.tfSub)
+        }
+        Section("Параметры") {
             FactoryConfigFields(config: Binding(
                 get: { editing.config },
                 set: { editing.config = $0 }
             ), nodeKey: editing.key, kind: editing.kind)
-            HStack(spacing: 8) {
-                Button(action: onSave) {
-                    BlueprintButtonLabel(title: "Сохранить шаг", primary: true)
-                }
-                .buttonStyle(.plain)
+        }
+        Section {
+            Button("Сохранить шаг", action: onSave)
                 .disabled(busy)
                 .accessibilityIdentifier("blueprint.edit.save")
-                Button(action: onCancel) {
-                    BlueprintButtonLabel(title: "Отмена")
-                }
-                .buttonStyle(.plain)
+            Button("Отмена", role: .cancel, action: onCancel)
                 .accessibilityIdentifier("blueprint.edit.cancel")
-            }
-        }
-        .padding(14)
-        .background(Color.tfBackground, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(Color.tfStroke.opacity(0.55), lineWidth: 1)
         }
     }
 }
@@ -1085,12 +860,29 @@ struct BlueprintEditorPanel: View {
     let onRemoveEdge: (BlueprintEdge) -> Void
     let onReset: () -> Void
 
-    @State private var showConnections = false
-
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        Group {
             if editable {
-                selectionRow
+                Section("Выбранный узел") {
+                    Picker("Вставить после", selection: Binding(
+                        get: { selectedNode?.key ?? "" },
+                        set: { onFocus($0) }
+                    )) {
+                        Text("Новый узел без связей").tag("")
+                        ForEach(nodes) { node in
+                            Text(node.title).tag(node.key)
+                        }
+                    }
+                    .accessibilityIdentifier("blueprint.selected.pick")
+                }
+                Section {
+                    Button("Изменить шаг", action: onEdit)
+                        .disabled(selectedNode == nil || busy)
+                        .accessibilityIdentifier("blueprint.edit.open")
+                    Button("Удалить выбранный", role: .destructive, action: onRemove)
+                        .disabled(selectedNode == nil || busy)
+                        .accessibilityIdentifier("blueprint.remove")
+                }
                 if editing != nil {
                     BlueprintEditForm(
                         editing: Binding(
@@ -1100,97 +892,37 @@ struct BlueprintEditorPanel: View {
                         busy: busy, onSave: onSave, onCancel: onCancelEdit
                     )
                 }
-                connectRow
+                Section("Соединить узлы") {
+                    connectPicker(title: "Откуда", selection: $sourceKey, emptyLabel: "Выберите откуда")
+                    connectPicker(title: "Куда", selection: $targetKey, emptyLabel: "Выберите куда")
+                    connectButton
+                }
             } else {
                 readOnlyNotice
             }
             connectionsSection
-            Text(message)
-                .tfText(.meta)
-                .foregroundStyle(Color.tfText)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityIdentifier("blueprint.message")
-            Button(action: onReset) {
-                Text("Восстановить исходный рабочий процесс")
-                    .tfText(.caption)
-                    .foregroundStyle(Color.tfSub)
-                    .underline()
-                    .padding(.vertical, 6)
+            Section {
+                Text(message)
+                    .tfText(.meta)
+                    .foregroundStyle(Color.tfText)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("blueprint.message")
+                Button("Восстановить исходный рабочий процесс", action: onReset)
+                    .disabled(!editable || busy || !canReset)
+                    .accessibilityIdentifier("blueprint.reset")
             }
-            .buttonStyle(.plain)
-            .disabled(!editable || busy || !canReset)
-            .opacity(editable && canReset ? 1 : 0.45)
-        }
-        .padding(18)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.tfCard, in: Rectangle())
-        .overlay(alignment: .top) {
-            Rectangle().fill(Color.tfStroke.opacity(0.5)).frame(height: 1)
         }
     }
 
-    private var selectedTitle: String {
-        selectedNode?.title ?? "Новый узел без связей"
-    }
-
-    private var selectionRow: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Вставить после / выбранный узел")
-                .tfText(.caption)
-                .foregroundStyle(Color.tfSub)
-            Menu {
-                Button("Новый узел без связей") { onFocus("") }
-                ForEach(nodes) { node in
-                    Button(node.title) { onFocus(node.key) }
-                }
-            } label: {
-                HStack(spacing: 6) {
-                    Text(selectedTitle)
-                        .tfText(.meta)
-                        .foregroundStyle(Color.tfText)
-                        .lineLimit(1)
-                    Spacer(minLength: 0)
-                    Image(systemName: "chevron.up.chevron.down")
-                        .tfTypeFont(size: 11, weight: .regular)
-                        .foregroundStyle(Color.tfSub)
-                }
-                .padding(.horizontal, 10)
-                .frame(maxWidth: .infinity, minHeight: 40)
-                .background(Color.tfCard2, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .strokeBorder(Color.tfStroke.opacity(0.55), lineWidth: 1)
-                }
-            }
-            .accessibilityIdentifier("blueprint.selected.pick")
-            HStack(spacing: 8) {
-                Button(action: onEdit) {
-                    BlueprintButtonLabel(title: "Изменить шаг")
-                }
-                .buttonStyle(.plain)
-                .disabled(selectedNode == nil || busy)
-                .opacity(selectedNode == nil ? 0.45 : 1)
-                .accessibilityIdentifier("blueprint.edit.open")
-                Button(action: onRemove) {
-                    BlueprintButtonLabel(title: "Удалить выбранный")
-                }
-                .buttonStyle(.plain)
-                .disabled(selectedNode == nil || busy)
-                .opacity(selectedNode == nil ? 0.45 : 1)
-                .accessibilityIdentifier("blueprint.remove")
-            }
-        }
+    private func nodeTitle(_ key: String) -> String? {
+        nodes.first(where: { $0.key == key })?.title
     }
 
     private var readOnlyNotice: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Только просмотр")
-                .tfText(.action)
-                .foregroundStyle(Color.tfText)
+        Section("Только просмотр") {
             if let selectedNode {
-                Text("\(selectedNode.title) · \(selectedNode.kind.title)")
-                    .tfText(.meta)
-                    .foregroundStyle(Color.tfSub)
+                LabeledContent("Узел", value: selectedNode.title)
+                LabeledContent("Вид", value: selectedNode.kind.title)
                 Text(selectedNode.detail)
                     .tfText(.caption)
                     .foregroundStyle(Color.tfSub)
@@ -1202,110 +934,48 @@ struct BlueprintEditorPanel: View {
         }
     }
 
-    private func nodeTitle(_ key: String) -> String? {
-        nodes.first(where: { $0.key == key })?.title
-    }
-
-    private var connectRow: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(alignment: .bottom, spacing: 10) {
-                connectPicker(title: "Откуда", selection: $sourceKey, emptyLabel: "Выберите откуда")
-                Text("→").tfText(.meta).foregroundStyle(Color.tfSub).padding(.bottom, 12)
-                connectPicker(title: "Куда", selection: $targetKey, emptyLabel: "Выберите куда")
-                connectButton
-            }
-            VStack(alignment: .leading, spacing: 10) {
-                connectPicker(title: "Откуда", selection: $sourceKey, emptyLabel: "Выберите откуда")
-                connectPicker(title: "Куда", selection: $targetKey, emptyLabel: "Выберите куда")
-                connectButton
-            }
-        }
-    }
-
     private func connectPicker(title: String, selection: Binding<String>, emptyLabel: String) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Text(title)
-                .tfText(.caption)
-                .foregroundStyle(Color.tfSub)
-            Menu {
-                Button(emptyLabel) { selection.wrappedValue = "" }
-                ForEach(nodes) { node in
-                    Button(node.title) { selection.wrappedValue = node.key }
-                }
-            } label: {
-                HStack(spacing: 6) {
-                    Text(nodeTitle(selection.wrappedValue) ?? emptyLabel)
-                        .tfText(.meta)
-                        .foregroundStyle(selection.wrappedValue.isEmpty ? Color.tfSub : Color.tfText)
-                        .lineLimit(1)
-                    Spacer(minLength: 0)
-                    Image(systemName: "chevron.up.chevron.down")
-                        .tfTypeFont(size: 11, weight: .regular)
-                        .foregroundStyle(Color.tfSub)
-                }
-                .padding(.horizontal, 10)
-                .frame(maxWidth: .infinity, minHeight: 40)
-                .background(Color.tfCard2, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .strokeBorder(Color.tfStroke.opacity(0.55), lineWidth: 1)
-                }
+        Picker(title, selection: selection) {
+            Text(emptyLabel).tag("")
+            ForEach(nodes) { node in
+                Text(node.title).tag(node.key)
             }
         }
     }
 
     private var connectButton: some View {
-        Button(action: onConnect) {
-            BlueprintButtonLabel(title: "Соединить узлы")
-        }
-        .buttonStyle(.plain)
-        .disabled(!editable || busy || sourceKey.isEmpty || targetKey.isEmpty)
-        .opacity(sourceKey.isEmpty || targetKey.isEmpty ? 0.45 : 1)
-        .accessibilityIdentifier("blueprint.connect")
+        Button("Соединить узлы", action: onConnect)
+            .disabled(!editable || busy || sourceKey.isEmpty || targetKey.isEmpty)
+            .accessibilityIdentifier("blueprint.connect")
     }
 
     private var connectionsSection: some View {
-        DisclosureGroup(isExpanded: $showConnections) {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Тап по узлу выбирает его; перетаскивание узла двигает его по полотну в пределах видимой области. Тяните связь от правой точки к другому узлу или используйте форму соединения. Удаление шага восстанавливает связь соседей, если была одна входящая и одна исходящая связь; ветки соединяются вручную. Отмена правки возвращает последнее добавление, удаление или связь.")
+        Section("Связи (\(edges.count))") {
+            if edges.isEmpty {
+                Text("Связей пока нет.")
                     .tfText(.caption)
                     .foregroundStyle(Color.tfSub)
-                    .fixedSize(horizontal: false, vertical: true)
-                if edges.isEmpty {
-                    Text("Связей пока нет.")
-                        .tfText(.caption)
-                        .foregroundStyle(Color.tfSub)
-                } else {
-                    ForEach(edges) { edge in
-                        HStack(spacing: 10) {
-                            Text("\(nodeTitle(edge.from) ?? edge.from) → \(nodeTitle(edge.to) ?? edge.to)")
+            } else {
+                ForEach(edges) { edge in
+                    HStack(spacing: 10) {
+                        Text("\(nodeTitle(edge.from) ?? edge.from) → \(nodeTitle(edge.to) ?? edge.to)")
+                            .tfText(.caption)
+                            .foregroundStyle(Color.tfText)
+                            .lineLimit(2)
+                        Spacer(minLength: 0)
+                        if editable {
+                            Button("Удалить", role: .destructive) { onRemoveEdge(edge) }
                                 .tfText(.caption)
-                                .foregroundStyle(Color.tfText)
-                                .lineLimit(2)
-                            Spacer(minLength: 0)
-                            if editable {
-                                Button("Удалить") { onRemoveEdge(edge) }
-                                    .buttonStyle(.plain)
-                                    .tfText(.caption)
-                                    .foregroundStyle(Color.tfSub)
-                                    .disabled(busy)
-                                    .accessibilityIdentifier("blueprint.edge.remove.\(edge.id)")
-                            }
-                        }
-                        .padding(.vertical, 6)
-                        .overlay(alignment: .top) {
-                            Rectangle().fill(Color.tfStroke.opacity(0.45)).frame(height: 1)
+                                .disabled(busy)
+                                .accessibilityIdentifier("blueprint.edge.remove.\(edge.id)")
                         }
                     }
                 }
             }
-            .padding(.top, 8)
-        } label: {
-            Text("Связи (\(edges.count)) и подсказка")
-                .tfText(.meta)
+            Text("Тап по узлу выбирает его; перетаскивание узла двигает его по полотну в пределах видимой области. Тяните связь от правой точки к другому узлу или используйте форму соединения. Удаление шага восстанавливает связь соседей, если была одна входящая и одна исходящая связь; ветки соединяются вручную. Отмена правки возвращает последнее добавление, удаление или связь.")
+                .tfText(.caption)
                 .foregroundStyle(Color.tfSub)
         }
-        .tint(Color.tfSub)
     }
 }
 
@@ -1335,6 +1005,7 @@ struct WorkflowBlueprintEditor: View {
     @State private var focusRequest: BlueprintFocusRequest?
     @State private var focusToken = 0
     @State private var showImport = false
+    @State private var inspectorPresented = false
 
     private var isOwner: Bool { session.currentUser?.role == .owner }
 
@@ -1413,6 +1084,9 @@ struct WorkflowBlueprintEditor: View {
             FactoryImportSheet { text in
                 await model.factory.importSchema(text, taskID: taskID)
             }
+        }
+        .tfSheet(isPresented: $inspectorPresented) {
+            inspector
         }
     }
 
@@ -1604,6 +1278,7 @@ struct WorkflowBlueprintEditor: View {
                 onSelect: { key in
                     selectedKey = key
                     editing = nil
+                    inspectorPresented = !key.isEmpty
                 },
                 onMoveNode: { key, position in
                     guard editable else { return }
@@ -1619,7 +1294,20 @@ struct WorkflowBlueprintEditor: View {
             .frame(height: canvasHeight)
 
             statusBar
+        }
+    }
 
+    /// Инспектор узла — снизу, на системной шторке: детали и инструмент
+    /// больше не занимают место под полотном (решение владельца 20.12.2026).
+    private var inspector: some View {
+        WorkflowInspectorSheet(
+            title: selectedNode?.title ?? "Новый узел",
+            kind: selectedNode?.kind,
+            status: selectedNode?.status,
+            detail: selectedNode?.detail,
+            tool: selectedNode?.tool,
+            onClose: { inspectorPresented = false }
+        ) {
             BlueprintEditorPanel(
                 nodes: nodes,
                 edges: edges,
@@ -1654,6 +1342,21 @@ struct WorkflowBlueprintEditor: View {
                     .foregroundStyle(Color.tfSub)
             }
             Spacer(minLength: 8)
+            Button { inspectorPresented = true } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "sidebar.right")
+                        .tfTypeFont(size: 12, weight: .semibold)
+                    Text("Инспектор")
+                        .tfText(.caption)
+                }
+                .foregroundStyle(Color.tfText)
+                .padding(.horizontal, 10)
+                .frame(minHeight: 32)
+                .background(Color.tfCard2, in: Capsule())
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("blueprint.inspector.open")
             Text("Локальное полотно · сервисы не подключены")
                 .tfText(.caption)
                 .monospaced()

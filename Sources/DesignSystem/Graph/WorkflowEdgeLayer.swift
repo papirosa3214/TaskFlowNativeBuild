@@ -1,0 +1,103 @@
+import SwiftUI
+
+/// Стиль связи графа: обычная, активная (у неё идёт этап), ошибка, выбранная.
+enum WorkflowEdgeStyle: Equatable {
+    case normal
+    case active
+    case error
+    case selected
+
+    var color: Color {
+        switch self {
+        case .normal: Color.tfSub.opacity(0.42)
+        case .active: Color.tfBlue.opacity(0.70)
+        case .error: Color.tfOrange
+        case .selected: Color.tfText.opacity(0.75)
+        }
+    }
+
+    var width: CGFloat {
+        switch self {
+        case .normal: TFGraph.edgeWidth
+        case .active, .error, .selected: TFGraph.edgeWidthActive
+        }
+    }
+}
+
+/// Геометрия связи: вертикальная дуга «низ → верх» на полотне запуска и
+/// горизонтальная «право → лево» в редакторе. Одна формула на обе поверхности.
+enum WorkflowEdgePath {
+    enum Orientation {
+        case vertical
+        case horizontal
+    }
+
+    static func path(from start: CGPoint, to end: CGPoint, orientation: Orientation) -> Path {
+        var path = Path()
+        switch orientation {
+        case .vertical:
+            let bend = max(12, (end.y - start.y) / 2)
+            path.move(to: start)
+            path.addCurve(to: end,
+                          control1: CGPoint(x: start.x, y: start.y + bend),
+                          control2: CGPoint(x: end.x, y: end.y - bend))
+        case .horizontal:
+            let distance = end.x - start.x
+            let curvature: CGFloat = 0.25
+            let delta = distance >= 0 ? 0.5 * distance : curvature * 25 * sqrt(-distance)
+            path.move(to: start)
+            path.addCurve(to: end,
+                          control1: CGPoint(x: start.x + delta, y: start.y),
+                          control2: CGPoint(x: end.x - delta, y: end.y))
+        }
+        return path
+    }
+}
+
+/// Слой связей: подложка, линия по стилю и медленный бегущий пунктир у
+/// активных связей. Анимация отключается «Уменьшить движение», паузой и
+/// сама собой, когда активных связей нет.
+struct WorkflowEdgeLayer: View {
+    struct Edge: Identifiable, Equatable {
+        let id: String
+        let from: CGPoint
+        let to: CGPoint
+        var style: WorkflowEdgeStyle = .normal
+    }
+
+    let edges: [Edge]
+    var orientation: WorkflowEdgePath.Orientation = .vertical
+    var animated: Bool = true
+    var paused: Bool = false
+
+    @Environment(\.accessibilityReduceMotion) var reduceMotion
+
+    private var animates: Bool {
+        animated && !paused && !reduceMotion && edges.contains { $0.style == .active }
+    }
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !animates)) { timeline in
+            Canvas { context, _ in
+                let phase = animates
+                    ? -CGFloat(timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 6)) * 32
+                    : 0
+                for edge in edges {
+                    let path = WorkflowEdgePath.path(from: edge.from, to: edge.to, orientation: orientation)
+                    context.stroke(path, with: .color(Color.tfText.opacity(0.04)),
+                                   style: StrokeStyle(lineWidth: 6, lineCap: .round))
+                    context.stroke(path, with: .color(edge.style.color),
+                                   style: StrokeStyle(lineWidth: edge.style.width, lineCap: .round))
+                    if animates, edge.style == .active {
+                        context.stroke(path, with: .color(Color.tfBlue),
+                                       style: StrokeStyle(lineWidth: 2, lineCap: .round,
+                                                          dash: [3, 12], dashPhase: phase))
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}

@@ -196,44 +196,60 @@ struct TaskPlanCardBody: View {
         }
     }
 
-    /// Превью рабочего процесса вместо Ганта: та же рамка-разделитель, что у
-    /// прежнего блока «Команда», иконка разворота открывает полотно.
+    /// Превью рабочего процесса в карточке: только шапка (решение владельца
+    /// 20.12.2026) — иконка, название шаблона, счётчик этапов и статус.
+    /// Мини-граф из карточки убран: полотно открывается по нажатию.
     private func workflowBlock(_ workflow: TaskPreviewWorkflow) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
-                Text("РАБОЧИЙ ПРОЦЕСС")
-                    .tfText(.caption)
-                    .fontWeight(.semibold)
-                    .tracking(0.8)
-                    .foregroundStyle(Color.tfDim)
+        let status = workflowStatus(workflow)
+        return HStack(spacing: TFSpacing.sm) {
+            Image(systemName: "point.3.connected.trianglepath.dotted")
+                .tfTypeFont(size: 15, weight: .semibold)
+                .foregroundStyle(Color.tfSub)
+                .frame(width: 32, height: 32)
+                .background(Color.tfCard2,
+                            in: RoundedRectangle(cornerRadius: TFRadius.md, style: .continuous))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(workflow.templateName)
+                    .tfText(.body)
+                    .foregroundStyle(Color.tfText)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
-                Spacer(minLength: 4)
-                HStack(spacing: 4) {
-                    Circle().fill(Color.tfSub).frame(width: 5, height: 5)
-                    Text("\(workflow.templateName) · \(workflow.doneCount) из \(workflow.nodes.count)")
-                        .tfText(.caption)
-                        .foregroundStyle(Color.tfSub)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.65)
-                }
-                Image(systemName: "arrow.up.left.and.arrow.down.right")
-                    .tfTypeFont(size: 9, weight: .semibold)
-                    .foregroundStyle(Color.tfText)
-                    .frame(width: 24, height: 24)
-                    .background(Color.tfCard2, in: Circle())
-                    .overlay { Circle().strokeBorder(Color.white.opacity(0.10), lineWidth: 1) }
-                    .accessibilityHidden(true)
+                Text("\(workflow.doneCount) из \(workflow.nodes.count) этапов")
+                    .tfText(.caption)
+                    .foregroundStyle(Color.tfSub)
+                    .lineLimit(1)
             }
-            TaskPreviewMiniGraph(nodes: workflow.nodes, edges: workflow.edges)
-                .frame(height: 112)
+            Spacer(minLength: 4)
+            HStack(spacing: 4) {
+                Circle()
+                    .fill(status.tint)
+                    .frame(width: 6, height: 6)
+                Text(status.label)
+                    .tfText(.caption)
+                    .foregroundStyle(status.tint)
+                    .lineLimit(1)
+            }
+        }
+        .padding(.vertical, 8)
+        .overlay(alignment: .top) {
+            Rectangle().fill(stroke).frame(height: 1)
         }
         .contentShape(Rectangle())
         .highPriorityGesture(TapGesture().onEnded { onOpenGraph?() }, including: onOpenGraph == nil ? .none : .all)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
-        .accessibilityLabel("Рабочий процесс, \(workflow.templateName), открыть граф")
+        .accessibilityLabel("Рабочий процесс, \(workflow.templateName), \(workflow.doneCount) из \(workflow.nodes.count) этапов, \(status.label), открыть граф")
         .accessibilityIdentifier("task.plan.workflow")
+    }
+
+    /// Статус превью по пройденным этапам: все, часть или ни одного.
+    private func workflowStatus(_ workflow: TaskPreviewWorkflow) -> WorkflowStatusStyle {
+        if !workflow.nodes.isEmpty, workflow.doneCount >= workflow.nodes.count {
+            return WorkflowStatusStyle("succeeded")
+        }
+        if workflow.doneCount > 0 { return WorkflowStatusStyle("running") }
+        return WorkflowStatusStyle("pending")
     }
 
     /// «Команда»: заголовок со счётом (только у утверждённого плана), строки

@@ -73,118 +73,6 @@ enum TaskPreviewFormat {
     }
 }
 
-// MARK: - Мини-граф превью в карточке
-
-struct TaskPreviewMiniGraph: View {
-    let nodes: [TaskPreviewNode]
-    let edges: [TaskPreviewEdge]
-
-    private struct Placed {
-        let node: TaskPreviewNode
-        let rect: CGRect
-        let index: Int
-    }
-
-    var body: some View {
-        GeometryReader { proxy in
-            let size = proxy.size
-            let placed = layout(nodes: Array(nodes.prefix(6)), size: size)
-            let byKey = Dictionary(uniqueKeysWithValues: placed.map { ($0.node.id, $0) })
-            ZStack(alignment: .topLeading) {
-                Canvas { context, _ in
-                    for edge in edges {
-                        guard let a = byKey[edge.from]?.rect, let b = byKey[edge.to]?.rect else { continue }
-                        let start = CGPoint(x: a.midX, y: a.midY)
-                        let end = CGPoint(x: b.midX, y: b.midY)
-                        var path = Path()
-                        let bend = max(20, abs(end.x - start.x) * 0.5)
-                        let sign: CGFloat = end.x >= start.x ? 1 : -1
-                        path.move(to: start)
-                        path.addCurve(to: end,
-                                      control1: CGPoint(x: start.x + bend * sign, y: start.y),
-                                      control2: CGPoint(x: end.x - bend * sign, y: end.y))
-                        context.stroke(path, with: .color(Color.white.opacity(0.08)),
-                                       style: StrokeStyle(lineWidth: 5, lineCap: .round))
-                        let gradient = Gradient(colors: [Color.white.opacity(0.55), Color.white.opacity(0.24)])
-                        context.stroke(path,
-                                       with: .linearGradient(gradient, startPoint: start, endPoint: end),
-                                       style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
-                    }
-                }
-                .frame(width: size.width, height: size.height)
-                ForEach(placed, id: \.node.id) { item in
-                    nodePill(item)
-                        .frame(width: item.rect.width, height: item.rect.height)
-                        .position(x: item.rect.midX, y: item.rect.midY)
-                }
-            }
-        }
-        .background(Color.tfCardDeep, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 11, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.08), lineWidth: 1)
-        }
-        .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
-        .accessibilityHidden(true)
-    }
-
-    private func shortTitle(_ title: String) -> String {
-        let words = title.split(separator: " ")
-        if words.count > 1, let first = words.first, first.count >= 4 { return String(first) }
-        return title
-    }
-
-    private func nodePill(_ item: Placed) -> some View {
-        HStack(spacing: 3) {
-            Image(systemName: item.node.kind.symbol)
-                .tfTypeFont(size: 9, weight: .semibold)
-                .foregroundStyle(Color.tfSub)
-            Text(shortTitle(item.node.title))
-                .tfText(.caption)
-                .foregroundStyle(Color.tfText)
-                .lineLimit(1)
-                .minimumScaleFactor(0.5)
-        }
-        .padding(.horizontal, 4)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color.tfCard, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .strokeBorder(item.index == 0 ? Color.white.opacity(0.55) : Color.white.opacity(0.16), lineWidth: 1)
-        }
-    }
-
-    private func layout(nodes: [TaskPreviewNode], size: CGSize) -> [Placed] {
-        guard !nodes.isEmpty, size.width > 10 else { return [] }
-        let gap: CGFloat = 5
-        let pad: CGFloat = 5
-        let topCount = min(nodes.count, 4)
-        let bottom = Array(nodes.dropFirst(topCount).prefix(2))
-        let pillHeight: CGFloat = 32
-        let topY: CGFloat = 14
-        let bottomY: CGFloat = min(size.height - pillHeight - 8, topY + pillHeight + 20)
-        let widthForRow: (Int) -> CGFloat = { count in
-            guard count > 0 else { return 0 }
-            return (size.width - pad * 2 - gap * CGFloat(count - 1)) / CGFloat(count)
-        }
-        let topWidth = widthForRow(topCount)
-        var result: [Placed] = []
-        for (index, node) in nodes.prefix(topCount).enumerated() {
-            let x = pad + CGFloat(index) * (topWidth + gap)
-            result.append(Placed(node: node, rect: CGRect(x: x, y: topY, width: topWidth, height: pillHeight), index: index))
-        }
-        if !bottom.isEmpty {
-            let total = topWidth * CGFloat(bottom.count) + gap * CGFloat(bottom.count - 1)
-            let startX = (size.width - total) / 2
-            for (offset, node) in bottom.enumerated() {
-                let x = startX + CGFloat(offset) * (topWidth + gap)
-                result.append(Placed(node: node, rect: CGRect(x: x, y: bottomY, width: topWidth, height: pillHeight), index: topCount + offset))
-            }
-        }
-        return result
-    }
-}
-
 // MARK: - Нативная шторка описания задачи
 
 struct TaskDescriptionSheet: View {
@@ -317,7 +205,7 @@ struct TaskWorkflowFullScreen: View {
         nodes.enumerated().map { index, item in
             let column = index % 2
             let row = index / 2
-            let fallback = CGPoint(x: column == 0 ? 10 : 214, y: 170 + CGFloat(row) * 180)
+            let fallback = CGPoint(x: column == 0 ? 10 : 270, y: 170 + CGFloat(row) * 150)
             return BlueprintNode(key: item.key, title: item.title, kind: item.kind ?? .worker,
                                  config: model.nodeDef(for: item.key)?.config ?? [:],
                                  position: movedPositions[item.key] ?? fallback,
@@ -676,7 +564,7 @@ struct TaskWorkflowFullScreen: View {
     }
 
     private func freeSlot(excluding existing: [BlueprintNode]) -> CGPoint {
-        let columns: [CGFloat] = [10, 214]
+        let columns: [CGFloat] = [10, 270]
         var y: CGFloat = 170
         while y < 6000 {
             for x in columns {
@@ -687,7 +575,7 @@ struct TaskWorkflowFullScreen: View {
                 }
                 if !overlaps { return point }
             }
-            y += 180
+            y += 150
         }
         return CGPoint(x: 10, y: y)
     }

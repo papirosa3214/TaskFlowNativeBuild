@@ -1,32 +1,9 @@
 import SwiftUI
 import Observation
 
-/// Точечная сетка полотна, как в n8n: точки едут вместе с графом
-/// при панораме и зуме (рисуется внутри канваса, не под окном).
-struct WorkflowGridBackground: View {
-    var step: CGFloat = 24
-
-    var body: some View {
-        Canvas { context, size in
-            var x: CGFloat = step / 2
-            while x <= size.width {
-                var y: CGFloat = step / 2
-                while y <= size.height {
-                    let dot = Path(ellipseIn: CGRect(x: x - 1, y: y - 1, width: 2, height: 2))
-                    context.fill(dot, with: .color(Color.tfDim.opacity(0.2)))
-                    y += step
-                }
-                x += step
-            }
-        }
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
-    }
-}
-
 /// Фон полотна для превью и полного экрана: глубокий тёмно-серый тон
 /// карточек (Color.tfCardDeep следует настройке тона карточек).
-/// Сетка живёт внутри канваса (`WorkflowGridBackground` в полотне).
+/// Сетка живёт внутри канваса (`WorkflowGridBackground` в DesignSystem/Graph).
 struct WorkflowCanvasBackground: View {
     var body: some View {
         Color.tfCardDeep
