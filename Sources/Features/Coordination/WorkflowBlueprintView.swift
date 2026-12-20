@@ -85,8 +85,11 @@ enum BlueprintText {
             if let ids = strings(config["attachment_ids"]), !ids.isEmpty { return "Вложения: \(ids.joined(separator: ", "))" }
             return kind.nodeDescription
         case .wait:
-            if let seconds = number(config["seconds"]) { return "Пауза: \(Int(seconds)) с" }
-            if let until = string(config["until"]), !until.isEmpty { return "До \(until)" }
+            // Сервер берёт больший из сроков: max(seconds, until - now), потолок 5 минут.
+            let seconds = number(config["seconds"]).map { Int($0) }
+            let until = string(config["until"])?.trimmingCharacters(in: .whitespaces) ?? ""
+            if !until.isEmpty { return seconds.map { "До \(until) или \($0) с" } ?? "До \(until)" }
+            if let seconds { return "Пауза: \(seconds) с" }
             return kind.nodeDescription
         case .merge:
             if let mode = string(config["mode"]), !mode.isEmpty { return mode == "any" ? "Сливает любую ветку" : "Сливает все ветки" }
