@@ -805,11 +805,13 @@ struct BlueprintEditForm: View {
 
     var body: some View {
         Section("Название узла") {
-            TextField("Например: Проверить отчёт", text: $editing.title)
-                .tfText(.body)
-                .accessibilityIdentifier("blueprint.edit.title")
-            if let entry = WorkflowFieldHelp.entry("title", kind: editing.kind) {
-                WorkflowFieldHelpDisclosure(entry: entry)
+            HStack(spacing: TFSpacing.xs) {
+                TextField("Например: Проверить отчёт", text: $editing.title)
+                    .tfText(.body)
+                    .accessibilityIdentifier("blueprint.edit.title")
+                if let entry = WorkflowFieldHelp.entry("title", kind: editing.kind) {
+                    WorkflowFieldHelpButton(entry: entry)
+                }
             }
         }
         Section("Вид") {
@@ -819,11 +821,13 @@ struct BlueprintEditForm: View {
                 }
             }
             .accessibilityIdentifier("blueprint.edit.kind")
-            Text(editing.kind.nodeDescription)
-                .tfText(.caption)
-                .foregroundStyle(Color.tfSub)
-                .fixedSize(horizontal: false, vertical: true)
-            WorkflowFieldHelpDisclosure(entry: WorkflowFieldHelp.nodeEntry(editing.kind))
+            HStack(alignment: .top, spacing: TFSpacing.xs) {
+                Text(editing.kind.nodeDescription)
+                    .tfText(.caption)
+                    .foregroundStyle(Color.tfSub)
+                    .fixedSize(horizontal: false, vertical: true)
+                WorkflowFieldHelpButton(entry: WorkflowFieldHelp.nodeEntry(editing.kind))
+            }
         }
         Section("Параметры") {
             FactoryConfigFields(config: Binding(

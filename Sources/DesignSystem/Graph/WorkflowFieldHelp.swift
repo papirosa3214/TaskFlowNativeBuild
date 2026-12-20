@@ -333,26 +333,29 @@ enum WorkflowFieldHelp {
     ]
 }
 
-/// Кнопка «?» у поля: тап-зона 44×44, раскрывает пояснение на месте,
-/// без отдельной страницы или шторки.
+/// Кнопка «?» у поля: тап-зона 44×44, открывает пояснение пузырём-поповером.
+/// На iPhone это тоже поповер (`presentationCompactAdaptation`), а не шторка.
 struct WorkflowFieldHelpButton: View {
     let entry: WorkflowFieldHelpEntry
-    @Binding var presented: Bool
+    @State private var presented = false
 
     var body: some View {
         Button {
-            withAnimation(TFMotion.tap) { presented.toggle() }
+            presented = true
         } label: {
-            Image(systemName: presented ? "questionmark.circle.fill" : "questionmark.circle")
+            Image(systemName: "questionmark.circle")
                 .tfTypeFont(size: TFIconSize.xs, weight: .semibold)
-                .foregroundStyle(presented ? Color.tfText : Color.tfDim)
+                .foregroundStyle(Color.tfDim)
                 .frame(width: TFHitTarget.min, height: TFHitTarget.min)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Пояснение к полю «\(entry.title)»")
         .accessibilityHint("Что вписать, на что влияет и как работает узел")
-        .accessibilityAddTraits(presented ? .isSelected : [])
+        .popover(isPresented: $presented, arrowEdge: .bottom) {
+            WorkflowFieldHelpContent(entry: entry)
+                .presentationCompactAdaptation(.popover)
+        }
     }
 }
 
@@ -363,8 +366,6 @@ struct WorkflowLabeledField<Control: View>: View {
     let entry: WorkflowFieldHelpEntry?
     @ViewBuilder var control: () -> Control
 
-    @State private var helpOpen = false
-
     var body: some View {
         VStack(alignment: .leading, spacing: TFSpacing.xs) {
             Text(label)
@@ -373,29 +374,8 @@ struct WorkflowLabeledField<Control: View>: View {
             HStack(spacing: TFSpacing.xs) {
                 control()
                 if let entry {
-                    WorkflowFieldHelpButton(entry: entry, presented: $helpOpen)
+                    WorkflowFieldHelpButton(entry: entry)
                 }
-            }
-            if helpOpen, let entry {
-                WorkflowFieldHelpContent(entry: entry)
-                    .transition(.opacity.combined(with: .move(edge: .top)))
-            }
-        }
-    }
-}
-
-/// «?» отдельным блоком там, где нет общей строки поля (вид узла в шторках):
-/// пояснение раскрывается прямо под кнопкой.
-struct WorkflowFieldHelpDisclosure: View {
-    let entry: WorkflowFieldHelpEntry
-    @State private var presented = false
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: TFSpacing.xs) {
-            WorkflowFieldHelpButton(entry: entry, presented: $presented)
-            if presented {
-                WorkflowFieldHelpContent(entry: entry)
-                    .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
     }
@@ -405,29 +385,39 @@ struct WorkflowFieldHelpDisclosure: View {
 struct WorkflowFieldHelpContent: View {
     let entry: WorkflowFieldHelpEntry
 
+    @Environment(\.dismiss) private var dismiss
+
     var body: some View {
         VStack(alignment: .leading, spacing: TFSpacing.md) {
-            Text(entry.title)
-                .tfText(.meta)
-                .foregroundStyle(Color.tfText)
-                .fixedSize(horizontal: false, vertical: true)
-            if let placeholder = entry.placeholder {
-                example(placeholder)
+            HStack(alignment: .firstTextBaseline) {
+                Text(entry.title)
+                    .tfText(.meta)
+                    .foregroundStyle(Color.tfText)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                Button("Готово") { dismiss() }
+                    .tfText(.caption)
+                    .foregroundStyle(Color.tfText)
+                    .frame(minHeight: TFHitTarget.min)
+                    .accessibilityIdentifier("workflow.fieldhelp.done")
             }
-            block("Что вписать", text: entry.what)
-            block("На что влияет", text: entry.affects)
-            if !entry.node.isEmpty {
-                block("Как работает узел", text: entry.node)
+            ScrollView {
+                VStack(alignment: .leading, spacing: TFSpacing.md) {
+                    if let placeholder = entry.placeholder {
+                        example(placeholder)
+                    }
+                    block("Что вписать", text: entry.what)
+                    block("На что влияет", text: entry.affects)
+                    if !entry.node.isEmpty {
+                        block("Как работает узел", text: entry.node)
+                    }
+                }
             }
         }
         .padding(TFSpacing.md)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.tfCard2, in: RoundedRectangle(cornerRadius: TFRadius.md, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: TFRadius.md, style: .continuous)
-                .strokeBorder(Color.tfStroke, lineWidth: 1)
-        }
-        .accessibilityIdentifier("workflow.fieldhelp.inline")
+        .frame(idealWidth: 320, maxHeight: 420)
+        .background(Color.tfSheetBackground)
+        .accessibilityIdentifier("workflow.fieldhelp")
     }
 
     private func example(_ placeholder: String) -> some View {

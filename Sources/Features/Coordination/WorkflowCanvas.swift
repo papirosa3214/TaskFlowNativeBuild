@@ -461,9 +461,11 @@ struct FactoryConfigFields: View {
             Text(label)
                 .tfText(.meta)
                 .foregroundStyle(Color.tfSub)
-            control()
-            if let entry {
-                WorkflowFieldHelpDisclosure(entry: entry)
+            HStack(spacing: TFSpacing.xs) {
+                control()
+                if let entry {
+                    WorkflowFieldHelpButton(entry: entry)
+                }
             }
         }
     }
@@ -1076,7 +1078,7 @@ struct FactoryAddNodeSheet: View {
                                 .tfText(.meta)
                                 .foregroundStyle(Color.tfText)
                         }
-                        WorkflowFieldHelpDisclosure(entry: WorkflowFieldHelp.nodeEntry(selectedKind))
+                        WorkflowFieldHelpButton(entry: WorkflowFieldHelp.nodeEntry(selectedKind))
                         Text(selectedKind.nodeDescription).tfText(.caption).foregroundStyle(Color.tfSub)
                         FactoryConfigFields(config: $config, nodeKey: "new", kind: selectedKind)
                     } else {
