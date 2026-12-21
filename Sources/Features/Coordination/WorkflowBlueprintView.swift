@@ -653,7 +653,7 @@ struct WorkflowBlueprintCanvas: View {
                         WorkflowGridBackground(scale: zoom, offset: CGSize(width: pan.width, height: pan.height + top),
                                                showsGlow: true)
                     }
-                    .ignoresSafeArea(edges: .top)
+                    .ignoresSafeArea(edges: [.top, .bottom])
                 } else {
                     WorkflowGridBackground(scale: zoom, offset: pan, showsGlow: true)
                 }

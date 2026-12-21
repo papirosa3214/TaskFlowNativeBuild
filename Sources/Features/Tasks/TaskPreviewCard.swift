@@ -271,6 +271,7 @@ struct TaskWorkflowFullScreen: View {
     @State private var showImport = false
     @State private var showTemplates = false
     @State private var headerHeight: CGFloat = 0
+    @State private var canvasPickerHeight: CGFloat = 0
     @State private var showingN8N = false
     @State private var openedN8N = false
     @State private var n8nEditor = N8NEditorController()
@@ -335,7 +336,20 @@ struct TaskWorkflowFullScreen: View {
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 0) {
+            ZStack(alignment: .top) {
+                canvasBody
+                    .opacity(showingN8N ? 0 : 1)
+                    .allowsHitTesting(!showingN8N)
+                    .accessibilityHidden(showingN8N)
+                if openedN8N {
+                    VStack(spacing: 0) {
+                        Color.clear.frame(height: canvasPickerHeight)
+                        N8NEditorView(controller: n8nEditor)
+                    }
+                    .opacity(showingN8N ? 1 : 0)
+                    .allowsHitTesting(showingN8N)
+                    .accessibilityHidden(!showingN8N)
+                }
                 Picker("Полотно", selection: $showingN8N) {
                     Text("Фабрика").tag(false)
                     Text("n8n").tag(true)
@@ -343,19 +357,7 @@ struct TaskWorkflowFullScreen: View {
                 .pickerStyle(.segmented)
                 .padding(.horizontal, TFSpacing.screenHorizontal)
                 .padding(.vertical, TFSpacing.xs)
-
-                ZStack {
-                    canvasBody
-                        .opacity(showingN8N ? 0 : 1)
-                        .allowsHitTesting(!showingN8N)
-                        .accessibilityHidden(showingN8N)
-                    if openedN8N {
-                        N8NEditorView(controller: n8nEditor)
-                            .opacity(showingN8N ? 1 : 0)
-                            .allowsHitTesting(showingN8N)
-                            .accessibilityHidden(!showingN8N)
-                    }
-                }
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { canvasPickerHeight = $0 }
             }
             .background {
                 if showingN8N {
@@ -485,6 +487,7 @@ struct TaskWorkflowFullScreen: View {
 
             VStack(spacing: 0) {
                 header
+                    .padding(.top, canvasPickerHeight)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headerHeight = $0 }
                 Spacer(minLength: 0)
                 footer
