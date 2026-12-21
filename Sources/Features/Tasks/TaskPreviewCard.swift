@@ -1,4 +1,5 @@
 import SwiftUI
+import WebKit
 
 // Превью рабочего процесса в карточке задачи (вместо прежнего блока
 // «Команда»/ганта), нативная шторка описания задачи и полноэкранное полотно
@@ -174,6 +175,18 @@ struct TaskDescriptionSheet: View {
 
 // MARK: - Полноэкранное полотно графа
 
+private struct N8NEditorView: UIViewRepresentable {
+    func makeUIView(context: Context) -> WKWebView {
+        let webView = WKWebView()
+        if let url = URL(string: "https://maksim-ms-7d27.tail2c7bba.ts.net:8454/") {
+            webView.load(URLRequest(url: url))
+        }
+        return webView
+    }
+
+    func updateUIView(_ webView: WKWebView, context: Context) {}
+}
+
 struct TaskWorkflowFullScreen: View {
     let graphSlug: String
     var graphVersion: Int? = nil
@@ -189,6 +202,8 @@ struct TaskWorkflowFullScreen: View {
     @State private var showImport = false
     @State private var showTemplates = false
     @State private var headerHeight: CGFloat = 0
+    @State private var showingN8N = false
+    @State private var openedN8N = false
 
     /// Тот же масштабируемый размер, что рисует полотно: проверка свободного
     /// места при вставке не должна расходиться с отрисовкой.
@@ -249,16 +264,42 @@ struct TaskWorkflowFullScreen: View {
 
     var body: some View {
         NavigationStack {
-            canvasBody
-                .tfNativeHeader(model.factory.template?.name ?? "Граф")
-                .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("Закрыть граф", systemImage: "xmark") { dismiss() }
-                            .accessibilityIdentifier("task.graph.collapse")
-                    }
-                    ToolbarItem(placement: .topBarTrailing) { graphActions }
+            VStack(spacing: 0) {
+                Picker("Полотно", selection: $showingN8N) {
+                    Text("Фабрика").tag(false)
+                    Text("n8n").tag(true)
                 }
+                .pickerStyle(.segmented)
+                .padding(.horizontal, TFSpacing.screenHorizontal)
+                .padding(.vertical, TFSpacing.xs)
+
+                ZStack {
+                    canvasBody
+                        .opacity(showingN8N ? 0 : 1)
+                        .allowsHitTesting(!showingN8N)
+                        .accessibilityHidden(showingN8N)
+                    if openedN8N {
+                        N8NEditorView()
+                            .opacity(showingN8N ? 1 : 0)
+                            .allowsHitTesting(showingN8N)
+                            .accessibilityHidden(!showingN8N)
+                    }
+                }
+            }
+            .onChange(of: showingN8N) { _, selected in
+                if selected { openedN8N = true }
+            }
+            .tfNativeHeader(model.factory.template?.name ?? "Граф")
+            .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Закрыть граф", systemImage: "xmark") { dismiss() }
+                        .accessibilityIdentifier("task.graph.collapse")
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    if !showingN8N { graphActions }
+                }
+            }
         }
     }
 
