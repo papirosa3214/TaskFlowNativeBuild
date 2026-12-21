@@ -666,8 +666,7 @@ struct TaskWorkflowFullScreen: View {
             FactoryNodeSheet(
                 nodeKey: key, title: def.title, kind: def.kind, config: def.config,
                 status: info.status, statusLabel: info.label, statusError: info.error, output: info.output,
-                artifacts: info.artifacts, editable: editable, nodeKeys: nodes.map(\.key),
-                nodeTitles: Dictionary(nodes.map { ($0.key, $0.title) }, uniquingKeysWith: { first, _ in first }),
+                artifacts: info.artifacts, editable: editable,
                 onSave: { title, kind, config in
                     await model.updateNode(key: key, title: title, kind: kind, config: config)
                 },
@@ -693,7 +692,6 @@ struct TaskWorkflowFullScreen: View {
             existingKeys: Set(model.canvasNodes.map(\.key)),
             afterTitles: preset.after.map { titles[$0] ?? $0 },
             beforeTitles: preset.before.map { titles[$0] ?? $0 },
-            nodeTitles: titles,
             onSave: { key, title, kind, config in
                 await addNode(key: key, title: title, kind: kind, config: config)
             }

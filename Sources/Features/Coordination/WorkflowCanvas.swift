@@ -464,10 +464,6 @@ struct FactoryConfigFields: View {
     @Binding var config: [String: JSONValue]
     let nodeKey: String
     let kind: FactoryNodeKind
-    /// Ключи узлов графа: поля-ссылки выбираются из них, а не вводятся текстом.
-    var nodeKeys: [String] = []
-    var nodeTitles: [String: String] = [:]
-
     @State private var nodeHelpOpen = false
 
     var body: some View {
@@ -493,10 +489,12 @@ struct FactoryConfigFields: View {
     private var fields: some View {
         switch kind {
         case .trigger:
-            field(key: "event", label: "Событие")
-            field(key: "events", label: "События", isList: true)
+            field(key: "event", label: "Событие запуска")
+            DisclosureGroup("Другие события") {
+                field(key: "events", label: "Разрешённые события", isList: true)
+            }
         case .context:
-            field(key: "sources", label: "Источники контекста", isList: true)
+            field(key: "sources", label: "Что добавить в контекст", isList: true)
         case .script:
             field(key: "builtin", label: "Встроенный скрипт")
             field(key: "command", label: "Команда", isList: true)
@@ -516,15 +514,16 @@ struct FactoryConfigFields: View {
             field(key: "path", label: "Поле результата")
             field(key: "top_key", label: "Ключ итога")
         case .condition:
-            keyMenu(key: "source", label: "Какой этап проверить")
-            field(key: "path", label: "Какое поле результата проверить")
+            sourceMenu
+            field(key: "path", label: "Какое поле проверить")
             operatorMenu(label: "Что должно выполняться")
             if conditionNeedsValue {
                 field(key: "expected", label: "С чем сравнить")
             }
-            DisclosureGroup("Ветки условия") {
-                keyMenu(key: "true_key", label: "Если условие выполнено")
-                keyMenu(key: "false_key", label: "Если условие не выполнено")
+            DisclosureGroup("Дополнительно") {
+                field(key: "source", label: "Источник данных")
+                field(key: "true_key", label: "Метка результата «Да»")
+                field(key: "false_key", label: "Метка результата «Нет»")
             }
         case .skill:
             field(key: "skill_id", label: "Какой навык использовать")
@@ -541,35 +540,36 @@ struct FactoryConfigFields: View {
             }
         case .text:
             field(key: "text", label: "Текст")
-            field(key: "from_input", label: "Входное поле")
-            field(key: "format", label: "Формат результата")
+            DisclosureGroup("Дополнительно") {
+                field(key: "from_input", label: "Взять текст из поля результата")
+                field(key: "format", label: "Формат результата")
+            }
         case .merge:
-            field(key: "include", label: "Ветки", isList: true)
             mergeModeMenu
+            DisclosureGroup("Выбрать ветки") {
+                field(key: "include", label: "Какие ветки учитывать", isList: true)
+            }
         case .attachment:
-            field(key: "paths", label: "Пути к файлам", isList: true)
-            field(key: "attachment_ids", label: "ID вложений", isList: true)
-            boolMenu(key: "include_task_attachments", label: "Вложения задачи",
+            boolMenu(key: "include_task_attachments", label: "Использовать вложения задачи",
                      onText: "Да", offText: "Нет")
+            DisclosureGroup("Другие файлы") {
+                field(key: "paths", label: "Пути к файлам", isList: true)
+                field(key: "attachment_ids", label: "ID вложений", isList: true)
+            }
         }
     }
 
-    /// Ссылка на узел графа: только выбор из существующих ключей.
-    private func keyMenu(key: String, label: String) -> some View {
+    private var sourceMenu: some View {
         let current: String = {
-            if case .string(let value) = config[key] { return value }
+            if case .string(let value) = config["source"] { return value }
             return ""
         }()
-        return menuRow(label: label, key: key) {
-            ForEach(nodeKeys.filter { $0 != nodeKey }, id: \.self) { candidate in
-                Button(nodeTitles[candidate] ?? candidate) { config[key] = .string(candidate) }
-            }
-            if !current.isEmpty {
-                Divider()
-                Button("Очистить") { config[key] = nil }
-            }
+        return menuRow(label: "Какие данные проверить", key: "source") {
+            Button("Входные данные") { config["source"] = .string("input") }
+            Button("Результаты этапов") { config["source"] = .string("artifacts") }
         } current: {
-            Text(current.isEmpty ? "Не задано" : (nodeTitles[current] ?? current))
+            Text(current.isEmpty || current == "input" ? "Входные данные" :
+                 current == "artifacts" ? "Результаты этапов" : "Другой источник")
         }
     }
 
@@ -687,21 +687,25 @@ struct FactoryConfigFields: View {
     ]
 
     private var conditionOp: String {
-        if case .string(let value) = config["op"] { return value }
-        return "exists"
+        let value: String?
+        if case .string(let configured) = config["op"] { value = configured } else { value = nil }
+        return WorkflowConfigInput.conditionOperator(value, isLoop: kind == .loop)
     }
 
     private var conditionNeedsValue: Bool {
-        !["exists", "not_exists", "empty", "non_empty"].contains(conditionOp)
+        !["", "exists", "not_exists", "empty", "non_empty"].contains(conditionOp)
     }
 
     private func operatorMenu(label: String) -> some View {
         menuRow(label: label, key: "op") {
+            if kind == .loop {
+                Button("Без условия") { config["op"] = nil }
+            }
             ForEach(Self.conditionOperators, id: \.raw) { entry in
                 Button(entry.label) { config["op"] = .string(entry.raw) }
             }
         } current: {
-            Text(Self.conditionOperators.first(where: { $0.raw == conditionOp })?.label ?? conditionOp)
+            Text(conditionOp.isEmpty ? "Без условия" : (Self.conditionOperators.first(where: { $0.raw == conditionOp })?.label ?? conditionOp))
         }
     }
 
@@ -721,8 +725,8 @@ struct FactoryConfigFields: View {
 
     private func boolMenu(key: String, label: String, onText: String, offText: String) -> some View {
         let current: Bool = {
-            if case .bool(let value) = config[key] { return value }
-            return false
+            if case .bool(let value) = config[key] { return WorkflowConfigInput.includeTaskAttachments(value) }
+            return WorkflowConfigInput.includeTaskAttachments(nil)
         }()
         return menuRow(label: label, key: key) {
             Button(onText) { config[key] = .bool(true) }
@@ -955,9 +959,6 @@ struct FactoryOutputRowView: View {
 /// и `Form`: шапка с названием и «Закрыть»/«Сохранить», секции полей.
 struct FactoryNodeSheet: View {
     let nodeKey: String
-    /// Все ключи узлов запуска: поля-ссылки выбираются из них.
-    var nodeKeys: [String] = []
-    var nodeTitles: [String: String] = [:]
     /// Сырой статус попытки (`running`, `blocked`, …): по нему общая палитра
     /// `WorkflowStatusStyle` даёт цвет, одинаковый с узлом на полотне.
     let status: String?
@@ -979,8 +980,7 @@ struct FactoryNodeSheet: View {
 
     init(nodeKey: String, title: String, kind: FactoryNodeKind, config: [String: JSONValue],
          status: String?, statusLabel: String?, statusError: String?, output: JSONValue?,
-         artifacts: [ApiFactoryArtifact], editable: Bool, nodeKeys: [String] = [],
-         nodeTitles: [String: String] = [:],
+         artifacts: [ApiFactoryArtifact], editable: Bool,
          onSave: @escaping (_ title: String, _ kind: FactoryNodeKind, _ config: [String: JSONValue]) async -> String?,
          onRemove: @escaping () async -> String?) {
         self.nodeKey = nodeKey
@@ -990,8 +990,6 @@ struct FactoryNodeSheet: View {
         self.output = output
         self.artifacts = artifacts
         self.editable = editable
-        self.nodeKeys = nodeKeys
-        self.nodeTitles = nodeTitles
         self.onSave = onSave
         self.onRemove = onRemove
         _title = State(initialValue: title)
@@ -1050,8 +1048,7 @@ struct FactoryNodeSheet: View {
             }
         }
         Section("Параметры") {
-            FactoryConfigFields(config: $config, nodeKey: nodeKey, kind: kind,
-                                nodeKeys: nodeKeys, nodeTitles: nodeTitles)
+            FactoryConfigFields(config: $config, nodeKey: nodeKey, kind: kind)
         }
     }
 
@@ -1165,7 +1162,6 @@ struct FactoryAddNodeSheet: View {
     let existingKeys: Set<String>
     var afterTitles: [String] = []
     var beforeTitles: [String] = []
-    var nodeTitles: [String: String] = [:]
     let onSave: (_ key: String, _ title: String, _ kind: FactoryNodeKind, _ config: [String: JSONValue]) async -> String?
 
     @Environment(\.dismiss) private var dismiss
@@ -1262,8 +1258,7 @@ struct FactoryAddNodeSheet: View {
                                     .foregroundStyle(Color.tfText)
                             }
                             Text(selectedKind.nodeDescription).tfText(.caption).foregroundStyle(Color.tfSub)
-                            FactoryConfigFields(config: $config, nodeKey: "new", kind: selectedKind,
-                                                nodeKeys: Array(existingKeys).sorted(), nodeTitles: nodeTitles)
+                            FactoryConfigFields(config: $config, nodeKey: "new", kind: selectedKind)
                         } else {
                             kindPicker
                         }

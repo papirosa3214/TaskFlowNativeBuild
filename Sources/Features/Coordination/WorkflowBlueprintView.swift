@@ -1044,9 +1044,6 @@ struct BlueprintStackPanel: View {
 struct BlueprintEditForm: View {
     @Binding var editing: BlueprintEditing
     let busy: Bool
-    /// Ключи и названия узлов графа для полей-ссылок.
-    var nodeKeys: [String] = []
-    var nodeTitles: [String: String] = [:]
     let onSave: () -> Void
     let onCancel: () -> Void
 
@@ -1072,7 +1069,7 @@ struct BlueprintEditForm: View {
             FactoryConfigFields(config: Binding(
                 get: { editing.config },
                 set: { editing.config = $0 }
-            ), nodeKey: editing.key, kind: editing.kind, nodeKeys: nodeKeys, nodeTitles: nodeTitles)
+            ), nodeKey: editing.key, kind: editing.kind)
         }
         Section {
             Button("Сохранить узел", action: onSave)
@@ -1141,9 +1138,7 @@ struct BlueprintEditorPanel: View {
                             get: { editing ?? BlueprintEditing(key: "", title: "", kind: .worker, config: [:]) },
                             set: { editing = $0 }
                         ),
-                        busy: busy, nodeKeys: nodes.map(\.key),
-                        nodeTitles: Dictionary(nodes.map { ($0.key, $0.title) }, uniquingKeysWith: { first, _ in first }),
-                        onSave: onSave, onCancel: onCancelEdit
+                        busy: busy, onSave: onSave, onCancel: onCancelEdit
                     )
                 }
             } else {
