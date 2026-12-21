@@ -11,6 +11,7 @@ struct ChatV1ContextSheet: View {
     /// Окна подписки Go (5ч/7д/мес). Владелец 06.12.2026: перенос из строки
     /// над композером — здесь, рядом с замером контекста.
     var rateWindows: [ChatComposerRateWindow] = []
+    var quotaProvider: String? = nil
     /// Выбор модели живёт в этой же шторке (владелец 06.12.2026).
     var modelChoice: ChatModelChoice? = nil
     private struct ModelPickerPresentation: Identifiable {
@@ -20,8 +21,13 @@ struct ChatV1ContextSheet: View {
     @State private var modelPicker: ModelPickerPresentation?
     private enum QuotaTab: String, CaseIterable {
         case go, codex
-        var title: String { self == .go ? "OpenCode Go" : "ChatGPT" }
-        var image: String { self == .go ? "QuotaOpenCode" : "QuotaOpenAI" }
+        func title(provider: String?) -> String {
+            self == .codex ? "ChatGPT" : (provider.map { RuntimeModel.providerTitle($0) } ?? "OpenCode Go")
+        }
+        func image(provider: String?) -> String {
+            if self == .codex { return "QuotaOpenAI" }
+            return provider == "minimax" ? "QuotaMiniMax" : "QuotaOpenCode"
+        }
         var tint: Color { self == .go ? .tfGreen : .tfBlue }
     }
     private struct CodexQuotaSnapshot: Decodable { let windows: [QuotaWindowState] }
@@ -39,11 +45,13 @@ struct ChatV1ContextSheet: View {
 
 
     init(chat: RoleChat, controls: ChatComposerControlStore,
-         rateWindows: [ChatComposerRateWindow] = [], modelChoice: ChatModelChoice? = nil,
+         rateWindows: [ChatComposerRateWindow] = [], quotaProvider: String? = nil,
+         modelChoice: ChatModelChoice? = nil,
          refreshHistory: @escaping () async -> Void) {
         self.chat = chat
         self.controls = controls
         self.rateWindows = rateWindows
+        self.quotaProvider = quotaProvider
         self.modelChoice = modelChoice
         let roles = chat.members.filter { $0.composerRoleKey != nil }
         _selectedRoleID = State(initialValue: roles.count == 1 ? roles[0].id : "")
@@ -248,11 +256,11 @@ struct ChatV1ContextSheet: View {
             }
         } header: {
             HStack(spacing: TFSpacing.xs) {
-                Text("Лимиты подписки")
+                Text(quotaProvider.map { "Лимиты подписки · " + RuntimeModel.providerTitle($0) } ?? "Лимиты подписки")
                 Spacer(minLength: 0)
                 ForEach(QuotaTab.allCases, id: \.self) { tab in
                     Button { quotaTab = tab } label: {
-                        Image(tab.image)
+                        Image(tab.image(provider: quotaProvider))
                             .resizable()
                             .scaledToFit()
                             .frame(width: 20, height: 20)
@@ -265,7 +273,7 @@ struct ChatV1ContextSheet: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel(tab.title)
+                    .accessibilityLabel(tab.title(provider: quotaProvider))
                     .accessibilityAddTraits(tab == quotaTab ? .isSelected : [])
                     .accessibilityIdentifier("context.limit.provider.\(tab.rawValue)")
                 }

@@ -36,8 +36,9 @@ struct ChatV1ChatScreen: View {
     /// Запись, волна и расшифровка через общий голосовой контроллер.
     /// Шторка серверного замера контекста из композера.
     @State private var isContextSheetOpen = false
-    /// Окна лимитов подписки Go (5ч/неделя/месяц), проценты израсходованного.
+    /// Окна лимитов подписки активного провайдера (5ч/неделя/месяц), проценты израсходованного.
     @State private var rateWindows: [ChatComposerRateWindow] = []
+    @State private var rateProvider: String? = nil
     @State private var isPromptLibraryOpen = false
     @State private var isWorkflowsOpen = false
     /// Один проигрыватель на комнату — `VoicePlayer`: его читает
@@ -288,6 +289,7 @@ struct ChatV1ChatScreen: View {
         .tfSheet(isPresented: $isContextSheetOpen) {
             ChatV1ContextSheet(chat: chat, controls: composerSession.controls,
                 rateWindows: rateWindows,
+                quotaProvider: rateProvider,
                 modelChoice: chat.hasOwnSettings ? composerSession.modelChoice : nil,
                 refreshHistory: { _ = await reloadHistory() })
         }
@@ -319,6 +321,9 @@ struct ChatV1ChatScreen: View {
         // хода, а не по минутному таймеру открытого чата (13.12.2026).
         .task(id: chat.id) { await reloadChatGoal() }
         .task(id: chat.id) { await reloadComposerStatus() }
+        .onChange(of: composerSession.modelChoice.selected) { _, _ in
+            Task { await loadRateWindows(force: true) }
+        }
         // Настройки читаются с сервера при изменении участников.
         .task(id: chat.members.map(\.id)) {
             if buzzClient == nil { await composerSession.load(chat: chat) }
@@ -906,13 +911,13 @@ struct ChatV1ChatScreen: View {
                     v1Controls: ChatComposerV1Controls(
                         fraction: composerContextFraction,
                         context: composerSession.controls.contexts[composerSession.contextRoleID(for: chat)],
-                        // Лимиты и модель теперь в шторке замера: открывая её,
-                        // обновляем окна подписки (владелец 06.12.2026).
                         onOpenContext: {
                             isContextSheetOpen = true
                             Task { await loadRateWindows(force: true) }
                         },
-                        keyboardVisible: keyboardUp || composerFocused
+                        keyboardVisible: keyboardUp || composerFocused,
+                        modelTitle: chat.hasOwnSettings ? composerSession.modelChoice.effectiveTitle : nil,
+                        rateWindows: rateWindows
                     ),
                     onOpenWorkflows: { isWorkflowsOpen = true },
                     availableHeight: composerAvailableHeight,
@@ -1601,10 +1606,10 @@ struct ChatV1ChatScreen: View {
             quotas.first { $0.provider == p || (p == "opencode" && $0.provider == "opencode-go") }
         }
         let fallback = quotas.first { $0.provider == "opencode-go" || $0.provider == "opencode" }
-        let windows = (preferred?.windows?.isEmpty == false ? preferred?.windows : nil)
-            ?? (fallback?.windows?.isEmpty == false ? fallback?.windows : nil)
-            ?? quotas.compactMap { $0.windows }.first { !$0.isEmpty }
-            ?? []
+        let chosen = [preferred, fallback].compactMap { $0 }.first { !($0.windows ?? []).isEmpty }
+            ?? quotas.first { !($0.windows ?? []).isEmpty }
+        let windows = chosen?.windows ?? []
+        if rateProvider != chosen?.provider { rateProvider = chosen?.provider }
         let next = windows.map { ChatComposerRateWindow(id: $0.id, percent: $0.percent, resetsAt: $0.resetsAt) }
         if next != rateWindows { rateWindows = next }
     }
