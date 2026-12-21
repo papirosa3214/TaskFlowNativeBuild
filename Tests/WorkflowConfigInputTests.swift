@@ -60,6 +60,31 @@ final class WorkflowConfigInputTests: XCTestCase {
         XCTAssertEqual(slugs(["a": a]), ["a", "b"])
     }
 
+    func testWorkerRoleDoesNotChangeTheNodePolicy() {
+        let config: [String: JSONValue] = [
+            "instruction": .string("Инструкция узла"), "tools": .array([.string("read")]),
+            "model_policy": .object(["model": .string("minimax/model"), "tier": .string("standard")])
+        ]
+        let selected = WorkflowConfigInput.settingWorkerRole(key: "developer", title: "Разработчик", in: config)
+        XCTAssertEqual(selected["role_key"], .string("developer"))
+        XCTAssertEqual(selected["role_title"], .string("Разработчик"))
+        XCTAssertEqual(selected["instruction"], config["instruction"])
+        XCTAssertEqual(selected["tools"], config["tools"])
+        XCTAssertEqual(selected["model_policy"], config["model_policy"])
+        XCTAssertEqual(WorkflowConfigInput.settingWorkerRole(key: nil, title: nil, in: selected), config)
+    }
+
+    func testWorkerModelOnlyChangesTheModelKey() {
+        let config: [String: JSONValue] = [
+            "role_key": .string("developer"),
+            "model_policy": .object(["tier": .string("standard")])
+        ]
+        let selected = WorkflowConfigInput.settingWorkerModel("minimax/model", in: config)
+        XCTAssertEqual(WorkflowConfigInput.workerModel(selected), "minimax/model")
+        XCTAssertEqual(selected["role_key"], config["role_key"])
+        XCTAssertEqual(WorkflowConfigInput.settingWorkerModel(nil, in: selected), config)
+    }
+
     func testKeepsWhitespaceWhileTyping() {
         XCTAssertEqual(WorkflowConfigInput.text("Проверить "), "Проверить ")
         XCTAssertEqual(WorkflowConfigInput.text("Первая строка\n"), "Первая строка\n")

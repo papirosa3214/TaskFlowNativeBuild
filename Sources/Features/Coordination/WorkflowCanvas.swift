@@ -464,24 +464,112 @@ struct FactoryConfigFields: View {
     @Binding var config: [String: JSONValue]
     let nodeKey: String
     let kind: FactoryNodeKind
+    var showsKindHeading = true
+    @State private var workerRoles: [RoleProfile]?
+    @State private var workerModels: [RuntimeModel]?
+    @State private var workerCatalogFailed = false
+    @State private var loadingWorkerCatalog = false
     @State private var nodeHelpOpen = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: TFSpacing.md) {
-            HStack(spacing: TFSpacing.xs) {
-                Text(kind.title)
-                    .tfText(.meta)
-                    .foregroundStyle(Color.tfSub)
-                    .lineLimit(1)
-                WorkflowFieldHelpButton(entry: WorkflowFieldHelp.nodeEntry(kind),
-                                         presented: $nodeHelpOpen)
-                Spacer(minLength: 0)
-            }
-            if nodeHelpOpen {
-                WorkflowFieldHelpContent(entry: WorkflowFieldHelp.nodeEntry(kind))
-                    .transition(.opacity.combined(with: .move(edge: .top)))
+            if showsKindHeading {
+                HStack(spacing: TFSpacing.xs) {
+                    Text(kind.title)
+                        .tfText(.meta)
+                        .foregroundStyle(Color.tfSub)
+                        .lineLimit(1)
+                    WorkflowFieldHelpButton(entry: WorkflowFieldHelp.nodeEntry(kind),
+                                             presented: $nodeHelpOpen)
+                    Spacer(minLength: 0)
+                }
+                if nodeHelpOpen {
+                    WorkflowFieldHelpContent(entry: WorkflowFieldHelp.nodeEntry(kind))
+                        .transition(.opacity.combined(with: .move(edge: .top)))
+                }
             }
             fields
+        }
+        .task(id: kind) {
+            if kind == .worker, workerRoles == nil || workerModels == nil { await loadWorkerCatalog() }
+        }
+    }
+
+    private func loadWorkerCatalog() async {
+        guard !loadingWorkerCatalog else { return }
+        loadingWorkerCatalog = true
+        workerCatalogFailed = false
+        defer { loadingWorkerCatalog = false }
+        let api = APIClient()
+        async let roles = try? api.rolesList()
+        async let models = try? api.runtimeModels()
+        let (roleResult, modelResult) = await (roles, models)
+        guard !Task.isCancelled else { return }
+        if let roleResult {
+            workerRoles = roleResult.filter { $0.enabled != false }
+                .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+        }
+        if let modelResult {
+            var seen = Set<String>()
+            workerModels = modelResult.filter { $0.isSelectable && seen.insert($0.routeRef).inserted }
+                .sorted {
+                    if $0.provider != $1.provider { return $0.provider < $1.provider }
+                    return $0.displayName.localizedStandardCompare($1.displayName) == .orderedAscending
+                }
+        }
+        workerCatalogFailed = roleResult == nil || modelResult == nil
+    }
+
+    private func scalar(_ key: String) -> String? {
+        guard case .string(let value) = config[key] else { return nil }
+        return value.isEmpty ? nil : value
+    }
+
+    private var externalWorker: Bool {
+        let lane = scalar("lane")?.lowercased()
+        if lane == "acp" { return true }
+        if lane == "pi" { return false }
+        if scalar("acp_agent_id") != nil { return true }
+        if case .object(let policy) = config["model_policy"] {
+            for key in ["acp_agent", "acp_agent_id"] {
+                if case .string(let value) = policy[key], !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return true }
+            }
+        }
+        return false
+    }
+
+    private var workerRoleMenu: some View {
+        let selected = scalar("role_key")
+        let title = workerRoles?.first { $0.role == selected }?.title ?? scalar("role_title")
+        return menuRow(label: "Роль", key: "role_key") {
+            Button("Без роли") { config = WorkflowConfigInput.settingWorkerRole(key: nil, title: nil, in: config) }
+            ForEach(workerRoles ?? []) { role in
+                Button(role.title) {
+                    config = WorkflowConfigInput.settingWorkerRole(key: role.role, title: role.title, in: config)
+                }
+            }
+        } current: {
+            Text(title ?? (selected == nil ? "Без роли" : "Роль не найдена"))
+        }
+    }
+
+    private var workerModelMenu: some View {
+        let chosen = WorkflowConfigInput.workerModel(config)
+        let modelName = workerModels?.first { $0.routeRef == chosen }?.displayName
+        let groups = Dictionary(grouping: workerModels ?? [], by: \.provider)
+        return menuRow(label: "Модель", key: "model_policy") {
+            Button("По умолчанию фабрики") { config = WorkflowConfigInput.settingWorkerModel(nil, in: config) }
+            ForEach(groups.keys.sorted(), id: \.self) { provider in
+                Menu(provider) {
+                    ForEach(groups[provider] ?? [], id: \.routeRef) { model in
+                        Button(model.displayName) {
+                            config = WorkflowConfigInput.settingWorkerModel(model.routeRef, in: config)
+                        }
+                    }
+                }
+            }
+        } current: {
+            Text(modelName ?? chosen ?? "По умолчанию фабрики")
         }
     }
 
@@ -532,11 +620,24 @@ struct FactoryConfigFields: View {
                 field(key: "tool_preset", label: "Набор инструментов")
             }
         case .worker:
-            field(key: "instruction", label: "Что нужно сделать")
-            field(key: "prompt", label: "Дополнительный запрос")
-            DisclosureGroup("Дополнительно") {
-                field(key: "skill_id", label: "Навык")
+            workerRoleMenu
+            if externalWorker {
+                field(key: "acp_model", label: "Модель внешнего исполнителя")
+            } else {
+                workerModelMenu
+            }
+            if workerCatalogFailed {
+                Button("Обновить список ролей и моделей") { Task { await loadWorkerCatalog() } }
+            }
+            if scalar("prompt") != nil {
+                field(key: "prompt", label: "Что нужно сделать")
+            } else {
+                field(key: "instruction", label: "Что нужно сделать")
+            }
+            DisclosureGroup("Инструменты и навык") {
+                field(key: "tools", label: "Инструменты шага", isList: true)
                 field(key: "tool_preset", label: "Набор инструментов")
+                field(key: "skill_id", label: "Навык")
             }
         case .text:
             field(key: "text", label: "Текст")
@@ -1055,7 +1156,7 @@ struct FactoryNodeSheet: View {
 
     private var editSections: some View {
         Section("Настройки") {
-            FactoryConfigFields(config: $config, nodeKey: nodeKey, kind: kind)
+            FactoryConfigFields(config: $config, nodeKey: nodeKey, kind: kind, showsKindHeading: false)
             DisclosureGroup("Название и тип") {
                 TextField("Название узла", text: $title)
                     .accessibilityIdentifier("factory.node.title.\(nodeKey)")

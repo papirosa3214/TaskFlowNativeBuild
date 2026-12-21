@@ -12,6 +12,30 @@ enum WorkflowConfigInput {
         value ?? true
     }
 
+    static func workerModel(_ config: [String: JSONValue]) -> String? {
+        guard case .object(let policy) = config["model_policy"],
+              case .string(let model) = policy["model"] else { return nil }
+        return text(model)?.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    static func settingWorkerModel(_ model: String?, in config: [String: JSONValue]) -> [String: JSONValue] {
+        var next = config
+        var policy: [String: JSONValue] = [:]
+        if case .object(let saved) = config["model_policy"] { policy = saved }
+        policy["model"] = model.map { .string($0) }
+        next["model_policy"] = policy.isEmpty ? nil : .object(policy)
+        return next
+    }
+
+    static func settingWorkerRole(
+        key: String?, title: String?, in config: [String: JSONValue]
+    ) -> [String: JSONValue] {
+        var next = config
+        next["role_key"] = key.map { .string($0) }
+        next["role_title"] = key == nil ? nil : title.map { .string($0) }
+        return next
+    }
+
     static func text(_ input: String) -> String? {
         let value = input.trimmingCharacters(in: .whitespacesAndNewlines)
         return value.isEmpty ? nil : input
