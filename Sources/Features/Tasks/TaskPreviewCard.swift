@@ -437,13 +437,6 @@ struct TaskWorkflowFullScreen: View {
         }
         .padding(.top, 6)
         .padding(.bottom, 6)
-        .background(alignment: .top) {
-            LinearGradient(colors: [Color.black.opacity(0.92), Color.black.opacity(0.62), Color.clear],
-                           startPoint: .top, endPoint: .bottom)
-                .frame(height: 280)
-                .ignoresSafeArea(edges: .top)
-                .allowsHitTesting(false)
-        }
     }
 
     private var footer: some View {
