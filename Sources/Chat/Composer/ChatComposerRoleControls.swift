@@ -14,9 +14,7 @@ struct ChatComposerV1Controls {
     /// Живой звонок. Есть только там, где он был: личный чат Помощника.
     var onCall: (() -> Void)? = nil
     var keyboardVisible = false
-    /// Название выбранной модели — рядом со спидометром (владелец 06.12.2026).
-    var modelTitle: String? = nil
-    /// Окна лимитов подписки Go: 5 часов, неделя, месяц.
+    /// Окна лимитов подписки активного провайдера: 5 часов, неделя, месяц.
     var rateWindows: [ChatComposerRateWindow] = []
 }
 
@@ -36,24 +34,16 @@ struct ChatComposerRateWindow: Identifiable, Equatable {
     var usedFraction: Double { min(max(Double(percent) / 100, 0), 1) }
 }
 
-/// Строка над полем ввода: модель и проценты окон подписки — там, где спидометр.
+/// Строка над полем ввода: проценты окон подписки. Имя модели — только
+/// в шторке замера (владелец 06.12.2026 и 21.12.2026: в композере модель не пишем).
 struct ChatComposerUsageLine: View {
-    let modelTitle: String?
     let windows: [ChatComposerRateWindow]
 
-    private var hasContent: Bool { modelTitle != nil || !windows.isEmpty }
+    private var hasContent: Bool { !windows.isEmpty }
 
     var body: some View {
         if hasContent {
             HStack(spacing: 8) {
-                if let modelTitle {
-                    Text(modelTitle)
-                        .tfText(.caption)
-                        .foregroundStyle(Color.secondary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                        .accessibilityIdentifier("chat.model.title")
-                }
                 ForEach(windows) { w in
                     HStack(spacing: 3) {
                         Text(w.caption)

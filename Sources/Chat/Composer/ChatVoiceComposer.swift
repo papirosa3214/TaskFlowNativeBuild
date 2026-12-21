@@ -163,7 +163,7 @@ struct ChatVoiceComposer: View {
         VStack(alignment: .leading, spacing: 0) {
             if glyphPhase == .idle {
                 if let v1Controls {
-                    ChatComposerUsageLine(modelTitle: v1Controls.modelTitle, windows: v1Controls.rateWindows)
+                    ChatComposerUsageLine(windows: v1Controls.rateWindows)
                         .padding(.horizontal, 16)
                 }
                 TextField(placeholder, text: $text, axis: .vertical)

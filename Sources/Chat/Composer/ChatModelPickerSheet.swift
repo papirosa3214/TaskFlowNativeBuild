@@ -126,7 +126,6 @@ struct ChatModelPickerSheet: View {
 
     private func modelRow(_ option: RoleModelOption) -> some View {
         let profile = ChatModelCatalog.profile(for: option.id)
-        let showsCost = ChatModelCatalog.hasProfile(for: option.id)
         let selected = choice.selected == option.id
         let favorite = favorites.isFavorite(option.id)
         return HStack(spacing: TFSpacing.sm) {
@@ -148,10 +147,8 @@ struct ChatModelPickerSheet: View {
                     .fixedSize()
             }
 
-            if showsCost {
-                ModelCostBars(level: profile.costLevel)
-                    .accessibilityLabel(profile.costAccessibilityLabel)
-            }
+            ModelCostBars(level: profile.costLevel)
+                .accessibilityLabel(profile.costAccessibilityLabel)
 
             Button {
                 favorites.toggle(option.id)
@@ -173,7 +170,7 @@ struct ChatModelPickerSheet: View {
         .accessibilityValue([
             selected ? "Выбрана" : nil,
             favorite ? "Избранная" : nil,
-            showsCost ? profile.costAccessibilityLabel : nil
+            ChatModelCatalog.isFree(option.id) ? "Бесплатно" : profile.costAccessibilityLabel
         ].compactMap { $0 }.joined(separator: ", "))
     }
 

@@ -77,6 +77,46 @@ final class ChatModelCatalogTests: XCTestCase {
         XCTAssertFalse(ChatModelCatalog.hasProfile(for: "some-provider/some-model-42"))
     }
 
+    /// Актуализация 21.12.2026: у каждой модели, которую отдаёт сервер, свои
+    /// «палочки» — по классу модели, а не одинаковые у всех и не скрытые.
+    func testEveryProviderModelShownByServerHasOwnBars() {
+        let expected: [(String, Int)] = [
+            ("minimax/MiniMax-M2", 1), ("minimax/MiniMax-M2.1", 1), ("minimax/MiniMax-M2.5", 1),
+            ("minimax/MiniMax-M2.5-highspeed", 1), ("minimax/MiniMax-M2.7", 1),
+            ("minimax/MiniMax-M2.7-highspeed", 1), ("minimax/MiniMax-M3", 3),
+            ("minimax/MiniMax-M3.1-Flash", 1), ("minimax/MiniMax-M4", 4),
+            ("minimax/MiniMax-M4-Highspeed", 4), ("minimax/DeepSeek-Flash", 1),
+            ("opencode-go/claude-haiku-5-5", 1), ("opencode-go/kimi-k3", 4),
+            ("opencode-go/kimi-k3.1-pro", 4), ("opencode-go/grok-4.7", 4),
+            ("opencode-go/qwen4-max", 4), ("opencode-go/qwen3.8-max", 4),
+            ("opencode-go/gemini-4-argon", 4), ("opencode-go/glm-5.3", 3),
+            ("opencode-go/glm-5.3-flash", 1), ("opencode-go/deepseek-v4-pro", 3),
+            ("opencode-go/deepseek-v4.1-flash", 1), ("opencode-go/mimo-v2.6-pro", 3),
+            ("opencode-go/mimo-v2.6-flash", 1), ("opencode-go/hy4", 3),
+            ("opencode-go/qwen3.7-plus", 3), ("opencode-go/qwen3.8-flash", 1),
+            ("opencode-go/iceman-contributor-free", 1), ("opencode-go/minimax-m3", 3),
+            ("opencode-go/minimax-m3.1-flash", 1), ("opencode-go/gpt-5.6-luna", 1),
+            ("opencode-go/gpt-6-luna", 1),
+            ("xai/grok-4.3", 3), ("xai/grok-4.5", 3), ("xai/grok-4.6", 4), ("xai/grok-4.7", 4),
+            ("openai-codex/gpt-6.1-terra", 3), ("openai-codex/gpt-6.2-sol", 3),
+            ("openai-codex/gpt-6.2-astra", 4),
+            ("modelgo/claude-opus-5", 4), ("modelgo/claude-fable-5.2", 4),
+            ("modelgo/claude-sonnet-5.5", 3), ("modelgo/gpt-5.3-codex", 2),
+            ("modelgo/gpt-5.4-pro", 4), ("modelgo/gpt-5.6-luna", 1),
+            ("modelgo/glm-5.3-flash", 1), ("modelgo/glm-5.3-prime", 4),
+            ("modelgo/gemini-4-argon", 4), ("modelgo/gemini-3.5-flash-lite", 1),
+            ("modelgo/deepseek-v4-pro", 3), ("modelgo/kimi-k3.1-pro-highspeed", 4),
+            ("modelgo/kimi-k2.7-code", 2), ("modelgo/minimax-m3", 3),
+            ("modelgo/qwen4-max", 4), ("modelgo/step-5-preview", 3)
+        ]
+        for (id, level) in expected {
+            XCTAssertTrue(ChatModelCatalog.hasProfile(for: id), "нет своего профиля: \(id)")
+            XCTAssertEqual(ChatModelCatalog.profile(for: id).costLevel, level, "палочки \(id)")
+        }
+        // Модель без профиля всё равно получает шкалу: общий баланс, 3.
+        XCTAssertEqual(ChatModelCatalog.profile(for: "some-provider/some-model-42").costLevel, 3)
+    }
+
     func testEveryKnownModelHasNonEmptySummary() {
         for id in ["anthropic/claude-opus-5", "anthropic/claude-sonnet-5-5", "anthropic/claude-haiku-4-5",
                    "anthropic/claude-fable-5-1", "openai-codex/gpt-6-astra", "openai-codex/gpt-6-luna",

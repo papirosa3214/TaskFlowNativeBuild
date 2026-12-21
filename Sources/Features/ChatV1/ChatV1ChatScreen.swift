@@ -916,7 +916,6 @@ struct ChatV1ChatScreen: View {
                             Task { await loadRateWindows(force: true) }
                         },
                         keyboardVisible: keyboardUp || composerFocused,
-                        modelTitle: chat.hasOwnSettings ? composerSession.modelChoice.effectiveTitle : nil,
                         rateWindows: rateWindows
                     ),
                     onOpenWorkflows: { isWorkflowsOpen = true },
