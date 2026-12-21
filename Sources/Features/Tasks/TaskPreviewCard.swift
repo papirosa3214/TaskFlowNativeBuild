@@ -300,8 +300,9 @@ struct TaskWorkflowFullScreen: View {
                         }
                     },
                     onDuplicateNodes: { keys in await duplicateNodes(keys) },
-                    toolsBottomPadding: 12,
+                    toolsBottomPadding: max(0, 12 - TFGraph.gridStep),
                     contentTopInset: headerHeight,
+                    toolsScale: 1.5,
                     runActive: runActive,
                     canStartRun: isOwner && model.factory.standaloneRunAvailable
                         && model.factory.template?.status == "published"
@@ -461,6 +462,7 @@ struct TaskWorkflowFullScreen: View {
                         }
                     }
                     .fixedSize()
+                    .offset(y: -72)
                 }
             }
         }

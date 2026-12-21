@@ -535,6 +535,7 @@ struct WorkflowBlueprintCanvas: View {
     var onMessage: ((String) -> Void)? = nil
     var toolsBottomPadding: CGFloat = 16
     var contentTopInset: CGFloat = 0
+    var toolsScale: CGFloat = 1
     /// Запуск процесса: отдельная плашка рядом с масштабом.
     var runActive: Bool = false
     var canStartRun: Bool = false
@@ -546,6 +547,7 @@ struct WorkflowBlueprintCanvas: View {
     @State private var zoom: CGFloat = 1
     @State private var pan: CGSize = .zero
     @State private var previousWidth: CGFloat = 0
+    @State private var toolsHeight: CGFloat = 0
     @State private var panStart: CGSize?
     @State private var pinchStart: (zoom: CGFloat, pan: CGSize)?
     @State private var nodeDrag: NodeDrag?
@@ -587,10 +589,14 @@ struct WorkflowBlueprintCanvas: View {
                 onZoomIn: { zoomBy(TFGraph.zoomStep, viewport: viewport) },
                 onFit: { fitVisibleGraph(viewport: viewport, insets: insets) },
                 axis: .horizontal,
+                controlScale: toolsScale,
+                maximumSide: max(TFHitTarget.min, (viewport.width - insets.leading - insets.trailing - 2 * TFSpacing.lg - 2)
+                                 / (runToggleAction == nil ? 4 : 5)),
                 runActive: runActive,
                 canStartRun: canStartRun,
                 onToggleRun: runToggleAction
             )
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { toolsHeight = $0 }
             Spacer(minLength: 0)
         }
         .padding(.leading, TFSpacing.lg + insets.leading)
@@ -844,7 +850,7 @@ struct WorkflowBlueprintCanvas: View {
                     .strokeBorder(Color.tfStroke, lineWidth: 1)
             }
             .padding(.horizontal, TFSpacing.screenHorizontal)
-            .padding(.bottom, toolsBottomPadding + bottomInset + TFHitTarget.min + TFSpacing.sm)
+            .padding(.bottom, toolsBottomPadding + bottomInset + max(toolsHeight, TFHitTarget.min) + TFSpacing.sm)
             .frame(width: viewport.width, height: viewport.height, alignment: .bottom)
             .allowsHitTesting(false)
             .transition(.opacity)
@@ -906,7 +912,7 @@ struct WorkflowBlueprintCanvas: View {
                              size: CGSize(width: nodeWidth, height: nodeHeight)))
         }
         let top = max(contentTopInset, insets.top) + TFSpacing.md
-        let bottom = insets.bottom + toolsBottomPadding + 48 + TFSpacing.md
+        let bottom = insets.bottom + toolsBottomPadding + max(toolsHeight, 48) + TFSpacing.md
         let left = insets.leading + TFSpacing.md
         let right = insets.trailing + TFSpacing.md
         let visible = CGRect(x: left, y: top, width: max(0, viewport.width - left - right),

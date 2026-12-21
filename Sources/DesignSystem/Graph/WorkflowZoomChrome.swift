@@ -116,6 +116,8 @@ struct WorkflowZoomChrome: View {
     /// Вертикальный блок (по умолчанию) или горизонтальный — для мест,
     /// где хром стоит строкой.
     var axis: Axis = .vertical
+    var controlScale: CGFloat = 1
+    var maximumSide: CGFloat = .infinity
 
     /// Запуск процесса внутри того же блока, что и масштаб: одна кнопка
     /// play ↔ квадрат стопа (решение владельца 20.12.2026).
@@ -123,7 +125,6 @@ struct WorkflowZoomChrome: View {
     var canStartRun: Bool = false
     var onToggleRun: (() -> Void)? = nil
 
-    @State private var confirming = false
     @State private var confirmingStop = false
 
     /// Кнопка остаётся не меньше 44 pt и растёт вместе с текстом, но с
@@ -133,8 +134,8 @@ struct WorkflowZoomChrome: View {
     @ScaledMetric(relativeTo: .caption) private var scaledSide: CGFloat = TFGraph.hitTarget
     /// Глиф кнопки растёт вместе с Dynamic Type.
     @ScaledMetric(relativeTo: .body) private var scaledGlyph: CGFloat = 16
-    private var side: CGFloat { min(scaledSide, 48) }
-    private var glyph: CGFloat { min(scaledGlyph, 22) }
+    private var side: CGFloat { min(min(scaledSide, 48) * controlScale, maximumSide) }
+    private var glyph: CGFloat { min(scaledGlyph, 22) * min(controlScale, side / TFGraph.hitTarget) }
 
     private var isVertical: Bool {
         switch axis {
@@ -159,7 +160,7 @@ struct WorkflowZoomChrome: View {
                 button(symbol: "minus", label: "Уменьшить", identifier: "canvas.zoomOut", action: onZoomOut)
                     .keyboardShortcut("-", modifiers: .command)
                 Text(percentText)
-                    .tfText(.caption)
+                    .tfTypeFont(size: 13 * min(controlScale, side / TFGraph.hitTarget))
                     .foregroundStyle(Color.tfSub)
                     .monospacedDigit()
                     .lineLimit(1)
@@ -189,22 +190,19 @@ struct WorkflowZoomChrome: View {
                            tint: runActive ? Color.tfRed : Color.tfGreen,
                            enabled: runActive || canStartRun,
                            action: {
-                               confirmingStop = runActive
-                               confirming = true
+                               if runActive { confirmingStop = true }
+                               else if canStartRun { onToggleRun() }
                            })
                 }
             }
         }
-        .confirmationDialog(confirmingStop ? "Остановить процесс?" : "Запустить процесс?",
-                            isPresented: $confirming, titleVisibility: .visible) {
-            if confirmingStop {
-                Button("Остановить", role: .destructive) { onToggleRun?() }
-            } else {
-                Button("Запустить") { onToggleRun?() }
+        .confirmationDialog("Остановить процесс?", isPresented: $confirmingStop, titleVisibility: .visible) {
+            Button("Остановить", role: .destructive) {
+                if runActive { onToggleRun?() }
             }
             Button("Отмена", role: .cancel) {}
         } message: {
-            Text(confirmingStop ? "Текущий процесс остановится." : "Это потратит токены.")
+            Text("Текущий процесс остановится.")
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Управление полотном")
