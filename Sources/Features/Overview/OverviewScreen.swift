@@ -118,7 +118,7 @@ struct OverviewScreen: View {
             TFDivider()
             navigationRow(route: .activity, title: "Статистика")
             TFDivider()
-            navigationRow(route: .allTasks, title: "Задачи")
+            navigationRow(route: .allTasks, title: "Фабрики")
             TFDivider()
             navigationRow(route: .routines, title: "Рутины")
             TFDivider()

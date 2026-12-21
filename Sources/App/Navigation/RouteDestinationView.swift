@@ -30,11 +30,11 @@ func routeDestination(_ route: AppRoute) -> some View {
     case .knowledge:
         NotesScreen()
     case .projectTasks(let projectID):
-        ProjectTasksScreen(projectID: projectID)
+        FactoriesScreen(projectID: projectID)
     case .taskArchive:
         TaskArchiveScreen()
     case .allTasks:
-        ProjectTasksScreen(projectID: nil)
+        FactoriesScreen()
     case .activity:
         AIUsageScreen()
     case .routines:
