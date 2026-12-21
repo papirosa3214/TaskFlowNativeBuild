@@ -1594,9 +1594,17 @@ struct ChatV1ChatScreen: View {
             status = try? await api.failoverStatus()
         }
         guard let status else { return }
-        let windows = status.quotas
-            .first { $0.provider == "opencode-go" || $0.provider == "opencode" }?
-            .windows ?? []
+        let activeProvider = composerSession.modelChoice.selected?
+            .split(separator: "/", maxSplits: 1).first.map(String.init)
+        let quotas = status.quotas ?? []
+        let preferred = activeProvider.flatMap { p in
+            quotas.first { $0.provider == p || (p == "opencode" && $0.provider == "opencode-go") }
+        }
+        let fallback = quotas.first { $0.provider == "opencode-go" || $0.provider == "opencode" }
+        let windows = (preferred?.windows?.isEmpty == false ? preferred?.windows : nil)
+            ?? (fallback?.windows?.isEmpty == false ? fallback?.windows : nil)
+            ?? quotas.compactMap { $0.windows }.first { !$0.isEmpty }
+            ?? []
         let next = windows.map { ChatComposerRateWindow(id: $0.id, percent: $0.percent, resetsAt: $0.resetsAt) }
         if next != rateWindows { rateWindows = next }
     }
