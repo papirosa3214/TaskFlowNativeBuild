@@ -1,5 +1,6 @@
 import SwiftUI
 import Observation
+import WebKit
 
 /// Фон полотна для превью и полного экрана: глубокий тёмно-серый тон
 /// карточек (Color.tfCardDeep следует настройке тона карточек).
@@ -579,6 +580,7 @@ struct PlanWorkbenchSheet: View {
     @Environment(RealtimeClient.self) private var realtime
     @State private var creatingBlank = false
     @State private var confirmingBlank = false
+    @State private var showReactFlow = false
 
     private var isOwner: Bool { session.currentUser?.role == .owner }
     private var loadTrigger: String {
@@ -649,6 +651,18 @@ struct PlanWorkbenchSheet: View {
                 .accessibilityIdentifier("graph.more")
             }
         }
+        .tfSheet(isPresented: $showReactFlow) {
+            NavigationStack {
+                ReactFlowDemoView()
+                    .navigationTitle("React Flow")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Закрыть") { showReactFlow = false }
+                        }
+                    }
+            }
+        }
         .confirmationDialog("Создать пустой граф?", isPresented: $confirmingBlank, titleVisibility: .visible) {
             Button("Создать") { Task { await model.factory.createBlankGraph(taskID: taskID) } }
             Button("Отмена", role: .cancel) {}
@@ -666,6 +680,9 @@ struct PlanWorkbenchSheet: View {
 private extension PlanWorkbenchSheet {
     @ViewBuilder
     var graphMenuItems: some View {
+        Button("Попробовать React Flow", systemImage: "point.3.connected.trianglepath.dotted") {
+            showReactFlow = true
+        }
         if isOwner {
             Section("Шаблон") {
                 ForEach(model.factory.publishedTemplates.latestBySlug) { template in
@@ -690,6 +707,76 @@ private extension PlanWorkbenchSheet {
             }
         }
     }
+}
+
+/// Отдельная песочница для оценки жестов React Flow на устройстве.
+private struct ReactFlowDemoView: UIViewRepresentable {
+    func makeUIView(context: Context) -> WKWebView {
+        let webView = WKWebView()
+        webView.isOpaque = false
+        webView.backgroundColor = .black
+        webView.loadHTMLString(Self.html, baseURL: URL(string: "https://esm.sh/"))
+        return webView
+    }
+
+    func updateUIView(_ webView: WKWebView, context: Context) {}
+
+    private static let html = #"""
+    <!doctype html>
+    <html lang="ru">
+    <head>
+      <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+      <link rel="stylesheet" href="https://esm.sh/@xyflow/react@12.8.4/dist/style.css">
+      <style>
+        * { box-sizing: border-box; }
+        html, body, #root { width: 100%; height: 100%; margin: 0; background: #111116; color: white; font-family: -apple-system, sans-serif; }
+        #loading { padding: 24px; color: #ddd; }
+        #bar { position: absolute; z-index: 5; top: 10px; left: 10px; right: 10px; display: flex; gap: 8px; }
+        button { border: 0; border-radius: 12px; background: #32323d; color: white; padding: 11px 14px; font-size: 15px; }
+        .react-flow__node-default { background: #292a35; color: white; border: 1px solid #686a80; border-radius: 12px; padding: 14px; width: 150px; font-size: 14px; }
+        .react-flow__handle { width: 14px; height: 14px; background: #aaa4ff; }
+        .react-flow__edge-path { stroke: #aaa4ff; stroke-width: 2; }
+        .react-flow__controls button { background: #32323d; fill: white; border: 0; border-bottom: 1px solid #555; border-radius: 0; padding: 6px; }
+      </style>
+    </head>
+    <body>
+      <div id="root"><div id="loading">Загружаем React Flow. Для первого открытия нужен интернет.</div></div>
+      <script type="module">
+        import React, { useCallback } from 'https://esm.sh/react@18.3.1';
+        import { createRoot } from 'https://esm.sh/react-dom@18.3.1/client?deps=react@18.3.1';
+        import { ReactFlow, Background, Controls, MiniMap, addEdge, useNodesState, useEdgesState } from 'https://esm.sh/@xyflow/react@12.8.4?deps=react@18.3.1,react-dom@18.3.1';
+        const h = React.createElement;
+        const initialNodes = [
+          { id: '1', position: { x: 120, y: 0 }, data: { label: 'Начало' } },
+          { id: '2', position: { x: 120, y: 110 }, data: { label: 'Исследование' } },
+          { id: '3', position: { x: 0, y: 220 }, data: { label: 'Подготовка' } },
+          { id: '4', position: { x: 240, y: 220 }, data: { label: 'Выполнение' } },
+          { id: '5', position: { x: 120, y: 330 }, data: { label: 'Проверка' } }
+        ];
+        const initialEdges = [
+          { id: 'e12', source: '1', target: '2' },
+          { id: 'e23', source: '2', target: '3' },
+          { id: 'e24', source: '2', target: '4' },
+          { id: 'e35', source: '3', target: '5' },
+          { id: 'e45', source: '4', target: '5' }
+        ];
+        function App() {
+          const [nodes, setNodes, onNodesChange] = useNodesState(initialNodes);
+          const [edges, setEdges, onEdgesChange] = useEdgesState(initialEdges);
+          const onConnect = useCallback((connection) => setEdges((current) => addEdge(connection, current)), [setEdges]);
+          const addNode = () => setNodes((current) => current.concat({ id: String(Date.now()), position: { x: 120, y: 450 }, data: { label: 'Новый этап' } }));
+          const reset = () => { setNodes(initialNodes); setEdges(initialEdges); };
+          return h(React.Fragment, null,
+            h('div', { id: 'bar' }, h('button', { onClick: addNode }, '+ Узел'), h('button', { onClick: reset }, 'Сбросить')),
+            h(ReactFlow, { nodes, edges, onNodesChange, onEdgesChange, onConnect, fitView: true, minZoom: 0.2, maxZoom: 2, deleteKeyCode: null },
+              h(Background, { color: '#555', gap: 20 }), h(Controls, { showInteractive: false }), h(MiniMap, { pannable: true, zoomable: true })
+            ));
+        }
+        createRoot(document.getElementById('root')).render(h(App));
+      </script>
+    </body>
+    </html>
+    """#
 }
 
 func factoryRunStatusTitle(_ status: String) -> String {
