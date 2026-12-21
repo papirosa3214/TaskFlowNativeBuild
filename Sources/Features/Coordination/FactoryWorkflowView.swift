@@ -7,18 +7,20 @@ import Observation
 struct FactoryTemplateExport: Encodable {
     let slug: String
     let name: String
+    let description: String?
     let finishPolicy: String
     let nodes: [ApiFactoryNodeDef]
     let edges: [ApiFactoryEdgeDef]
     enum CodingKeys: String, CodingKey {
-        case slug, name, nodes, edges
+        case slug, name, description, nodes, edges
         case finishPolicy = "finish_policy"
     }
 
-    init(slug: String, name: String, finishPolicy: String = "auto",
+    init(slug: String, name: String, description: String? = nil, finishPolicy: String = "auto",
          nodes: [ApiFactoryNodeDef], edges: [ApiFactoryEdgeDef]) {
         self.slug = slug
         self.name = name
+        self.description = description
         self.finishPolicy = finishPolicy
         self.nodes = nodes
         self.edges = edges
@@ -74,6 +76,7 @@ final class FactoryWorkflowModel {
         return FactoryTemplateExport(
             slug: template.slug,
             name: template.name,
+            description: template.description,
             finishPolicy: template.finishPolicy ?? "auto",
             nodes: template.nodes,
             edges: template.edges ?? []
@@ -111,6 +114,50 @@ final class FactoryWorkflowModel {
             if error is CancellationError { return }
             self.error = error.localizedDescription
         }
+    }
+
+    /// Полотно самостоятельного графа: не загружает задачу или её запуски.
+    func openGraph(slug: String) async {
+        error = nil
+        chosenTemplate = slug
+        await loadTemplateDetail()
+    }
+
+    static func createGraph(name: String, description: String) async throws -> ApiFactoryTemplate {
+        let api = APIClient()
+        let slug = "workflow-" + UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(12).lowercased()
+        let body: JSONValue = .object([
+            "slug": .string(slug), "name": .string(name), "description": .string(description),
+            "finish_policy": .string("auto"),
+            "nodes": .array([.object([
+                "key": .string("trigger"), "kind": .string("trigger"), "title": .string("Триггер"),
+                "config": .object([:]), "output_contract": .object([:]),
+            ])]),
+            "edges": .array([]),
+        ])
+        let created = try await api.createFactoryTemplate(json: JSONEncoder().encode(body))
+        try await api.publishFactoryTemplate(slug: created.slug, version: created.version)
+        return created
+    }
+
+    func updateGraphInfo(name: String, description: String) async -> String? {
+        guard let base = template else { return "Граф ещё не загружен" }
+        do {
+            let encoded = try JSONEncoder().encode(base)
+            guard var fields = try JSONSerialization.jsonObject(with: encoded) as? [String: Any] else {
+                return "Не удалось прочитать граф"
+            }
+            fields.removeValue(forKey: "id")
+            fields.removeValue(forKey: "status")
+            fields["version"] = base.version + 1
+            fields["name"] = name
+            fields["description"] = description
+            let data = try JSONSerialization.data(withJSONObject: fields)
+            let saved = try await api.createFactoryTemplate(json: data)
+            try await api.publishFactoryTemplate(slug: saved.slug, version: saved.version)
+            await loadTemplateDetail()
+            return nil
+        } catch { return error.localizedDescription }
     }
 
     /// Обновить запуски и снимок последнего запуска без перезагрузки
@@ -157,13 +204,17 @@ final class FactoryWorkflowModel {
     }
 
     /// Импорт JSON-схемы: новая версия шаблона, сразу публикуем.
-    func importSchema(_ text: String, taskID: String) async -> String? {
+    func importSchema(_ text: String, taskID: String? = nil) async -> String? {
         guard let data = text.data(using: .utf8) else { return "Не удалось прочитать текст" }
         do {
             let template = try await api.createFactoryTemplate(json: data)
             try await api.publishFactoryTemplate(slug: template.slug, version: template.version)
-            chosenTemplate = template.slug
-            await load(taskID: taskID)
+            if let taskID {
+                chosenTemplate = template.slug
+                await load(taskID: taskID)
+            } else {
+                await openGraph(slug: template.slug)
+            }
             return nil
         } catch {
             return error.localizedDescription
@@ -223,14 +274,14 @@ final class FactoryWorkflowModel {
 
     /// Правка выбранного шаблона операциями с полотна; новая версия публикуется.
     /// Возвращает nil при успехе или строку-причину.
-    func applyOps(_ ops: [JSONValue], taskID: String) async -> String? {
+    func applyOps(_ ops: [JSONValue], taskID: String? = nil) async -> String? {
         guard let slug = chosenTemplate, let version = template?.version else {
             return "Шаблон ещё не загружен"
         }
         error = nil
         do {
-            _ = try await api.applyFactoryOps(slug: slug, baseVersion: version, ops: ops)
-            await load(taskID: taskID)
+            let updated = try await api.applyFactoryOps(slug: slug, baseVersion: version, ops: ops)
+            if let taskID { await load(taskID: taskID) } else { template = updated }
             return nil
         } catch {
             self.error = error.localizedDescription

@@ -66,6 +66,11 @@ final class PlanWindowModel {
         if inFlightLoad?.trigger == trigger { inFlightLoad = nil }
     }
 
+    func openGraph(slug: String) async {
+        await factory.openGraph(slug: slug)
+        loaded = true
+    }
+
     /// Последняя попытка по каждому узлу снимка запуска.
     private var latestNodeRuns: [String: ApiFactoryNodeRun] {
         var result: [String: ApiFactoryNodeRun] = [:]
@@ -151,7 +156,6 @@ final class PlanWindowModel {
     /// Сохраняется новой версией шаблона.
     func addNode(key: String, title: String, kind: FactoryNodeKind,
                  config: [String: JSONValue], after: String?) async -> String? {
-        guard let taskID else { return "Задача ещё не загружена" }
         var ops: [JSONValue] = [.object([
             "op": .string("add_node"),
             "node": .object([
@@ -196,7 +200,6 @@ final class PlanWindowModel {
     /// из заготовки места. Сохраняется новой версией шаблона.
     func addNode(preset: CoordinationBoard.StepPreset, key: String, title: String,
                  kind: FactoryNodeKind, config: [String: JSONValue]) async -> String? {
-        guard let taskID else { return "Задача ещё не загружена" }
         var ops: [JSONValue] = [.object([
             "op": .string("add_node"),
             "node": .object([
@@ -219,7 +222,6 @@ final class PlanWindowModel {
     }
 
     func updateNode(key: String, title: String, kind: FactoryNodeKind, config: [String: JSONValue]) async -> String? {
-        guard let taskID else { return "Задача ещё не загружена" }
         let ops: [JSONValue] = [.object([
             "op": .string("update_node"),
             "key": .string(key),
@@ -233,7 +235,6 @@ final class PlanWindowModel {
     }
 
     func removeNode(key: String) async -> String? {
-        guard let taskID else { return "Задача ещё не загружена" }
         if factory.template?.nodes.first(where: { $0.key == key })?.kind == .trigger {
             return "Триггер удалить нельзя: это точка входа графа."
         }

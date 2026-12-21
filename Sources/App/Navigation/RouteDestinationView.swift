@@ -29,8 +29,8 @@ func routeDestination(_ route: AppRoute) -> some View {
         NoteEditorScreen(noteID: noteID)
     case .knowledge:
         NotesScreen()
-    case .projectTasks(let projectID):
-        FactoriesScreen(projectID: projectID)
+    case .projectTasks:
+        FactoriesScreen()
     case .taskArchive:
         TaskArchiveScreen()
     case .allTasks:

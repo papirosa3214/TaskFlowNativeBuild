@@ -175,7 +175,7 @@ struct TaskDescriptionSheet: View {
 // MARK: - Полноэкранное полотно графа
 
 struct TaskWorkflowFullScreen: View {
-    let taskID: String
+    let graphSlug: String
 
     @Environment(\.dismiss) private var dismiss
     @Environment(SessionStore.self) private var session
@@ -184,14 +184,11 @@ struct TaskWorkflowFullScreen: View {
     @State private var nodeSheetID: NodeSheetID?
     @State private var movedPositions: [String: CGPoint] = [:]
     @State private var showAddNode = false
-    @State private var showTemplateCatalog = false
-    @State private var showImport = false
     @State private var showReactFlow = false
     @State private var showEdges = false
+    @State private var showGraphInfo = false
+    @State private var showImport = false
     @State private var connectSource = ""
-    @State private var confirmBlank = false
-    @State private var creatingBlank = false
-    @State private var deciding = false
 
     /// Тот же масштабируемый размер, что рисует полотно: проверка свободного
     /// места при вставке не должна расходиться с отрисовкой.
@@ -204,19 +201,12 @@ struct TaskWorkflowFullScreen: View {
     private var nodes: [WorkflowCanvasNode] { model.canvasNodes }
     private var runActive: Bool { model.factory.runActive }
     private var editable: Bool { isOwner && !runActive && model.factory.template != nil }
-    private var waitingOwnerBanner: Bool {
-        isOwner && model.factory.detail?.run.status == "waiting_owner"
-    }
     private var anchorKey: String {
         nodes.contains(where: { $0.key == selectedKey }) ? selectedKey : ""
     }
     private var addPreset: CoordinationBoard.StepPreset {
         CoordinationBoard.StepPreset(after: anchorKey.isEmpty ? [] : [anchorKey], before: [])
     }
-    private var pollKey: String {
-        "\(taskID)-\(model.factory.detail?.run.status ?? "none")"
-    }
-
     private var blueprintNodes: [BlueprintNode] {
         // Позиции по уровням графа, а не парами по индексу: родитель над
         // детьми, соседи одного уровня рядом и по центру. Иначе узлы
@@ -299,11 +289,11 @@ struct TaskWorkflowFullScreen: View {
                         connectSource = key
                         showEdges = true
                     },
-                    toolsBottomPadding: waitingOwnerBanner ? 152 : 104,
-                    runActive: runActive,
-                    canStartRun: isOwner && !runActive && model.factory.template != nil,
-                    onStartRun: isOwner ? { startRun() } : nil,
-                    onStopRun: isOwner ? { stopRun() } : nil
+                    toolsBottomPadding: 104,
+                    runActive: false,
+                    canStartRun: false,
+                    onStartRun: nil,
+                    onStopRun: nil
                 )
                 .ignoresSafeArea()
             } else if model.loaded {
@@ -318,14 +308,13 @@ struct TaskWorkflowFullScreen: View {
                 footer
             }
         }
-        .task { await model.load(taskID: taskID, trigger: "full-\(taskID)") }
-        .task(id: pollKey) {
-            while !Task.isCancelled {
-                guard let status = model.factory.detail?.run.status,
-                      status == "queued" || status == "running" else { return }
-                try? await Task.sleep(for: .milliseconds(900))
-                guard !Task.isCancelled else { return }
-                await model.factory.refresh(taskID: taskID)
+        .task { await model.openGraph(slug: graphSlug) }
+        .tfSheet(isPresented: $showGraphInfo) {
+            if let graph = model.factory.template {
+                FactoryGraphInfoSheet(title: "Настройки графа", name: graph.name,
+                                      description: graph.description ?? "") { name, description in
+                    await model.factory.updateGraphInfo(name: name, description: description)
+                }
             }
         }
         .tfSheet(item: $nodeSheetID) { ref in
@@ -334,17 +323,8 @@ struct TaskWorkflowFullScreen: View {
         .tfSheet(isPresented: $showAddNode) {
             addNodeSheet
         }
-        .tfSheet(isPresented: $showTemplateCatalog) {
-            FactoryTemplateCatalog(templates: model.factory.publishedTemplates.latestBySlug,
-                                   selectedSlug: model.factory.chosenTemplate) { slug in
-                guard isOwner, !runActive else { return }
-                await model.factory.chooseTemplate(slug)
-            }
-        }
         .tfSheet(isPresented: $showImport) {
-            FactoryImportSheet { text in
-                await model.factory.importSchema(text, taskID: taskID)
-            }
+            FactoryImportSheet { text in await model.factory.importSchema(text) }
         }
         .tfSheet(isPresented: $showEdges) {
             edgesSheet
@@ -361,12 +341,6 @@ struct TaskWorkflowFullScreen: View {
                     }
             }
         }
-        .confirmationDialog("Создать пустой граф?", isPresented: $confirmBlank, titleVisibility: .visible) {
-            Button("Создать") { Task { await createBlank() } }
-            Button("Отмена", role: .cancel) {}
-        } message: {
-            Text("Будет создан и выбран новый шаблон с одним узлом «Триггер».")
-        }
         .onChange(of: model.factory.chosenTemplate) { _, _ in
             movedPositions = [:]
             selectedKey = ""
@@ -379,24 +353,9 @@ struct TaskWorkflowFullScreen: View {
     private var emptyState: some View {
         VStack(spacing: TFSpacing.md) {
             TFEmptyState(icon: "point.3.connected.trianglepath.dotted",
-                         text: "Рабочего процесса ещё нет",
-                         description: "Выберите шаблон в шапке, импортируйте схему или начните с пустого графа.")
-            if isOwner {
-                WorkflowChromeGroup {
-                    VStack(spacing: 0) {
-                        WorkflowChromeSegment(title: "Начать с пустого графа",
-                                              identifier: "task.graph.blank",
-                                              enabled: !creatingBlank) {
-                            Task { await createBlank() }
-                        }
-                        WorkflowChromeDivider(axis: .vertical)
-                        WorkflowChromeSegment(title: "Импорт JSON-схемы",
-                                              identifier: "task.graph.import.empty") {
-                            showImport = true
-                        }
-                    }
-                }
-            }
+                         text: "Граф недоступен",
+                         description: "Вернитесь в список или повторите загрузку.")
+            Button("Повторить") { Task { await model.openGraph(slug: graphSlug) } }
         }
         .padding(.horizontal, TFSpacing.screenHorizontal)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -416,7 +375,7 @@ struct TaskWorkflowFullScreen: View {
                 .accessibilityLabel("Свернуть в превью")
                 .accessibilityIdentifier("task.graph.collapse")
                 Spacer(minLength: 0)
-                Text("РАБОЧИЙ ПРОЦЕСС")
+                Text(model.factory.template?.name ?? "Граф")
                     .tfText(.title)
                     .foregroundStyle(Color.tfText)
                     .lineLimit(1)
@@ -427,42 +386,20 @@ struct TaskWorkflowFullScreen: View {
                     .accessibilityIdentifier("task.graph.reactflow")
             }
             .padding(.horizontal, 16)
-            HStack(spacing: 8) {
-                if isOwner, !model.factory.publishedTemplates.isEmpty {
-                    WorkflowTemplatePicker(
-                        name: model.factory.displayedTemplateName,
-                        enabled: !runActive,
-                        identifier: "task.graph.template",
-                        onImport: { showImport = true },
-                        onBlank: {
-                            if nodes.isEmpty { Task { await createBlank() } } else { confirmBlank = true }
-                        },
-                        onCreateNode: { showAddNode = true },
-                        canCreateNode: editable,
-                        exportText: model.factory.exportTemplateText,
-                        exportName: model.factory.displayedTemplateName,
-                        onBrowseTemplates: { showTemplateCatalog = true }
-                    )
-                } else {
-                    Text(model.factory.displayedTemplateName)
-                        .tfText(.meta)
-                        .foregroundStyle(Color.tfText)
+            Menu("Действия графа", systemImage: "ellipsis.circle") {
+                if editable {
+                    Button("Настройки графа", systemImage: "slider.horizontal.3") { showGraphInfo = true }
+                    Button("Создать узел", systemImage: "plus") { showAddNode = true }
                 }
-                Spacer(minLength: 8)
-                HStack(spacing: 5) {
-                    Circle().fill(statusTint).frame(width: 6, height: 6)
-                    Text(runSummary)
-                        .tfText(.caption)
-                        .foregroundStyle(Color.tfSub)
-                        .lineLimit(1)
+                if isOwner {
+                    Button("Импорт графа", systemImage: "square.and.arrow.down") { showImport = true }
+                }
+                if let text = model.factory.exportTemplateText {
+                    ShareLink(item: text) { Label("Экспорт", systemImage: "square.and.arrow.up") }
                 }
             }
-            .padding(.horizontal, 18)
-            if isOwner, runActive {
-                Text("Узлы можно менять после завершения запуска.")
-                    .tfText(.caption)
-                    .foregroundStyle(Color.tfSub)
-                    .padding(.horizontal, 18)
+            if let description = model.factory.template?.description, !description.isEmpty {
+                Text(description).tfText(.meta).foregroundStyle(Color.tfSub).lineLimit(2)
             }
             if let message = model.factory.error {
                 errorLine(message)
@@ -480,54 +417,8 @@ struct TaskWorkflowFullScreen: View {
         }
     }
 
-    private var runSummary: String {
-        let done = nodes.filter(\.isDone).count
-        let state: String
-        if let status = model.factory.detail?.run.status {
-            state = factoryRunStatusTitle(status)
-        } else {
-            state = "Ожидает запуска"
-        }
-        return "\(done) из \(nodes.count) · \(state)"
-    }
-
-    private var statusTint: Color {
-        guard let status = model.factory.detail?.run.status else { return Color.tfSub }
-        return WorkflowStatusStyle(status).tint
-    }
-
     private var footer: some View {
         VStack(spacing: 8) {
-            if isOwner, let run = model.factory.detail?.run, run.status == "waiting_owner" {
-                HStack(spacing: 8) {
-                    HStack(spacing: 5) {
-                        Circle().fill(Color.tfOrange).frame(width: 6, height: 6)
-                        Text("Ждёт вашего решения")
-                            .tfText(.caption)
-                            .foregroundStyle(Color.tfOrange)
-                            .lineLimit(1)
-                    }
-                    Spacer(minLength: 6)
-                    WorkflowChromeGroup {
-                        HStack(spacing: 0) {
-                            WorkflowChromeSegment(title: "Отклонить",
-                                                  identifier: "task.graph.reject",
-                                                  enabled: !deciding) {
-                                Task { await decide(run, approve: false) }
-                            }
-                            WorkflowChromeDivider(axis: .horizontal)
-                            WorkflowChromeSegment(title: "Одобрить",
-                                                  identifier: "task.graph.approve",
-                                                  enabled: !deciding, prominent: true,
-                                                  tint: Color.tfGreen) {
-                                Task { await decide(run, approve: true) }
-                            }
-                        }
-                    }
-                }
-            }
-            // Запуск и остановка живут ровно в одном месте — в сгруппированном
-            // хроме на полотне. Отдельных пилюль «Запустить»/«Стоп» нет.
             HStack(spacing: 10) {
                 Text("\(WorkflowStatusStyle.nodesText(nodes.count)) · \(WorkflowStatusStyle.edgesText(model.canvasEdges.count)) · \(nodes.count) из \(BlueprintRules.maxNodes)")
                     .tfText(.caption)
@@ -556,18 +447,6 @@ struct TaskWorkflowFullScreen: View {
                 .ignoresSafeArea(edges: .bottom)
                 .allowsHitTesting(false)
         }
-    }
-
-    /// Две явные команды вместо переключателя: подтверждение «стоп» не должно
-    /// запустить новый процесс, если старый завершился, пока владелец читал
-    /// вопрос.
-    private func startRun() {
-        Task { await model.factory.start(taskID: taskID) }
-    }
-
-    private func stopRun() {
-        guard let run = model.factory.detail?.run else { return }
-        Task { await model.factory.cancelRun(run, taskID: taskID) }
     }
 
     private func errorLine(_ message: String) -> some View {
@@ -600,7 +479,7 @@ struct TaskWorkflowFullScreen: View {
             return problem
         }
         return await model.factory.applyOps(
-            [FactoryEdgeOps.add(from: from, to: to, when: when)], taskID: taskID
+            [FactoryEdgeOps.add(from: from, to: to, when: when)]
         )
     }
 
@@ -647,7 +526,7 @@ struct TaskWorkflowFullScreen: View {
     private func removeEdge(_ edge: WorkflowEdgeItem) async -> String? {
         guard editable else { return "Правка недоступна во время запуска или без прав владельца" }
         return await model.factory.applyOps(
-            [FactoryEdgeOps.remove(from: edge.from, to: edge.to)], taskID: taskID
+            [FactoryEdgeOps.remove(from: edge.from, to: edge.to)]
         )
     }
 
@@ -658,22 +537,10 @@ struct TaskWorkflowFullScreen: View {
         return await model.factory.applyOps([
             FactoryEdgeOps.remove(from: edge.from, to: edge.to),
             FactoryEdgeOps.add(from: edge.from, to: edge.to, when: when),
-        ], taskID: taskID)
+        ])
     }
 
-    private func createBlank() async {
-        creatingBlank = true
-        defer { creatingBlank = false }
-        _ = await model.factory.createBlankGraph(taskID: taskID)
-    }
 
-    private func decide(_ run: ApiFactoryRun, approve: Bool) async {
-        deciding = true
-        defer { deciding = false }
-        await model.factory.decide(run, approve: approve, taskID: taskID)
-    }
-
-    @ViewBuilder
     private func nodeSheet(key: String) -> some View {
         if let def = model.nodeDef(for: key) {
             let info = model.runInfo(for: key)
