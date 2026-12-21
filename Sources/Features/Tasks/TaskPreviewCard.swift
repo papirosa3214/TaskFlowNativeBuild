@@ -357,6 +357,11 @@ struct TaskWorkflowFullScreen: View {
                     }
                 }
             }
+            .background {
+                if showingN8N {
+                    Color(uiColor: UIColor(white: 23.0 / 255.0, alpha: 1)).ignoresSafeArea()
+                }
+            }
             .onChange(of: showingN8N) { _, selected in
                 if selected { openedN8N = true }
             }
