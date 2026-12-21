@@ -248,6 +248,20 @@ struct TaskWorkflowFullScreen: View {
     }
 
     var body: some View {
+        NavigationStack {
+            canvasBody
+                .tfNativeHeader(model.factory.template?.name ?? "Граф")
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Закрыть граф", systemImage: "xmark") { dismiss() }
+                            .accessibilityIdentifier("task.graph.collapse")
+                    }
+                    ToolbarItem(placement: .primaryAction) { graphActions }
+                }
+        }
+    }
+
+    private var canvasBody: some View {
         ZStack {
             Color.tfCardDeep.ignoresSafeArea()
             if !nodes.isEmpty {
@@ -349,53 +363,42 @@ struct TaskWorkflowFullScreen: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
+    private var graphActions: some View {
+    Menu("Действия графа", systemImage: "ellipsis.circle") {
+        if editable {
+            Button("Настройки графа", systemImage: "slider.horizontal.3") { showGraphInfo = true }
+            Button("Создать узел", systemImage: "plus") { showAddNode = true }
+        }
+        if isOwner {
+            Button("Выбрать шаблон", systemImage: "square.on.square") {
+                Task {
+                    await model.factory.loadTrainingTemplates()
+                    showTemplates = true
+                }
+            }
+            if model.factory.template?.status == "draft" {
+                Button("Сохранить граф", systemImage: "checkmark") {
+                    Task { await model.factory.publishDraft() }
+                }
+                .disabled(model.factory.loading)
+            }
+            Button("Импорт графа", systemImage: "square.and.arrow.down") { showImport = true }
+        }
+        if let text = model.factory.exportTemplateText {
+            ShareLink(item: text) { Label("Экспорт", systemImage: "square.and.arrow.up") }
+        }
+    }
+    }
+
     private var header: some View {
-        VStack(spacing: 6) {
-            HStack(spacing: 8) {
-                Button { dismiss() } label: {
-                    Image(systemName: "arrow.down.right.and.arrow.up.left")
-                        .tfTypeFont(size: 15, weight: .semibold)
-                        .foregroundStyle(Color.tfText)
-                        .frame(width: 44, height: 44)
-                        .background(Color.tfCard.opacity(0.92), in: Circle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Свернуть в превью")
-                .accessibilityIdentifier("task.graph.collapse")
-                Spacer(minLength: 0)
-                Text(model.factory.template?.name ?? "Граф")
-                    .tfText(.title)
-                    .foregroundStyle(Color.tfText)
-                    .lineLimit(1)
-                Spacer(minLength: 44)
-            }
-            .padding(.horizontal, 16)
-            Menu("Действия графа", systemImage: "ellipsis.circle") {
-                if editable {
-                    Button("Настройки графа", systemImage: "slider.horizontal.3") { showGraphInfo = true }
-                    Button("Создать узел", systemImage: "plus") { showAddNode = true }
-                }
-                if isOwner {
-                    Button("Выбрать шаблон", systemImage: "square.on.square") {
-                        Task {
-                            await model.factory.loadTrainingTemplates()
-                            showTemplates = true
-                        }
-                    }
-                    if model.factory.template?.status == "draft" {
-                        Button("Сохранить граф", systemImage: "checkmark") {
-                            Task { await model.factory.publishDraft() }
-                        }
-                        .disabled(model.factory.loading)
-                    }
-                    Button("Импорт графа", systemImage: "square.and.arrow.down") { showImport = true }
-                }
-                if let text = model.factory.exportTemplateText {
-                    ShareLink(item: text) { Label("Экспорт", systemImage: "square.and.arrow.up") }
-                }
-            }
+        VStack(spacing: TFSpacing.xs) {
             if let description = model.factory.template?.description, !description.isEmpty {
-                Text(description).tfText(.meta).foregroundStyle(Color.tfSub).lineLimit(2)
+                Text(description)
+                    .tfText(.meta)
+                    .foregroundStyle(Color.tfSub)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(2)
+                    .padding(.horizontal, TFSpacing.screenHorizontal)
             }
             if let message = model.factory.error {
                 errorLine(message)
