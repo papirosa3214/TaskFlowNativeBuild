@@ -256,7 +256,7 @@ struct TaskWorkflowFullScreen: View {
                         Button("Закрыть граф", systemImage: "xmark") { dismiss() }
                             .accessibilityIdentifier("task.graph.collapse")
                     }
-                    ToolbarItem(placement: .primaryAction) { graphActions }
+                    ToolbarItem(placement: .topBarTrailing) { graphActions }
                 }
         }
     }
@@ -364,30 +364,33 @@ struct TaskWorkflowFullScreen: View {
     }
 
     private var graphActions: some View {
-    Menu("Действия графа", systemImage: "ellipsis.circle") {
-        if editable {
-            Button("Настройки графа", systemImage: "slider.horizontal.3") { showGraphInfo = true }
-            Button("Создать узел", systemImage: "plus") { showAddNode = true }
-        }
-        if isOwner {
-            Button("Выбрать шаблон", systemImage: "square.on.square") {
-                Task {
-                    await model.factory.loadTrainingTemplates()
-                    showTemplates = true
-                }
+        Menu {
+            if editable {
+                Button("Настройки графа", systemImage: "slider.horizontal.3") { showGraphInfo = true }
+                Button("Создать узел", systemImage: "plus") { showAddNode = true }
             }
-            if model.factory.template?.status == "draft" {
-                Button("Сохранить граф", systemImage: "checkmark") {
-                    Task { await model.factory.publishDraft() }
+            if isOwner {
+                Button("Выбрать шаблон", systemImage: "square.on.square") {
+                    Task {
+                        await model.factory.loadTrainingTemplates()
+                        showTemplates = true
+                    }
                 }
-                .disabled(model.factory.loading)
+                if model.factory.template?.status == "draft" {
+                    Button("Сохранить граф", systemImage: "checkmark") {
+                        Task { await model.factory.publishDraft() }
+                    }
+                    .disabled(model.factory.loading)
+                }
+                Button("Импорт графа", systemImage: "square.and.arrow.down") { showImport = true }
             }
-            Button("Импорт графа", systemImage: "square.and.arrow.down") { showImport = true }
+            if let text = model.factory.exportTemplateText {
+                ShareLink(item: text) { Label("Экспорт", systemImage: "square.and.arrow.up") }
+            }
+        } label: {
+            Image(systemName: "ellipsis")
         }
-        if let text = model.factory.exportTemplateText {
-            ShareLink(item: text) { Label("Экспорт", systemImage: "square.and.arrow.up") }
-        }
-    }
+        .accessibilityLabel("Действия графа")
     }
 
     private var header: some View {
