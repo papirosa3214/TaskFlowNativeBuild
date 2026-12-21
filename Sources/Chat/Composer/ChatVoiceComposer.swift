@@ -285,18 +285,6 @@ struct ChatVoiceComposer: View {
                 .buttonStyle(.plain).accessibilityLabel("Вложения")
                 .accessibilityIdentifier("chat.attachments")
                 .hintAnchor(HintAnchorID.chatComposerActions)
-                if let onOpenWorkflows {
-                    Button(action: onOpenWorkflows) {
-                        HStack(spacing: 4) {
-                            TFActionIcon(name: "target", size: 18)
-                            Text("Workflows").tfText(.meta)
-                        }
-                        .frame(minWidth: 44, minHeight: 44)
-                        .padding(.horizontal, 6)
-                    }
-                    .buttonStyle(.plain).accessibilityLabel("Воркфлоу")
-                    .accessibilityIdentifier("chat.workflows")
-                }
                 if let v1Controls, let onOpenContext = v1Controls.onOpenContext {
                     Button(action: onOpenContext) {
                         ChatComposerContextDisc(fraction: v1Controls.fraction)
@@ -352,6 +340,13 @@ struct ChatVoiceComposer: View {
                     Label { Text(mode.composerTitle) } icon: { TFActionIcon(name: mode.actionIcon) }
                         .tag(mode)
                 }
+            }
+            if let onOpenWorkflows {
+                Divider()
+                Button(action: onOpenWorkflows) {
+                    Label { Text("Воркфлоу") } icon: { TFActionIcon(name: "target") }
+                }
+                .accessibilityIdentifier("chat.workflows")
             }
         } label: {
             HStack(spacing: 0) {
