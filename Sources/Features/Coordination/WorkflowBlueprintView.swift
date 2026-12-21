@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import Accessibility
 
 // Конструктор рабочего процесса по образцу React-компонента WorkflowBlueprint
@@ -409,6 +410,96 @@ struct BlueprintHandleView: View {
     }
 }
 
+/// Нативное меню редактирования без переноса карточки в предпросмотр.
+private struct NodeSystemEditMenu: UIViewRepresentable {
+    struct Action {
+        let title: String
+        let icon: String
+        var attributes: UIMenuElement.Attributes = []
+        let perform: () -> Void
+    }
+
+    @Binding var isPresented: Bool
+    let actions: [Action]
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeUIView(context: Context) -> AnchorView {
+        let anchor = AnchorView()
+        anchor.isAccessibilityElement = false
+        anchor.addInteraction(context.coordinator.interaction)
+        return anchor
+    }
+
+    func updateUIView(_ view: AnchorView, context: Context) {
+        let coordinator = context.coordinator
+        coordinator.actions = actions
+        coordinator.dismissed = { if isPresented { isPresented = false } }
+        guard isPresented else {
+            if coordinator.requested {
+                coordinator.requested = false
+                coordinator.interaction.dismissMenu()
+            }
+            return
+        }
+        guard !coordinator.requested else { return }
+        coordinator.requested = true
+        // Показ после завершения обновления SwiftUI и раскладки якоря.
+        Task { @MainActor [weak view, weak coordinator] in
+            guard let view, let coordinator, coordinator.requested else { return }
+            guard view.window != nil, !view.bounds.isEmpty else {
+                coordinator.requested = false
+                coordinator.dismissed?()
+                return
+            }
+            coordinator.interaction.presentEditMenu(with: UIEditMenuConfiguration(
+                identifier: nil, sourcePoint: CGPoint(x: view.bounds.midX, y: view.bounds.midY)
+            ))
+        }
+    }
+
+    final class AnchorView: UIView {
+        // Якорь не забирает тапы, удержание или drag у самого полотна.
+        override func point(inside point: CGPoint, with event: UIEvent?) -> Bool { false }
+    }
+
+    @MainActor
+    final class Coordinator: NSObject, @preconcurrency UIEditMenuInteractionDelegate {
+        lazy var interaction = UIEditMenuInteraction(delegate: self)
+        var actions: [Action] = []
+        var dismissed: (() -> Void)?
+        var requested = false
+
+        func editMenuInteraction(_ interaction: UIEditMenuInteraction,
+                                 menuFor configuration: UIEditMenuConfiguration,
+                                 suggestedActions: [UIMenuElement]) -> UIMenu? {
+            UIMenu(children: actions.map { item in
+                UIAction(title: item.title, image: UIImage(systemName: item.icon), attributes: item.attributes) { _ in
+                    item.perform()
+                }
+            })
+        }
+
+        func editMenuInteraction(_ interaction: UIEditMenuInteraction,
+                                 targetRectFor configuration: UIEditMenuConfiguration) -> CGRect {
+            interaction.view?.bounds ?? .null
+        }
+
+        func editMenuInteraction(_ interaction: UIEditMenuInteraction,
+                                 willPresentMenuFor configuration: UIEditMenuConfiguration,
+                                 animator: any UIEditMenuInteractionAnimating) {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        }
+
+        func editMenuInteraction(_ interaction: UIEditMenuInteraction,
+                                 willDismissMenuFor configuration: UIEditMenuConfiguration,
+                                 animator: any UIEditMenuInteractionAnimating) {
+            requested = false
+            dismissed?()
+        }
+    }
+}
+
 // MARK: - Полотно
 
 struct WorkflowBlueprintCanvas: View {
@@ -532,13 +623,7 @@ struct WorkflowBlueprintCanvas: View {
                     feedbackBanner(feedback, viewport: viewport, bottomInset: proxy.safeAreaInsets.bottom)
                 }
                 chromeBar(viewport: viewport, insets: proxy.safeAreaInsets)
-                if let key = menuNodeKey, let node = nodes.first(where: { $0.key == key }) {
-                    Color.clear
-                        .contentShape(Rectangle())
-                        .onTapGesture { menuNodeKey = nil }
-                        .accessibilityHidden(true)
-                    anchoredNodeMenu(node, viewport: viewport, insets: proxy.safeAreaInsets)
-                }
+
             }
             .frame(width: viewport.width, height: viewport.height, alignment: .topLeading)
             .clipped()
@@ -638,6 +723,17 @@ struct WorkflowBlueprintCanvas: View {
                         .allowsHitTesting(false)
                 }
             }
+            .background {
+                if editable, node.kind != .trigger {
+                    NodeSystemEditMenu(
+                        isPresented: Binding(
+                            get: { menuNodeKey == node.key },
+                            set: { if !$0, menuNodeKey == node.key { menuNodeKey = nil } }
+                        ),
+                        actions: nativeNodeActions(node)
+                    )
+                }
+            }
             .position(x: point.x + nodeWidth / 2,
                       y: point.y + nodeHeight / 2)
             .onTapGesture { if menuNodeKey == nil { onSelect(node.key) } }
@@ -688,55 +784,33 @@ struct WorkflowBlueprintCanvas: View {
         }
     }
 
-    /// Привязка в координатах полотна: UIKit не переносит узел в preview.
-    private func anchoredNodeMenu(_ node: BlueprintNode, viewport: CGSize, insets: EdgeInsets) -> some View {
-        let point = screenPoint(BlueprintRules.displayPoint(node.position))
-        let width: CGFloat = min(222, max(120, viewport.width - 24))
-        let height: CGFloat = 142
-        let cx = min(max(point.x + nodeWidth * zoom / 2, width / 2 + 8), viewport.width - width / 2 - 8)
-        let below = point.y + nodeHeight * zoom + 8
-        let bottom = viewport.height - insets.bottom - 8
-        let top = insets.top + 8
-        let y = below + height <= bottom ? below : min(max(top, point.y - height - 8), max(top, bottom - height))
-        return VStack(alignment: .leading, spacing: TFSpacing.xs) {
-            Button {
+    private func nativeNodeActions(_ node: BlueprintNode) -> [NodeSystemEditMenu.Action] {
+        var actions: [NodeSystemEditMenu.Action] = [
+            .init(title: markedKeys.contains(node.key) ? "Снять выделение" : "Выделить",
+                  icon: "checkmark.circle") {
                 if markedKeys.remove(node.key) == nil { markedKeys.insert(node.key) }
-                menuNodeKey = nil
-            } label: {
-                Label(markedKeys.contains(node.key) ? "Снять выделение" : "Выделить", systemImage: "checkmark.circle")
             }
-            if let onDuplicateNodes {
-                let keys = markedKeys.contains(node.key) ? markedKeys : [node.key]
-                Button {
-                    menuNodeKey = nil
-                    duplicating = true
-                    Task {
-                        if let failure = await onDuplicateNodes(keys) { showFeedback(failure) }
-                        else { markedKeys.removeAll() }
-                        duplicating = false
-                    }
-                } label: {
-                    Label(keys.count > 1 ? "Дублировать (\(keys.count))" : "Дублировать", systemImage: "plus.square.on.square")
+        ]
+        if let onDuplicateNodes {
+            let keys = markedKeys.contains(node.key) ? markedKeys : [node.key]
+            actions.append(.init(title: keys.count > 1 ? "Дублировать (\(keys.count))" : "Дублировать",
+                                 icon: "plus.square.on.square",
+                                 attributes: duplicating ? .disabled : []) {
+                duplicating = true
+                Task {
+                    if let failure = await onDuplicateNodes(keys) { showFeedback(failure) }
+                    else { markedKeys.removeAll() }
+                    duplicating = false
                 }
-                .disabled(duplicating)
-            }
-            if let onRemoveNode {
-                Button(role: .destructive) {
-                    menuNodeKey = nil
-                    markedKeys.remove(node.key)
-                    onRemoveNode(node.key)
-                } label: { Label("Удалить", systemImage: "trash") }
-            }
+            })
         }
-        .buttonStyle(.borderless)
-        .padding(TFSpacing.sm)
-        .frame(minWidth: width, maxWidth: width, minHeight: height, alignment: .leading)
-        .background(Color.tfCard2, in: RoundedRectangle(cornerRadius: TFRadius.lg))
-        .overlay {
-            RoundedRectangle(cornerRadius: TFRadius.lg).strokeBorder(Color.tfStroke, lineWidth: TFBorder.width)
+        if let onRemoveNode {
+            actions.append(.init(title: "Удалить", icon: "trash", attributes: .destructive) {
+                markedKeys.remove(node.key)
+                onRemoveNode(node.key)
+            })
         }
-        .position(x: cx, y: y + height / 2)
-        .accessibilityIdentifier("graph.node.actions")
+        return actions
     }
 
     /// Короткая подсказка на полотне. Отдельной функцией с явным типом:
