@@ -33,6 +33,27 @@ enum WorkflowEdgePath {
         case horizontal
     }
 
+    static func path(from start: CGPoint, to end: CGPoint,
+                     sourceSide: WorkflowPortGeometry.Side, targetSide: WorkflowPortGeometry.Side) -> Path {
+        if sourceSide == .bottom, targetSide == .top, end.y >= start.y {
+            return path(from: start, to: end, orientation: .vertical)
+        }
+        let distance = max(24, hypot(end.x - start.x, end.y - start.y) / 2)
+        func control(_ point: CGPoint, side: WorkflowPortGeometry.Side) -> CGPoint {
+            switch side {
+            case .top: CGPoint(x: point.x, y: point.y - distance)
+            case .right: CGPoint(x: point.x + distance, y: point.y)
+            case .bottom: CGPoint(x: point.x, y: point.y + distance)
+            case .left: CGPoint(x: point.x - distance, y: point.y)
+            }
+        }
+        var path = Path()
+        path.move(to: start)
+        path.addCurve(to: end, control1: control(start, side: sourceSide),
+                      control2: control(end, side: targetSide))
+        return path
+    }
+
     static func path(from start: CGPoint, to end: CGPoint, orientation: Orientation) -> Path {
         var path = Path()
         switch orientation {
@@ -64,6 +85,8 @@ struct WorkflowEdgeLayer: View {
         let from: CGPoint
         let to: CGPoint
         var style: WorkflowEdgeStyle = .normal
+        var sourceSide: WorkflowPortGeometry.Side? = nil
+        var targetSide: WorkflowPortGeometry.Side? = nil
     }
 
     let edges: [Edge]
@@ -84,7 +107,13 @@ struct WorkflowEdgeLayer: View {
                     ? -CGFloat(timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 6)) * 32
                     : 0
                 for edge in edges {
-                    let path = WorkflowEdgePath.path(from: edge.from, to: edge.to, orientation: orientation)
+                    let path: Path
+                    if let sourceSide = edge.sourceSide, let targetSide = edge.targetSide {
+                        path = WorkflowEdgePath.path(from: edge.from, to: edge.to,
+                                                     sourceSide: sourceSide, targetSide: targetSide)
+                    } else {
+                        path = WorkflowEdgePath.path(from: edge.from, to: edge.to, orientation: orientation)
+                    }
                     context.stroke(path, with: .color(Color.tfText.opacity(0.04)),
                                    style: StrokeStyle(lineWidth: 6, lineCap: .round))
                     context.stroke(path, with: .color(edge.style.color),

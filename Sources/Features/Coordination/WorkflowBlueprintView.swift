@@ -339,12 +339,18 @@ struct BlueprintConnectPreview: View {
     let start: CGPoint
     let end: CGPoint
     let viewport: CGSize
+    let sourceSide: WorkflowPortGeometry.Side
 
     var body: some View {
         Canvas { context, _ in
-            // Та же вертикальная геометрия, что у готовых связей: тянем из
-            // нижнего порта, читаем сверху вниз.
-            let path = WorkflowEdgePath.path(from: start, to: end, orientation: .vertical)
+            let targetSide: WorkflowPortGeometry.Side = switch sourceSide {
+            case .top: .bottom
+            case .right: .left
+            case .bottom: .top
+            case .left: .right
+            }
+            let path = WorkflowEdgePath.path(from: start, to: end,
+                                             sourceSide: sourceSide, targetSide: targetSide)
             context.stroke(path, with: .color(Color.tfText.opacity(0.65)),
                            style: StrokeStyle(lineWidth: 2, lineCap: .round, dash: [6, 4]))
         }
@@ -355,9 +361,7 @@ struct BlueprintConnectPreview: View {
 
 // MARK: - Карточка узла и порты
 
-/// Узел редактора: та же карточка, что на полотне запуска, в редакторском
-/// размере 240×120. Детали и инструмент сюда не кладутся — они в шторке
-/// инспектора (решение владельца 20.12.2026).
+/// Узел редактора показывает краткое содержание настроек и статус.
 struct BlueprintNodeView: View {
     let node: BlueprintNode
     let selected: Bool
@@ -369,6 +373,7 @@ struct BlueprintNodeView: View {
             kind: node.kind,
             status: node.status,
             mode: .editor,
+            detail: node.detail,
             selected: selected,
             size: size
         )
@@ -484,6 +489,7 @@ struct WorkflowBlueprintCanvas: View {
 
     private struct ConnectDrag {
         let from: String
+        let side: WorkflowPortGeometry.Side
         let point: CGPoint
     }
 
@@ -515,7 +521,8 @@ struct WorkflowBlueprintCanvas: View {
                     .allowsHitTesting(false)
                 }
                 if let drag = connectDrag, let from = nodes.first(where: { $0.key == drag.from }) {
-                    BlueprintConnectPreview(start: screenPoint(sourcePoint(of: from)), end: drag.point, viewport: viewport)
+                    BlueprintConnectPreview(start: screenPoint(sourcePoint(of: from, side: drag.side)),
+                                            end: drag.point, viewport: viewport, sourceSide: drag.side)
                 }
                 if let feedback {
                     feedbackBanner(feedback, viewport: viewport, bottomInset: proxy.safeAreaInsets.bottom)
@@ -582,11 +589,14 @@ struct WorkflowBlueprintCanvas: View {
             }
             let fromPoint = BlueprintRules.displayPoint(from.position)
             let toPoint = BlueprintRules.displayPoint(to.position)
+            let source = CGRect(origin: fromPoint, size: CGSize(width: nodeWidth, height: nodeHeight))
+            let target = CGRect(origin: toPoint, size: CGSize(width: nodeWidth, height: nodeHeight))
+            let sides = WorkflowPortGeometry.sides(from: source, to: target)
             return WorkflowEdgeLayer.Edge(
                 id: edge.id,
-                from: CGPoint(x: fromPoint.x + nodeWidth / 2, y: fromPoint.y + nodeHeight),
-                to: CGPoint(x: toPoint.x + nodeWidth / 2, y: toPoint.y),
-                style: style
+                from: WorkflowPortGeometry.point(on: source, side: sides.0),
+                to: WorkflowPortGeometry.point(on: target, side: sides.1),
+                style: style, sourceSide: sides.0, targetSide: sides.1
             )
         }
         return WorkflowEdgeLayer(edges: items, orientation: .vertical,
@@ -628,20 +638,18 @@ struct WorkflowBlueprintCanvas: View {
             }
             .contextMenu { nodeMenu(node) }
             .accessibilityIdentifier("coord.node.\(node.key)")
-        // Вход сверху, выход снизу: граф читается сверху вниз. Вход
-        // декоративный, выход — точка старта связи и кнопка для VoiceOver.
-        BlueprintHandleView(isSource: false, label: "Вход узла \(node.title)")
-            .position(x: point.x + nodeWidth / 2, y: point.y)
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
-        BlueprintHandleView(
-            isSource: true,
-            label: editable ? "Соединить узел \(node.title) с другим" : "Выход узла \(node.title)",
-            action: connectAction(for: node)
-        )
-        .position(x: point.x + nodeWidth / 2, y: point.y + nodeHeight)
-        .allowsHitTesting(editable)
-        .gesture(handleGesture(node), isEnabled: editable)
+        let frame = CGRect(origin: point, size: CGSize(width: nodeWidth, height: nodeHeight))
+        ForEach(WorkflowPortGeometry.Side.allCases, id: \.self) { side in
+            BlueprintHandleView(
+                isSource: true,
+                label: "Соединить узел \(node.title) с другим",
+                action: side == .bottom ? connectAction(for: node) : nil
+            )
+            .position(WorkflowPortGeometry.point(on: frame, side: side))
+            .allowsHitTesting(editable)
+            .accessibilityHidden(side != .bottom)
+            .gesture(handleGesture(node, side: side), isEnabled: editable)
+        }
     }
 
     /// Действие VoiceOver у порта: открыть форму связей с этим узлом.
@@ -700,10 +708,10 @@ struct WorkflowBlueprintCanvas: View {
             }
     }
 
-    /// Начало новой связи в экранных координатах: нижний порт источника.
-    private func sourcePoint(of node: BlueprintNode) -> CGPoint {
+    private func sourcePoint(of node: BlueprintNode, side: WorkflowPortGeometry.Side) -> CGPoint {
         let point = BlueprintRules.displayPoint(node.position)
-        return CGPoint(x: point.x + nodeWidth / 2, y: point.y + nodeHeight)
+        let frame = CGRect(origin: point, size: CGSize(width: nodeWidth, height: nodeHeight))
+        return WorkflowPortGeometry.point(on: frame, side: side)
     }
 
     private func screenPoint(_ point: CGPoint) -> CGPoint {
@@ -828,12 +836,12 @@ struct WorkflowBlueprintCanvas: View {
         }?.key
     }
 
-    private func handleGesture(_ node: BlueprintNode) -> some Gesture {
+    private func handleGesture(_ node: BlueprintNode, side: WorkflowPortGeometry.Side) -> some Gesture {
         DragGesture(minimumDistance: 1, coordinateSpace: .named("blueprintCanvas"))
             .onChanged { value in
                 feedbackTask?.cancel()
                 feedback = nil
-                connectDrag = ConnectDrag(from: node.key, point: value.location)
+                connectDrag = ConnectDrag(from: node.key, side: side, point: value.location)
                 connectTarget = hoveredTarget(value.location, from: node.key)
             }
             .onEnded { value in
@@ -1036,8 +1044,9 @@ struct BlueprintStackPanel: View {
 struct BlueprintEditForm: View {
     @Binding var editing: BlueprintEditing
     let busy: Bool
-    /// Ключи узлов графа для полей-ссылок.
+    /// Ключи и названия узлов графа для полей-ссылок.
     var nodeKeys: [String] = []
+    var nodeTitles: [String: String] = [:]
     let onSave: () -> Void
     let onCancel: () -> Void
 
@@ -1063,7 +1072,7 @@ struct BlueprintEditForm: View {
             FactoryConfigFields(config: Binding(
                 get: { editing.config },
                 set: { editing.config = $0 }
-            ), nodeKey: editing.key, kind: editing.kind, nodeKeys: nodeKeys)
+            ), nodeKey: editing.key, kind: editing.kind, nodeKeys: nodeKeys, nodeTitles: nodeTitles)
         }
         Section {
             Button("Сохранить узел", action: onSave)
@@ -1132,7 +1141,9 @@ struct BlueprintEditorPanel: View {
                             get: { editing ?? BlueprintEditing(key: "", title: "", kind: .worker, config: [:]) },
                             set: { editing = $0 }
                         ),
-                        busy: busy, nodeKeys: nodes.map(\.key), onSave: onSave, onCancel: onCancelEdit
+                        busy: busy, nodeKeys: nodes.map(\.key),
+                        nodeTitles: Dictionary(nodes.map { ($0.key, $0.title) }, uniquingKeysWith: { first, _ in first }),
+                        onSave: onSave, onCancel: onCancelEdit
                     )
                 }
             } else {
@@ -1506,18 +1517,10 @@ struct WorkflowBlueprintEditor: View {
                 editable: editable,
                 focusRequest: focusRequest,
                 onSelect: { key in
-                    let secondTap = !key.isEmpty && key == lastTappedKey
                     lastTappedKey = key
                     selectedKey = key
                     editing = nil
-                    if key.isEmpty {
-                        inspectorPresented = false
-                    } else if secondTap {
-                        // Первый тап только выбирает узел: он подсвечен, его связи
-                        // подсвечены, и он готов как якорь вставки. Шторка
-                        // открывается вторым тапом (или кнопкой «Инспектор»).
-                        inspectorPresented = true
-                    }
+                    inspectorPresented = !key.isEmpty
                 },
                 onMoveNode: { key, position in
                     guard editable else { return }

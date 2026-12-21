@@ -466,6 +466,7 @@ struct FactoryConfigFields: View {
     let kind: FactoryNodeKind
     /// Ключи узлов графа: поля-ссылки выбираются из них, а не вводятся текстом.
     var nodeKeys: [String] = []
+    var nodeTitles: [String: String] = [:]
 
     @State private var nodeHelpOpen = false
 
@@ -515,23 +516,29 @@ struct FactoryConfigFields: View {
             field(key: "path", label: "Поле результата")
             field(key: "top_key", label: "Ключ итога")
         case .condition:
-            field(key: "path", label: "Поле результата")
-            operatorMenu(label: "Условие")
+            keyMenu(key: "source", label: "Какой этап проверить")
+            field(key: "path", label: "Какое поле результата проверить")
+            operatorMenu(label: "Что должно выполняться")
             if conditionNeedsValue {
-                field(key: "expected", label: "Значение")
+                field(key: "expected", label: "С чем сравнить")
             }
-            keyMenu(key: "source", label: "Источник")
-            keyMenu(key: "true_key", label: "Ветка «да»")
-            keyMenu(key: "false_key", label: "Ветка «нет»")
+            DisclosureGroup("Ветки условия") {
+                keyMenu(key: "true_key", label: "Если условие выполнено")
+                keyMenu(key: "false_key", label: "Если условие не выполнено")
+            }
         case .skill:
-            field(key: "skill_id", label: "Навык")
-            field(key: "prompt", label: "Запрос навыку")
-            field(key: "tool_preset", label: "Набор инструментов")
+            field(key: "skill_id", label: "Какой навык использовать")
+            field(key: "prompt", label: "Что нужно сделать")
+            DisclosureGroup("Дополнительно") {
+                field(key: "tool_preset", label: "Набор инструментов")
+            }
         case .worker:
-            field(key: "skill_id", label: "Навык")
-            field(key: "instruction", label: "Инструкция")
-            field(key: "prompt", label: "Запрос")
-            field(key: "tool_preset", label: "Набор инструментов")
+            field(key: "instruction", label: "Что нужно сделать")
+            field(key: "prompt", label: "Дополнительный запрос")
+            DisclosureGroup("Дополнительно") {
+                field(key: "skill_id", label: "Навык")
+                field(key: "tool_preset", label: "Набор инструментов")
+            }
         case .text:
             field(key: "text", label: "Текст")
             field(key: "from_input", label: "Входное поле")
@@ -555,14 +562,14 @@ struct FactoryConfigFields: View {
         }()
         return menuRow(label: label, key: key) {
             ForEach(nodeKeys.filter { $0 != nodeKey }, id: \.self) { candidate in
-                Button(candidate) { config[key] = .string(candidate) }
+                Button(nodeTitles[candidate] ?? candidate) { config[key] = .string(candidate) }
             }
             if !current.isEmpty {
                 Divider()
                 Button("Очистить") { config[key] = nil }
             }
         } current: {
-            Text(current.isEmpty ? "Не задано" : current)
+            Text(current.isEmpty ? "Не задано" : (nodeTitles[current] ?? current))
         }
     }
 
@@ -730,7 +737,8 @@ struct FactoryConfigFields: View {
         let entry = WorkflowFieldHelp.entry(key, kind: kind)
         return fieldRow(label: label, key: key) {
             TextField(entry?.placeholder ?? label,
-                      text: binding(key: key, isNumber: isNumber, isList: isList))
+                      text: binding(key: key, isNumber: isNumber, isList: isList), axis: .vertical)
+                .lineLimit(1...4)
                 .tfText(.body)
                 .foregroundStyle(Color.tfText)
                 .padding(TFSpacing.sm)
@@ -762,6 +770,9 @@ struct FactoryConfigFields: View {
                     config[key] = .array(value.split(whereSeparator: { $0.isWhitespace }).map { .string(String($0)) })
                 } else if isNumber, let number = Double(value) {
                     config[key] = .number(number)
+                } else if ["instruction", "prompt", "text"].contains(key),
+                          let text = WorkflowConfigInput.text(raw) {
+                    config[key] = .string(text)
                 } else {
                     config[key] = .string(value)
                 }
@@ -946,6 +957,7 @@ struct FactoryNodeSheet: View {
     let nodeKey: String
     /// Все ключи узлов запуска: поля-ссылки выбираются из них.
     var nodeKeys: [String] = []
+    var nodeTitles: [String: String] = [:]
     /// Сырой статус попытки (`running`, `blocked`, …): по нему общая палитра
     /// `WorkflowStatusStyle` даёт цвет, одинаковый с узлом на полотне.
     let status: String?
@@ -968,6 +980,7 @@ struct FactoryNodeSheet: View {
     init(nodeKey: String, title: String, kind: FactoryNodeKind, config: [String: JSONValue],
          status: String?, statusLabel: String?, statusError: String?, output: JSONValue?,
          artifacts: [ApiFactoryArtifact], editable: Bool, nodeKeys: [String] = [],
+         nodeTitles: [String: String] = [:],
          onSave: @escaping (_ title: String, _ kind: FactoryNodeKind, _ config: [String: JSONValue]) async -> String?,
          onRemove: @escaping () async -> String?) {
         self.nodeKey = nodeKey
@@ -978,7 +991,7 @@ struct FactoryNodeSheet: View {
         self.artifacts = artifacts
         self.editable = editable
         self.nodeKeys = nodeKeys
-        self.nodeKeys = nodeKeys
+        self.nodeTitles = nodeTitles
         self.onSave = onSave
         self.onRemove = onRemove
         _title = State(initialValue: title)
@@ -1037,7 +1050,8 @@ struct FactoryNodeSheet: View {
             }
         }
         Section("Параметры") {
-            FactoryConfigFields(config: $config, nodeKey: nodeKey, kind: kind, nodeKeys: nodeKeys)
+            FactoryConfigFields(config: $config, nodeKey: nodeKey, kind: kind,
+                                nodeKeys: nodeKeys, nodeTitles: nodeTitles)
         }
     }
 
@@ -1151,6 +1165,7 @@ struct FactoryAddNodeSheet: View {
     let existingKeys: Set<String>
     var afterTitles: [String] = []
     var beforeTitles: [String] = []
+    var nodeTitles: [String: String] = [:]
     let onSave: (_ key: String, _ title: String, _ kind: FactoryNodeKind, _ config: [String: JSONValue]) async -> String?
 
     @Environment(\.dismiss) private var dismiss
@@ -1247,7 +1262,8 @@ struct FactoryAddNodeSheet: View {
                                     .foregroundStyle(Color.tfText)
                             }
                             Text(selectedKind.nodeDescription).tfText(.caption).foregroundStyle(Color.tfSub)
-                            FactoryConfigFields(config: $config, nodeKey: "new", kind: selectedKind, nodeKeys: Array(existingKeys))
+                            FactoryConfigFields(config: $config, nodeKey: "new", kind: selectedKind,
+                                                nodeKeys: Array(existingKeys).sorted(), nodeTitles: nodeTitles)
                         } else {
                             kindPicker
                         }
