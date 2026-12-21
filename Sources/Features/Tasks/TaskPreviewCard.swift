@@ -188,6 +188,7 @@ struct TaskWorkflowFullScreen: View {
     @State private var showGraphInfo = false
     @State private var showImport = false
     @State private var showTemplates = false
+    @State private var headerHeight: CGFloat = 0
 
     /// Тот же масштабируемый размер, что рисует полотно: проверка свободного
     /// места при вставке не должна расходиться с отрисовкой.
@@ -285,13 +286,13 @@ struct TaskWorkflowFullScreen: View {
                         }
                     },
                     onDuplicateNodes: { keys in await duplicateNodes(keys) },
-                    toolsBottomPadding: 104,
+                    toolsBottomPadding: 12,
+                    contentTopInset: headerHeight,
                     runActive: false,
                     canStartRun: false,
                     onStartRun: nil,
                     onStopRun: nil
                 )
-                .ignoresSafeArea()
             } else if model.loaded {
                 emptyState
             } else {
@@ -300,6 +301,7 @@ struct TaskWorkflowFullScreen: View {
 
             VStack(spacing: 0) {
                 header
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headerHeight = $0 }
                 Spacer(minLength: 0)
                 footer
             }
@@ -414,12 +416,6 @@ struct TaskWorkflowFullScreen: View {
     private var footer: some View {
         VStack(spacing: 8) {
             HStack(spacing: 10) {
-                Text("\(WorkflowStatusStyle.nodesText(nodes.count)) · \(WorkflowStatusStyle.edgesText(model.canvasEdges.count)) · \(nodes.count) из \(BlueprintRules.maxNodes)")
-                    .tfText(.caption)
-                    .foregroundStyle(Color.tfSub)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                    .accessibilityLabel("В графе \(WorkflowStatusStyle.nodesText(nodes.count)) и \(WorkflowStatusStyle.edgesText(model.canvasEdges.count)), лимит \(BlueprintRules.maxNodes)")
                 Spacer(minLength: 6)
                 if !selectedKey.isEmpty {
                     WorkflowChromeGroup {

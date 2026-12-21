@@ -171,6 +171,21 @@ enum BlueprintText {
 
 // MARK: - Правила графа
 
+struct BlueprintViewportFit {
+    let zoom: CGFloat
+    let pan: CGSize
+
+    static func calculate(graph: CGRect, visible: CGRect, maxZoom: CGFloat = 1) -> Self? {
+        guard !graph.isNull, graph.width > 0, graph.height > 0,
+              visible.width > 0, visible.height > 0, maxZoom > 0 else { return nil }
+        let zoom = min(maxZoom, min(visible.width / graph.width, visible.height / graph.height))
+        return .init(zoom: zoom, pan: CGSize(
+            width: visible.midX - graph.midX * zoom,
+            height: visible.midY - graph.midY * zoom
+        ))
+    }
+}
+
 enum BlueprintRules {
     static let maxNodes = 20
     static let nodeWidth: CGFloat = TFGraph.nodeWidth
@@ -519,6 +534,7 @@ struct WorkflowBlueprintCanvas: View {
     /// Короткое сообщение владельцу: почему соединение не удалось.
     var onMessage: ((String) -> Void)? = nil
     var toolsBottomPadding: CGFloat = 16
+    var contentTopInset: CGFloat = 0
     /// Запуск процесса: отдельная плашка рядом с масштабом.
     var runActive: Bool = false
     var canStartRun: Bool = false
@@ -569,7 +585,7 @@ struct WorkflowBlueprintCanvas: View {
                 zoom: zoom,
                 onZoomOut: { zoomBy(1 / TFGraph.zoomStep, viewport: viewport) },
                 onZoomIn: { zoomBy(TFGraph.zoomStep, viewport: viewport) },
-                onFit: { fitAll(size: viewport, padding: 0.15, maxZoom: 1) },
+                onFit: { fitVisibleGraph(viewport: viewport, insets: insets) },
                 axis: .horizontal,
                 runActive: runActive,
                 canStartRun: canStartRun,
@@ -884,9 +900,25 @@ struct WorkflowBlueprintCanvas: View {
                      height: TFSpacing.md - minY * newZoom)
     }
 
+    private func fitVisibleGraph(viewport: CGSize, insets: EdgeInsets) {
+        let bounds = nodes.reduce(CGRect.null) { box, node in
+            box.union(CGRect(origin: BlueprintRules.displayPoint(node.position),
+                             size: CGSize(width: nodeWidth, height: nodeHeight)))
+        }
+        let top = max(contentTopInset, insets.top) + TFSpacing.md
+        let bottom = insets.bottom + toolsBottomPadding + 48 + TFSpacing.md
+        let left = insets.leading + TFSpacing.md
+        let right = insets.trailing + TFSpacing.md
+        let visible = CGRect(x: left, y: top, width: max(0, viewport.width - left - right),
+                             height: max(0, viewport.height - top - bottom))
+        guard let fit = BlueprintViewportFit.calculate(graph: bounds, visible: visible) else { return }
+        zoom = fit.zoom
+        pan = fit.pan
+    }
+
     private func zoomBy(_ factor: CGFloat, viewport: CGSize) {
         let old = max(zoom, 0.001)
-        let next = min(BlueprintRules.maxZoom, max(BlueprintRules.minZoom, old * factor))
+        let next = min(BlueprintRules.maxZoom, max(min(BlueprintRules.minZoom, old), old * factor))
         let center = CGPoint(x: viewport.width / 2, y: viewport.height / 2)
         let ratio = next / old
         pan = CGSize(width: center.x - (center.x - pan.width) * ratio,
@@ -914,7 +946,7 @@ struct WorkflowBlueprintCanvas: View {
                 guard nodeDrag == nil else { return }
                 if pinchStart == nil { pinchStart = (zoom: zoom, pan: pan) }
                 guard let start = pinchStart else { return }
-                let newZoom = min(BlueprintRules.maxZoom, max(BlueprintRules.minZoom, start.zoom * value.magnification))
+                let newZoom = min(BlueprintRules.maxZoom, max(min(BlueprintRules.minZoom, start.zoom), start.zoom * value.magnification))
                 let anchor = CGPoint(x: value.startAnchor.x * viewport.width,
                                      y: value.startAnchor.y * viewport.height)
                 let ratio = newZoom / max(start.zoom, 0.001)
