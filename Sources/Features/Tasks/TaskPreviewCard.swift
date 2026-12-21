@@ -185,7 +185,6 @@ struct TaskWorkflowFullScreen: View {
     @State private var nodeSheetID: NodeSheetID?
     @State private var movedPositions: [String: CGPoint] = [:]
     @State private var showAddNode = false
-    @State private var showReactFlow = false
     @State private var showEdges = false
     @State private var showGraphInfo = false
     @State private var showImport = false
@@ -336,18 +335,6 @@ struct TaskWorkflowFullScreen: View {
         .tfSheet(isPresented: $showEdges) {
             edgesSheet
         }
-        .tfSheet(isPresented: $showReactFlow) {
-            NavigationStack {
-                ReactFlowDemoView()
-                    .navigationTitle("React Flow")
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbar {
-                        ToolbarItem(placement: .cancellationAction) {
-                            Button("Закрыть") { showReactFlow = false }
-                        }
-                    }
-            }
-        }
         .onChange(of: model.factory.chosenTemplate) { _, _ in
             movedPositions = [:]
             selectedKey = ""
@@ -386,11 +373,7 @@ struct TaskWorkflowFullScreen: View {
                     .tfText(.title)
                     .foregroundStyle(Color.tfText)
                     .lineLimit(1)
-                Spacer(minLength: 0)
-                Button("React Flow") { showReactFlow = true }
-                    .tfText(.caption)
-                    .foregroundStyle(Color.tfText)
-                    .accessibilityIdentifier("task.graph.reactflow")
+                Spacer(minLength: 44)
             }
             .padding(.horizontal, 16)
             Menu("Действия графа", systemImage: "ellipsis.circle") {
