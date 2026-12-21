@@ -954,9 +954,7 @@ struct FactoryOutputRowView: View {
     }
 }
 
-/// Шторка узла графа: вид и конфиг правятся для владельца, статус попытки
-/// и артефакты показываются из снимка запуска. Всё на системной шторке
-/// и `Form`: шапка с названием и «Закрыть»/«Сохранить», секции полей.
+/// Экран выбранного шага: назначение, настройки и итог без служебного вывода.
 struct FactoryNodeSheet: View {
     let nodeKey: String
     /// Сырой статус попытки (`running`, `blocked`, …): по нему общая палитра
@@ -977,6 +975,7 @@ struct FactoryNodeSheet: View {
     @State private var saving = false
     @State private var error: String?
     @State private var confirmRemove = false
+    @State private var showTechnicalDetails = false
 
     init(nodeKey: String, title: String, kind: FactoryNodeKind, config: [String: JSONValue],
          status: String?, statusLabel: String?, statusError: String?, output: JSONValue?,
@@ -998,26 +997,43 @@ struct FactoryNodeSheet: View {
     }
 
     var body: some View {
-        WorkflowInspectorSheet(
-            title: title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Узел" : title,
-            kind: kind,
-            statusText: statusLabel,
-            statusTint: runStatusTint,
-            primaryActionTitle: editable ? "Сохранить" : nil,
-            primaryAction: editable ? { Task { await save() } } : nil,
-            primaryActionDisabled: saving,
-            primaryActionIdentifier: "factory.node.save.\(nodeKey)"
-        ) {
-            if editable { editSections } else { readOnlySections }
-            runSection
-            outputSection
-            artifactsSection
-            readOnlyConfigSection
-            if let error {
-                Section { TFErrorBanner(error, variant: .block) }
+        NavigationStack {
+            ScrollViewReader { proxy in
+                Form {
+                    overviewSection
+                    if editable { editSections }
+                    resultSection
+                    technicalSection
+                    if let error {
+                        Section { TFErrorBanner(error, variant: .block) }
+                    }
+                    if editable && kind != .trigger { removeSection }
+                }
+                .onPreferenceChange(WorkflowHelpRevealPreferenceKey.self) { anchor in
+                    guard let anchor else { return }
+                    withAnimation(TFMotion.standard) { proxy.scrollTo(anchor, anchor: .center) }
+                }
             }
-            if editable && kind != .trigger { removeSection }
+            .navigationTitle(title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? kind.title : title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button { dismiss() } label: { Image(systemName: "chevron.left") }
+                        .accessibilityLabel("К графу")
+                }
+                if editable {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Сохранить") { Task { await save() } }
+                            .disabled(saving)
+                            .accessibilityIdentifier("factory.node.save.\(nodeKey)")
+                    }
+                }
+            }
         }
+        .tint(Color.tfText)
+        .presentationBackground(Color.tfSheetBackground)
+        .presentationDetents([.large])
+        .presentationDragIndicator(.visible)
         .confirmationDialog("Удалить узел?", isPresented: $confirmRemove, titleVisibility: .visible) {
             Button("Удалить", role: .destructive) { Task { await remove() } }
             Button("Отмена", role: .cancel) {}
@@ -1028,103 +1044,83 @@ struct FactoryNodeSheet: View {
 
     // MARK: Секции
 
-    @ViewBuilder
+    private var overviewSection: some View {
+        Section("Что делает") {
+            Text(FactoryNodeCardText.purpose(kind: kind, config: config))
+                .tfText(.body)
+                .foregroundStyle(Color.tfText)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
     private var editSections: some View {
-        Section("Узел") {
-            WorkflowLabeledField(label: "Название узла", entry: nil) {
-                TextField("Например: Проверить отчёт", text: $title)
-                    .tfText(.body)
-                    .foregroundStyle(Color.tfText)
+        Section("Настройки") {
+            FactoryConfigFields(config: $config, nodeKey: nodeKey, kind: kind)
+            DisclosureGroup("Название и тип") {
+                TextField("Название узла", text: $title)
                     .accessibilityIdentifier("factory.node.title.\(nodeKey)")
-            }
-            WorkflowLabeledField(label: "Вид", entry: nil) {
-                Picker("Вид", selection: $kind) {
+                Picker("Тип узла", selection: $kind) {
                     ForEach(FactoryNodeKind.allCases, id: \.self) { candidate in
                         Label(candidate.title, systemImage: candidate.symbol).tag(candidate)
                     }
                 }
-                .labelsHidden()
                 .accessibilityIdentifier("factory.node.kind.\(nodeKey)")
             }
         }
-        Section("Параметры") {
-            FactoryConfigFields(config: $config, nodeKey: nodeKey, kind: kind)
+    }
+
+    @ViewBuilder
+    private var resultSection: some View {
+        Section("Выполнение") {
+            if let statusLabel {
+                Label(statusLabel, systemImage: "circle.fill")
+                    .tfText(.meta)
+                    .foregroundStyle(runStatusTint)
+            } else {
+                Text("Для этого шага ещё нет данных запуска.")
+                    .tfText(.meta)
+                    .foregroundStyle(Color.tfSub)
+            }
+            if let statusError, !statusError.isEmpty {
+                TFErrorBanner(statusError, variant: .block)
+            }
+            if let output, let result = FactoryNodeCardText.result(kind: kind, output: output) {
+                Text(result).tfText(.body).foregroundStyle(Color.tfText)
+            } else if output != nil {
+                Text("Данные шага доступны в технических подробностях.")
+                    .tfText(.meta)
+                    .foregroundStyle(Color.tfSub)
+            }
         }
     }
 
     @ViewBuilder
-    private var readOnlySections: some View {
-        // Описание вида уже в шапке шторки — здесь только сам вид, без повтора.
-        Section("Узел") {
-            LabeledContent("Вид", value: kind.title)
-        }
-    }
-
-    @ViewBuilder
-    private var runSection: some View {
-        if statusLabel != nil || statusError != nil {
-            Section("Выполнение") {
-                if let statusLabel {
-                    LabeledContent("Статус") {
-                        HStack(spacing: 4) {
-                            Circle()
-                                .fill(runStatusTint)
-                                .frame(width: 8, height: 8)
-                            Text(statusLabel)
-                                .tfText(.meta)
-                                .foregroundStyle(runStatusTint)
+    private var technicalSection: some View {
+        if output != nil || !artifacts.isEmpty || (!editable && !config.isEmpty) {
+            Section {
+                DisclosureGroup("Технические подробности", isExpanded: $showTechnicalDetails) {
+                    if showTechnicalDetails {
+                        if let output {
+                            Text("Результат запуска").tfText(.body).fontWeight(.semibold)
+                            ForEach(FactoryOutput.rows(output)) { row in
+                                FactoryOutputRowView(row: row)
+                            }
+                        }
+                        if !artifacts.isEmpty {
+                            Text("Артефакты").tfText(.body).fontWeight(.semibold)
+                            ForEach(artifacts) { artifact in
+                                LabeledContent(artifact.artifactKey, value: artifact.summary)
+                            }
+                        }
+                        if !editable, !config.isEmpty {
+                            Text("Настройки узла").tfText(.body).fontWeight(.semibold)
+                            ForEach(FactoryOutput.rows(.object(config))) { row in
+                                FactoryOutputRowView(row: row)
+                            }
                         }
                     }
                 }
-                if let statusError, !statusError.isEmpty {
-                    TFErrorBanner(statusError, variant: .block)
-                }
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var outputSection: some View {
-        if let output {
-            let rows = FactoryOutput.rows(output)
-            Section("Результат") {
-                LabeledContent("Итог") {
-                    Text(FactoryOutput.summary(output))
-                        .tfText(.meta)
-                        .foregroundStyle(Color.tfSub)
-                        .multilineTextAlignment(.trailing)
-                }
-                ForEach(rows) { row in
-                    FactoryOutputRowView(row: row)
-                }
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var artifactsSection: some View {
-        if !artifacts.isEmpty {
-            Section("Артефакты") {
-                ForEach(artifacts) { artifact in
-                    LabeledContent(artifact.artifactKey) {
-                        Text(artifact.summary)
-                            .tfText(.meta)
-                            .foregroundStyle(Color.tfText)
-                            .multilineTextAlignment(.trailing)
-                    }
-                }
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var readOnlyConfigSection: some View {
-        if !editable, !config.isEmpty {
-            let rows = FactoryOutput.rows(.object(config))
-            Section("Настройки узла") {
-                ForEach(rows) { row in
-                    FactoryOutputRowView(row: row)
-                }
+                .accessibilityIdentifier("factory.node.technical-details")
             }
         }
     }
