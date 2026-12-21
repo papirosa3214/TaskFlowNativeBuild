@@ -12,6 +12,27 @@ enum WorkflowConfigInput {
         value ?? true
     }
 
+    static let defaultContextSources = ["task", "artifacts"]
+
+    static func contextSources(_ config: [String: JSONValue]) -> [String] {
+        guard case .array(let values) = config["sources"] else { return defaultContextSources }
+        let sources = values.compactMap { item -> String? in
+            guard case .string(let value) = item else { return nil }
+            let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? nil : trimmed
+        }
+        return sources.isEmpty ? defaultContextSources : sources
+    }
+
+    static func skillSettingsForSave(_ config: [String: JSONValue]) -> [String: JSONValue] {
+        var next = config
+        if next["instruction"] == nil, case .string(let prompt) = next["prompt"], let instruction = text(prompt) {
+            next["instruction"] = .string(instruction)
+        }
+        next["prompt"] = nil
+        return next
+    }
+
     static func workerModel(_ config: [String: JSONValue]) -> String? {
         guard case .object(let policy) = config["model_policy"],
               case .string(let model) = policy["model"] else { return nil }

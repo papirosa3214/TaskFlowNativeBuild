@@ -85,6 +85,20 @@ final class WorkflowConfigInputTests: XCTestCase {
         XCTAssertEqual(WorkflowConfigInput.settingWorkerModel(nil, in: selected), config)
     }
 
+    func testLegacySkillPromptIsSentAsInstruction() {
+        let legacy: [String: JSONValue] = ["prompt": .string("Дополнение "), "skill_id": .string("example")]
+        XCTAssertEqual(WorkflowConfigInput.skillSettingsForSave(legacy)["instruction"], .string("Дополнение "))
+        XCTAssertNil(WorkflowConfigInput.skillSettingsForSave(legacy)["prompt"])
+        let current: [String: JSONValue] = ["instruction": .string("Свежее"), "prompt": .string("Старое")]
+        XCTAssertEqual(WorkflowConfigInput.skillSettingsForSave(current)["instruction"], .string("Свежее"))
+    }
+
+    func testTaskContextUsesServerDefaultAndPreservesExplicitSources() {
+        XCTAssertEqual(WorkflowConfigInput.contextSources([:]), ["task", "artifacts"])
+        XCTAssertEqual(WorkflowConfigInput.contextSources(["sources": .array([])]), ["task", "artifacts"])
+        XCTAssertEqual(WorkflowConfigInput.contextSources(["sources": .array([.string("files")])]), ["files"])
+    }
+
     func testKeepsWhitespaceWhileTyping() {
         XCTAssertEqual(WorkflowConfigInput.text("Проверить "), "Проверить ")
         XCTAssertEqual(WorkflowConfigInput.text("Первая строка\n"), "Первая строка\n")

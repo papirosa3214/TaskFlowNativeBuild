@@ -470,6 +470,7 @@ struct FactoryConfigFields: View {
     @State private var workerCatalogFailed = false
     @State private var loadingWorkerCatalog = false
     @State private var nodeHelpOpen = false
+    @State private var contextFilesDraft: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: TFSpacing.md) {
@@ -582,7 +583,7 @@ struct FactoryConfigFields: View {
                 field(key: "events", label: "Разрешённые события", isList: true)
             }
         case .context:
-            field(key: "sources", label: "Что добавить в контекст", isList: true)
+            contextSourceOptions
         case .script:
             field(key: "builtin", label: "Встроенный скрипт")
             field(key: "command", label: "Команда", isList: true)
@@ -592,7 +593,7 @@ struct FactoryConfigFields: View {
         case .loop:
             field(key: "builtin", label: "Скрипт цикла")
             field(key: "max_iterations", label: "Максимум итераций", isNumber: true)
-            operatorMenu(label: "Условие повтора")
+            operatorMenu(label: "Когда остановить цикл")
             // Значение нужно тем же операторам, что и у условия: без поля
             // «равно», «содержит» и «больше» проверять не с чем, а подсказка
             // обещала блок «Значение».
@@ -615,7 +616,7 @@ struct FactoryConfigFields: View {
             }
         case .skill:
             field(key: "skill_id", label: "Какой навык использовать")
-            field(key: "prompt", label: "Что нужно сделать")
+            field(key: "instruction", label: "Что сделать дополнительно")
             DisclosureGroup("Дополнительно") {
                 field(key: "tool_preset", label: "Набор инструментов")
             }
@@ -647,8 +648,8 @@ struct FactoryConfigFields: View {
             }
         case .merge:
             mergeModeMenu
-            DisclosureGroup("Выбрать ветки") {
-                field(key: "include", label: "Какие ветки учитывать", isList: true)
+            DisclosureGroup("Выбрать результаты шагов") {
+                field(key: "include", label: "Имена результатов, которые нужно объединить", isList: true)
             }
         case .attachment:
             boolMenu(key: "include_task_attachments", label: "Использовать вложения задачи",
@@ -658,6 +659,68 @@ struct FactoryConfigFields: View {
                 field(key: "attachment_ids", label: "ID вложений", isList: true)
             }
         }
+    }
+
+    private var contextSourceOptions: some View {
+        let sources = WorkflowConfigInput.contextSources(config)
+        return VStack(alignment: .leading, spacing: TFSpacing.sm) {
+            ForEach(["task", "artifacts", "files"], id: \.self) { source in
+                let selected = sources.contains(source)
+                HStack {
+                    Text(contextSourceTitle(source)).tfText(.body)
+                    Spacer(minLength: TFSpacing.sm)
+                    TFToggle(isOn: Binding(
+                        get: { WorkflowConfigInput.contextSources(config).contains(source) },
+                        set: { enabled in
+                            var updated = WorkflowConfigInput.contextSources(config).filter { $0 != source }
+                            if enabled { updated.append(source) }
+                            guard !updated.isEmpty else { return }
+                            config["sources"] = .array(updated.map { .string($0) })
+                        }
+                    ))
+                    .accessibilityLabel(contextSourceTitle(source))
+                    .disabled(selected && Set(sources).count == 1)
+                }
+            }
+            if sources.contains("files") {
+                fieldRow(label: "Файлы из рабочей папки запуска", key: "files") {
+                    TextField("Один относительный путь на строку", text: contextFilesBinding, axis: .vertical)
+                        .tfText(.body)
+                }
+            }
+        }
+    }
+
+    private func contextSourceTitle(_ source: String) -> String {
+        switch source {
+        case "task": "Данные задачи"
+        case "artifacts": "Результаты предыдущих шагов"
+        default: "Файлы рабочей папки"
+        }
+    }
+
+    private var contextFilesBinding: Binding<String> {
+        Binding(
+            get: {
+                if let contextFilesDraft { return contextFilesDraft }
+                guard case .object(let include) = config["include"], case .array(let files) = include["files"] else { return "" }
+                return files.compactMap { item in
+                    if case .string(let path) = item { return path }
+                    return nil
+                }.joined(separator: "\n")
+            },
+            set: { text in
+                contextFilesDraft = text
+                var include: [String: JSONValue] = [:]
+                if case .object(let existing) = config["include"] { include = existing }
+                let files = text.split(whereSeparator: { $0.isNewline })
+                    .map { $0.trimmingCharacters(in: .whitespaces) }
+                    .filter { !$0.isEmpty }
+                    .map(JSONValue.string)
+                include["files"] = files.isEmpty ? nil : .array(files)
+                config["include"] = include.isEmpty ? nil : .object(include)
+            }
+        )
     }
 
     private var sourceMenu: some View {
@@ -817,10 +880,10 @@ struct FactoryConfigFields: View {
 
     private var mergeModeMenu: some View {
         menuRow(label: "Режим слияния", key: "mode") {
-            Button("Все ветки") { config["mode"] = .string("all") }
-            Button("Любая ветка") { config["mode"] = .string("any") }
+            Button("Все указанные результаты") { config["mode"] = .string("all") }
+            Button("Доступные результаты") { config["mode"] = .string("any") }
         } current: {
-            Text(mergeMode == "any" ? "Любая ветка" : "Все ветки")
+            Text(mergeMode == "any" ? "Доступные результаты" : "Все указанные результаты")
         }
     }
 
@@ -856,6 +919,8 @@ struct FactoryConfigFields: View {
     private func binding(key: String, isNumber: Bool, isList: Bool) -> Binding<String> {
         Binding(
             get: {
+                if kind == .skill, key == "instruction", config[key] == nil,
+                   case .string(let legacy) = config["prompt"] { return legacy }
                 switch config[key] {
                 case .string(let value): return value
                 case .number(let value): return String(Int(value))
@@ -868,6 +933,7 @@ struct FactoryConfigFields: View {
                 }
             },
             set: { raw in
+                if kind == .skill, key == "instruction" { config["prompt"] = nil }
                 let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
                 if value.isEmpty {
                     config[key] = nil
@@ -1241,7 +1307,8 @@ struct FactoryNodeSheet: View {
     private func save() async {
         saving = true
         defer { saving = false }
-        if let failure = await onSave(title, kind, config) { error = failure } else { dismiss() }
+        let settings = kind == .skill ? WorkflowConfigInput.skillSettingsForSave(config) : config
+        if let failure = await onSave(title, kind, settings) { error = failure } else { dismiss() }
     }
 
     private func remove() async {
@@ -1399,7 +1466,8 @@ struct FactoryAddNodeSheet: View {
         }
         guard let kind else { return }
         let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let failure = await onSave(key, trimmedTitle, kind, config) { error = failure } else { dismiss() }
+        let settings = kind == .skill ? WorkflowConfigInput.skillSettingsForSave(config) : config
+        if let failure = await onSave(key, trimmedTitle, kind, settings) { error = failure } else { dismiss() }
     }
 }
 
