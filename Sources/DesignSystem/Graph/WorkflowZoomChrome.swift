@@ -233,7 +233,6 @@ struct WorkflowZoomChrome: View {
 /// выключен и показывает имя запущенного шаблона, а не выбранного.
 struct WorkflowTemplatePicker: View {
     let name: String
-    let templates: [ApiFactoryTemplateSummary]
     var enabled: Bool = true
     var identifier: String = "graph.template"
     /// Управление схемой живёт здесь, а не отдельной панелью на полотне:
@@ -244,17 +243,16 @@ struct WorkflowTemplatePicker: View {
     var canCreateNode = false
     var exportText: String? = nil
     var exportName: String = "Рабочий процесс"
-    let onChoose: (String) -> Void
+    let onBrowseTemplates: () -> Void
 
 
     var body: some View {
         WorkflowChromeGroup {
             Menu {
-                ForEach(templates.latestBySlug) { template in
-                    Button("\(template.name) · v\(template.version)") {
-                        onChoose(template.slug)
-                    }
+                Button(action: onBrowseTemplates) {
+                    Label("Выбрать шаблон", systemImage: "square.grid.2x2")
                 }
+                .accessibilityIdentifier("graph.template.browse")
                 if onImport != nil || onBlank != nil || onCreateNode != nil || exportText != nil {
                     Divider()
                 }

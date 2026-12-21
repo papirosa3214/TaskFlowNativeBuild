@@ -258,3 +258,140 @@ final class FactoryWorkflowModel {
         }
     }
 }
+
+/// Selection only: previews load on demand and don't start a factory run.
+struct FactoryTemplateCatalog: View {
+    let templates: [ApiFactoryTemplateSummary]
+    let selectedSlug: String?
+    let onChoose: (String) async -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var selecting = false
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: TFSpacing.md) {
+                    if templates.isEmpty {
+                        Text("Опубликованных шаблонов пока нет.")
+                            .tfText(.body).foregroundStyle(Color.tfSub)
+                    }
+                    ForEach(templates) { template in
+                        FactoryTemplateCatalogCard(summary: template, selected: template.slug == selectedSlug) {
+                            guard !selecting else { return }
+                            selecting = true
+                            Task {
+                                await onChoose(template.slug)
+                                dismiss()
+                            }
+                        }
+                        .disabled(selecting)
+                    }
+                }
+                .padding(TFSpacing.screenHorizontal)
+            }
+            .navigationTitle("Шаблоны графов")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Закрыть") { dismiss() }
+                }
+            }
+        }
+        .tint(Color.tfText)
+        .presentationDetents([.large])
+    }
+}
+
+private struct FactoryTemplateCatalogCard: View {
+    let summary: ApiFactoryTemplateSummary
+    let selected: Bool
+    let choose: () -> Void
+    @State private var detail: ApiFactoryTemplate?
+    @State private var failed = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: TFSpacing.sm) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(summary.name).tfText(.body).fontWeight(.semibold)
+                Spacer(minLength: TFSpacing.xs)
+                if selected {
+                    Image(systemName: "checkmark.circle.fill").accessibilityLabel("Текущий шаблон")
+                }
+            }
+            if let description = summary.description?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !description.isEmpty {
+                Text(description).tfText(.meta).foregroundStyle(Color.tfSub)
+            }
+            if let detail {
+                FactoryTemplateThumbnail(template: detail)
+                    .frame(height: 110)
+                    .accessibilityHidden(true)
+                Text("\(detail.nodes.count) шагов · \((detail.edges ?? []).count) связей")
+                    .tfText(.caption)
+                    .foregroundStyle(Color.tfSub)
+                if summary.description?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty != false {
+                    let names = detail.nodes.prefix(4).map { $0.title.isEmpty ? $0.kind.title : $0.title }
+                    if !names.isEmpty {
+                        Text(names.joined(separator: " · ")).tfText(.meta).foregroundStyle(Color.tfSub)
+                    }
+                }
+            } else if failed {
+                Text("Не удалось загрузить схему.").tfText(.meta).foregroundStyle(Color.tfSub)
+            } else {
+                TFLoading(.inline).accessibilityLabel("Загрузка мини-графа")
+                    .frame(maxWidth: .infinity, minHeight: 75)
+            }
+            Button(selected ? "Текущий шаблон" : "Выбрать", action: choose)
+                .buttonStyle(.bordered)
+                .disabled(selected || detail == nil)
+        }
+        .padding(TFSpacing.md)
+        .background(Color.tfCard, in: RoundedRectangle(cornerRadius: TFRadius.xl))
+        .task(id: summary.id) {
+            guard detail == nil else { return }
+            do {
+                detail = try await APIClient().factoryTemplate(slug: summary.slug, version: summary.version)
+            } catch {
+                if !Task.isCancelled { failed = true }
+            }
+        }
+    }
+}
+
+private struct FactoryTemplateThumbnail: View {
+    let template: ApiFactoryTemplate
+
+    var body: some View {
+        let edges = template.edges ?? []
+        let keys = template.nodes.prefix(18).map(\.key)
+        let levels = CoordinationBoard.levels(
+            slots: keys,
+            edges: edges.map { CoordinationBoard.Link(from: $0.from, to: $0.to) }
+        )
+        Canvas { context, size in
+            var points: [String: CGPoint] = [:]
+            for (row, level) in levels.enumerated() {
+                let x = size.width * CGFloat(row + 1) / CGFloat(levels.count + 1)
+                for (column, key) in level.enumerated() {
+                    let y = size.height * CGFloat(column + 1) / CGFloat(level.count + 1)
+                    points[key] = CGPoint(x: x, y: y)
+                }
+            }
+            var connections = Path()
+            for edge in edges {
+                guard let from = points[edge.from], let to = points[edge.to] else { continue }
+                connections.move(to: from)
+                connections.addLine(to: to)
+            }
+            context.stroke(connections, with: .color(.tfSub), lineWidth: 1)
+            for node in template.nodes.prefix(18) {
+                guard let point = points[node.key] else { continue }
+                let rect = CGRect(x: point.x - 9, y: point.y - 9, width: 18, height: 18)
+                context.fill(Path(roundedRect: rect, cornerRadius: TFRadius.sm), with: .color(.tfCardDeep))
+                context.draw(context.resolve(Image(systemName: node.kind.symbol)),
+                             in: CGRect(x: point.x - 5.5, y: point.y - 5.5, width: 11, height: 11))
+            }
+        }
+        .background(Color.tfCard2, in: RoundedRectangle(cornerRadius: TFRadius.lg))
+    }
+}

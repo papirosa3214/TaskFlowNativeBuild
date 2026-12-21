@@ -184,6 +184,7 @@ struct TaskWorkflowFullScreen: View {
     @State private var nodeSheetID: NodeSheetID?
     @State private var movedPositions: [String: CGPoint] = [:]
     @State private var showAddNode = false
+    @State private var showTemplateCatalog = false
     @State private var showImport = false
     @State private var showReactFlow = false
     @State private var showEdges = false
@@ -333,6 +334,13 @@ struct TaskWorkflowFullScreen: View {
         .tfSheet(isPresented: $showAddNode) {
             addNodeSheet
         }
+        .tfSheet(isPresented: $showTemplateCatalog) {
+            FactoryTemplateCatalog(templates: model.factory.publishedTemplates.latestBySlug,
+                                   selectedSlug: model.factory.chosenTemplate) { slug in
+                guard isOwner, !runActive else { return }
+                await model.factory.chooseTemplate(slug)
+            }
+        }
         .tfSheet(isPresented: $showImport) {
             FactoryImportSheet { text in
                 await model.factory.importSchema(text, taskID: taskID)
@@ -423,7 +431,6 @@ struct TaskWorkflowFullScreen: View {
                 if isOwner, !model.factory.publishedTemplates.isEmpty {
                     WorkflowTemplatePicker(
                         name: model.factory.displayedTemplateName,
-                        templates: model.factory.publishedTemplates,
                         enabled: !runActive,
                         identifier: "task.graph.template",
                         onImport: { showImport = true },
@@ -433,10 +440,9 @@ struct TaskWorkflowFullScreen: View {
                         onCreateNode: { showAddNode = true },
                         canCreateNode: editable,
                         exportText: model.factory.exportTemplateText,
-                        exportName: model.factory.displayedTemplateName
-                    ) { slug in
-                        Task { await model.factory.chooseTemplate(slug) }
-                    }
+                        exportName: model.factory.displayedTemplateName,
+                        onBrowseTemplates: { showTemplateCatalog = true }
+                    )
                 } else {
                     Text(model.factory.displayedTemplateName)
                         .tfText(.meta)
