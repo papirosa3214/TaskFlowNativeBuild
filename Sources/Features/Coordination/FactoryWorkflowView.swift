@@ -96,6 +96,8 @@ final class FactoryWorkflowModel {
     var loaded = false
     var error: String?
     var chosenTemplate: String?
+    private(set) var standaloneRunAvailable = false
+    private(set) var standaloneRunCommandPending = false
     private let api = APIClient()
 
     var publishedTemplates: [ApiFactoryTemplateSummary] {
@@ -176,6 +178,54 @@ final class FactoryWorkflowModel {
             }
             template = opened
             chosenTemplate = opened.slug
+        } catch { self.error = error.localizedDescription }
+    }
+
+    func refreshStandaloneRun(slug: String, reset: Bool = false) async {
+        if reset {
+            standaloneRunAvailable = false
+            detail = nil
+            runs = []
+        }
+        guard !standaloneRunCommandPending, template?.slug == slug, template?.status == "published" else { return }
+        do {
+            let recent = try await api.standaloneFactoryRuns(slug: slug)
+            let current: ApiFactoryRunDetail?
+            if let latest = recent.first {
+                current = try await api.factoryRunDetail(runId: latest.id)
+            } else {
+                current = nil
+            }
+            guard !Task.isCancelled, template?.slug == slug, !standaloneRunCommandPending else { return }
+            standaloneRunAvailable = true
+            detail = current
+            runs = recent
+        } catch {
+            // Старый сервер не должен делать скрытую карточку: отката на старый POST нет.
+            if reset && !Task.isCancelled { standaloneRunAvailable = false }
+        }
+    }
+
+    func startStandaloneRun() async {
+        guard let graph = template, graph.status == "published", standaloneRunAvailable,
+              !runActive, !standaloneRunCommandPending else { return }
+        standaloneRunCommandPending = true
+        error = nil
+        defer { standaloneRunCommandPending = false }
+        do {
+            let id = try await api.startStandaloneFactoryRun(slug: graph.slug, version: graph.version)
+            detail = try await api.factoryRunDetail(runId: id)
+        } catch { self.error = error.localizedDescription }
+    }
+
+    func stopStandaloneRun() async {
+        guard let run = detail?.run, run.taskId == nil, runActive, !standaloneRunCommandPending else { return }
+        standaloneRunCommandPending = true
+        error = nil
+        defer { standaloneRunCommandPending = false }
+        do {
+            try await api.cancelFactoryRun(runId: run.id)
+            detail = try await api.factoryRunDetail(runId: run.id)
         } catch { self.error = error.localizedDescription }
     }
 

@@ -200,7 +200,7 @@ struct TaskWorkflowFullScreen: View {
     private var isOwner: Bool { session.currentUser?.role == .owner }
     private var nodes: [WorkflowCanvasNode] { model.canvasNodes }
     private var runActive: Bool { model.factory.runActive }
-    private var editable: Bool { isOwner && !runActive && model.factory.template != nil }
+    private var editable: Bool { isOwner && !runActive && !model.factory.standaloneRunCommandPending && model.factory.template != nil }
     private var anchorKey: String {
         nodes.contains(where: { $0.key == selectedKey }) ? selectedKey : ""
     }
@@ -302,10 +302,16 @@ struct TaskWorkflowFullScreen: View {
                     onDuplicateNodes: { keys in await duplicateNodes(keys) },
                     toolsBottomPadding: 12,
                     contentTopInset: headerHeight,
-                    runActive: false,
-                    canStartRun: false,
-                    onStartRun: nil,
-                    onStopRun: nil
+                    runActive: runActive,
+                    canStartRun: isOwner && model.factory.standaloneRunAvailable
+                        && model.factory.template?.status == "published"
+                        && !model.factory.standaloneRunCommandPending,
+                    onStartRun: isOwner && model.factory.standaloneRunAvailable ? {
+                        Task { await model.factory.startStandaloneRun() }
+                    } : nil,
+                    onStopRun: isOwner && model.factory.standaloneRunAvailable ? {
+                        Task { await model.factory.stopStandaloneRun() }
+                    } : nil
                 )
             } else if model.loaded {
                 emptyState
@@ -321,6 +327,18 @@ struct TaskWorkflowFullScreen: View {
             }
         }
         .task { await model.openGraph(slug: graphSlug, version: graphVersion) }
+        .task(id: model.factory.template.map { "\($0.slug):\($0.status)" }) {
+            guard let slug = model.factory.template?.slug else { return }
+            await model.factory.refreshStandaloneRun(slug: slug, reset: true)
+        }
+        .task(id: model.factory.detail?.run.id) {
+            guard let id = model.factory.detail?.run.id else { return }
+            while !Task.isCancelled, model.factory.detail?.run.id == id, runActive {
+                do { try await Task.sleep(for: .seconds(1)) } catch { return }
+                guard let slug = model.factory.template?.slug else { return }
+                await model.factory.refreshStandaloneRun(slug: slug)
+            }
+        }
         .tfSheet(isPresented: $showGraphInfo) {
             if let graph = model.factory.template {
                 FactoryGraphInfoSheet(title: "Настройки графа", name: graph.name,
@@ -369,7 +387,7 @@ struct TaskWorkflowFullScreen: View {
                 Button("Настройки графа", systemImage: "slider.horizontal.3") { showGraphInfo = true }
                 Button("Создать узел", systemImage: "plus") { showAddNode = true }
             }
-            if isOwner {
+            if isOwner && !runActive && !model.factory.standaloneRunCommandPending {
                 Button("Выбрать шаблон", systemImage: "square.on.square") {
                     Task {
                         await model.factory.loadTrainingTemplates()
@@ -402,6 +420,15 @@ struct TaskWorkflowFullScreen: View {
                     .multilineTextAlignment(.center)
                     .lineLimit(2)
                     .padding(.horizontal, TFSpacing.screenHorizontal)
+            }
+            if let run = model.factory.detail?.run {
+                Text(factoryRunStatusTitle(run.status))
+                    .tfText(.meta)
+                    .foregroundStyle(Color.tfSub)
+                    .accessibilityIdentifier("graph.standalone.runStatus")
+                if let failure = run.error, !failure.isEmpty {
+                    errorLine(failure).padding(.horizontal, TFSpacing.screenHorizontal)
+                }
             }
             if let message = model.factory.error {
                 errorLine(message)

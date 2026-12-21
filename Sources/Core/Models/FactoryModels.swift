@@ -148,7 +148,7 @@ enum FactoryTemplateCatalogPolicy {
 
 public struct ApiFactoryRun: Codable, Sendable, Hashable, Identifiable {
     public let id: String
-    public let taskId: String
+    public let taskId: String?
     public let templateSlug: String
     public let templateVersion: Int
     public let status: String

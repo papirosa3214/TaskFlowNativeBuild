@@ -58,6 +58,21 @@ public extension APIClient {
         return result.runId
     }
 
+    /// Самостоятельные запуски: этот путь не создаёт и не принимает задачу.
+    func standaloneFactoryRuns(slug: String) async throws -> [ApiFactoryRun] {
+        let response: FactoryRunsEnvelope = try await request(.get, "/factories/\(slug)/standalone-runs", caching: false)
+        return response.runs
+    }
+
+    func startStandaloneFactoryRun(slug: String, version: Int) async throws -> String {
+        struct Body: Encodable { let version: Int }
+        let started: FactoryStartResult = try await request(
+            .post, "/factories/\(slug)/standalone-runs", body: Body(version: version),
+            headers: ["Idempotency-Key": UUID().uuidString]
+        )
+        return started.runId
+    }
+
     /// `GET /api/tasks/:id/factory-runs` — запуски фабрики карточки (новые первыми).
     func factoryRuns(taskId: String) async throws -> [ApiFactoryRun] {
         let env: FactoryRunsEnvelope = try await request(.get, "/tasks/\(taskId)/factory-runs")
