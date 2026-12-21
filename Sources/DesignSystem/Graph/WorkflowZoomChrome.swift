@@ -240,6 +240,8 @@ struct WorkflowTemplatePicker: View {
     /// импорт и пустой граф создают шаблон, экспорт выгружает текущий.
     var onImport: (() -> Void)? = nil
     var onBlank: (() -> Void)? = nil
+    var onCreateNode: (() -> Void)? = nil
+    var canCreateNode = false
     var exportText: String? = nil
     var exportName: String = "Рабочий процесс"
     let onChoose: (String) -> Void
@@ -253,7 +255,7 @@ struct WorkflowTemplatePicker: View {
                         onChoose(template.slug)
                     }
                 }
-                if onImport != nil || onBlank != nil || exportText != nil {
+                if onImport != nil || onBlank != nil || onCreateNode != nil || exportText != nil {
                     Divider()
                 }
                 if let onImport {
@@ -267,6 +269,13 @@ struct WorkflowTemplatePicker: View {
                         Label("Создать пустой граф", systemImage: "rectangle.dashed")
                     }
                     .accessibilityIdentifier("graph.blank")
+                }
+                if let onCreateNode {
+                    Button(action: onCreateNode) {
+                        Label("Создать узел", systemImage: "plus")
+                    }
+                    .disabled(!canCreateNode)
+                    .accessibilityIdentifier("task.graph.add-node")
                 }
                 if let exportText {
                     ShareLink(item: exportText, preview: SharePreview(exportName)) {

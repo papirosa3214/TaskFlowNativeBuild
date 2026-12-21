@@ -430,6 +430,8 @@ struct TaskWorkflowFullScreen: View {
                         onBlank: {
                             if nodes.isEmpty { Task { await createBlank() } } else { confirmBlank = true }
                         },
+                        onCreateNode: { showAddNode = true },
+                        canCreateNode: editable,
                         exportText: model.factory.exportTemplateText,
                         exportName: model.factory.displayedTemplateName
                     ) { slug in
@@ -450,19 +452,7 @@ struct TaskWorkflowFullScreen: View {
                 }
             }
             .padding(.horizontal, 18)
-            if editable {
-                HStack {
-                    Button { showAddNode = true } label: {
-                        Label("Создать узел", systemImage: "plus")
-                            .tfText(.body)
-                            .frame(minHeight: 44)
-                    }
-                    .foregroundStyle(Color.tfText)
-                    .accessibilityIdentifier("task.graph.add-node")
-                    Spacer(minLength: 0)
-                }
-                .padding(.horizontal, 18)
-            } else if isOwner, runActive {
+            if isOwner, runActive {
                 Text("Узлы можно менять после завершения запуска.")
                     .tfText(.caption)
                     .foregroundStyle(Color.tfSub)
