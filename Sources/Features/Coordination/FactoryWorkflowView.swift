@@ -266,6 +266,25 @@ struct FactoryTemplateCatalog: View {
     let onChoose: (String) async -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var selecting = false
+    @State private var details: [String: ApiFactoryTemplate] = [:]
+    @State private var loading: Set<String> = []
+    @State private var failed: Set<String> = []
+
+    private var visibleTemplates: [ApiFactoryTemplateSummary] {
+        FactoryTemplateCatalogPolicy.visible(templates, details: details, selectedSlug: selectedSlug)
+    }
+
+    private func load(_ template: ApiFactoryTemplateSummary) async {
+        guard details[template.id] == nil, !loading.contains(template.id) else { return }
+        loading.insert(template.id)
+        failed.remove(template.id)
+        defer { loading.remove(template.id) }
+        do {
+            details[template.id] = try await APIClient().factoryTemplate(slug: template.slug, version: template.version)
+        } catch {
+            if !Task.isCancelled { failed.insert(template.id) }
+        }
+    }
 
     var body: some View {
         NavigationStack {
@@ -275,15 +294,22 @@ struct FactoryTemplateCatalog: View {
                         Text("Опубликованных шаблонов пока нет.")
                             .tfText(.body).foregroundStyle(Color.tfSub)
                     }
-                    ForEach(templates) { template in
-                        FactoryTemplateCatalogCard(summary: template, selected: template.slug == selectedSlug) {
-                            guard !selecting else { return }
-                            selecting = true
-                            Task {
-                                await onChoose(template.slug)
-                                dismiss()
+                    ForEach(visibleTemplates) { template in
+                        FactoryTemplateCatalogCard(
+                            summary: template,
+                            selected: template.slug == selectedSlug,
+                            detail: details[template.id],
+                            failed: failed.contains(template.id),
+                            load: { await load(template) },
+                            choose: {
+                                guard !selecting else { return }
+                                selecting = true
+                                Task {
+                                    await onChoose(template.slug)
+                                    dismiss()
+                                }
                             }
-                        }
+                        )
                         .disabled(selecting)
                     }
                 }
@@ -305,9 +331,10 @@ struct FactoryTemplateCatalog: View {
 private struct FactoryTemplateCatalogCard: View {
     let summary: ApiFactoryTemplateSummary
     let selected: Bool
+    let detail: ApiFactoryTemplate?
+    let failed: Bool
+    let load: () async -> Void
     let choose: () -> Void
-    @State private var detail: ApiFactoryTemplate?
-    @State private var failed = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: TFSpacing.sm) {
@@ -323,9 +350,14 @@ private struct FactoryTemplateCatalogCard: View {
                 Text(description).tfText(.meta).foregroundStyle(Color.tfSub)
             }
             if let detail {
-                FactoryTemplateThumbnail(template: detail)
-                    .frame(height: 110)
-                    .accessibilityHidden(true)
+                if detail.nodes.isEmpty {
+                    Text(detail.kind == "script" ? "Сценарий выполняется скриптом, узлов на схеме нет." : "В этой схеме пока нет шагов.")
+                        .tfText(.meta).foregroundStyle(Color.tfSub)
+                } else {
+                    FactoryTemplateThumbnail(template: detail)
+                        .frame(height: 110)
+                        .accessibilityHidden(true)
+                }
                 Text("\(detail.nodes.count) шагов · \((detail.edges ?? []).count) связей")
                     .tfText(.caption)
                     .foregroundStyle(Color.tfSub)
@@ -337,6 +369,7 @@ private struct FactoryTemplateCatalogCard: View {
                 }
             } else if failed {
                 Text("Не удалось загрузить схему.").tfText(.meta).foregroundStyle(Color.tfSub)
+                Button("Повторить") { Task { await load() } }
             } else {
                 TFLoading(.inline).accessibilityLabel("Загрузка мини-графа")
                     .frame(maxWidth: .infinity, minHeight: 75)
@@ -348,12 +381,7 @@ private struct FactoryTemplateCatalogCard: View {
         .padding(TFSpacing.md)
         .background(Color.tfCard, in: RoundedRectangle(cornerRadius: TFRadius.xl))
         .task(id: summary.id) {
-            guard detail == nil else { return }
-            do {
-                detail = try await APIClient().factoryTemplate(slug: summary.slug, version: summary.version)
-            } catch {
-                if !Task.isCancelled { failed = true }
-            }
+            if !failed { await load() }
         }
     }
 }

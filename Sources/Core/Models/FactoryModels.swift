@@ -87,8 +87,10 @@ public struct ApiFactoryTemplate: Codable, Sendable, Hashable, Identifiable {
     public let finishPolicy: String?
     public let inputSchema: JSONValue?
     public let outputSchema: JSONValue?
+    public let kind: String?
+    public let script: JSONValue?
     enum CodingKeys: String, CodingKey {
-        case id, slug, version, name, description, status, nodes, edges
+        case id, slug, version, name, description, status, nodes, edges, kind, script
         case finishPolicy = "finish_policy"
         case inputSchema = "input_schema"
         case outputSchema = "output_schema"
@@ -106,6 +108,41 @@ public struct ApiFactoryTemplateSummary: Codable, Sendable, Hashable, Identifiab
     enum CodingKeys: String, CodingKey {
         case id, slug, version, name, description, status
         case finishPolicy = "finish_policy"
+    }
+}
+
+/// Каталог скрывает только проверенные точные копии опубликованной графовой схемы.
+enum FactoryTemplateCatalogPolicy {
+    static func visible(
+        _ rows: [ApiFactoryTemplateSummary], details: [String: ApiFactoryTemplate], selectedSlug: String?
+    ) -> [ApiFactoryTemplateSummary] {
+        let priority = rows.sorted {
+            let lhsSelected = $0.slug == selectedSlug
+            let rhsSelected = $1.slug == selectedSlug
+            if lhsSelected != rhsSelected { return lhsSelected }
+            if $0.version != $1.version { return $0.version > $1.version }
+            return $0.slug < $1.slug
+        }
+        var accepted: [ApiFactoryTemplate] = []
+        var hidden: Set<String> = []
+        for row in priority {
+            guard let detail = details[row.id], detail.slug == row.slug, detail.version == row.version,
+                  detail.status == "published", detail.kind == "dag", detail.script == nil else { continue }
+            if accepted.contains(where: { sameGraph($0, detail) }) {
+                hidden.insert(row.id)
+            } else {
+                accepted.append(detail)
+            }
+        }
+        return rows.filter { !hidden.contains($0.id) }
+    }
+
+    private static func sameGraph(_ lhs: ApiFactoryTemplate, _ rhs: ApiFactoryTemplate) -> Bool {
+        lhs.slug != rhs.slug
+            && lhs.name == rhs.name && lhs.description == rhs.description
+            && lhs.nodes == rhs.nodes && lhs.edges == rhs.edges
+            && lhs.inputSchema == rhs.inputSchema && lhs.outputSchema == rhs.outputSchema
+            && lhs.finishPolicy == rhs.finishPolicy
     }
 }
 
