@@ -25,6 +25,5 @@ struct ContextSourcesScreen: View {
         }
         .tfScreenBackground()
         .tfNativeHeader("Энричеры и модели", displayMode: .inline)
-        .taskCardSheet(item: $selectedTask)
     }
 }

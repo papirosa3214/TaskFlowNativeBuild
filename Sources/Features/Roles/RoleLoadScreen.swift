@@ -57,7 +57,6 @@ struct RoleLoadScreen: View {
                 .accessibilityIdentifier("role-load.period-menu")
             }
         }
-        .taskCardSheet(item: $selectedTask)
         .task(id: "\(window):\(scenePhase):\(realtime.connectionRevision):\(realtime.rolesRevision):\(realtime.jobsRevision)") {
             guard scenePhase == .active else { return }
             await load()

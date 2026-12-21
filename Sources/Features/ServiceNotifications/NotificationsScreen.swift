@@ -119,7 +119,7 @@ struct NotificationsScreen: View {
             NavigationStack {
                 TaskFormScreen(expandingFrom: draft.viewModel)
             }
-            .taskCardSheetPresentation()
+
         }
         .task { await loadSystemState() }
     }

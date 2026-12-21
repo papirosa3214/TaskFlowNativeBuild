@@ -71,7 +71,6 @@ struct AgentProfileScreen: View {
                 .presentationDetents([.large])
                 .presentationDragIndicator(.hidden)
         }
-        .taskCardSheet(taskID: $sheetTaskID)
         .tfSheet(isPresented: $showsHermesModels) {
             ChatModelPickerSheet(choice: hermesModelChoice)
         }

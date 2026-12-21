@@ -105,7 +105,7 @@ struct RootShellView: View {
                     NavigationStack {
                         TaskFormScreen(taskID: id)
                     }
-                    .taskCardSheetPresentation()
+
                 }
             }
             #endif
@@ -233,7 +233,7 @@ struct RootShellView: View {
             NavigationStack {
                 TaskFormScreen(expandingFrom: draft.viewModel)
             }
-            .taskCardSheetPresentation()
+
         }
         #if DEBUG || TASKFLOW_DEV_ROUTES
         // Отладочный автопереход: снять экран в симуляторе иначе нечем —

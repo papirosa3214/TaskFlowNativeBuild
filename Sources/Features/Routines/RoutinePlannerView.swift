@@ -65,7 +65,6 @@ struct RoutineOccurrenceDestination: View {
             Group {
                 if let cardTaskID {
                 TFLoading(.block)
-                    .taskCardSheet(taskID: $cardTaskID)
                 } else {
                     TFLoading(.block)
                 }

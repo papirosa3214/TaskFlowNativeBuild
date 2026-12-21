@@ -122,10 +122,6 @@ struct NoteEditorScreen: View {
                 viewModel.showExtractedTasksSheet = false
             }
         }
-        .taskCardSheet(taskID: Binding(
-            get: { viewModel.createdDraftTask?.taskID },
-            set: { if $0 == nil { viewModel.createdDraftTask = nil } }
-        ))
     }
 
 

@@ -45,7 +45,7 @@ private struct TaskCreateFlowModifier: ViewModifier {
                 NavigationStack {
                     TaskFormScreen(expandingFrom: item.viewModel)
                 }
-                .taskCardSheetPresentation()
+
             }
             .onChange(of: isPresented) { _, now in
                 guard now, draft == nil, expanded == nil else { return }

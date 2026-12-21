@@ -351,13 +351,6 @@ struct TaskCardContent: View {
 
     private var formNavigationBody: some View {
         formPresentationBody
-            .taskCardSheet(taskID: Binding(
-                get: {
-                    if case .detail(let id) = linkedTaskNavigation { return id }
-                    return nil
-                },
-                set: { if $0 == nil { linkedTaskNavigation = nil } }
-            ))
             .tfSheet(isPresented: $isExistingTaskPickerPresented) {
                 LinkedTaskPicker(
                     tasks: taskStore.tasks,
@@ -391,7 +384,7 @@ struct TaskCardContent: View {
                     NavigationStack {
                         TaskFormScreen(expandingFrom: expandedLinkedTaskViewModel)
                     }
-                    .taskCardSheetPresentation()
+
                 }
             }
             .onChange(of: linkedTaskNavigation) { previous, current in
