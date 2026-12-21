@@ -26,17 +26,32 @@ struct FactoriesScreen: View {
             } else {
                 ForEach(graphs) { graph in
                     Button { selected = GraphTarget(id: graph.slug) } label: {
-                        VStack(alignment: .leading, spacing: TFSpacing.xs) {
-                            Text(graph.name).tfText(.body)
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text(graph.name)
+                                .tfText(.listTitle)
+                                .foregroundStyle(Color.tfText)
+                                .lineLimit(2)
                             if let description = graph.description, !description.isEmpty {
-                                Text(description).tfText(.meta).foregroundStyle(Color.tfSub).lineLimit(2)
+                                Text(description)
+                                    .tfText(.meta)
+                                    .foregroundStyle(Color.tfSub)
+                                    .lineLimit(2)
                             }
                         }
+                        .multilineTextAlignment(.leading)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .modifier(TFDirectoryCardAppearance())
                     }
+                    .buttonStyle(.plain)
+                    .listRowInsets(EdgeInsets())
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
                     .accessibilityIdentifier("factories.openGraph.\(graph.slug)")
                 }
             }
         }
+        .listStyle(.plain)
+        .tfScreenBackground()
         .navigationTitle("Фабрики")
         .toolbar {
             ToolbarItem(placement: .primaryAction) {

@@ -12,6 +12,32 @@ import SwiftUI
 // Статусы (ждёт ответа владельца, состояние агента, слияние) — отдельной строкой
 // под шапкой, только когда они есть (владелец 20.11.2026).
 
+/// Одинаковая рамка и отступы для карточек списка, независимо от типа данных.
+struct TFDirectoryCardAppearance: ViewModifier {
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var cardBorder: Color {
+        colorScheme == .dark ? Color.white.opacity(0.22) : Color.primary.opacity(0.08)
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .padding(.horizontal, 12)
+            .padding(.top, 12)
+            .padding(.bottom, 10)
+            .background {
+                RoundedRectangle(cornerRadius: TFRadius.xl)
+                    .fill(Color.tfTaskListCard)
+                    .overlay {
+                        RoundedRectangle(cornerRadius: TFRadius.xl)
+                            .strokeBorder(cardBorder, lineWidth: TFBorder.width)
+                    }
+            }
+            .padding(.horizontal, TFSpacing.lg)
+            .padding(.vertical, 4)
+    }
+}
+
 /// Всё, что карточке нужно знать о плане задачи. `planStatus` различает
 /// черновик и утверждение, остальное приходит готовым с сервера.
 struct TaskPlanCardData: Equatable {
@@ -68,26 +94,8 @@ struct TaskPlanCardBody: View {
                     .padding(.top, 10)
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.top, 12)
-        .padding(.bottom, 10)
-        .background {
-            RoundedRectangle(cornerRadius: TFRadius.xl)
-                .fill(Color.tfTaskListCard)
-                .overlay {
-                    RoundedRectangle(cornerRadius: TFRadius.xl)
-                        .strokeBorder(cardBorder, lineWidth: TFBorder.width)
-                }
-        }
-        .padding(.horizontal, TFSpacing.lg)
-        .padding(.vertical, 4)
+        .modifier(TFDirectoryCardAppearance())
         .onAppear { teamCollapsed = TeamCollapseStore.isCollapsed(task.id) }
-    }
-
-    /// Контур самой карточки (владелец 20.11.2026: тёмные карточки не должны
-    /// сливаться в одну ленту): в тёмной теме заметнее внутренних разделителей.
-    private var cardBorder: Color {
-        colorScheme == .dark ? Color.white.opacity(0.22) : stroke
     }
 
     private var stroke: Color {
