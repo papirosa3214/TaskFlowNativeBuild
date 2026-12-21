@@ -320,6 +320,16 @@ struct TaskWorkflowFullScreen: View {
             }
 
             VStack(spacing: 0) {
+                LinearGradient(colors: [Color.black.opacity(0.82), Color.clear],
+                               startPoint: .top, endPoint: .bottom)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: headerHeight + 64)
+                Spacer(minLength: 0)
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+
+            VStack(spacing: 0) {
                 header
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headerHeight = $0 }
                 Spacer(minLength: 0)
