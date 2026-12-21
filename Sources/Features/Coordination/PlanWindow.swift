@@ -66,8 +66,8 @@ final class PlanWindowModel {
         if inFlightLoad?.trigger == trigger { inFlightLoad = nil }
     }
 
-    func openGraph(slug: String) async {
-        await factory.openGraph(slug: slug)
+    func openGraph(slug: String, version: Int? = nil) async {
+        await factory.openGraph(slug: slug, version: version)
         loaded = true
     }
 

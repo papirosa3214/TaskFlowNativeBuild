@@ -176,6 +176,7 @@ struct TaskDescriptionSheet: View {
 
 struct TaskWorkflowFullScreen: View {
     let graphSlug: String
+    var graphVersion: Int? = nil
 
     @Environment(\.dismiss) private var dismiss
     @Environment(SessionStore.self) private var session
@@ -188,6 +189,7 @@ struct TaskWorkflowFullScreen: View {
     @State private var showEdges = false
     @State private var showGraphInfo = false
     @State private var showImport = false
+    @State private var showTemplates = false
     @State private var connectSource = ""
 
     /// Тот же масштабируемый размер, что рисует полотно: проверка свободного
@@ -308,7 +310,7 @@ struct TaskWorkflowFullScreen: View {
                 footer
             }
         }
-        .task { await model.openGraph(slug: graphSlug) }
+        .task { await model.openGraph(slug: graphSlug, version: graphVersion) }
         .tfSheet(isPresented: $showGraphInfo) {
             if let graph = model.factory.template {
                 FactoryGraphInfoSheet(title: "Настройки графа", name: graph.name,
@@ -324,7 +326,12 @@ struct TaskWorkflowFullScreen: View {
             addNodeSheet
         }
         .tfSheet(isPresented: $showImport) {
-            FactoryImportSheet { text in await model.factory.importSchema(text) }
+            FactoryImportSheet { text in await model.factory.importDraft(text) }
+        }
+        .tfSheet(isPresented: $showTemplates) {
+            FactoryTemplateCatalog(templates: model.factory.trainingTemplates, selectedSlug: nil) { slug in
+                await model.factory.copyTrainingTemplate(slug)
+            }
         }
         .tfSheet(isPresented: $showEdges) {
             edgesSheet
@@ -355,7 +362,7 @@ struct TaskWorkflowFullScreen: View {
             TFEmptyState(icon: "point.3.connected.trianglepath.dotted",
                          text: "Граф недоступен",
                          description: "Вернитесь в список или повторите загрузку.")
-            Button("Повторить") { Task { await model.openGraph(slug: graphSlug) } }
+            Button("Повторить") { Task { await model.openGraph(slug: graphSlug, version: graphVersion) } }
         }
         .padding(.horizontal, TFSpacing.screenHorizontal)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -392,6 +399,18 @@ struct TaskWorkflowFullScreen: View {
                     Button("Создать узел", systemImage: "plus") { showAddNode = true }
                 }
                 if isOwner {
+                    Button("Выбрать шаблон", systemImage: "square.on.square") {
+                        Task {
+                            await model.factory.loadTrainingTemplates()
+                            showTemplates = true
+                        }
+                    }
+                    if model.factory.template?.status == "draft" {
+                        Button("Сохранить граф", systemImage: "checkmark") {
+                            Task { await model.factory.publishDraft() }
+                        }
+                        .disabled(model.factory.loading)
+                    }
                     Button("Импорт графа", systemImage: "square.and.arrow.down") { showImport = true }
                 }
                 if let text = model.factory.exportTemplateText {

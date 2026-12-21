@@ -35,6 +35,29 @@ struct FactoryTemplateExport: Encodable {
     }
 }
 
+enum FactoryGraphCatalog {
+    // Серверный учебный каталог MAK-423 использует отдельный префикс.
+    static func isTraining(_ slug: String) -> Bool { slug.hasPrefix("catalog_") }
+    static func isTrainingTemplate(_ row: ApiFactoryTemplateSummary) -> Bool {
+        row.status == "published" && isTraining(row.slug)
+    }
+    static func isPersonalGraph(_ row: ApiFactoryTemplateSummary) -> Bool {
+        row.status == "published" && !isTraining(row.slug)
+    }
+
+    struct InvalidGraph: LocalizedError {
+        var errorDescription: String? { "Не удалось прочитать схему графа" }
+    }
+
+    static func copyPayload(_ fields: [String: JSONValue], id: UUID = UUID()) -> [String: JSONValue] {
+        var copy = fields
+        ["id", "status", "created_by", "created_at", "updated_at"].forEach { copy.removeValue(forKey: $0) }
+        copy["slug"] = .string("workflow-" + id.uuidString.replacingOccurrences(of: "-", with: "").prefix(12).lowercased())
+        copy["version"] = .number(1)
+        return copy
+    }
+}
+
 /// Фабрика TaskFlow: данные рабочего процесса карточки — шаблоны, запуски,
 /// снимок графа запуска. Экранные шторки живут рядом с полотном
 /// (`WorkflowCanvas.swift`, `PlanWindow.swift`). Контракт —
@@ -117,10 +140,70 @@ final class FactoryWorkflowModel {
     }
 
     /// Полотно самостоятельного графа: не загружает задачу или её запуски.
-    func openGraph(slug: String) async {
+    func openGraph(slug: String, version: Int? = nil) async {
         error = nil
-        chosenTemplate = slug
-        await loadTemplateDetail()
+        template = nil
+        do {
+            let opened = try await api.factoryTemplate(slug: slug, version: version)
+            guard !FactoryGraphCatalog.isTraining(slug),
+                  opened.status == "published" || opened.status == "draft" else {
+                error = "Этот граф нельзя открыть для правки"
+                return
+            }
+            template = opened
+            chosenTemplate = opened.slug
+        } catch { self.error = error.localizedDescription }
+    }
+
+    var trainingTemplates: [ApiFactoryTemplateSummary] {
+        templates.filter(FactoryGraphCatalog.isTrainingTemplate).latestBySlug
+    }
+
+    func loadTrainingTemplates() async {
+        do { templates = try await api.factoryTemplates() }
+        catch { self.error = error.localizedDescription }
+    }
+
+    private func rawGraph(slug: String, version: Int) async throws -> [String: JSONValue] {
+        let raw: JSONValue = try await api.request(
+            .get, "/factories/\(slug)", query: [URLQueryItem(name: "version", value: String(version))], caching: false
+        )
+        guard case .object(let fields) = raw else { throw FactoryGraphCatalog.InvalidGraph() }
+        return fields
+    }
+
+    private func copyGraph(_ fields: [String: JSONValue]) async throws {
+        let payload = FactoryGraphCatalog.copyPayload(fields)
+        let draft = try await api.createFactoryTemplate(json: JSONEncoder().encode(JSONValue.object(payload)))
+        template = draft
+        chosenTemplate = draft.slug
+    }
+
+    func copyTrainingTemplate(_ slug: String) async {
+        guard let source = trainingTemplates.first(where: { $0.slug == slug }) else { return }
+        error = nil
+        do { try await copyGraph(rawGraph(slug: source.slug, version: source.version)) }
+        catch { self.error = error.localizedDescription }
+    }
+
+    func importDraft(_ text: String) async -> String? {
+        do {
+            let value = try JSONDecoder().decode(JSONValue.self, from: Data(text.utf8))
+            guard case .object(let fields) = value else { throw FactoryGraphCatalog.InvalidGraph() }
+            try await copyGraph(fields)
+            return nil
+        } catch { return error.localizedDescription }
+    }
+
+    func publishDraft() async {
+        guard let draft = template, draft.status == "draft", !FactoryGraphCatalog.isTraining(draft.slug),
+              !loading else { return }
+        loading = true
+        defer { loading = false }
+        do {
+            try await api.publishFactoryTemplate(slug: draft.slug, version: draft.version)
+            await openGraph(slug: draft.slug, version: draft.version)
+        } catch { self.error = error.localizedDescription }
     }
 
     static func createGraph(name: String, description: String) async throws -> ApiFactoryTemplate {
@@ -135,27 +218,26 @@ final class FactoryWorkflowModel {
             ])]),
             "edges": .array([]),
         ])
-        let created = try await api.createFactoryTemplate(json: JSONEncoder().encode(body))
-        try await api.publishFactoryTemplate(slug: created.slug, version: created.version)
-        return created
+        return try await api.createFactoryTemplate(json: JSONEncoder().encode(body))
     }
 
     func updateGraphInfo(name: String, description: String) async -> String? {
         guard let base = template else { return "Граф ещё не загружен" }
         do {
-            let encoded = try JSONEncoder().encode(base)
-            guard var fields = try JSONSerialization.jsonObject(with: encoded) as? [String: Any] else {
-                return "Не удалось прочитать граф"
-            }
+            var fields = try await rawGraph(slug: base.slug, version: base.version)
             fields.removeValue(forKey: "id")
             fields.removeValue(forKey: "status")
-            fields["version"] = base.version + 1
-            fields["name"] = name
-            fields["description"] = description
-            let data = try JSONSerialization.data(withJSONObject: fields)
+            fields["version"] = .number(Double(base.version + 1))
+            fields["name"] = .string(name)
+            fields["description"] = .string(description)
+            let data = try JSONEncoder().encode(JSONValue.object(fields))
             let saved = try await api.createFactoryTemplate(json: data)
-            try await api.publishFactoryTemplate(slug: saved.slug, version: saved.version)
-            await loadTemplateDetail()
+            if base.status != "draft" {
+                try await api.publishFactoryTemplate(slug: saved.slug, version: saved.version)
+                await openGraph(slug: saved.slug, version: saved.version)
+            } else {
+                template = saved
+            }
             return nil
         } catch { return error.localizedDescription }
     }
@@ -280,7 +362,8 @@ final class FactoryWorkflowModel {
         }
         error = nil
         do {
-            let updated = try await api.applyFactoryOps(slug: slug, baseVersion: version, ops: ops)
+            let updated = try await api.applyFactoryOps(slug: slug, baseVersion: version, ops: ops,
+                                                      publish: taskID != nil || template?.status != "draft")
             if let taskID { await load(taskID: taskID) } else { template = updated }
             return nil
         } catch {

@@ -1,13 +1,13 @@
 import SwiftUI
 
 struct FactoriesScreen: View {
-    private struct GraphTarget: Identifiable { let id: String }
+    private struct GraphTarget: Identifiable { let id: String; var version: Int? = nil }
 
     private let api = APIClient()
     @State private var graphs: [ApiFactoryTemplateSummary] = []
     @State private var selected: GraphTarget?
     @State private var showCreate = false
-    @State private var createdSlug: String?
+    @State private var createdGraph: GraphTarget?
     @State private var isLoading = true
     @State private var loadFailed = false
 
@@ -49,27 +49,27 @@ struct FactoriesScreen: View {
             FactoryGraphInfoSheet(title: "Новый граф", name: "", description: "") { name, description in
                 do {
                     let graph = try await FactoryWorkflowModel.createGraph(name: name, description: description)
-                    createdSlug = graph.slug
+                    createdGraph = GraphTarget(id: graph.slug, version: graph.version)
                     return nil
                 } catch { return error.localizedDescription }
             }
         }
         .fullScreenCover(item: $selected, onDismiss: { Task { await load() } }) { graph in
-            TaskWorkflowFullScreen(graphSlug: graph.id)
+            TaskWorkflowFullScreen(graphSlug: graph.id, graphVersion: graph.version)
         }
     }
 
     private func openCreatedGraph() {
-        guard let slug = createdSlug else { return }
-        createdSlug = nil
-        selected = GraphTarget(id: slug)
+        guard let graph = createdGraph else { return }
+        createdGraph = nil
+        selected = graph
     }
 
     private func load() async {
         isLoading = true
         defer { isLoading = false }
         do {
-            graphs = try await api.factoryTemplates().filter { $0.status == "published" }.latestBySlug
+            graphs = try await api.factoryTemplates().filter(FactoryGraphCatalog.isPersonalGraph).latestBySlug
             loadFailed = false
         } catch {
             if !Task.isCancelled { loadFailed = true }
