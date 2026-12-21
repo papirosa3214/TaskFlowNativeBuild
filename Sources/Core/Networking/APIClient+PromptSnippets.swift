@@ -77,3 +77,31 @@ extension APIClient {
         return envelope.items
     }
 }
+
+// MARK: - Chat Workflows (владелец 20.12.2026)
+
+struct ChatWorkflowToggle: Identifiable, Decodable, Equatable {
+    let id: String
+    let title: String
+    let enabled: Bool
+    let updatedAt: String?
+
+    enum CodingKeys: String, CodingKey {
+        case id, title, enabled
+        case updatedAt = "updated_at"
+    }
+}
+
+extension APIClient {
+    func chatWorkflows(chatID: String) async throws -> [ChatWorkflowToggle] {
+        struct Envelope: Decodable { let workflows: [ChatWorkflowToggle] }
+        let envelope: Envelope = try await request(.get, "/threads/\(chatID)/workflows")
+        return envelope.workflows
+    }
+
+    func setChatWorkflowEnabled(chatID: String, workflowID: String, enabled: Bool) async throws {
+        struct Body: Encodable { let enabled: Bool }
+        struct Envelope: Decodable { let ok: Bool? }
+        let _: Envelope = try await request(.put, "/threads/\(chatID)/workflows/\(workflowID)", body: Body(enabled: enabled))
+    }
+}

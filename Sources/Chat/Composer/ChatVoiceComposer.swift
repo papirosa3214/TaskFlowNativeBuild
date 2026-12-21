@@ -30,7 +30,7 @@ struct ChatVoiceComposer: View {
     var goalManagedMode: RoleChatWorkMode? = nil
     var availableModes: [RoleChatWorkMode] = [.work, .plan]
     var v1Controls: ChatComposerV1Controls? = nil
-    var onOpenPromptLibrary: (() -> Void)? = nil
+    var onOpenWorkflows: (() -> Void)? = nil
     /// Доступное место над клавиатурой, за вычетом остальных строк композера.
     var availableHeight: CGFloat? = nil
     var focus: FocusState<Bool>.Binding? = nil
@@ -285,12 +285,17 @@ struct ChatVoiceComposer: View {
                 .buttonStyle(.plain).accessibilityLabel("Вложения")
                 .accessibilityIdentifier("chat.attachments")
                 .hintAnchor(HintAnchorID.chatComposerActions)
-                if let onOpenPromptLibrary {
-                    Button(action: onOpenPromptLibrary) {
-                        TFActionIcon(name: "book-open", size: 20).frame(width: 44, height: 44)
+                if let onOpenWorkflows {
+                    Button(action: onOpenWorkflows) {
+                        HStack(spacing: 4) {
+                            TFActionIcon(name: "target", size: 18)
+                            Text("Workflows").tfText(.meta)
+                        }
+                        .frame(minWidth: 44, minHeight: 44)
+                        .padding(.horizontal, 6)
                     }
-                    .buttonStyle(.plain).accessibilityLabel("База знаний")
-                    .accessibilityIdentifier("chat.promptLibrary")
+                    .buttonStyle(.plain).accessibilityLabel("Воркфлоу")
+                    .accessibilityIdentifier("chat.workflows")
                 }
                 if let v1Controls, let onOpenContext = v1Controls.onOpenContext {
                     Button(action: onOpenContext) {

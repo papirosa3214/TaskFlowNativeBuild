@@ -13,6 +13,7 @@ private struct ChatV1ThreadMenuModifier: ViewModifier {
     let onOpenChat: (RoleChat) -> Void
     let onRenamed: (String?) -> Void
     let onShowCommands: () -> Void
+    let onShowPrompts: () -> Void
     let onCall: (() -> Void)?
     @Environment(\.openRoute) private var openRoute
     @Environment(SessionStore.self) private var session
@@ -101,6 +102,9 @@ private struct ChatV1ThreadMenuModifier: ViewModifier {
                     Button { showsWorkspace = true } label: {
                         Label { Text("Рабочая папка: " + composerSession.workspaceChoice.title) } icon: { TFActionIcon(name: "folder") }
                     }.accessibilityIdentifier("chat.workspace")
+                    Button(action: onShowPrompts) {
+                        Label { Text("Промпты") } icon: { TFActionIcon(name: "book-open") }
+                    }.accessibilityIdentifier("chat.thread.prompts")
                 }
             }
             Section {
@@ -199,8 +203,9 @@ extension View {
     func chatV1ThreadMenu(chat: RoleChat, isReadOnly: Bool, composerSession: ChatV1ComposerSession,
                          workMode: Binding<RoleChatWorkMode>, onOpenChat: @escaping (RoleChat) -> Void,
                          onRenamed: @escaping (String?) -> Void, onShowCommands: @escaping () -> Void,
+                         onShowPrompts: @escaping () -> Void,
                          onCall: (() -> Void)? = nil) -> some View {
         modifier(ChatV1ThreadMenuModifier(chat: chat, isReadOnly: isReadOnly, composerSession: composerSession,
-                 workMode: workMode, onOpenChat: onOpenChat, onRenamed: onRenamed, onShowCommands: onShowCommands, onCall: onCall))
+                 workMode: workMode, onOpenChat: onOpenChat, onRenamed: onRenamed, onShowCommands: onShowCommands, onShowPrompts: onShowPrompts, onCall: onCall))
     }
 }

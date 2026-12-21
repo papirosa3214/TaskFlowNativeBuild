@@ -39,6 +39,7 @@ struct ChatV1ChatScreen: View {
     /// Окна лимитов подписки Go (5ч/неделя/месяц), проценты израсходованного.
     @State private var rateWindows: [ChatComposerRateWindow] = []
     @State private var isPromptLibraryOpen = false
+    @State private var isWorkflowsOpen = false
     /// Один проигрыватель на комнату — `VoicePlayer`: его читает
     /// голосовой пузырь сохранённой строки через окружение. Второго плеера
     /// и своей логики воспроизведения экран не заводит.
@@ -269,6 +270,7 @@ struct ChatV1ChatScreen: View {
             composerSession: composerSession, workMode: $workMode,
             onOpenChat: { openRoute?(.roleChat(id: $0.id)) },
             onRenamed: { renamedTitle = $0 }, onShowCommands: { showsComposerCommands = true },
+            onShowPrompts: { isPromptLibraryOpen = true },
             onCall: canStartVoiceCall ? { Task { await voiceSession?.start(chatID: chat.id) } } : nil)
         // Отдельный круг контекста открывает замер и действия сессии.
         // «База знаний»: заготовки промптов и навыки роли (владелец 04.12.2026).
@@ -282,6 +284,7 @@ struct ChatV1ChatScreen: View {
                 }
             )
         }
+
         .tfSheet(isPresented: $isContextSheetOpen) {
             ChatV1ContextSheet(chat: chat, controls: composerSession.controls,
                 rateWindows: rateWindows,
@@ -294,6 +297,9 @@ struct ChatV1ChatScreen: View {
         .overlay(alignment: .top) {
             TFErrorBanner(branchError, variant: .inline)
                 .padding(.horizontal, TFSpacing.screenHorizontal)
+                .tfSheet(isPresented: $isWorkflowsOpen) {
+                    ChatWorkflowsSheet(chatID: chat.id)
+                }
         }
         .onAppear { ChatSectionState.shared.hold("chat-v1." + chat.id) }
         .task {
@@ -908,7 +914,7 @@ struct ChatV1ChatScreen: View {
                         },
                         keyboardVisible: keyboardUp || composerFocused
                     ),
-                    onOpenPromptLibrary: { isPromptLibraryOpen = true },
+                    onOpenWorkflows: { isWorkflowsOpen = true },
                     availableHeight: composerAvailableHeight,
                     focus: $composerFocused
                 )
@@ -1915,6 +1921,108 @@ struct ChatV1ChatScreen: View {
             } catch {
                 sendError = "Не удалось обновить состояние отправки. Сообщение сохранено в ленте."
             }
+        }
+    }
+}
+
+/// Воркфлоу чата (владелец 20.12.2026): два переключателя, которые включают
+/// серверный цикл для чата. Сервер хранит состояние и подмешивает воркфлоу
+/// в контекст хода — телефон только показывает и переключает.
+struct ChatWorkflowsSheet: View {
+    let chatID: String
+
+    private let api = APIClient()
+    @Environment(\.dismiss) private var dismiss
+    @State private var workflows: [ChatWorkflowToggle] = []
+    @State private var isLoading = true
+    @State private var errorText: String?
+    @State private var pending: Set<String> = []
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if let errorText {
+                    Text(errorText)
+                        .tfText(.meta)
+                        .foregroundStyle(Color.tfRed)
+                        .listRowSeparator(.hidden)
+                        .listRowBackground(Color.clear)
+                }
+                if isLoading && workflows.isEmpty {
+                    TFLoading(.block)
+                        .listRowSeparator(.hidden)
+                        .listRowBackground(Color.clear)
+                } else if workflows.isEmpty {
+                    Text("В библиотеке TaskFlow нет воркфлоу.")
+                        .tfText(.body)
+                        .foregroundStyle(Color.tfSub)
+                        .listRowSeparator(.hidden)
+                        .listRowBackground(Color.clear)
+                } else {
+                    ForEach(workflows) { item in
+                        HStack(alignment: .center, spacing: TFSpacing.md) {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(item.title)
+                                    .tfText(.body)
+                                    .foregroundStyle(Color.tfText)
+                                Text(item.enabled ? "Включён: сервер ведёт чат по этому циклу" : "Выключен")
+                                    .tfText(.meta)
+                                    .foregroundStyle(Color.tfSub)
+                            }
+                            Spacer()
+                            TFToggle(isOn: binding(for: item))
+                                .disabled(pending.contains(item.id))
+                                .accessibilityIdentifier("chat.workflow." + item.id)
+                        }
+                        .listRowBackground(Color.clear)
+                    }
+                }
+            }
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .navigationTitle("Воркфлоу")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Закрыть") { dismiss() }
+                }
+            }
+            .task { await reload() }
+        }
+    }
+
+    private func binding(for item: ChatWorkflowToggle) -> Binding<Bool> {
+        Binding(
+            get: { workflows.first(where: { $0.id == item.id })?.enabled ?? item.enabled },
+            set: { newValue in Task { await setEnabled(newValue, for: item) } }
+        )
+    }
+
+    private func reload() async {
+        isLoading = true
+        defer { isLoading = false }
+        do {
+            workflows = try await api.chatWorkflows(chatID: chatID)
+            errorText = nil
+        } catch {
+            errorText = "Не удалось загрузить воркфлоу"
+        }
+    }
+
+    private func setEnabled(_ enabled: Bool, for item: ChatWorkflowToggle) async {
+        guard !pending.contains(item.id) else { return }
+        pending.insert(item.id)
+        defer { pending.remove(item.id) }
+        let previous = workflows
+        if let idx = workflows.firstIndex(where: { $0.id == item.id }) {
+            workflows[idx] = ChatWorkflowToggle(id: item.id, title: item.title, enabled: enabled, updatedAt: item.updatedAt)
+        }
+        do {
+            try await api.setChatWorkflowEnabled(chatID: chatID, workflowID: item.id, enabled: enabled)
+            errorText = nil
+        } catch {
+            workflows = previous
+            errorText = "Не удалось сохранить"
         }
     }
 }
