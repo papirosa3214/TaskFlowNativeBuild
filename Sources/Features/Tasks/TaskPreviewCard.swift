@@ -540,7 +540,7 @@ struct TaskWorkflowFullScreen: View {
         ])
     }
 
-
+    @ViewBuilder
     private func nodeSheet(key: String) -> some View {
         if let def = model.nodeDef(for: key) {
             let info = model.runInfo(for: key)
