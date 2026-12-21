@@ -730,7 +730,7 @@ struct WorkflowBlueprintCanvas: View {
         }
         .buttonStyle(.borderless)
         .padding(TFSpacing.sm)
-        .frame(width: width, minHeight: height, alignment: .leading)
+        .frame(minWidth: width, maxWidth: width, minHeight: height, alignment: .leading)
         .background(Color.tfCard2, in: RoundedRectangle(cornerRadius: TFRadius.lg))
         .overlay {
             RoundedRectangle(cornerRadius: TFRadius.lg).strokeBorder(Color.tfStroke, lineWidth: TFBorder.width)
