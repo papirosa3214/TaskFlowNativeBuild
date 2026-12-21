@@ -185,6 +185,7 @@ struct TaskWorkflowFullScreen: View {
     @State private var movedPositions: [String: CGPoint] = [:]
     @State private var showAddNode = false
     @State private var showImport = false
+    @State private var showReactFlow = false
     @State private var showEdges = false
     @State private var connectSource = ""
     @State private var confirmBlank = false
@@ -342,6 +343,18 @@ struct TaskWorkflowFullScreen: View {
         .tfSheet(isPresented: $showEdges) {
             edgesSheet
         }
+        .tfSheet(isPresented: $showReactFlow) {
+            NavigationStack {
+                ReactFlowDemoView()
+                    .navigationTitle("React Flow")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Закрыть") { showReactFlow = false }
+                        }
+                    }
+            }
+        }
         .confirmationDialog("Создать пустой граф?", isPresented: $confirmBlank, titleVisibility: .visible) {
             Button("Создать") { Task { await createBlank() } }
             Button("Отмена", role: .cancel) {}
@@ -402,7 +415,10 @@ struct TaskWorkflowFullScreen: View {
                     .foregroundStyle(Color.tfText)
                     .lineLimit(1)
                 Spacer(minLength: 0)
-                Color.clear.frame(width: 44, height: 44)
+                Button("React Flow") { showReactFlow = true }
+                    .tfText(.caption)
+                    .foregroundStyle(Color.tfText)
+                    .accessibilityIdentifier("task.graph.reactflow")
             }
             .padding(.horizontal, 16)
             HStack(spacing: 8) {

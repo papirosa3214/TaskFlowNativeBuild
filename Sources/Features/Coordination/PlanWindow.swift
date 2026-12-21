@@ -580,7 +580,6 @@ struct PlanWorkbenchSheet: View {
     @Environment(RealtimeClient.self) private var realtime
     @State private var creatingBlank = false
     @State private var confirmingBlank = false
-    @State private var showReactFlow = false
 
     private var isOwner: Bool { session.currentUser?.role == .owner }
     private var loadTrigger: String {
@@ -651,18 +650,6 @@ struct PlanWorkbenchSheet: View {
                 .accessibilityIdentifier("graph.more")
             }
         }
-        .tfSheet(isPresented: $showReactFlow) {
-            NavigationStack {
-                ReactFlowDemoView()
-                    .navigationTitle("React Flow")
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbar {
-                        ToolbarItem(placement: .cancellationAction) {
-                            Button("Закрыть") { showReactFlow = false }
-                        }
-                    }
-            }
-        }
         .confirmationDialog("Создать пустой граф?", isPresented: $confirmingBlank, titleVisibility: .visible) {
             Button("Создать") { Task { await model.factory.createBlankGraph(taskID: taskID) } }
             Button("Отмена", role: .cancel) {}
@@ -680,9 +667,6 @@ struct PlanWorkbenchSheet: View {
 private extension PlanWorkbenchSheet {
     @ViewBuilder
     var graphMenuItems: some View {
-        Button("Попробовать React Flow", systemImage: "point.3.connected.trianglepath.dotted") {
-            showReactFlow = true
-        }
         if isOwner {
             Section("Шаблон") {
                 ForEach(model.factory.publishedTemplates.latestBySlug) { template in
@@ -710,7 +694,7 @@ private extension PlanWorkbenchSheet {
 }
 
 /// Отдельная песочница для оценки жестов React Flow на устройстве.
-private struct ReactFlowDemoView: UIViewRepresentable {
+struct ReactFlowDemoView: UIViewRepresentable {
     func makeUIView(context: Context) -> WKWebView {
         let webView = WKWebView()
         webView.isOpaque = false
