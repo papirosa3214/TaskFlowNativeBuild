@@ -257,10 +257,6 @@ struct PlanWindowCard: View {
     @State private var showImport = false
     @State private var creatingBlank = false
     @State private var confirmBlank = false
-    @State private var showEdges = false
-    /// Узел, с которого VoiceOver начал соединение: форма связей откроется
-    /// с подставленным источником.
-    @State private var connectSource = ""
     @State private var zoom: CGFloat = 1
     @State private var pan = CGSize.zero
     private let previewHeight: CGFloat = 260
@@ -273,21 +269,6 @@ struct PlanWindowCard: View {
         "\(taskID):\(scenePhase):\(realtime.revision(for: taskID))"
     }
     private var nodes: [WorkflowCanvasNode] { model.canvasNodes }
-
-    /// Тот же вид графа, что у редактора, для общей проверки соединений
-    /// (`BlueprintRules.connectProblem`): правила одни на все поверхности.
-    private var blueprintNodes: [BlueprintNode] {
-        nodes.map {
-            BlueprintNode(key: $0.key, title: $0.title, kind: $0.kind ?? .worker,
-                          config: [:], position: .zero, status: $0.status)
-        }
-    }
-
-    private var blueprintEdges: [BlueprintEdge] {
-        model.canvasEdgeDefs.map {
-            BlueprintEdge(from: $0.from, to: $0.to, when: $0.when, artifactKey: $0.artifactKey)
-        }
-    }
 
     private var sheetBinding: Binding<PlanWindowSheet?> {
         Binding(
@@ -315,11 +296,7 @@ struct PlanWindowCard: View {
                             fitTopInset: TFSpacing.sm,
                             fitHorizontalInset: TFSpacing.sm,
                             fitBottomInset: TFSpacing.sm,
-                            horizontalChrome: true,
-                            onRequestConnect: editable ? { key in
-                                connectSource = key
-                                showEdges = true
-                            } : nil
+                            horizontalChrome: true
                         )
                     } else if model.loaded {
                         VStack(spacing: TFSpacing.sm) {
@@ -375,9 +352,6 @@ struct PlanWindowCard: View {
             FactoryImportSheet { text in
                 await model.factory.importSchema(text, taskID: taskID)
             }
-        }
-        .tfSheet(isPresented: $showEdges) {
-            edgesSheet
         }
         .confirmationDialog("Создать пустой граф?", isPresented: $confirmBlank, titleVisibility: .visible) {
             Button("Создать") { createBlank() }
@@ -443,44 +417,6 @@ struct PlanWindowCard: View {
             _ = await model.factory.createBlankGraph(taskID: taskID)
             creatingBlank = false
         }
-    }
-
-    /// Единственный редактор связей: та же шторка, что на полотне запуска
-    /// и в конструкторе. Вторых мест правки связей нет.
-    private var edgesSheet: some View {
-        WorkflowEdgesSheet(
-            nodes: nodes.map { (key: $0.key, title: $0.title) },
-            edges: model.canvasEdgeDefs.map {
-                WorkflowEdgeItem(from: $0.from, to: $0.to, when: $0.when, artifactKey: $0.artifactKey)
-            },
-            editable: editable,
-            initialSource: connectSource,
-            onConnect: { from, to, when in
-                guard editable else { return "Правка недоступна во время запуска или без прав владельца" }
-                if let problem = BlueprintRules.connectProblem(
-                    from: from, to: to, nodes: blueprintNodes, edges: blueprintEdges
-                ) {
-                    return problem
-                }
-                return await model.factory.applyOps(
-                    [FactoryEdgeOps.add(from: from, to: to, when: when)], taskID: taskID
-                )
-            },
-            onRemove: { edge in
-                await model.factory.applyOps([FactoryEdgeOps.remove(from: edge.from, to: edge.to)], taskID: taskID)
-            },
-            onUpdateWhen: { edge, when in
-                guard editable else { return "Правка недоступна во время запуска или без прав владельца" }
-                return await model.factory.applyOps([
-                    FactoryEdgeOps.remove(from: edge.from, to: edge.to),
-                    FactoryEdgeOps.add(from: edge.from, to: edge.to, when: when),
-                ], taskID: taskID)
-            },
-            onClose: {
-                showEdges = false
-                connectSource = ""
-            }
-        )
     }
 
     private var collapsedRow: some View {

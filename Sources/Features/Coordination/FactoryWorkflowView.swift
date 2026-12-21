@@ -58,6 +58,30 @@ enum FactoryGraphCatalog {
     }
 }
 
+enum FactoryFragmentCopy {
+    static func operations(graph: [String: JSONValue], keyMap: [String: String]) -> [JSONValue] {
+        let nodes: [JSONValue]
+        let edges: [JSONValue]
+        if case .array(let value) = graph["nodes"] { nodes = value } else { nodes = [] }
+        if case .array(let value) = graph["edges"] { edges = value } else { edges = [] }
+        let copiedNodes: [JSONValue] = nodes.compactMap { value in
+            guard case .object(var node) = value, case .string(let key) = node["key"],
+                  let newKey = keyMap[key], node["kind"] != .string("trigger") else { return nil }
+            node["key"] = .string(newKey)
+            return .object(["op": .string("add_node"), "node": .object(node)])
+        }
+        let copiedEdges: [JSONValue] = edges.compactMap { value in
+            guard case .object(var edge) = value, case .string(let from) = edge["from"],
+                  case .string(let to) = edge["to"], let newFrom = keyMap[from],
+                  let newTo = keyMap[to] else { return nil }
+            edge["from"] = .string(newFrom)
+            edge["to"] = .string(newTo)
+            return .object(["op": .string("add_edge"), "edge": .object(edge)])
+        }
+        return copiedNodes + copiedEdges
+    }
+}
+
 /// Фабрика TaskFlow: данные рабочего процесса карточки — шаблоны, запуски,
 /// снимок графа запуска. Экранные шторки живут рядом с полотном
 /// (`WorkflowCanvas.swift`, `PlanWindow.swift`). Контракт —
@@ -219,6 +243,36 @@ final class FactoryWorkflowModel {
             "edges": .array([]),
         ])
         return try await api.createFactoryTemplate(json: JSONEncoder().encode(body))
+    }
+
+    func duplicateNodes(_ selected: Set<String>, taskID: String? = nil) async
+        -> (keyMap: [String: String], error: String?) {
+        guard let base = template, !runActive, !loading else {
+            return ([:], "Граф сейчас недоступен для правки.")
+        }
+        guard !selected.isEmpty, base.nodes.count + selected.count <= BlueprintRules.maxNodes else {
+            return ([:], "На полотне не хватает места для копии.")
+        }
+        guard selected.isSubset(of: Set(base.nodes.filter { $0.kind != .trigger }.map(\.key))) else {
+            return ([:], "Триггер не дублируется.")
+        }
+        loading = true
+        defer { loading = false }
+        do {
+            let raw = try await rawGraph(slug: base.slug, version: base.version)
+            let keyMap = Dictionary(uniqueKeysWithValues: selected.sorted().map {
+                ($0, "node_" + UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(16).lowercased())
+            })
+            let operations = FactoryFragmentCopy.operations(graph: raw, keyMap: keyMap)
+            guard operations.count >= keyMap.count, template?.id == base.id else {
+                return ([:], "Граф изменился. Повторите дублирование.")
+            }
+            let saved = try await api.applyFactoryOps(
+                slug: base.slug, baseVersion: base.version, ops: operations, publish: base.status != "draft"
+            )
+            template = saved
+            return (keyMap, nil)
+        } catch { return ([:], error.localizedDescription) }
     }
 
     func updateGraphInfo(name: String, description: String) async -> String? {

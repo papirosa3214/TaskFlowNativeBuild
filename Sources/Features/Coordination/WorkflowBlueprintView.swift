@@ -424,9 +424,7 @@ struct WorkflowBlueprintCanvas: View {
     var onInspect: ((String) -> Void)? = nil
     /// Удалить узел из контекстного меню. Триггер не удаляется и не предлагается.
     var onRemoveNode: ((String) -> Void)? = nil
-    /// Начать соединение с узла: VoiceOver-действие и пункт меню открывают
-    /// форму связей с подставленным источником.
-    var onRequestConnect: ((String) -> Void)? = nil
+    var onDuplicateNodes: ((Set<String>) async -> String?)? = nil
     /// Короткое сообщение владельцу: почему соединение не удалось.
     var onMessage: ((String) -> Void)? = nil
     var toolsBottomPadding: CGFloat = 16
@@ -444,6 +442,11 @@ struct WorkflowBlueprintCanvas: View {
     @State private var panStart: CGSize?
     @State private var pinchStart: (zoom: CGFloat, pan: CGSize)?
     @State private var nodeDrag: NodeDrag?
+    @GestureState private var trackingNodeDrag = false
+    @State private var menuNodeKey: String?
+    @State private var markedKeys: Set<String> = []
+    @State private var duplicating = false
+    @State private var accessibleSource: String?
     @State private var connectDrag: ConnectDrag?
     /// Узел под пальцем во время протягивания связи: подсвечивается зелёным,
     /// если соединить можно, красным — если нельзя.
@@ -456,6 +459,7 @@ struct WorkflowBlueprintCanvas: View {
     private struct NodeDrag {
         let key: String
         let origin: CGPoint
+        let initialTranslation: CGSize
     }
 
     /// Одна кнопка запуска: play стартует, квадрат стопа останавливает.
@@ -528,6 +532,13 @@ struct WorkflowBlueprintCanvas: View {
                     feedbackBanner(feedback, viewport: viewport, bottomInset: proxy.safeAreaInsets.bottom)
                 }
                 chromeBar(viewport: viewport, insets: proxy.safeAreaInsets)
+                if let key = menuNodeKey, let node = nodes.first(where: { $0.key == key }) {
+                    Color.clear
+                        .contentShape(Rectangle())
+                        .onTapGesture { menuNodeKey = nil }
+                        .accessibilityHidden(true)
+                    anchoredNodeMenu(node, viewport: viewport, insets: proxy.safeAreaInsets)
+                }
             }
             .frame(width: viewport.width, height: viewport.height, alignment: .topLeading)
             .clipped()
@@ -538,6 +549,13 @@ struct WorkflowBlueprintCanvas: View {
             .accessibilityIdentifier("coord.board")
             .onAppear { applyInitialViewport(size: viewport) }
             .onDisappear { feedbackTask?.cancel() }
+            .onChange(of: trackingNodeDrag) { _, tracking in
+                if !tracking { nodeDrag = nil }
+            }
+            .onChange(of: nodes.map(\.key)) { _, keys in
+                markedKeys.formIntersection(Set(keys))
+                if let key = menuNodeKey, !keys.contains(key) { menuNodeKey = nil }
+            }
             .onChange(of: viewport) { _, newValue in applyInitialViewport(size: newValue) }
             .onChange(of: nodes.isEmpty) { _, isEmpty in if !isEmpty { applyInitialViewport(size: viewport, force: true) } }
             .onChange(of: focusRequest) { _, request in
@@ -610,7 +628,7 @@ struct WorkflowBlueprintCanvas: View {
         let targetValid = isTarget && BlueprintRules.canConnect(
             from: connectDrag?.from ?? "", to: node.key, nodes: nodes, edges: edges
         )
-        BlueprintNodeView(node: node, selected: selectedKey == node.key,
+        BlueprintNodeView(node: node, selected: selectedKey == node.key || markedKeys.contains(node.key),
                           size: CGSize(width: nodeWidth, height: nodeHeight))
             .overlay {
                 if isTarget {
@@ -622,28 +640,31 @@ struct WorkflowBlueprintCanvas: View {
             }
             .position(x: point.x + nodeWidth / 2,
                       y: point.y + nodeHeight / 2)
-            .onTapGesture { onSelect(node.key) }
-            .gesture(dragGesture(node, viewport: viewport), isEnabled: editable)
+            .onTapGesture { if menuNodeKey == nil { onSelect(node.key) } }
+            .onLongPressGesture(minimumDuration: 0.45, maximumDistance: 8) {
+                guard editable, node.kind != .trigger, nodeDrag == nil else { return }
+                menuNodeKey = node.key
+            }
+            .gesture(dragGesture(node, viewport: viewport), isEnabled: editable && menuNodeKey == nil)
             .accessibilityAddTraits(.isButton)
             .accessibilityActions {
                 if let onInspect {
                     Button("Открыть настройки узла") { onInspect(node.key) }
                 }
-                if editable, let onRequestConnect {
-                    Button("Соединить") { onRequestConnect(node.key) }
+                if editable, node.kind != .trigger {
+                    Button("Действия узла") { menuNodeKey = node.key }
                 }
                 if editable, node.kind != .trigger, let onRemoveNode {
                     Button("Удалить узел") { onRemoveNode(node.key) }
                 }
             }
-            .contextMenu { nodeMenu(node) }
             .accessibilityIdentifier("coord.node.\(node.key)")
         let frame = CGRect(origin: point, size: CGSize(width: nodeWidth, height: nodeHeight))
         ForEach(WorkflowPortGeometry.Side.allCases, id: \.self) { side in
             BlueprintHandleView(
                 isSource: true,
                 label: "Соединить узел \(node.title) с другим",
-                action: side == .bottom ? connectAction(for: node) : nil
+                action: side == .bottom && editable ? { connectAccessiblePort(node.key) } : nil
             )
             .position(WorkflowPortGeometry.point(on: frame, side: side))
             .allowsHitTesting(editable)
@@ -652,36 +673,70 @@ struct WorkflowBlueprintCanvas: View {
         }
     }
 
-    /// Действие VoiceOver у порта: открыть форму связей с этим узлом.
-    private func connectAction(for node: BlueprintNode) -> (() -> Void)? {
-        guard editable, let onRequestConnect else { return nil }
-        return { onRequestConnect(node.key) }
+    /// VoiceOver соединяет два порта напрямую, без отдельной формы.
+    private func connectAccessiblePort(_ key: String) {
+        guard let source = accessibleSource else {
+            accessibleSource = key
+            showFeedback("Выберите порт второго узла.")
+            return
+        }
+        accessibleSource = nil
+        if let problem = BlueprintRules.connectProblem(from: source, to: key, nodes: nodes, edges: edges) {
+            showFeedback(problem)
+        } else {
+            onConnect(source, key)
+        }
     }
 
-    /// Долгое нажатие по узлу: системное меню тех же действий, что есть
-    /// у кнопки для VoiceOver и у панели инспектора.
-    @ViewBuilder
-    private func nodeMenu(_ node: BlueprintNode) -> some View {
-        if let onInspect {
+    /// Привязка в координатах полотна: UIKit не переносит узел в preview.
+    private func anchoredNodeMenu(_ node: BlueprintNode, viewport: CGSize, insets: EdgeInsets) -> some View {
+        let point = screenPoint(BlueprintRules.displayPoint(node.position))
+        let width: CGFloat = min(222, max(120, viewport.width - 24))
+        let height: CGFloat = 142
+        let cx = min(max(point.x + nodeWidth * zoom / 2, width / 2 + 8), viewport.width - width / 2 - 8)
+        let below = point.y + nodeHeight * zoom + 8
+        let bottom = viewport.height - insets.bottom - 8
+        let top = insets.top + 8
+        let y = below + height <= bottom ? below : min(max(top, point.y - height - 8), max(top, bottom - height))
+        return VStack(alignment: .leading, spacing: TFSpacing.xs) {
             Button {
-                onSelect(node.key)
-                onInspect(node.key)
+                if markedKeys.remove(node.key) == nil { markedKeys.insert(node.key) }
+                menuNodeKey = nil
             } label: {
-                Label("Настройки узла", systemImage: "info.circle")
+                Label(markedKeys.contains(node.key) ? "Снять выделение" : "Выделить", systemImage: "checkmark.circle")
+            }
+            if let onDuplicateNodes {
+                let keys = markedKeys.contains(node.key) ? markedKeys : [node.key]
+                Button {
+                    menuNodeKey = nil
+                    duplicating = true
+                    Task {
+                        if let failure = await onDuplicateNodes(keys) { showFeedback(failure) }
+                        else { markedKeys.removeAll() }
+                        duplicating = false
+                    }
+                } label: {
+                    Label(keys.count > 1 ? "Дублировать (\(keys.count))" : "Дублировать", systemImage: "plus.square.on.square")
+                }
+                .disabled(duplicating)
+            }
+            if let onRemoveNode {
+                Button(role: .destructive) {
+                    menuNodeKey = nil
+                    markedKeys.remove(node.key)
+                    onRemoveNode(node.key)
+                } label: { Label("Удалить", systemImage: "trash") }
             }
         }
-        if editable {
-            if let onRequestConnect {
-                Button { onRequestConnect(node.key) } label: {
-                    Label("Соединить с узлом…", systemImage: "arrow.triangle.branch")
-                }
-            }
-            if node.kind != .trigger, let onRemoveNode {
-                Button(role: .destructive) { onRemoveNode(node.key) } label: {
-                    Label("Удалить узел", systemImage: "trash")
-                }
-            }
+        .buttonStyle(.borderless)
+        .padding(TFSpacing.sm)
+        .frame(width: width, minHeight: height, alignment: .leading)
+        .background(Color.tfCard2, in: RoundedRectangle(cornerRadius: TFRadius.lg))
+        .overlay {
+            RoundedRectangle(cornerRadius: TFRadius.lg).strokeBorder(Color.tfStroke, lineWidth: TFBorder.width)
         }
+        .position(x: cx, y: y + height / 2)
+        .accessibilityIdentifier("graph.node.actions")
     }
 
     /// Короткая подсказка на полотне. Отдельной функцией с явным типом:
@@ -797,18 +852,21 @@ struct WorkflowBlueprintCanvas: View {
     }
 
     private func dragGesture(_ node: BlueprintNode, viewport: CGSize) -> some Gesture {
-        DragGesture(minimumDistance: 2, coordinateSpace: .named("blueprintCanvas"))
+        DragGesture(minimumDistance: 12, coordinateSpace: .named("blueprintCanvas"))
+            .updating($trackingNodeDrag) { _, tracking, _ in tracking = true }
             .onChanged { value in
+                guard menuNodeKey == nil else { return }
                 let shownOrigin = BlueprintRules.displayPoint(node.position)
                 if nodeDrag == nil || nodeDrag?.key != node.key {
-                    nodeDrag = NodeDrag(key: node.key, origin: shownOrigin)
+                    nodeDrag = NodeDrag(key: node.key, origin: shownOrigin, initialTranslation: value.translation)
+                    return
                 }
                 guard let drag = nodeDrag, drag.key == node.key else { return }
                 let safeZoom = max(zoom, 0.001)
-                var next = CGPoint(x: drag.origin.x + value.translation.width / safeZoom,
-                                   y: drag.origin.y + value.translation.height / safeZoom)
-                next.x = (next.x / BlueprintRules.snap).rounded() * BlueprintRules.snap
-                next.y = (next.y / BlueprintRules.snap).rounded() * BlueprintRules.snap
+                var next = CGPoint(
+                    x: drag.origin.x + (value.translation.width - drag.initialTranslation.width) / safeZoom,
+                    y: drag.origin.y + (value.translation.height - drag.initialTranslation.height) / safeZoom
+                )
                 let inset: CGFloat = 4
                 let minX = (inset - pan.width) / safeZoom
                 let minY = (inset - pan.height) / safeZoom
@@ -1214,9 +1272,6 @@ struct WorkflowBlueprintEditor: View {
     @State private var focusToken = 0
     @State private var showImport = false
     @State private var inspectorPresented = false
-    @State private var showEdges = false
-    /// Источник, подставленный в форму связей из узла (VoiceOver или меню).
-    @State private var connectSource = ""
     @State private var showAdd = false
     @State private var creatingBlank = false
     @State private var confirmBlank = false
@@ -1308,9 +1363,6 @@ struct WorkflowBlueprintEditor: View {
                 await model.factory.importSchema(text, taskID: taskID)
             }
         }
-        .tfSheet(isPresented: $showEdges) {
-            edgesSheet
-        }
         .tfSheet(isPresented: $showAdd) {
             addStageSheet
         }
@@ -1358,52 +1410,6 @@ struct WorkflowBlueprintEditor: View {
                 .accessibilityIdentifier("graph.more")
             }
         }
-    }
-
-    /// Связи правятся только здесь: шторка из меню «⋯». Второго редактора
-    /// связей в инспекторе узла нет.
-    private var edgesSheet: some View {
-        WorkflowEdgesSheet(
-            nodes: nodes.map { (key: $0.key, title: $0.title) },
-            edges: edges.map {
-                WorkflowEdgeItem(from: $0.from, to: $0.to, when: $0.when, artifactKey: $0.artifactKey)
-            },
-            editable: editable,
-            initialSource: connectSource,
-            onConnect: { from, to, when in
-                guard editable, !busy else { return "Правка недоступна во время запуска или без прав владельца" }
-                if let problem = BlueprintRules.connectProblem(from: from, to: to, nodes: nodes, edges: edges) {
-                    return problem
-                }
-                let failure = await model.factory.applyOps(
-                    [FactoryEdgeOps.add(from: from, to: to, when: when)], taskID: taskID
-                )
-                if failure == nil { sync(force: true) }
-                return failure
-            },
-            onRemove: { edge in
-                guard editable, !busy else { return "Правка недоступна во время запуска или без прав владельца" }
-                let failure = await model.factory.applyOps(
-                    [FactoryEdgeOps.remove(from: edge.from, to: edge.to)], taskID: taskID
-                )
-                if failure == nil { sync(force: true) }
-                return failure
-            },
-            onUpdateWhen: { edge, when in
-                guard editable, !busy else { return "Правка недоступна во время запуска или без прав владельца" }
-                guard when != edge.when else { return nil }
-                let failure = await model.factory.applyOps([
-                    FactoryEdgeOps.remove(from: edge.from, to: edge.to),
-                    FactoryEdgeOps.add(from: edge.from, to: edge.to, when: when),
-                ], taskID: taskID)
-                if failure == nil { sync(force: true) }
-                return failure
-            },
-            onClose: {
-                showEdges = false
-                connectSource = ""
-            }
-        )
     }
 
     private var addStageSheet: some View {
@@ -1535,9 +1541,13 @@ struct WorkflowBlueprintEditor: View {
                 onRemoveNode: { key in
                     Task { await removeNode(key: key) }
                 },
-                onRequestConnect: { key in
-                    connectSource = key
-                    showEdges = true
+                onDuplicateNodes: { keys in
+                    guard editable, !busy else { return "Граф сейчас недоступен для правки." }
+                    busy = true
+                    defer { busy = false }
+                    let result = await model.factory.duplicateNodes(keys, taskID: taskID)
+                    if result.error == nil { sync(force: true) }
+                    return result.error
                 },
                 onMessage: { text in message = text },
                 runActive: model.factory.runActive,

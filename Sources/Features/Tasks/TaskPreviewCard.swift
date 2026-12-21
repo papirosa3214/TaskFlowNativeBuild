@@ -185,11 +185,9 @@ struct TaskWorkflowFullScreen: View {
     @State private var nodeSheetID: NodeSheetID?
     @State private var movedPositions: [String: CGPoint] = [:]
     @State private var showAddNode = false
-    @State private var showEdges = false
     @State private var showGraphInfo = false
     @State private var showImport = false
     @State private var showTemplates = false
-    @State private var connectSource = ""
 
     /// Тот же масштабируемый размер, что рисует полотно: проверка свободного
     /// места при вставке не должна расходиться с отрисовкой.
@@ -286,10 +284,7 @@ struct TaskWorkflowFullScreen: View {
                             }
                         }
                     },
-                    onRequestConnect: { key in
-                        connectSource = key
-                        showEdges = true
-                    },
+                    onDuplicateNodes: { keys in await duplicateNodes(keys) },
                     toolsBottomPadding: 104,
                     runActive: false,
                     canStartRun: false,
@@ -331,9 +326,6 @@ struct TaskWorkflowFullScreen: View {
             FactoryTemplateCatalog(templates: model.factory.trainingTemplates, selectedSlug: nil) { slug in
                 await model.factory.copyTrainingTemplate(slug)
             }
-        }
-        .tfSheet(isPresented: $showEdges) {
-            edgesSheet
         }
         .onChange(of: model.factory.chosenTemplate) { _, _ in
             movedPositions = [:]
@@ -525,23 +517,6 @@ struct TaskWorkflowFullScreen: View {
         return nil
     }
 
-    private func removeEdge(_ edge: WorkflowEdgeItem) async -> String? {
-        guard editable else { return "Правка недоступна во время запуска или без прав владельца" }
-        return await model.factory.applyOps(
-            [FactoryEdgeOps.remove(from: edge.from, to: edge.to)]
-        )
-    }
-
-    /// Смена условия связи: серверного «update_edge» нет, поэтому пара
-    /// «удалить → добавить с новым условием».
-    private func updateWhen(_ edge: WorkflowEdgeItem, when: String) async -> String? {
-        guard editable else { return "Правка недоступна во время запуска или без прав владельца" }
-        return await model.factory.applyOps([
-            FactoryEdgeOps.remove(from: edge.from, to: edge.to),
-            FactoryEdgeOps.add(from: edge.from, to: edge.to, when: when),
-        ])
-    }
-
     @ViewBuilder
     private func nodeSheet(key: String) -> some View {
         if let def = model.nodeDef(for: key) {
@@ -581,21 +556,20 @@ struct TaskWorkflowFullScreen: View {
         )
     }
 
-    private var edgesSheet: some View {
-        WorkflowEdgesSheet(
-            nodes: nodes.map { (key: $0.key, title: $0.title) },
-            edges: blueprintEdges.map {
-                WorkflowEdgeItem(from: $0.from, to: $0.to, when: $0.when, artifactKey: $0.artifactKey)
-            },
-            editable: editable,
-            initialSource: connectSource,
-            onConnect: { from, to, when in await connect(from: from, to: to, when: when) },
-            onRemove: { edge in await removeEdge(edge) },
-            onUpdateWhen: { edge, when in await updateWhen(edge, when: when) },
-            onClose: {
-                showEdges = false
-                connectSource = ""
-            }
-        )
+    private func duplicateNodes(_ keys: Set<String>) async -> String? {
+        guard editable else { return "Граф сейчас недоступен для правки." }
+        let originals = blueprintNodes.filter { keys.contains($0.key) }
+        let result = await model.factory.duplicateNodes(keys)
+        guard result.error == nil else { return result.error }
+        var occupied = blueprintNodes.filter { !result.keyMap.values.contains($0.key) }
+        for var copy in originals {
+            guard let newKey = result.keyMap[copy.key] else { continue }
+            let point = freeSlot(excluding: occupied)
+            movedPositions[newKey] = point
+            copy.position = point
+            occupied.append(copy)
+        }
+        return nil
     }
+
 }
