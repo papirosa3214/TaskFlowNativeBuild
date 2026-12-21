@@ -22,8 +22,26 @@ final class WorkflowConfigInputTests: XCTestCase {
         XCTAssertNil(FactoryNodeCardText.result(kind: .context, output: .object(["refs": .string("internal")])))
         XCTAssertEqual(
             FactoryNodeCardText.result(kind: .condition, output: .object(["result": .bool(false), "branch": .string("internal")])),
-            "Условие не выполнено: ветка «Нет»."
+            "Условие не выполнено: ответ «Нет»."
         )
+    }
+
+    func testConditionUsesRealArtifactRoutesRatherThanGenericSuccess() {
+        let config: [String: JSONValue] = ["true_key": .string(" ready ")]
+        XCTAssertEqual(FactoryConditionPresentation.branch(when: "on_artifact", artifactKey: "ready", config: config), .yes)
+        XCTAssertEqual(FactoryConditionPresentation.branch(when: "on_artifact", artifactKey: "false", config: config), .no)
+        XCTAssertEqual(FactoryConditionPresentation.branch(when: "on_success", artifactKey: nil, config: config), .either)
+        XCTAssertEqual(FactoryConditionPresentation.branch(when: "on_artifact", artifactKey: "unrelated", config: config), .other)
+        XCTAssertEqual(FactoryConditionPresentation.branch(when: "on_artifact", artifactKey: "false",
+                                                            config: ["true_key": .string("false")]), .either)
+    }
+
+    func testConditionQuestionAndLegacyRunMessageAreReadable() {
+        XCTAssertEqual(FactoryConditionPresentation.question(["path": .string("attachments.0")]),
+                       "Есть хотя бы один файл?")
+        XCTAssertEqual(FactoryNodeCardText.result(kind: .condition, output: .string("Условие exists: да (ветка true)")),
+                       "Условие выполнено: ответ «Да».")
+        XCTAssertNil(FactoryNodeCardText.result(kind: .condition, output: .string("другой технический текст")))
     }
 
     func testNodeCardExplainsAttachmentAndLoopSettings() {

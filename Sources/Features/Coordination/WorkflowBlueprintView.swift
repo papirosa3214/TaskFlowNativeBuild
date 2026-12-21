@@ -74,11 +74,7 @@ enum BlueprintText {
             if let skill = string(config["skill_id"]), !skill.isEmpty { return "Исполнитель навыка: \(skill)" }
             return kind.nodeDescription
         case .condition:
-            let path = string(config["path"]) ?? ""
-            let op = conditionLabel(string(config["op"]) ?? "exists")
-            let expected = string(config["expected"]) ?? ""
-            guard !path.isEmpty else { return kind.nodeDescription }
-            return expected.isEmpty ? "\(path) — \(op)" : "\(path) \(op) \(expected)"
+            return FactoryConditionPresentation.question(config)
         case .text:
             if let text = string(config["text"]), !text.isEmpty { return text }
             return kind.nodeDescription
@@ -536,6 +532,7 @@ struct WorkflowBlueprintCanvas: View {
     var toolsBottomPadding: CGFloat = 16
     var contentTopInset: CGFloat = 0
     var toolsScale: CGFloat = 1
+    var extendsGridUnderHeader = false
     /// Запуск процесса: отдельная плашка рядом с масштабом.
     var runActive: Bool = false
     var canStartRun: Bool = false
@@ -547,6 +544,7 @@ struct WorkflowBlueprintCanvas: View {
     @State private var zoom: CGFloat = 1
     @State private var pan: CGSize = .zero
     @State private var previousWidth: CGFloat = 0
+    @State private var viewportWasAdjusted = false
     @State private var toolsHeight: CGFloat = 0
     @State private var panStart: CGSize?
     @State private var pinchStart: (zoom: CGFloat, pan: CGSize)?
@@ -620,7 +618,6 @@ struct WorkflowBlueprintCanvas: View {
                 // Сетка на всё полотно и под движением: точки привязаны к
                 // мировым координатам, поэтому панорама и зум двигают их,
                 // а край вида остаётся без обрезанного прямоугольника.
-                WorkflowGridBackground(scale: zoom, offset: pan, showsGlow: true)
                 Color.clear
                     .frame(width: viewport.width, height: viewport.height)
                     .contentShape(Rectangle())
@@ -649,6 +646,18 @@ struct WorkflowBlueprintCanvas: View {
             }
             .frame(width: viewport.width, height: viewport.height, alignment: .topLeading)
             .clipped()
+            .background {
+                if extendsGridUnderHeader {
+                    GeometryReader { background in
+                        let top = proxy.frame(in: .global).minY - background.frame(in: .global).minY
+                        WorkflowGridBackground(scale: zoom, offset: CGSize(width: pan.width, height: pan.height + top),
+                                               showsGlow: true)
+                    }
+                    .ignoresSafeArea(edges: .top)
+                } else {
+                    WorkflowGridBackground(scale: zoom, offset: pan, showsGlow: true)
+                }
+            }
             .coordinateSpace(name: "blueprintCanvas")
             .simultaneousGesture(magnifyGesture(viewport: viewport))
             .accessibilityElement(children: .contain)
@@ -664,10 +673,17 @@ struct WorkflowBlueprintCanvas: View {
                 if let key = menuNodeKey, !keys.contains(key) { menuNodeKey = nil }
             }
             .onChange(of: viewport) { _, newValue in applyInitialViewport(size: newValue) }
+            .onChange(of: contentTopInset) { oldValue, newValue in
+                // Описание и статус приходят после начальной раскладки.
+                // Компенсируем их высоту только пока владелец не двигал полотно.
+                guard extendsGridUnderHeader, !viewportWasAdjusted, previousWidth > 0 else { return }
+                pan.height += newValue - oldValue
+            }
             .onChange(of: nodes.isEmpty) { _, isEmpty in if !isEmpty { applyInitialViewport(size: viewport, force: true) } }
             .onChange(of: focusRequest) { _, request in
                 guard let request, let node = nodes.first(where: { $0.key == request.key }) else { return }
                 let point = BlueprintRules.displayPoint(node.position)
+                viewportWasAdjusted = true
                 zoom = 1
                 pan = CGSize(width: viewport.width / 2 - (point.x + nodeWidth / 2),
                              height: viewport.height / 2 - (point.y + nodeHeight / 2))
@@ -721,11 +737,18 @@ struct WorkflowBlueprintCanvas: View {
                 id: edge.id,
                 from: WorkflowPortGeometry.point(on: source, side: sides.0),
                 to: WorkflowPortGeometry.point(on: target, side: sides.1),
-                style: style, sourceSide: sides.0, targetSide: sides.1
+                style: style, sourceSide: sides.0, targetSide: sides.1,
+                label: conditionEdgeLabel(edge, from: from)
             )
         }
         return WorkflowEdgeLayer(edges: items, orientation: .vertical,
                                  animated: animated, paused: false)
+    }
+
+    private func conditionEdgeLabel(_ edge: BlueprintEdge, from node: BlueprintNode) -> String? {
+        guard node.kind == .condition else { return nil }
+        let branch = FactoryConditionPresentation.branch(when: edge.when, artifactKey: edge.artifactKey, config: node.config)
+        return branch == .yes || branch == .no ? branch.rawValue : nil
     }
 
     @ViewBuilder
@@ -875,6 +898,7 @@ struct WorkflowBlueprintCanvas: View {
         guard !nodes.isEmpty, size.width > 0, size.height > 0 else { return }
         guard force || previousWidth != size.width else { return }
         previousWidth = size.width
+        viewportWasAdjusted = false
         // Вертикальная раскладка: «по размеру» — единственный вид, в котором
         // пара соседей гарантированно влезает по ширине на телефоне.
         fitAll(size: size, padding: size.width < 600 ? 0.12 : 0.10, maxZoom: 1)
@@ -902,8 +926,9 @@ struct WorkflowBlueprintCanvas: View {
         let scale = min(availableWidth / contentWidth, maxZoom)
         let newZoom = min(BlueprintRules.maxZoom, max(readableFloor, scale))
         zoom = newZoom
+        let headerInset = extendsGridUnderHeader ? contentTopInset : 0
         pan = CGSize(width: max(TFSpacing.md, (availableWidth - contentWidth * newZoom) / 2) - minX * newZoom,
-                     height: TFSpacing.md - minY * newZoom)
+                     height: headerInset + TFSpacing.md - minY * newZoom)
     }
 
     private func fitVisibleGraph(viewport: CGSize, insets: EdgeInsets) {
@@ -918,11 +943,13 @@ struct WorkflowBlueprintCanvas: View {
         let visible = CGRect(x: left, y: top, width: max(0, viewport.width - left - right),
                              height: max(0, viewport.height - top - bottom))
         guard let fit = BlueprintViewportFit.calculate(graph: bounds, visible: visible) else { return }
+        viewportWasAdjusted = true
         zoom = fit.zoom
         pan = fit.pan
     }
 
     private func zoomBy(_ factor: CGFloat, viewport: CGSize) {
+        viewportWasAdjusted = true
         let old = max(zoom, 0.001)
         let next = min(BlueprintRules.maxZoom, max(min(BlueprintRules.minZoom, old), old * factor))
         let center = CGPoint(x: viewport.width / 2, y: viewport.height / 2)
@@ -938,7 +965,10 @@ struct WorkflowBlueprintCanvas: View {
         DragGesture(minimumDistance: 8, coordinateSpace: .named("blueprintCanvas"))
             .onChanged { value in
                 guard pinchStart == nil, nodeDrag == nil else { return }
-                if panStart == nil { panStart = pan }
+                if panStart == nil {
+                    viewportWasAdjusted = true
+                    panStart = pan
+                }
                 let start = panStart ?? pan
                 pan = CGSize(width: start.width + value.translation.width,
                              height: start.height + value.translation.height)
@@ -950,7 +980,10 @@ struct WorkflowBlueprintCanvas: View {
         MagnifyGesture(minimumScaleDelta: 0.01)
             .onChanged { value in
                 guard nodeDrag == nil else { return }
-                if pinchStart == nil { pinchStart = (zoom: zoom, pan: pan) }
+                if pinchStart == nil {
+                    viewportWasAdjusted = true
+                    pinchStart = (zoom: zoom, pan: pan)
+                }
                 guard let start = pinchStart else { return }
                 let newZoom = min(BlueprintRules.maxZoom, max(min(BlueprintRules.minZoom, start.zoom), start.zoom * value.magnification))
                 let anchor = CGPoint(x: value.startAnchor.x * viewport.width,
@@ -970,6 +1003,7 @@ struct WorkflowBlueprintCanvas: View {
                 guard menuNodeKey == nil else { return }
                 let shownOrigin = BlueprintRules.displayPoint(node.position)
                 if nodeDrag == nil || nodeDrag?.key != node.key {
+                    viewportWasAdjusted = true
                     nodeDrag = NodeDrag(key: node.key, origin: shownOrigin, initialTranslation: value.translation)
                     return
                 }

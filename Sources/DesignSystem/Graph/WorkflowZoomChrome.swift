@@ -134,8 +134,10 @@ struct WorkflowZoomChrome: View {
     @ScaledMetric(relativeTo: .caption) private var scaledSide: CGFloat = TFGraph.hitTarget
     /// Глиф кнопки растёт вместе с Dynamic Type.
     @ScaledMetric(relativeTo: .body) private var scaledGlyph: CGFloat = 16
-    private var side: CGFloat { min(min(scaledSide, 48) * controlScale, maximumSide) }
-    private var glyph: CGFloat { min(scaledGlyph, 22) * min(controlScale, side / TFGraph.hitTarget) }
+    private var baseSide: CGFloat { min(scaledSide, 48) }
+    private var width: CGFloat { min(max(TFHitTarget.min, baseSide + (controlScale > 1 ? 4 : 0)), maximumSide) }
+    private var height: CGFloat { baseSide + (controlScale > 1 ? TFGraph.gridStep : 0) }
+    private var glyph: CGFloat { min(scaledGlyph, 22) * controlScale }
 
     private var isVertical: Bool {
         switch axis {
@@ -160,11 +162,11 @@ struct WorkflowZoomChrome: View {
                 button(symbol: "minus", label: "Уменьшить", identifier: "canvas.zoomOut", action: onZoomOut)
                     .keyboardShortcut("-", modifiers: .command)
                 Text(percentText)
-                    .tfTypeFont(size: 13 * min(controlScale, side / TFGraph.hitTarget))
+                    .tfTypeFont(size: 13 * controlScale)
                     .foregroundStyle(Color.tfSub)
                     .monospacedDigit()
                     .lineLimit(1)
-                    .frame(minWidth: side, minHeight: isVertical ? TFSpacing.xl : side)
+                    .frame(minWidth: width, minHeight: isVertical ? TFSpacing.xl : height)
                     .accessibilityLabel("Масштаб")
                     .accessibilityValue(percentText)
                     .accessibilityHint("Смахните вверх или вниз, чтобы изменить масштаб")
@@ -215,7 +217,7 @@ struct WorkflowZoomChrome: View {
             Image(systemName: symbol)
                 .tfTypeFont(size: glyph, weight: .medium)
                 .foregroundStyle(enabled ? tint : Color.tfSub)
-                .frame(width: side, height: side)
+                .frame(width: width, height: height)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

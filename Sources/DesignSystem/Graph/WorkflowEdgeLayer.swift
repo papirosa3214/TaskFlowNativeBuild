@@ -87,6 +87,7 @@ struct WorkflowEdgeLayer: View {
         var style: WorkflowEdgeStyle = .normal
         var sourceSide: WorkflowPortGeometry.Side? = nil
         var targetSide: WorkflowPortGeometry.Side? = nil
+        var label: String? = nil
     }
 
     let edges: [Edge]
@@ -100,6 +101,16 @@ struct WorkflowEdgeLayer: View {
         animated && !paused && !reduceMotion && edges.contains { $0.style == .active }
     }
 
+    @ScaledMetric(relativeTo: .caption2) private var labelSize = TFTextStyle.caption.baseSize
+
+    private func path(for edge: Edge) -> Path {
+        if let sourceSide = edge.sourceSide, let targetSide = edge.targetSide {
+            return WorkflowEdgePath.path(from: edge.from, to: edge.to,
+                                         sourceSide: sourceSide, targetSide: targetSide)
+        }
+        return WorkflowEdgePath.path(from: edge.from, to: edge.to, orientation: orientation)
+    }
+
     var body: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !animates)) { timeline in
             Canvas { context, _ in
@@ -107,13 +118,7 @@ struct WorkflowEdgeLayer: View {
                     ? -CGFloat(timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 6)) * 32
                     : 0
                 for edge in edges {
-                    let path: Path
-                    if let sourceSide = edge.sourceSide, let targetSide = edge.targetSide {
-                        path = WorkflowEdgePath.path(from: edge.from, to: edge.to,
-                                                     sourceSide: sourceSide, targetSide: targetSide)
-                    } else {
-                        path = WorkflowEdgePath.path(from: edge.from, to: edge.to, orientation: orientation)
-                    }
+                    let path = path(for: edge)
                     context.stroke(path, with: .color(Color.tfText.opacity(0.04)),
                                    style: StrokeStyle(lineWidth: 6, lineCap: .round))
                     context.stroke(path, with: .color(edge.style.color),
@@ -123,6 +128,19 @@ struct WorkflowEdgeLayer: View {
                                        style: StrokeStyle(lineWidth: 2, lineCap: .round,
                                                           dash: [3, 12], dashPhase: phase))
                     }
+                }
+                for edge in edges {
+                    guard let label = edge.label,
+                          let center = path(for: edge).trimmedPath(from: 0, to: 0.5).currentPoint else { continue }
+                    let group = TFTextStyle.caption.group
+                    let font = TFTypeFace.saved(for: .app, group: group.rawValue)
+                        .font(size: labelSize * group.multiplier, weight: .semibold)
+                    let text = context.resolve(Text(label).font(font).foregroundStyle(Color.tfText))
+                    let size = text.measure(in: CGSize(width: 80, height: 36))
+                    let badge = CGRect(x: center.x - size.width / 2 - 5, y: center.y - size.height / 2 - 2,
+                                       width: size.width + 10, height: size.height + 4)
+                    context.fill(Path(roundedRect: badge, cornerRadius: 5), with: .color(Color.tfCardDeep))
+                    context.draw(text, at: center)
                 }
             }
         }

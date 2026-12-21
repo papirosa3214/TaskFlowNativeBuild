@@ -251,6 +251,7 @@ struct TaskWorkflowFullScreen: View {
         NavigationStack {
             canvasBody
                 .tfNativeHeader(model.factory.template?.name ?? "Граф")
+                .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
                         Button("Закрыть граф", systemImage: "xmark") { dismiss() }
@@ -303,6 +304,7 @@ struct TaskWorkflowFullScreen: View {
                     toolsBottomPadding: max(0, 12 - TFGraph.gridStep),
                     contentTopInset: headerHeight,
                     toolsScale: 1.5,
+                    extendsGridUnderHeader: true,
                     runActive: runActive,
                     canStartRun: isOwner && model.factory.standaloneRunAvailable
                         && model.factory.template?.status == "published"
@@ -320,12 +322,18 @@ struct TaskWorkflowFullScreen: View {
                 TFLoading(.inline)
             }
 
-            VStack(spacing: 0) {
-                LinearGradient(colors: [Color.black.opacity(0.82), Color.clear],
-                               startPoint: .top, endPoint: .bottom)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: headerHeight + 64)
-                Spacer(minLength: 0)
+            // Начинаем переход над системной шапкой, а не новым слоем
+            // под её нижней кромкой: сетка и затемнение не имеют шва.
+            GeometryReader { proxy in
+                let top = max(0, proxy.frame(in: .global).minY)
+                LinearGradient(stops: [
+                    .init(color: .black.opacity(0.66), location: 0),
+                    .init(color: .black.opacity(0.42), location: 0.39),
+                    .init(color: .black.opacity(0.15), location: 0.71),
+                    .init(color: .clear, location: 1),
+                ], startPoint: .top, endPoint: .bottom)
+                    .frame(height: top + headerHeight + 54)
+                    .offset(y: -top)
             }
             .allowsHitTesting(false)
             .accessibilityHidden(true)
@@ -559,6 +567,12 @@ struct TaskWorkflowFullScreen: View {
                 nodeKey: key, title: def.title, kind: def.kind, config: def.config,
                 status: info.status, statusLabel: info.label, statusError: info.error, output: info.output,
                 artifacts: info.artifacts, editable: editable,
+                conditionLinks: model.canvasEdgeDefs.filter { $0.from == key }.map { edge in
+                    FactoryConditionPresentation.Link(
+                        title: model.nodeDef(for: edge.to)?.title ?? "Узел не найден",
+                        when: edge.when, artifactKey: edge.artifactKey
+                    )
+                },
                 onSave: { title, kind, config in
                     await model.updateNode(key: key, title: title, kind: kind, config: config)
                 },

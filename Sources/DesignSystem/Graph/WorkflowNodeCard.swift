@@ -127,10 +127,12 @@ struct WorkflowNodeCard: View {
                     .lineLimit(2)
                     .minimumScaleFactor(0.8)
                     .multilineTextAlignment(.leading)
-                Text(kind?.title ?? "Этап")
-                    .tfText(.caption)
-                    .foregroundStyle(accent)
-                    .lineLimit(1)
+                if mode != .editor || kind != .condition {
+                    Text(kind?.title ?? "Этап")
+                        .tfText(.caption)
+                        .foregroundStyle(accent)
+                        .lineLimit(1)
+                }
             }
             Spacer(minLength: 0)
         }

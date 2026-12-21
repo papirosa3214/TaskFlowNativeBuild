@@ -63,6 +63,93 @@ enum WorkflowConfigInput {
     }
 }
 
+enum FactoryConditionPresentation {
+    enum Branch: String {
+        case yes = "Да"
+        case no = "Нет"
+        case either = "При любом ответе"
+        case other = "Другие переходы"
+    }
+
+    struct Link {
+        let title: String
+        let when: String
+        let artifactKey: String?
+    }
+
+    private static func text(_ value: JSONValue?) -> String? {
+        guard case .string(let raw) = value else { return nil }
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
+    static func branch(when: String, artifactKey: String?, config: [String: JSONValue]) -> Branch {
+        if when == "on_success" || when == "always" { return .either }
+        guard when == "on_artifact", let artifactKey, !artifactKey.isEmpty else { return .other }
+        let yes = artifactKey == (text(config["true_key"]) ?? "true")
+        let no = artifactKey == (text(config["false_key"]) ?? "false")
+        switch (yes, no) {
+        case (true, true): return .either
+        case (true, false): return .yes
+        case (false, true): return .no
+        case (false, false): return .other
+        }
+    }
+
+    static func question(_ config: [String: JSONValue]) -> String {
+        let op = WorkflowConfigInput.conditionOperator(text(config["op"]), isLoop: false)
+        let path = text(config["path"])
+        if path == "attachments.0", op == "exists" { return "Есть хотя бы один файл?" }
+        let field = path.map { "«\($0)»" } ?? "входные данные"
+        let expected = displayValue(config["expected"] ?? config["value"])
+        switch op {
+        case "exists": return path == nil ? "Доступен источник?" : "Есть значение в поле \(field)?"
+        case "not_exists": return path == nil ? "Источник недоступен?" : "В поле \(field) нет значения?"
+        case "empty": return path == nil ? "Источник пуст?" : "В поле \(field) пусто?"
+        case "non_empty": return path == nil ? "Источник не пуст?" : "В поле \(field) не пусто?"
+        case "equals": return "\(field) = \(expected)?"
+        case "not_equals": return "\(field) ≠ \(expected)?"
+        case "contains": return "В \(field) есть \(expected)?"
+        case "gt": return "\(field) > \(expected)?"
+        case "gte": return "\(field) ≥ \(expected)?"
+        case "lt": return "\(field) < \(expected)?"
+        case "lte": return "\(field) ≤ \(expected)?"
+        case "matches": return "\(field) подходит под шаблон \(expected)?"
+        default: return "Проверка поля \(field)"
+        }
+    }
+
+    private static func displayValue(_ value: JSONValue?) -> String {
+        switch value {
+        case .string(let text): return "«\(text)»"
+        case .bool(let value): return value ? "Да" : "Нет"
+        case .number(let value): return value.formatted(.number.grouping(.never))
+        case .null: return "пустое значение"
+        case .array: return "список"
+        case .object: return "объект"
+        case nil: return "не указано"
+        }
+    }
+
+    static func outcome(_ output: JSONValue) -> String? {
+        let result: Bool
+        switch output {
+        case .object(let data):
+            if case .bool(let value) = data["result"] { result = value }
+            else if case .string(let summary) = data["summary"] { return outcome(.string(summary)) }
+            else { return nil }
+        case .string(let summary):
+            guard summary.hasPrefix("Условие "), let separator = summary.range(of: ": ") else { return nil }
+            let answer = summary[separator.upperBound...]
+            if answer.hasPrefix("да (ветка ") { result = true }
+            else if answer.hasPrefix("нет (ветка ") { result = false }
+            else { return nil }
+        default: return nil
+        }
+        return result ? "Условие выполнено: ответ «Да»." : "Условие не выполнено: ответ «Нет»."
+    }
+}
+
 /// Readable text for the node sheet. Backend payload and settings stay intact.
 enum FactoryNodeCardText {
     static func purpose(kind: FactoryNodeKind, config: [String: JSONValue]) -> String {
@@ -101,10 +188,8 @@ enum FactoryNodeCardText {
     }
 
     static func result(kind: FactoryNodeKind, output: JSONValue) -> String? {
+        if kind == .condition { return FactoryConditionPresentation.outcome(output) }
         if case .object(let data) = output {
-            if kind == .condition, case .bool(let value) = data["result"] {
-                return value ? "Условие выполнено: ветка «Да»." : "Условие не выполнено: ветка «Нет»."
-            }
             for key in ["summary", "message", "text"] {
                 if let value = text(data[key]) { return String(value.prefix(280)) }
             }

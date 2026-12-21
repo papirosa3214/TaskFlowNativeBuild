@@ -588,8 +588,8 @@ struct FactoryConfigFields: View {
             field(key: "top_key", label: "Ключ итога")
         case .condition:
             sourceMenu
-            field(key: "path", label: "Какое поле проверить")
-            operatorMenu(label: "Что должно выполняться")
+            field(key: "path", label: "Поле")
+            operatorMenu(label: "Проверка")
             if conditionNeedsValue {
                 field(key: "expected", label: "С чем сравнить")
             }
@@ -712,12 +712,13 @@ struct FactoryConfigFields: View {
             if case .string(let value) = config["source"] { return value }
             return ""
         }()
-        return menuRow(label: "Какие данные проверить", key: "source") {
+        return menuRow(label: "Источник", key: "source") {
             Button("Входные данные") { config["source"] = .string("input") }
             Button("Результаты этапов") { config["source"] = .string("artifacts") }
         } current: {
             Text(current.isEmpty || current == "input" ? "Входные данные" :
-                 current == "artifacts" ? "Результаты этапов" : "Другой источник")
+                 current == "artifacts" || current.hasPrefix("artifacts.") ? "Результаты этапов" :
+             current.hasPrefix("input.") ? "Входные данные" : "Другой источник")
         }
     }
 
@@ -786,7 +787,8 @@ struct FactoryConfigFields: View {
                 .tfText(.meta)
                 .foregroundStyle(Color.tfSub)
             control()
-            if let entry, WorkflowFieldHelp.needsInlineHelp(key) {
+            if let entry, WorkflowFieldHelp.needsInlineHelp(key),
+               showsKindHeading || kind != .condition || !["source", "path", "op", "expected"].contains(key) {
                 WorkflowFieldHelpDisclosure(entry: entry)
             }
         }
@@ -1116,6 +1118,7 @@ struct FactoryNodeSheet: View {
     let output: JSONValue?
     let artifacts: [ApiFactoryArtifact]
     let editable: Bool
+    let conditionLinks: [FactoryConditionPresentation.Link]
     let onSave: (_ title: String, _ kind: FactoryNodeKind, _ config: [String: JSONValue]) async -> String?
     let onRemove: () async -> String?
 
@@ -1131,6 +1134,7 @@ struct FactoryNodeSheet: View {
     init(nodeKey: String, title: String, kind: FactoryNodeKind, config: [String: JSONValue],
          status: String?, statusLabel: String?, statusError: String?, output: JSONValue?,
          artifacts: [ApiFactoryArtifact], editable: Bool,
+         conditionLinks: [FactoryConditionPresentation.Link] = [],
          onSave: @escaping (_ title: String, _ kind: FactoryNodeKind, _ config: [String: JSONValue]) async -> String?,
          onRemove: @escaping () async -> String?) {
         self.nodeKey = nodeKey
@@ -1140,6 +1144,7 @@ struct FactoryNodeSheet: View {
         self.output = output
         self.artifacts = artifacts
         self.editable = editable
+        self.conditionLinks = conditionLinks
         self.onSave = onSave
         self.onRemove = onRemove
         _title = State(initialValue: title)
@@ -1153,7 +1158,10 @@ struct FactoryNodeSheet: View {
                 Form {
                     overviewSection
                     if editable { editSections }
-                    resultSection
+                    if kind == .condition { conditionBranches }
+                    if kind != .condition || statusLabel != nil || statusError != nil || output != nil {
+                        resultSection
+                    }
                     technicalSection
                     if let error {
                         Section { TFErrorBanner(error, variant: .block) }
@@ -1197,7 +1205,9 @@ struct FactoryNodeSheet: View {
 
     private var overviewSection: some View {
         Section("Что делает") {
-            Text(FactoryNodeCardText.purpose(kind: kind, config: config))
+            Text(kind == .condition
+                 ? FactoryConditionPresentation.question(config)
+                 : FactoryNodeCardText.purpose(kind: kind, config: config))
                 .tfText(.body)
                 .foregroundStyle(Color.tfText)
                 .fixedSize(horizontal: false, vertical: true)
@@ -1205,7 +1215,7 @@ struct FactoryNodeSheet: View {
     }
 
     private var editSections: some View {
-        Section("Настройки") {
+        Section(kind == .condition ? "Что проверяем" : "Настройки") {
             FactoryConfigFields(config: $config, nodeKey: nodeKey, kind: kind, showsKindHeading: false)
             DisclosureGroup("Название и тип") {
                 TextField("Название узла", text: $title)
@@ -1218,6 +1228,25 @@ struct FactoryNodeSheet: View {
                 .accessibilityIdentifier("factory.node.kind.\(nodeKey)")
             }
         }
+    }
+
+    private var conditionBranches: some View {
+        let groups = Dictionary(grouping: conditionLinks) {
+            FactoryConditionPresentation.branch(when: $0.when, artifactKey: $0.artifactKey, config: config)
+        }
+        let conditional: [FactoryConditionPresentation.Branch] = [.yes, .no]
+        let general: [FactoryConditionPresentation.Branch] = [.either, .other]
+        return Section {
+            ForEach(conditional + general.filter { groups[$0] != nil }, id: \.self) { branch in
+                let targets = (groups[branch] ?? []).map(\.title)
+                LabeledContent(branch.rawValue, value: targets.isEmpty ? "Не подключено" : targets.joined(separator: ", "))
+            }
+        } header: {
+            Text("Куда пойдёт граф")
+        } footer: {
+            Text("Связи меняются на полотне графа.")
+        }
+        .accessibilityIdentifier("factory.node.condition-branches")
     }
 
     @ViewBuilder

@@ -652,6 +652,12 @@ private struct PlanWindowSheetContent: View {
                     nodeKey: key, title: def.title, kind: def.kind, config: def.config,
                     status: info.status, statusLabel: info.label, statusError: info.error, output: info.output,
                     artifacts: info.artifacts, editable: editable,
+                    conditionLinks: model.canvasEdgeDefs.filter { $0.from == key }.map { edge in
+                        FactoryConditionPresentation.Link(
+                            title: model.nodeDef(for: edge.to)?.title ?? "Узел не найден",
+                            when: edge.when, artifactKey: edge.artifactKey
+                        )
+                    },
                     onSave: { title, kind, config in
                         await model.updateNode(key: key, title: title, kind: kind, config: config)
                     },
