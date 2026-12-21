@@ -224,6 +224,9 @@ private struct N8NEditorView: UIViewRepresentable {
             .app-grid:has([data-test-id="canvas"]) [data-test-id="command-bar-button"],
             .app-grid:has([data-test-id="canvas"]) [data-test-id="add-sticky-button"],
             .app-grid:has([data-test-id="canvas"]) [data-test-id="toggle-focus-panel-button"] { display: none !important; }
+            [data-test-id="instance-ai-container"] [data-test-id="chat-input-composer"] [contenteditable="true"] {
+              --chat-input-editor--min-rows: 1 !important;
+            }
           `;
           document.head.appendChild(style);
         }
@@ -366,12 +369,8 @@ struct TaskWorkflowFullScreen: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     if showingN8N {
-                        Button("ИИ") { n8nClick("[data-test-id=\"instance-ai-canvas-action-button\"]") }
-                    }
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    if showingN8N {
                         Menu {
+                            Button("Помощник") { n8nClick("[data-test-id=\"instance-ai-canvas-action-button\"]") }
                             Button("Добавить узел") { n8nClick("[data-test-id=\"node-creator-plus-button\"]") }
                             Button("Добавить заметку") { n8nClick("[data-test-id=\"add-sticky-button\"]") }
                             Button("Палитра команд") { n8nClick("[data-test-id=\"command-bar-button\"]") }
