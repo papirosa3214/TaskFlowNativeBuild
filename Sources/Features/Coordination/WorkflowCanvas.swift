@@ -624,11 +624,20 @@ struct FactoryConfigFields: View {
         switch kind {
         case .trigger:
             triggerPicker
+            DisclosureGroup("Дополнительно") {
+                field(key: "events", label: "Какие события принимать", isList: true)
+            }
         case .context:
             contextSourceOptions
         case .script:
             fieldPicker(key: "builtin", label: "Встроенный скрипт", options: Self.scriptBuiltins)
-            field(key: "command", label: "Команда", isList: true)
+            field(key: "command", label: "Команда git", isList: true)
+            DisclosureGroup("Дополнительно") {
+                field(key: "timeout_sec", label: "Таймаут, секунды", isNumber: true)
+                field(key: "cwd", label: "Рабочая папка")
+                boolMenu(key: "allow_failure", label: "Продолжать при ошибке",
+                         onText: "Да", offText: "Нет")
+            }
         case .wait:
             secondsStepper
             untilPicker
@@ -661,6 +670,10 @@ struct FactoryConfigFields: View {
             DisclosureGroup("Дополнительно") {
                 workerToolsMenu
                 workerToolPresetMenu
+                field(key: "version", label: "Версия навыка", isNumber: true)
+                field(key: "max_turns", label: "Максимум шагов", isNumber: true)
+                field(key: "timeout_sec", label: "Таймаут, секунды", isNumber: true)
+                field(key: "max_fix_rounds", label: "Раундов исправлений", isNumber: true)
             }
         case .worker:
             workerLaneMenu
@@ -679,6 +692,10 @@ struct FactoryConfigFields: View {
                 workerToolsMenu
                 workerToolPresetMenu
                 field(key: "skill_id", label: "Навык")
+                field(key: "version", label: "Версия навыка", isNumber: true)
+                field(key: "max_turns", label: "Максимум шагов", isNumber: true)
+                field(key: "timeout_sec", label: "Таймаут, секунды", isNumber: true)
+                field(key: "max_fix_rounds", label: "Раундов исправлений", isNumber: true)
             }
         case .text:
             promptTextField(key: "text", label: "Текст")
@@ -727,6 +744,10 @@ struct FactoryConfigFields: View {
                     TextField("Один относительный путь на строку", text: contextFilesBinding, axis: .vertical)
                         .tfText(.body)
                 }
+            }
+            DisclosureGroup("Дополнительно") {
+                field(key: "max_tokens", label: "Лимит токенов", isNumber: true)
+                field(key: "max_files", label: "Максимум файлов", isNumber: true)
             }
         }
     }
@@ -893,12 +914,10 @@ struct FactoryConfigFields: View {
     ]
 
     /// Фиксированные варианты полей конфига: выбираются из списка, не вводятся вручную.
+    /// Ровно то, что сервер регистрирует как встроенные скрипты
+    /// (`server/src/runtime/factoryExecutors.ts`: `scripts.set("noop", …)`).
     private static let scriptBuiltins: [(raw: String, label: String)] = [
-        ("ls", "Список файлов"),
-        ("cat", "Содержимое файла"),
-        ("grep", "Поиск по тексту"),
-        ("git status", "Статус git"),
-        ("git diff", "Изменения git"),
+        ("noop", "Ничего не делать (noop)"),
     ]
 
     private static let textFormats: [(raw: String, label: String)] = [
