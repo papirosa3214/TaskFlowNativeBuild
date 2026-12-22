@@ -61,6 +61,19 @@ enum WorkflowConfigInput {
         let value = input.trimmingCharacters(in: .whitespacesAndNewlines)
         return value.isEmpty ? nil : input
     }
+
+    /// Текущий выбранный вариант из фиксированного списка: label по raw-значению
+    /// в конфиге, или «Не выбрано», если ничего не задано или значение не в списке.
+    static func selectedConfigLabel(
+        key: String, options: [(raw: String, label: String)], config: [String: JSONValue]
+    ) -> String {
+        let current: String?
+        if case .string(let value) = config[key] { current = value } else { current = nil }
+        guard let current, !current.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return "Не выбрано"
+        }
+        return options.first { $0.raw == current }?.label ?? current
+    }
 }
 
 enum FactoryConditionPresentation {

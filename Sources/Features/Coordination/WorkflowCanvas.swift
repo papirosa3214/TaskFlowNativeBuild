@@ -453,6 +453,9 @@ struct FactoryConfigFields: View {
     @State private var workerModels: [RuntimeModel]?
     @State private var workerCatalogFailed = false
     @State private var loadingWorkerCatalog = false
+    @State private var promptSnippets: [PromptSnippet]?
+    @State private var promptSnippetsFailed = false
+    @State private var loadingPromptSnippets = false
     @State private var nodeHelpOpen = false
     @State private var contextFilesDraft: String?
 
@@ -477,6 +480,7 @@ struct FactoryConfigFields: View {
         }
         .task(id: kind) {
             if kind == .worker, workerRoles == nil || workerModels == nil { await loadWorkerCatalog() }
+            if (kind == .skill || kind == .worker), promptSnippets == nil { await loadPromptSnippets() }
         }
     }
 
@@ -503,6 +507,20 @@ struct FactoryConfigFields: View {
                 }
         }
         workerCatalogFailed = roleResult == nil || modelResult == nil
+    }
+
+    private func loadPromptSnippets() async {
+        guard !loadingPromptSnippets else { return }
+        loadingPromptSnippets = true
+        promptSnippetsFailed = false
+        defer { loadingPromptSnippets = false }
+        let api = APIClient()
+        do {
+            promptSnippets = try await api.promptSnippets()
+                .sorted { $0.sortOrder < $1.sortOrder }
+        } catch {
+            if !Task.isCancelled { promptSnippetsFailed = true }
+        }
     }
 
     private func scalar(_ key: String) -> String? {
@@ -562,20 +580,20 @@ struct FactoryConfigFields: View {
     private var fields: some View {
         switch kind {
         case .trigger:
-            field(key: "event", label: "Событие запуска")
+            fieldPicker(key: "event", label: "Событие запуска", options: Self.triggerEvents)
             DisclosureGroup("Другие события") {
                 field(key: "events", label: "Разрешённые события", isList: true)
             }
         case .context:
             contextSourceOptions
         case .script:
-            field(key: "builtin", label: "Встроенный скрипт")
+            fieldPicker(key: "builtin", label: "Встроенный скрипт", options: Self.scriptBuiltins)
             field(key: "command", label: "Команда", isList: true)
         case .wait:
             secondsStepper
             untilPicker
         case .loop:
-            field(key: "builtin", label: "Скрипт цикла")
+            fieldPicker(key: "builtin", label: "Скрипт цикла", options: Self.scriptBuiltins)
             field(key: "max_iterations", label: "Максимум итераций", isNumber: true)
             operatorMenu(label: "Когда остановить цикл")
             // Значение нужно тем же операторам, что и у условия: без поля
@@ -584,11 +602,11 @@ struct FactoryConfigFields: View {
             if conditionNeedsValue {
                 field(key: "expected", label: "Значение")
             }
-            field(key: "path", label: "Поле результата")
+            fieldPicker(key: "path", label: "Поле результата", options: Self.conditionPaths)
             field(key: "top_key", label: "Ключ итога")
         case .condition:
             sourceMenu
-            field(key: "path", label: "Поле")
+            fieldPicker(key: "path", label: "Поле", options: Self.conditionPaths)
             operatorMenu(label: "Проверка")
             if conditionNeedsValue {
                 field(key: "expected", label: "С чем сравнить")
@@ -600,6 +618,7 @@ struct FactoryConfigFields: View {
             }
         case .skill:
             field(key: "skill_id", label: "Какой навык использовать")
+            promptLibraryPicker(key: "instruction", label: "Библиотека промптов")
             field(key: "instruction", label: "Что сделать дополнительно")
             DisclosureGroup("Дополнительно") {
                 field(key: "tool_preset", label: "Набор инструментов")
@@ -614,6 +633,8 @@ struct FactoryConfigFields: View {
             if workerCatalogFailed {
                 Button("Обновить список ролей и моделей") { Task { await loadWorkerCatalog() } }
             }
+            let instructionKey = scalar("prompt") != nil ? "prompt" : "instruction"
+            promptLibraryPicker(key: instructionKey, label: "Библиотека промптов")
             if scalar("prompt") != nil {
                 field(key: "prompt", label: "Что нужно сделать")
             } else {
@@ -627,8 +648,8 @@ struct FactoryConfigFields: View {
         case .text:
             field(key: "text", label: "Текст")
             DisclosureGroup("Дополнительно") {
-                field(key: "from_input", label: "Взять текст из поля результата")
-                field(key: "format", label: "Формат результата")
+                fieldPicker(key: "from_input", label: "Взять текст из поля результата", options: Self.conditionPaths)
+                fieldPicker(key: "format", label: "Формат результата", options: Self.textFormats)
             }
         case .merge:
             mergeModeMenu
@@ -836,6 +857,37 @@ struct FactoryConfigFields: View {
         ("matches", "Совпадает с шаблоном"),
     ]
 
+    /// Фиксированные варианты полей конфига: выбираются из списка, не вводятся вручную.
+    private static let scriptBuiltins: [(raw: String, label: String)] = [
+        ("ls", "Список файлов"),
+        ("cat", "Содержимое файла"),
+        ("grep", "Поиск по тексту"),
+        ("git status", "Статус git"),
+        ("git diff", "Изменения git"),
+    ]
+
+    private static let textFormats: [(raw: String, label: String)] = [
+        ("plain", "Обычный текст"),
+        ("markdown", "Markdown"),
+        ("json", "JSON"),
+        ("html", "HTML"),
+    ]
+
+    private static let triggerEvents: [(raw: String, label: String)] = [
+        ("task.created", "Задача создана"),
+        ("task.updated", "Задача изменена"),
+        ("task.completed", "Задача выполнена"),
+        ("message.received", "Сообщение получено"),
+    ]
+
+    private static let conditionPaths: [(raw: String, label: String)] = [
+        ("input", "Входные данные"),
+        ("artifacts", "Результаты этапов"),
+        ("input.text", "Текст входа"),
+        ("input.files", "Файлы входа"),
+        ("artifacts.0", "Первый результат"),
+    ]
+
     private var conditionOp: String {
         let value: String?
         if case .string(let configured) = config["op"] { value = configured } else { value = nil }
@@ -886,6 +938,36 @@ struct FactoryConfigFields: View {
         }
     }
 
+    /// Библиотека промптов: заготовки с сервера, при выборе текст подставляется
+    /// в указанный ключ конфига (инструкция/промпт узла). Свободный ввод
+    /// остаётся в том же поле — визуально ничем не отличается от остальных.
+    private func promptLibraryPicker(key: String, label: String) -> some View {
+        let current = scalar(key) ?? ""
+        return menuRow(label: label, key: key) {
+            if let snippets = promptSnippets, !snippets.isEmpty {
+                ForEach(snippets) { snippet in
+                    Button(snippet.title) {
+                        config[key] = .string(snippet.body)
+                    }
+                }
+            } else if loadingPromptSnippets {
+                Text("Загрузка…")
+                    .tfText(.caption)
+                    .foregroundStyle(Color.tfSub)
+            } else if promptSnippetsFailed {
+                Button("Повторить") { Task { await loadPromptSnippets() } }
+                    .tfText(.caption)
+                    .foregroundStyle(Color.tfText)
+            } else {
+                Text("Заготовок пока нет.")
+                    .tfText(.caption)
+                    .foregroundStyle(Color.tfSub)
+            }
+        } current: {
+            Text(current.isEmpty ? "Не выбрано" : current)
+        }
+    }
+
     private func field(key: String, label: String,
                        isNumber: Bool = false, isList: Bool = false) -> some View {
         let entry = WorkflowFieldHelp.entry(key, kind: kind)
@@ -899,6 +981,26 @@ struct FactoryConfigFields: View {
                 .background(Color.tfFieldDark, in: RoundedRectangle(cornerRadius: TFRadius.md, style: .continuous))
                 .accessibilityLabel(label)
                 .accessibilityIdentifier("factory.editor.config.\(nodeKey).\(key)")
+        }
+    }
+
+    /// Поле «выбрать из вариантов»: человек подбирает значение из предложенного
+    /// списка, в конфиг пишется сырой raw сервера. Никакого ручного ввода букв.
+    private func fieldPicker(
+        key: String, label: String,
+        options: [(raw: String, label: String)],
+        allowsClear: Bool = true
+    ) -> some View {
+        return menuRow(label: label, key: key) {
+            ForEach(options, id: \.raw) { entry in
+                Button(entry.label) { config[key] = .string(entry.raw) }
+            }
+            if allowsClear {
+                Divider()
+                Button("Очистить") { config[key] = nil }
+            }
+        } current: {
+            Text(WorkflowConfigInput.selectedConfigLabel(key: key, options: options, config: config))
         }
     }
 

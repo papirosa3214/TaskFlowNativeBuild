@@ -122,4 +122,32 @@ final class WorkflowConfigInputTests: XCTestCase {
         XCTAssertEqual(WorkflowConfigInput.text("Первая строка\n"), "Первая строка\n")
         XCTAssertNil(WorkflowConfigInput.text(" \n"))
     }
+
+    func testSelectedConfigLabelPicksFixedOption() {
+        let options: [(raw: String, label: String)] = [
+            ("ls", "Список файлов"),
+            ("cat", "Содержимое файла"),
+            ("git status", "Статус git"),
+        ]
+        // пустой конфиг — ничего не выбрано
+        XCTAssertEqual(
+            WorkflowConfigInput.selectedConfigLabel(key: "builtin", options: options, config: [:]),
+            "Не выбрано"
+        )
+        // пустая строка — тоже не выбрано
+        XCTAssertEqual(
+            WorkflowConfigInput.selectedConfigLabel(key: "builtin", options: options, config: ["builtin": .string("")]),
+            "Не выбрано"
+        )
+        // известное raw-значение — читаемый label
+        XCTAssertEqual(
+            WorkflowConfigInput.selectedConfigLabel(key: "builtin", options: options, config: ["builtin": .string("ls")]),
+            "Список файлов"
+        )
+        // неизвестное значение с сервера — показывается как есть, не теряется
+        XCTAssertEqual(
+            WorkflowConfigInput.selectedConfigLabel(key: "builtin", options: options, config: ["builtin": .string("custom.sh")]),
+            "custom.sh"
+        )
+    }
 }
