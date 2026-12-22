@@ -44,3 +44,21 @@ precondition(Production.isFlat("<!--tf-flat--><p>Пример</p>"))
 precondition(Production.isFlat("<!--TF-FLAT-->"))
 precondition(!Production.isFlat("<p>Обычный HTML</p>"))
 ''')
+
+# These wiring assertions intentionally cover both renderer branches, not just
+# the standalone HTML block. A missing argument silently defaults to false.
+source = (ROOT / "Sources/Features/ChatV1/ChatV1MessageRow.swift").read_text()
+block = method(source, "private struct ChatV1BlockView")
+text_block = method(source, "private struct ChatV1TextBlockView")
+import re
+assert re.search(r"ChatV1BlockView\(.*?allowsCommands:\s*allowsCommands\s*&&\s*message\.role\s*==\s*\.assistant\s*&&\s*!isOwnMessage", source, re.S), "Only a role reply may receive the owner's command permission"
+assert re.search(r"ChatV1TextBlockView\(.*?allowsCommands:\s*allowsCommands", block, re.S), "Text blocks must receive the checked permission"
+assert "let allowsCommands: Bool" in text_block, "Require a permission value rather than silently defaulting"
+markdown_calls = re.findall(r"RoleReplyMarkdown\((.*?)\)", text_block, re.S)
+assert len(markdown_calls) == 2, "Prepared and historical Markdown branches must be covered"
+assert all(re.search(r"allowsCommands:\s*allowsCommands", call) for call in markdown_calls), "Both Markdown paths must forward permission"
+assert "ChatHTMLView(html: html, allowsCommands: allowsCommands)" in block
+markdown = (ROOT / "Sources/Chat/Output/RoleReplyMarkdown.swift").read_text()
+assert "ChatHTMLView(html: html, allowsCommands: allowsCommands && fade == nil)" in markdown
+assert "ChatStructuredOutputView(json: json, checklist: checklist, allowsCommands: allowsCommands && fade == nil" in markdown
+print("PASS panel permission wiring: role reply, standalone HTML, both Markdown paths")

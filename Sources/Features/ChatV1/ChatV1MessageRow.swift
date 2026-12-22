@@ -465,7 +465,7 @@ struct ChatV1MessageRow: View, Equatable {
                         row: row,
                         message: message,
                         checklist: checklist,
-                        allowsCommands: allowsCommands
+                        allowsCommands: allowsCommands && message.role == .assistant && !isOwnMessage
                     )
                 case let .actions(group):
                     if isStreaming || !hidesFinishedActionGroups {
@@ -563,7 +563,8 @@ private struct ChatV1BlockView: View {
                     isStreaming: isStreaming,
                     serverBlocks: row.serverBlocks,
                     serverTail: row.serverTail,
-                    checklist: checklist
+                    checklist: checklist,
+                    allowsCommands: allowsCommands
                 )
             }
         case let .widget(propsJSON):
@@ -606,6 +607,8 @@ private struct ChatV1TextBlockView: View {
     /// Передаётся на случай, когда текст и виджет окажутся в одном блоке, —
     /// второго пути отрисовки он не заводит.
     let checklist: ChecklistSyncContext?
+    /// Checked by the parent row; preserve it in both Markdown rendering paths.
+    let allowsCommands: Bool
 
     var body: some View {
         let drawing = ChatV1BlocksTail.drawing(
@@ -620,6 +623,7 @@ private struct ChatV1TextBlockView: View {
             VStack(alignment: .leading, spacing: 0) {
                 RoleReplyMarkdown(
                     text: content,
+                    allowsCommands: allowsCommands,
                     isStreaming: isStreaming,
                     checklist: checklist,
                     serverBlocks: serverBlocks
@@ -634,7 +638,7 @@ private struct ChatV1TextBlockView: View {
                 plainText(content)
             } else {
                 // Historical replies without server markup retain the old renderer.
-                RoleReplyMarkdown(text: content, isStreaming: false, checklist: checklist)
+                RoleReplyMarkdown(text: content, allowsCommands: allowsCommands, isStreaming: false, checklist: checklist)
             }
         }
     }
