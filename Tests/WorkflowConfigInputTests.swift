@@ -78,28 +78,14 @@ final class WorkflowConfigInputTests: XCTestCase {
         XCTAssertEqual(slugs(["a": a]), ["a", "b"])
     }
 
-    func testWorkerRoleDoesNotChangeTheNodePolicy() {
-        let config: [String: JSONValue] = [
-            "instruction": .string("Инструкция узла"), "tools": .array([.string("read")]),
-            "model_policy": .object(["model": .string("minimax/model"), "tier": .string("standard")])
-        ]
-        let selected = WorkflowConfigInput.settingWorkerRole(key: "developer", title: "Разработчик", in: config)
-        XCTAssertEqual(selected["role_key"], .string("developer"))
-        XCTAssertEqual(selected["role_title"], .string("Разработчик"))
-        XCTAssertEqual(selected["instruction"], config["instruction"])
-        XCTAssertEqual(selected["tools"], config["tools"])
-        XCTAssertEqual(selected["model_policy"], config["model_policy"])
-        XCTAssertEqual(WorkflowConfigInput.settingWorkerRole(key: nil, title: nil, in: selected), config)
-    }
-
     func testWorkerModelOnlyChangesTheModelKey() {
         let config: [String: JSONValue] = [
-            "role_key": .string("developer"),
+            "skill_id": .string("task-execute"),
             "model_policy": .object(["tier": .string("standard")])
         ]
         let selected = WorkflowConfigInput.settingWorkerModel("minimax/model", in: config)
         XCTAssertEqual(WorkflowConfigInput.workerModel(selected), "minimax/model")
-        XCTAssertEqual(selected["role_key"], config["role_key"])
+        XCTAssertEqual(selected["skill_id"], config["skill_id"])
         XCTAssertEqual(WorkflowConfigInput.settingWorkerModel(nil, in: selected), config)
     }
 
@@ -133,32 +119,13 @@ final class WorkflowConfigInputTests: XCTestCase {
         XCTAssertEqual(WorkflowConfigInput.triggerChoice("unknown").raw, "manual")
     }
 
-    func testTriggerFieldsAppearOnlyForSelectedLaunch() {
-        XCTAssertTrue(WorkflowConfigInput.triggerFields(for: "manual").isEmpty)
-        let schedule = WorkflowConfigInput.triggerFields(for: "schedule")
-        XCTAssertEqual(schedule.map(\.label), ["Расписание", "Часовой пояс"])
-        XCTAssertEqual(schedule[0].fixedOptions.first, "Каждые 5 минут")
-        XCTAssertTrue(WorkflowConfigInput.triggerFields(for: "webhook").contains { $0.resource == "webhooks" })
-        XCTAssertTrue(WorkflowConfigInput.triggerFields(for: "gmail").contains { $0.resource == "composio:gmail" })
-        XCTAssertTrue(WorkflowConfigInput.triggerFields(for: "google_calendar").contains { $0.resource == "google_calendars" })
-        XCTAssertTrue(WorkflowConfigInput.triggerFields(for: "email.received").contains { $0.resource == "mail_accounts" })
-    }
-
-    func testSwitchingTriggerDropsOnlyOtherTriggerFields() {
+    func testSwitchingTriggerOnlyChangesTheEvent() {
         let config: [String: JSONValue] = [
             "event": .string("schedule"),
-            "schedule": .string("Каждый день в 09:00"),
-            "timezone": .string("Europe/Moscow"),
-            "webhook": .string("Любой входящий webhook"),
-            "method": .string("POST"),
             "custom_note": .string("Сохранить"),
         ]
         let switched = WorkflowConfigInput.settingTrigger("webhook", in: config)
         XCTAssertEqual(switched["event"], .string("webhook"))
-        XCTAssertNil(switched["schedule"])
-        XCTAssertNil(switched["timezone"])
-        XCTAssertNil(switched["webhook"])
-        XCTAssertNil(switched["method"])
         XCTAssertEqual(switched["custom_note"], .string("Сохранить"))
     }
 

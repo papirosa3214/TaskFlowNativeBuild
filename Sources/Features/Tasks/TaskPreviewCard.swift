@@ -344,7 +344,6 @@ struct TaskWorkflowFullScreen: View {
                 header
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headerHeight = $0 }
                 Spacer(minLength: 0)
-                footer
             }
         }
         .task { await model.openGraph(slug: graphSlug, version: graphVersion) }
@@ -458,33 +457,6 @@ struct TaskWorkflowFullScreen: View {
         }
         .padding(.top, 6)
         .padding(.bottom, 6)
-    }
-
-    private var footer: some View {
-        VStack(spacing: 8) {
-            HStack(spacing: 10) {
-                Spacer(minLength: 6)
-                if !selectedKey.isEmpty {
-                    WorkflowChromeGroup {
-                        WorkflowChromeSegment(title: "Настройки узла", symbol: "info.circle",
-                                              identifier: "task.graph.inspector.open") {
-                            nodeSheetID = NodeSheetID(id: selectedKey)
-                        }
-                    }
-                    .fixedSize()
-                    .offset(y: -72)
-                }
-            }
-        }
-        .padding(.horizontal, 18)
-        .padding(.top, 10)
-        .padding(.bottom, 12)
-        .background(alignment: .bottom) {
-            LinearGradient(colors: [Color.clear, Color.black.opacity(0.86)],
-                           startPoint: .top, endPoint: .bottom)
-                .ignoresSafeArea(edges: .bottom)
-                .allowsHitTesting(false)
-        }
     }
 
     private func errorLine(_ message: String) -> some View {

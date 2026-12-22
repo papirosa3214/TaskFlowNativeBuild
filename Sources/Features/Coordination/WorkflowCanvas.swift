@@ -449,7 +449,6 @@ struct FactoryConfigFields: View {
     let nodeKey: String
     let kind: FactoryNodeKind
     var showsKindHeading = true
-    @State private var workerRoles: [RoleProfile]?
     @State private var workerModels: [RuntimeModel]?
     @State private var workerCatalogFailed = false
     @State private var loadingWorkerCatalog = false
@@ -458,8 +457,6 @@ struct FactoryConfigFields: View {
     @State private var loadingPromptSnippets = false
     @State private var nodeHelpOpen = false
     @State private var contextFilesDraft: String?
-    @State private var triggerResources: [String: [String]] = [:]
-    @State private var loadingTriggerResources = false
     @State private var openTriggerMenu: String?
     @State private var openFieldHelp: String?
 
@@ -487,49 +484,9 @@ struct FactoryConfigFields: View {
             fields
         }
         .task(id: kind) {
-            if kind == .worker, workerRoles == nil || workerModels == nil { await loadWorkerCatalog() }
+            if kind == .worker, workerModels == nil { await loadWorkerCatalog() }
             if (kind == .skill || kind == .worker), promptSnippets == nil { await loadPromptSnippets() }
         }
-        .task(id: triggerChoice.raw) {
-            if kind == .trigger { await loadTriggerResources(for: triggerChoice.raw) }
-        }
-    }
-
-    /// Реальные списки для выбранного запуска: webhook-подписки, аккаунты
-    /// Composio, почтовые аккаунты и календари. Выдуманных подключений нет.
-    private func loadTriggerResources(for raw: String) async {
-        let resources = Set(WorkflowConfigInput.triggerFields(for: raw).compactMap(\.resource))
-        guard !resources.isEmpty else {
-            triggerResources = [:]
-            return
-        }
-        loadingTriggerResources = true
-        defer { loadingTriggerResources = false }
-        let api = APIClient()
-        var loaded: [String: [String]] = [:]
-        for resource in resources {
-            switch resource {
-            case "webhooks":
-                loaded[resource] = (try? await api.webhooks())?
-                    .filter(\.enabled).map(\.name) ?? []
-            case "google_calendars":
-                loaded[resource] = (try? await api.googleCalendars())?.map(\.summary) ?? []
-            case "google_account":
-                loaded[resource] = (try? await api.integrationsStatus()).flatMap { $0.google.email }.map { [$0] } ?? []
-            case "mail_accounts":
-                loaded[resource] = (try? await api.mailAccounts().items)?
-                    .filter(\.connected).map(\.title) ?? []
-            default:
-                if resource.hasPrefix("composio:") {
-                    let toolkit = String(resource.dropFirst("composio:".count))
-                    loaded[resource] = (try? await api.composioAccounts(toolkit: toolkit))?
-                        .filter { $0.status == "ACTIVE" }
-                        .map { $0.alias ?? $0.address ?? $0.id } ?? []
-                }
-            }
-        }
-        guard !Task.isCancelled else { return }
-        triggerResources = loaded
     }
 
     private func loadWorkerCatalog() async {
@@ -538,14 +495,8 @@ struct FactoryConfigFields: View {
         workerCatalogFailed = false
         defer { loadingWorkerCatalog = false }
         let api = APIClient()
-        async let roles = try? api.rolesList()
-        async let models = try? api.runtimeModels()
-        let (roleResult, modelResult) = await (roles, models)
+        let modelResult = try? await api.runtimeModels()
         guard !Task.isCancelled else { return }
-        if let roleResult {
-            workerRoles = roleResult.filter { $0.enabled != false }
-                .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
-        }
         if let modelResult {
             var seen = Set<String>()
             workerModels = modelResult.filter { $0.isSelectable && seen.insert($0.routeRef).inserted }
@@ -554,7 +505,7 @@ struct FactoryConfigFields: View {
                     return $0.displayName.localizedStandardCompare($1.displayName) == .orderedAscending
                 }
         }
-        workerCatalogFailed = roleResult == nil || modelResult == nil
+        workerCatalogFailed = modelResult == nil
     }
 
     private func loadPromptSnippets() async {
@@ -589,18 +540,62 @@ struct FactoryConfigFields: View {
         return false
     }
 
-    private var workerRoleMenu: some View {
-        let selected = scalar("role_key")
-        let title = workerRoles?.first { $0.role == selected }?.title ?? scalar("role_title")
-        return menuRow(label: "Роль", key: "role_key") {
-            Button("Без роли") { config = WorkflowConfigInput.settingWorkerRole(key: nil, title: nil, in: config) }
-            ForEach(workerRoles ?? []) { role in
-                Button(role.title) {
-                    config = WorkflowConfigInput.settingWorkerRole(key: role.role, title: role.title, in: config)
+    /// Инструменты worker-узла: ровно `FACTORY_WORKER_TOOL_ALLOWLIST` из
+    /// `server/src/runtime/factoryPiWorker.ts`. Свободного ввода нет: сервер
+    /// молча отбрасывает всё, чего нет в этом списке.
+    private static let workerToolOptions = ["read", "grep", "find", "ls", "edit", "write", "bash"]
+
+    private var workerToolsMenu: some View {
+        let selected = stringList("tools")
+        return menuRow(label: "Инструменты шага", key: "tools") {
+            ForEach(Self.workerToolOptions, id: \.self) { tool in
+                Button {
+                    var next = selected
+                    if let index = next.firstIndex(of: tool) {
+                        next.remove(at: index)
+                    } else {
+                        next.append(tool)
+                    }
+                    config["tools"] = next.isEmpty ? nil : .array(next.map { .string($0) })
+                } label: {
+                    if selected.contains(tool) {
+                        Label(tool, systemImage: "checkmark")
+                    } else {
+                        Text(tool)
+                    }
                 }
             }
+            if !selected.isEmpty {
+                Divider()
+                Button("Очистить") { config["tools"] = nil }
+            }
         } current: {
-            Text(title ?? (selected == nil ? "Без роли" : "Роль не найдена"))
+            Text(selected.isEmpty ? "По набору инструментов" : selected.joined(separator: ", "))
+        }
+    }
+
+    private var workerToolPresetMenu: some View {
+        fieldPicker(key: "tool_preset", label: "Набор инструментов", options: [
+            ("read_only", "Только чтение"),
+            ("edit_test", "Чтение и правка"),
+        ])
+    }
+
+    private var workerLaneMenu: some View {
+        let lane = scalar("lane")?.lowercased() == "acp" ? "acp" : "pi"
+        return menuRow(label: "Где выполнять", key: "lane") {
+            Button("Pi (свой worker)") { config["lane"] = .string("pi") }
+            Button("ACP-агент") { config["lane"] = .string("acp") }
+        } current: {
+            Text(lane == "acp" ? "ACP-агент" : "Pi (свой worker)")
+        }
+    }
+
+    private func stringList(_ key: String) -> [String] {
+        guard case .array(let values) = config[key] else { return [] }
+        return values.compactMap { item in
+            if case .string(let value) = item { return value }
+            return nil
         }
     }
 
@@ -629,22 +624,6 @@ struct FactoryConfigFields: View {
         switch kind {
         case .trigger:
             triggerPicker
-            if triggerChoice.raw == "manual" {
-                VStack(alignment: .leading, spacing: TFSpacing.xs) {
-                    Text("Дополнительно")
-                        .tfText(.meta)
-                        .foregroundStyle(Color.tfSub)
-                    Text("Дополнительных настроек нет.")
-                        .tfText(.body)
-                        .foregroundStyle(Color.tfDim)
-                        .padding(TFSpacing.sm)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(Color.tfFieldDark, in: RoundedRectangle(cornerRadius: TFRadius.md, style: .continuous))
-                }
-            }
-            ForEach(WorkflowConfigInput.triggerFields(for: triggerChoice.raw), id: \.key) { spec in
-                triggerExtraField(spec)
-            }
         case .context:
             contextSourceOptions
         case .script:
@@ -680,23 +659,25 @@ struct FactoryConfigFields: View {
             field(key: "skill_id", label: "Какой навык использовать")
             promptTextField(key: "instruction", label: "Что сделать дополнительно")
             DisclosureGroup("Дополнительно") {
-                field(key: "tool_preset", label: "Набор инструментов")
+                workerToolsMenu
+                workerToolPresetMenu
             }
         case .worker:
-            workerRoleMenu
+            workerLaneMenu
             if externalWorker {
+                field(key: "acp_agent_id", label: "ACP-агент")
                 field(key: "acp_model", label: "Модель внешнего исполнителя")
             } else {
                 workerModelMenu
             }
             if workerCatalogFailed {
-                Button("Обновить список ролей и моделей") { Task { await loadWorkerCatalog() } }
+                Button("Обновить список моделей") { Task { await loadWorkerCatalog() } }
             }
             let instructionKey = scalar("prompt") != nil ? "prompt" : "instruction"
             promptTextField(key: instructionKey, label: "Что нужно сделать")
             DisclosureGroup("Инструменты и навык") {
-                field(key: "tools", label: "Инструменты шага", isList: true)
-                field(key: "tool_preset", label: "Набор инструментов")
+                workerToolsMenu
+                workerToolPresetMenu
                 field(key: "skill_id", label: "Навык")
             }
         case .text:
@@ -1115,88 +1096,6 @@ struct FactoryConfigFields: View {
         }
         .background(Color.tfFieldDark, in: RoundedRectangle(cornerRadius: TFRadius.md, style: .continuous))
         .transition(.opacity)
-    }
-
-    /// Доп. поле появляется только у выбранного запуска и предлагает только
-    /// реальные варианты (общие + загруженные с сервера), без ручного ввода.
-    private func triggerExtraField(_ spec: WorkflowConfigInput.TriggerField) -> some View {
-        let rawOptions = spec.fixedOptions + (triggerResources[spec.resource ?? ""] ?? [])
-        let options = rawOptions.reduce(into: [String]()) { acc, item in
-            if !acc.contains(item) { acc.append(item) }
-        }
-        let current = scalar(spec.key)
-        return VStack(alignment: .leading, spacing: TFSpacing.xs) {
-            triggerLabel(spec.label, helpKey: spec.key)
-            fieldButton {
-                HStack(spacing: TFSpacing.xs) {
-                    Text(current ?? "Не выбрано")
-                        .tfText(.body)
-                        .foregroundStyle(current == nil ? Color.tfDim : Color.tfText)
-                        .lineLimit(1)
-                    Spacer(minLength: 0)
-                    triggerChevrons
-                }
-            } action: {
-                toggleTriggerMenu(spec.key)
-            }
-            .accessibilityIdentifier("factory.editor.config.\(nodeKey).\(spec.key)")
-            if openTriggerMenu == spec.key {
-                if options.isEmpty {
-                    Text(loadingTriggerResources ? "Загрузка…" : "Нет подключённых вариантов")
-                        .tfText(.action)
-                        .foregroundStyle(Color.tfDim)
-                        .padding(TFSpacing.sm)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(Color.tfFieldDark, in: RoundedRectangle(cornerRadius: TFRadius.md, style: .continuous))
-                } else {
-                    VStack(spacing: 0) {
-                        ForEach(options, id: \.self) { option in
-                            Button {
-                                config[spec.key] = .string(option)
-                                withAnimation(TFMotion.standard) { openTriggerMenu = nil }
-                            } label: {
-                                HStack(spacing: TFSpacing.sm) {
-                                    Text(option)
-                                        .tfText(.row)
-                                        .foregroundStyle(Color.tfText)
-                                        .multilineTextAlignment(.leading)
-                                    Spacer(minLength: TFSpacing.sm)
-                                    if option == current {
-                                        Image(systemName: "checkmark")
-                                            .tfTypeFont(size: 11, weight: .semibold)
-                                            .foregroundStyle(Color.tfDim)
-                                    }
-                                }
-                                .padding(.horizontal, TFSpacing.sm)
-                                .frame(maxWidth: .infinity, minHeight: TFHitTarget.min, alignment: .leading)
-                                .contentShape(Rectangle())
-                                .background(option == current ? Color.tfCard2.opacity(0.6) : Color.clear)
-                            }
-                            .buttonStyle(.plain)
-                            if option != options.last { Divider() }
-                        }
-                        Divider()
-                        Button {
-                            config[spec.key] = nil
-                            withAnimation(TFMotion.standard) { openTriggerMenu = nil }
-                        } label: {
-                            Text("Не выбрано")
-                                .tfText(.row)
-                                .foregroundStyle(Color.tfDim)
-                                .padding(.horizontal, TFSpacing.sm)
-                                .frame(maxWidth: .infinity, minHeight: TFHitTarget.min, alignment: .leading)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                    }
-                    .background(Color.tfFieldDark, in: RoundedRectangle(cornerRadius: TFRadius.md, style: .continuous))
-                }
-            }
-            if openFieldHelp == spec.key, let help = WorkflowFieldHelp.entry(spec.key, kind: kind) {
-                WorkflowFieldHelpContent(entry: help)
-                    .transition(.opacity.combined(with: .move(edge: .top)))
-            }
-        }
     }
 
     /// Заголовок поля с «?»: подпись и кнопка пояснения в одной строке.
