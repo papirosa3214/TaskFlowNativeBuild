@@ -460,6 +460,8 @@ struct FactoryConfigFields: View {
     @State private var contextFilesDraft: String?
     @State private var triggerResources: [String: [String]] = [:]
     @State private var loadingTriggerResources = false
+    @State private var openTriggerMenu: String?
+    @State private var openFieldHelp: String?
 
     private var triggerChoice: WorkflowConfigInput.TriggerChoice {
         WorkflowConfigInput.triggerChoice(scalar("event"))
@@ -627,6 +629,19 @@ struct FactoryConfigFields: View {
         switch kind {
         case .trigger:
             triggerPicker
+            if triggerChoice.raw == "manual" {
+                VStack(alignment: .leading, spacing: TFSpacing.xs) {
+                    Text("Дополнительно")
+                        .tfText(.meta)
+                        .foregroundStyle(Color.tfSub)
+                    Text("Дополнительных настроек нет.")
+                        .tfText(.meta)
+                        .foregroundStyle(Color.tfDim)
+                        .padding(TFSpacing.sm)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Color.tfFieldDark, in: RoundedRectangle(cornerRadius: TFRadius.md, style: .continuous))
+                }
+            }
             ForEach(WorkflowConfigInput.triggerFields(for: triggerChoice.raw), id: \.key) { spec in
                 triggerExtraField(spec)
             }
@@ -1032,53 +1047,74 @@ struct FactoryConfigFields: View {
         }
     }
 
-    /// Выбор запуска: зелёная точка доступности, пометка источника
-    /// (TaskFlow / n8n) и «?» рядом с подписью. Смена запуска очищает только
-    /// поля других запусков, не трогая остальной конфиг узла.
+    /// Выбор запуска как в согласованном образце: подпись с «?», поле с точкой
+    /// доступности и пометкой источника, а список раскрывается прямо в карточке,
+    /// а не системным меню. Смена запуска очищает только поля других запусков.
     private var triggerPicker: some View {
         let choice = triggerChoice
-        return fieldRow(label: "Запуск", key: "event") {
-            Menu {
-                ForEach(WorkflowConfigInput.triggerChoices, id: \.raw) { option in
-                    Button {
-                        config = WorkflowConfigInput.settingTrigger(option.raw, in: config)
-                    } label: {
-                        HStack(spacing: TFSpacing.xs) {
-                            Circle()
-                                .fill(option.available ? Color.tfGreen : Color.tfRed)
-                                .frame(width: 7, height: 7)
-                            Text(option.label)
-                            Spacer(minLength: TFSpacing.sm)
-                            Text(option.source)
-                                .foregroundStyle(Color.tfDim)
-                        }
-                    }
-                }
-            } label: {
+        let help = WorkflowFieldHelp.entry("event", kind: kind)
+        return VStack(alignment: .leading, spacing: TFSpacing.xs) {
+            triggerLabel("Запуск", helpKey: "event")
+            fieldButton {
                 HStack(spacing: TFSpacing.xs) {
                     Circle()
                         .fill(choice.available ? Color.tfGreen : Color.tfRed)
-                        .frame(width: 7, height: 7)
+                        .frame(width: 8, height: 8)
                     Text(choice.label)
                         .tfText(.meta)
                         .foregroundStyle(Color.tfText)
                         .lineLimit(1)
                     Spacer(minLength: 0)
-                    Text(choice.source)
-                        .tfText(.caption)
-                        .foregroundStyle(Color.tfDim)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(Color.tfFieldDark, in: Capsule())
-                    Image(systemName: "chevron.up.chevron.down")
-                        .tfTypeFont(size: 10, weight: .semibold)
-                        .foregroundStyle(Color.tfDim)
+                    triggerSourceBadge(choice.source)
+                    triggerChevrons
                 }
-                .frame(maxWidth: .infinity, minHeight: TFHitTarget.min, alignment: .leading)
-                .contentShape(Rectangle())
+            } action: {
+                toggleTriggerMenu("event")
             }
             .accessibilityIdentifier("factory.editor.config.\(nodeKey).event")
+            if openTriggerMenu == "event" {
+                triggerChoiceList
+            }
+            if openFieldHelp == "event", let help {
+                WorkflowFieldHelpContent(entry: help)
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+            }
         }
+    }
+
+    /// Список всех запусков: точка доступности, название и источник. Красная
+    /// точка — только когда источник действительно недоступен; сейчас всё
+    /// отвечает, поэтому все точки зелёные.
+    private var triggerChoiceList: some View {
+        let choices = WorkflowConfigInput.triggerChoices
+        return VStack(spacing: 0) {
+            ForEach(Array(choices.enumerated()), id: \.element.raw) { index, option in
+                Button {
+                    config = WorkflowConfigInput.settingTrigger(option.raw, in: config)
+                    withAnimation(TFMotion.standard) { openTriggerMenu = nil }
+                } label: {
+                    HStack(spacing: TFSpacing.sm) {
+                        Circle()
+                            .fill(option.available ? Color.tfGreen : Color.tfRed)
+                            .frame(width: 8, height: 8)
+                        Text(option.label)
+                            .tfText(.meta)
+                            .foregroundStyle(Color.tfText)
+                            .multilineTextAlignment(.leading)
+                        Spacer(minLength: TFSpacing.sm)
+                        triggerSourceBadge(option.source)
+                    }
+                    .padding(.horizontal, TFSpacing.sm)
+                    .frame(maxWidth: .infinity, minHeight: TFHitTarget.min, alignment: .leading)
+                    .contentShape(Rectangle())
+                    .background(option.raw == triggerChoice.raw ? Color.tfCard2.opacity(0.6) : Color.clear)
+                }
+                .buttonStyle(.plain)
+                if index < choices.count - 1 { Divider() }
+            }
+        }
+        .background(Color.tfFieldDark, in: RoundedRectangle(cornerRadius: TFRadius.md, style: .continuous))
+        .transition(.opacity)
     }
 
     /// Доп. поле появляется только у выбранного запуска и предлагает только
@@ -1088,19 +1124,140 @@ struct FactoryConfigFields: View {
         let options = rawOptions.reduce(into: [String]()) { acc, item in
             if !acc.contains(item) { acc.append(item) }
         }
-        return menuRow(label: spec.label, key: spec.key) {
-            if options.isEmpty {
-                Text(loadingTriggerResources ? "Загрузка…" : "Нет подключённых вариантов")
-            } else {
-                ForEach(options, id: \.self) { option in
-                    Button(option) { config[spec.key] = .string(option) }
+        let current = scalar(spec.key)
+        return VStack(alignment: .leading, spacing: TFSpacing.xs) {
+            triggerLabel(spec.label, helpKey: spec.key)
+            fieldButton {
+                HStack(spacing: TFSpacing.xs) {
+                    Text(current ?? "Не выбрано")
+                        .tfText(.meta)
+                        .foregroundStyle(current == nil ? Color.tfDim : Color.tfText)
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                    triggerChevrons
                 }
-                Divider()
-                Button("Не выбрано") { config[spec.key] = nil }
+            } action: {
+                toggleTriggerMenu(spec.key)
             }
-        } current: {
-            Text(scalar(spec.key) ?? "Не выбрано")
+            .accessibilityIdentifier("factory.editor.config.\(nodeKey).\(spec.key)")
+            if openTriggerMenu == spec.key {
+                if options.isEmpty {
+                    Text(loadingTriggerResources ? "Загрузка…" : "Нет подключённых вариантов")
+                        .tfText(.meta)
+                        .foregroundStyle(Color.tfDim)
+                        .padding(TFSpacing.sm)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Color.tfFieldDark, in: RoundedRectangle(cornerRadius: TFRadius.md, style: .continuous))
+                } else {
+                    VStack(spacing: 0) {
+                        ForEach(options, id: \.self) { option in
+                            Button {
+                                config[spec.key] = .string(option)
+                                withAnimation(TFMotion.standard) { openTriggerMenu = nil }
+                            } label: {
+                                HStack(spacing: TFSpacing.sm) {
+                                    Text(option)
+                                        .tfText(.meta)
+                                        .foregroundStyle(Color.tfText)
+                                        .multilineTextAlignment(.leading)
+                                    Spacer(minLength: TFSpacing.sm)
+                                    if option == current {
+                                        Image(systemName: "checkmark")
+                                            .tfTypeFont(size: 11, weight: .semibold)
+                                            .foregroundStyle(Color.tfDim)
+                                    }
+                                }
+                                .padding(.horizontal, TFSpacing.sm)
+                                .frame(maxWidth: .infinity, minHeight: TFHitTarget.min, alignment: .leading)
+                                .contentShape(Rectangle())
+                                .background(option == current ? Color.tfCard2.opacity(0.6) : Color.clear)
+                            }
+                            .buttonStyle(.plain)
+                            if option != options.last { Divider() }
+                        }
+                        Divider()
+                        Button {
+                            config[spec.key] = nil
+                            withAnimation(TFMotion.standard) { openTriggerMenu = nil }
+                        } label: {
+                            Text("Не выбрано")
+                                .tfText(.meta)
+                                .foregroundStyle(Color.tfDim)
+                                .padding(.horizontal, TFSpacing.sm)
+                                .frame(maxWidth: .infinity, minHeight: TFHitTarget.min, alignment: .leading)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .background(Color.tfFieldDark, in: RoundedRectangle(cornerRadius: TFRadius.md, style: .continuous))
+                }
+            }
+            if openFieldHelp == spec.key, let help = WorkflowFieldHelp.entry(spec.key, kind: kind) {
+                WorkflowFieldHelpContent(entry: help)
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+            }
         }
+    }
+
+    /// Заголовок поля с «?»: подпись и кнопка пояснения в одной строке.
+    private func triggerLabel(_ label: String, helpKey: String) -> some View {
+        HStack(spacing: TFSpacing.xs) {
+            Text(label)
+                .tfText(.meta)
+                .foregroundStyle(Color.tfSub)
+            if let entry = WorkflowFieldHelp.entry(helpKey, kind: kind) {
+                WorkflowFieldHelpButton(entry: entry,
+                                        presented: fieldHelpBinding(helpKey))
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
+    private func fieldHelpBinding(_ key: String) -> Binding<Bool> {
+        Binding(
+            get: { openFieldHelp == key },
+            set: { open in
+                withAnimation(TFMotion.standard) {
+                    if open { openFieldHelp = key }
+                    else if openFieldHelp == key { openFieldHelp = nil }
+                }
+            }
+        )
+    }
+
+    private func toggleTriggerMenu(_ key: String) {
+        withAnimation(TFMotion.standard) {
+            openTriggerMenu = openTriggerMenu == key ? nil : key
+        }
+    }
+
+    /// Поле-кнопка того же вида, что остальные поля настройки: тёмная
+    /// подложка, высота нажатия и шевроны.
+    private func fieldButton<Content: View>(@ViewBuilder content: () -> Content,
+                                            action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            content()
+                .padding(TFSpacing.sm)
+                .frame(maxWidth: .infinity, minHeight: TFHitTarget.min, alignment: .leading)
+                .background(Color.tfFieldDark, in: RoundedRectangle(cornerRadius: TFRadius.md, style: .continuous))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func triggerSourceBadge(_ source: String) -> some View {
+        Text(source)
+            .tfText(.caption)
+            .foregroundStyle(Color.tfDim)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(Color.tfCard2, in: Capsule())
+    }
+
+    private var triggerChevrons: some View {
+        Image(systemName: "chevron.up.chevron.down")
+            .tfTypeFont(size: 10, weight: .semibold)
+            .foregroundStyle(Color.tfDim)
     }
 
     /// Поле «выбрать из вариантов»: человек подбирает значение из предложенного
@@ -1380,7 +1537,10 @@ struct FactoryNodeSheet: View {
                     overviewSection
                     if editable { editSections }
                     if kind == .condition { conditionBranches }
-                    if kind != .condition || statusLabel != nil || statusError != nil || output != nil {
+                    // «Выполнение» показывается только когда есть что показать:
+                    // пустая секция расходилась с согласованной структурой
+                    // «Что делает» + «Настройки».
+                    if status != nil || statusError != nil || output != nil {
                         resultSection
                     }
                     technicalSection
