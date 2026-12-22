@@ -580,10 +580,7 @@ struct FactoryConfigFields: View {
     private var fields: some View {
         switch kind {
         case .trigger:
-            fieldPicker(key: "event", label: "Событие запуска", options: Self.triggerEvents)
-            DisclosureGroup("Другие события") {
-                field(key: "events", label: "Разрешённые события", isList: true)
-            }
+            fieldPicker(key: "event", label: "Тип триггера", options: Self.triggerEvents)
         case .context:
             contextSourceOptions
         case .script:
@@ -612,14 +609,12 @@ struct FactoryConfigFields: View {
                 field(key: "expected", label: "С чем сравнить")
             }
             DisclosureGroup("Дополнительно") {
-                field(key: "source", label: "Источник данных")
-                field(key: "true_key", label: "Метка результата «Да»")
-                field(key: "false_key", label: "Метка результата «Нет»")
+                fieldPicker(key: "true_key", label: "Метка результата «Да»", options: [("true", "Да (true)"), ("false", "Нет (false)")])
+                fieldPicker(key: "false_key", label: "Метка результата «Нет»", options: [("false", "Нет (false)"), ("true", "Да (true)")])
             }
         case .skill:
             field(key: "skill_id", label: "Какой навык использовать")
-            promptLibraryPicker(key: "instruction", label: "Библиотека промптов")
-            field(key: "instruction", label: "Что сделать дополнительно")
+            promptTextField(key: "instruction", label: "Что сделать дополнительно")
             DisclosureGroup("Дополнительно") {
                 field(key: "tool_preset", label: "Набор инструментов")
             }
@@ -634,19 +629,14 @@ struct FactoryConfigFields: View {
                 Button("Обновить список ролей и моделей") { Task { await loadWorkerCatalog() } }
             }
             let instructionKey = scalar("prompt") != nil ? "prompt" : "instruction"
-            promptLibraryPicker(key: instructionKey, label: "Библиотека промптов")
-            if scalar("prompt") != nil {
-                field(key: "prompt", label: "Что нужно сделать")
-            } else {
-                field(key: "instruction", label: "Что нужно сделать")
-            }
+            promptTextField(key: instructionKey, label: "Что нужно сделать")
             DisclosureGroup("Инструменты и навык") {
                 field(key: "tools", label: "Инструменты шага", isList: true)
                 field(key: "tool_preset", label: "Набор инструментов")
                 field(key: "skill_id", label: "Навык")
             }
         case .text:
-            field(key: "text", label: "Текст")
+            promptTextField(key: "text", label: "Текст")
             DisclosureGroup("Дополнительно") {
                 fieldPicker(key: "from_input", label: "Взять текст из поля результата", options: Self.conditionPaths)
                 fieldPicker(key: "format", label: "Формат результата", options: Self.textFormats)
@@ -874,10 +864,19 @@ struct FactoryConfigFields: View {
     ]
 
     private static let triggerEvents: [(raw: String, label: String)] = [
-        ("task.created", "Задача создана"),
-        ("task.updated", "Задача изменена"),
-        ("task.completed", "Задача выполнена"),
-        ("message.received", "Сообщение получено"),
+        ("manual", "Ручной запуск"),
+        ("schedule", "По расписанию"),
+        ("webhook", "Webhook"),
+        ("telegram", "Telegram"),
+        ("chat.message", "Сообщение в чате TaskFlow"),
+        ("email.received", "Email получен"),
+        ("gmail", "Gmail"),
+        ("apple_calendar", "Apple Календарь"),
+        ("apple_reminders", "Apple Напоминания"),
+        ("todoist", "Todoist"),
+        ("google_calendar", "Google Календарь"),
+        ("github", "GitHub"),
+        ("linear", "Linear"),
     ]
 
     private static let conditionPaths: [(raw: String, label: String)] = [
@@ -938,33 +937,48 @@ struct FactoryConfigFields: View {
         }
     }
 
-    /// Библиотека промптов: заготовки с сервера, при выборе текст подставляется
-    /// в указанный ключ конфига (инструкция/промпт узла). Свободный ввод
-    /// остаётся в том же поле — визуально ничем не отличается от остальных.
-    private func promptLibraryPicker(key: String, label: String) -> some View {
-        let current = scalar(key) ?? ""
-        return menuRow(label: label, key: key) {
-            if let snippets = promptSnippets, !snippets.isEmpty {
-                ForEach(snippets) { snippet in
-                    Button(snippet.title) {
-                        config[key] = .string(snippet.body)
+    /// Один контрол для промпта/инструкции: выбор из библиотеки + текстовое поле.
+    /// Без дубля «два поля на один ключ» — библиотека заполняет то же значение.
+    private func promptTextField(key: String, label: String) -> some View {
+        let entry = WorkflowFieldHelp.entry(key, kind: kind)
+        return VStack(alignment: .leading, spacing: TFSpacing.xs) {
+            HStack(spacing: TFSpacing.xs) {
+                Text(label)
+                    .tfText(.meta)
+                    .foregroundStyle(Color.tfSub)
+                Spacer(minLength: 0)
+                Menu {
+                    if let snippets = promptSnippets, !snippets.isEmpty {
+                        ForEach(snippets) { snippet in
+                            Button(snippet.title) {
+                                config[key] = .string(snippet.body)
+                            }
+                        }
+                    } else if loadingPromptSnippets {
+                        Text("Загрузка…")
+                    } else if promptSnippetsFailed {
+                        Button("Повторить") { Task { await loadPromptSnippets() } }
+                    } else {
+                        Text("Заготовок пока нет.")
                     }
+                    Divider()
+                    Button("Очистить") { config[key] = nil }
+                } label: {
+                    Text("Из библиотеки")
+                        .tfText(.caption)
+                        .foregroundStyle(Color.tfText)
                 }
-            } else if loadingPromptSnippets {
-                Text("Загрузка…")
-                    .tfText(.caption)
-                    .foregroundStyle(Color.tfSub)
-            } else if promptSnippetsFailed {
-                Button("Повторить") { Task { await loadPromptSnippets() } }
-                    .tfText(.caption)
-                    .foregroundStyle(Color.tfText)
-            } else {
-                Text("Заготовок пока нет.")
-                    .tfText(.caption)
-                    .foregroundStyle(Color.tfSub)
+                .accessibilityIdentifier("factory.editor.config.\(nodeKey).\(key).library")
             }
-        } current: {
-            Text(current.isEmpty ? "Не выбрано" : current)
+            TextField(entry?.placeholder ?? label,
+                      text: binding(key: key, isNumber: false, isList: false), axis: .vertical)
+                .lineLimit(2...6)
+                .tfText(.body)
+                .foregroundStyle(Color.tfText)
+                .padding(TFSpacing.sm)
+                .background(Color.tfFieldDark, in: RoundedRectangle(cornerRadius: TFRadius.md, style: .continuous))
+                .accessibilityLabel(label)
+                .accessibilityIdentifier("factory.editor.config.\(nodeKey).\(key)")
         }
     }
 
@@ -1319,16 +1333,7 @@ struct FactoryNodeSheet: View {
     private var editSections: some View {
         Section(kind == .condition ? "Что проверяем" : "Настройки") {
             FactoryConfigFields(config: $config, nodeKey: nodeKey, kind: kind, showsKindHeading: false)
-            DisclosureGroup("Название и тип") {
-                TextField("Название узла", text: $title)
-                    .accessibilityIdentifier("factory.node.title.\(nodeKey)")
-                Picker("Тип узла", selection: $kind) {
-                    ForEach(FactoryNodeKind.allCases, id: \.self) { candidate in
-                        Label(candidate.title, systemImage: candidate.symbol).tag(candidate)
-                    }
-                }
-                .accessibilityIdentifier("factory.node.kind.\(nodeKey)")
-            }
+            // Название/тип узла скрыты: тип задаётся при создании, переименование — не здесь.
         }
     }
 

@@ -1257,18 +1257,6 @@ struct BlueprintEditForm: View {
                 .tfText(.body)
                 .accessibilityIdentifier("blueprint.edit.title")
         }
-        Section("Вид") {
-            Picker("Вид", selection: $editing.kind) {
-                ForEach(FactoryNodeKind.allCases, id: \.self) { candidate in
-                    Label(candidate.title, systemImage: candidate.symbol).tag(candidate)
-                }
-            }
-            .accessibilityIdentifier("blueprint.edit.kind")
-            Text(editing.kind.nodeDescription)
-                .tfText(.caption)
-                .foregroundStyle(Color.tfSub)
-                .fixedSize(horizontal: false, vertical: true)
-        }
         Section("Параметры") {
             FactoryConfigFields(config: Binding(
                 get: { editing.config },
@@ -1775,15 +1763,6 @@ struct WorkflowBlueprintEditor: View {
             .accessibilityElement(children: .combine)
             .accessibilityLabel("В графе \(WorkflowStatusStyle.nodesText(nodes.count)) и \(WorkflowStatusStyle.edgesText(edges.count)), лимит \(BlueprintRules.maxNodes)")
             Spacer(minLength: 0)
-            if !selectedKey.isEmpty {
-                WorkflowChromeGroup {
-                    WorkflowChromeSegment(title: "Настройки узла", symbol: "info.circle",
-                                          identifier: "blueprint.inspector.open") {
-                        inspectorPresented = true
-                    }
-                }
-                .fixedSize()
-            }
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 9)
