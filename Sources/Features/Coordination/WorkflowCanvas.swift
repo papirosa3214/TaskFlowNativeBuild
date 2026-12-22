@@ -635,7 +635,7 @@ struct FactoryConfigFields: View {
                         .tfText(.meta)
                         .foregroundStyle(Color.tfSub)
                     Text("Дополнительных настроек нет.")
-                        .tfText(.meta)
+                        .tfText(.body)
                         .foregroundStyle(Color.tfDim)
                         .padding(TFSpacing.sm)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -1061,7 +1061,7 @@ struct FactoryConfigFields: View {
                         .fill(choice.available ? Color.tfGreen : Color.tfRed)
                         .frame(width: 8, height: 8)
                     Text(choice.label)
-                        .tfText(.meta)
+                        .tfText(.body)
                         .foregroundStyle(Color.tfText)
                         .lineLimit(1)
                     Spacer(minLength: 0)
@@ -1098,7 +1098,7 @@ struct FactoryConfigFields: View {
                             .fill(option.available ? Color.tfGreen : Color.tfRed)
                             .frame(width: 8, height: 8)
                         Text(option.label)
-                            .tfText(.meta)
+                            .tfText(.row)
                             .foregroundStyle(Color.tfText)
                             .multilineTextAlignment(.leading)
                         Spacer(minLength: TFSpacing.sm)
@@ -1130,7 +1130,7 @@ struct FactoryConfigFields: View {
             fieldButton {
                 HStack(spacing: TFSpacing.xs) {
                     Text(current ?? "Не выбрано")
-                        .tfText(.meta)
+                        .tfText(.body)
                         .foregroundStyle(current == nil ? Color.tfDim : Color.tfText)
                         .lineLimit(1)
                     Spacer(minLength: 0)
@@ -1143,7 +1143,7 @@ struct FactoryConfigFields: View {
             if openTriggerMenu == spec.key {
                 if options.isEmpty {
                     Text(loadingTriggerResources ? "Загрузка…" : "Нет подключённых вариантов")
-                        .tfText(.meta)
+                        .tfText(.action)
                         .foregroundStyle(Color.tfDim)
                         .padding(TFSpacing.sm)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -1157,7 +1157,7 @@ struct FactoryConfigFields: View {
                             } label: {
                                 HStack(spacing: TFSpacing.sm) {
                                     Text(option)
-                                        .tfText(.meta)
+                                        .tfText(.row)
                                         .foregroundStyle(Color.tfText)
                                         .multilineTextAlignment(.leading)
                                     Spacer(minLength: TFSpacing.sm)
@@ -1181,7 +1181,7 @@ struct FactoryConfigFields: View {
                             withAnimation(TFMotion.standard) { openTriggerMenu = nil }
                         } label: {
                             Text("Не выбрано")
-                                .tfText(.meta)
+                                .tfText(.row)
                                 .foregroundStyle(Color.tfDim)
                                 .padding(.horizontal, TFSpacing.sm)
                                 .frame(maxWidth: .infinity, minHeight: TFHitTarget.min, alignment: .leading)
