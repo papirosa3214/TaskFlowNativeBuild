@@ -580,7 +580,7 @@ struct FactoryConfigFields: View {
     private var fields: some View {
         switch kind {
         case .trigger:
-            fieldPicker(key: "event", label: "Тип триггера", options: Self.triggerEvents)
+            fieldPicker(key: "event", label: "Запуск", options: Self.triggerEvents)
         case .context:
             contextSourceOptions
         case .script:
