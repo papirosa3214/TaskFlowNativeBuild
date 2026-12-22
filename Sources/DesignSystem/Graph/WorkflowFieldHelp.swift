@@ -70,17 +70,10 @@ enum WorkflowFieldHelp {
     private static let table: [FactoryNodeKind: [String: WorkflowFieldHelpEntry]] = [
         .trigger: [
             "event": WorkflowFieldHelpEntry(
-                title: "Событие",
-                placeholder: "task.created",
-                what: "Одно событие запуска процесса, записанное через точку: task.created, task.updated.",
-                affects: "Узел сработает только на это событие. Если поле пустое, работает список «События»; если пусты оба, триггер запускается на любое событие.",
-                node: ""
-            ),
-            "events": WorkflowFieldHelpEntry(
-                title: "События",
-                placeholder: "task.created task.updated",
-                what: "Несколько событий через пробел.",
-                affects: "Узел срабатывает на любое из них. Заполненное «Событие» тоже учитывается.",
+                title: "Запуск",
+                placeholder: "manual",
+                what: "Как запускается процесс: вручную, по расписанию, по webhook или по событию сервиса.",
+                affects: "Определяет, какой запуск будет стартовать этот граф.",
                 node: ""
             ),
         ],
