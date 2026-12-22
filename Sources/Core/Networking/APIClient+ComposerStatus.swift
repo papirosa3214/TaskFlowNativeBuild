@@ -147,3 +147,25 @@ extension APIClient {
         try await request(.delete, "/threads/\(chatID)/queued/\(messageID)")
     }
 }
+
+/// The server, not the role or the device, owns the permission mode.
+struct ChatOperationConfirmation: Decodable, Equatable {
+    let confirmOperations: Bool
+    let available: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case confirmOperations = "confirm_operations"
+        case available
+    }
+}
+
+extension APIClient {
+    func chatOperationConfirmation(chatID: String) async throws -> ChatOperationConfirmation {
+        try await request(.get, "/threads/\(chatID)/operation-confirmation", caching: false)
+    }
+
+    func setChatOperationConfirmation(chatID: String, enabled: Bool) async throws -> ChatOperationConfirmation {
+        struct Body: Encodable { let enabled: Bool }
+        return try await request(.put, "/threads/\(chatID)/operation-confirmation", body: Body(enabled: enabled))
+    }
+}

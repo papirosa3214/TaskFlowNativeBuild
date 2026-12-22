@@ -31,6 +31,8 @@ struct ChatVoiceComposer: View {
     var availableModes: [RoleChatWorkMode] = [.work, .plan]
     var v1Controls: ChatComposerV1Controls? = nil
     var onOpenWorkflows: (() -> Void)? = nil
+    var operationConfirmation: Binding<Bool>? = nil
+    var operationConfirmationSaving = false
     /// Доступное место над клавиатурой, за вычетом остальных строк композера.
     var availableHeight: CGFloat? = nil
     var focus: FocusState<Bool>.Binding? = nil
@@ -344,6 +346,13 @@ struct ChatVoiceComposer: View {
                     Label { Text(mode.composerTitle) } icon: { TFActionIcon(name: mode.actionIcon) }
                         .tag(mode)
                 }
+            }
+            if let operationConfirmation {
+                Divider()
+                Toggle("Подтверждать операции", isOn: operationConfirmation)
+                    .disabled(operationConfirmationSaving)
+                    .accessibilityHint("Если выключено, изменения в выбранной рабочей области не требуют согласования или проверки Qwen.")
+                    .accessibilityIdentifier("chat.operationConfirmation")
             }
             if let onOpenWorkflows {
                 Divider()

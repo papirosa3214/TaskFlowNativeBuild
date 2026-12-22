@@ -62,6 +62,8 @@ struct ChatV1ChatScreen: View {
     @FocusState private var composerFocused: Bool
     /// Пилюля над полем: отложенные и работающие роли. Хранит сервер.
     @State private var composerStatus = ChatComposerStatus.empty
+    @State private var operationConfirmation: ChatOperationConfirmation?
+    @State private var operationConfirmationSaving = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// План ролей: ревизия растит перечитывание, событие кладётся в полосу
     /// без повторного запроса.
@@ -321,6 +323,7 @@ struct ChatV1ChatScreen: View {
         // хода, а не по минутному таймеру открытого чата (13.12.2026).
         .task(id: chat.id) { await reloadChatGoal() }
         .task(id: chat.id) { await reloadComposerStatus() }
+        .task(id: chat.id) { await loadOperationConfirmation() }
         .onChange(of: composerSession.modelChoice.selected) { _, _ in
             Task { await loadRateWindows(force: true) }
         }
@@ -919,6 +922,8 @@ struct ChatV1ChatScreen: View {
                         rateWindows: rateWindows
                     ),
                     onOpenWorkflows: { isWorkflowsOpen = true },
+                    operationConfirmation: operationConfirmationBinding,
+                    operationConfirmationSaving: operationConfirmationSaving,
                     availableHeight: composerAvailableHeight,
                     focus: $composerFocused
                 )
@@ -1623,6 +1628,36 @@ struct ChatV1ChatScreen: View {
             composerQuestionReloadTask = nil
             await reloadComposerStatus()
         }
+    }
+
+    private var operationConfirmationBinding: Binding<Bool>? {
+        guard operationConfirmation?.available == true else { return nil }
+        return Binding(
+            get: { operationConfirmation?.confirmOperations ?? true },
+            set: { enabled in
+                guard !operationConfirmationSaving else { return }
+                operationConfirmationSaving = true
+                Task { @MainActor in
+                    defer { operationConfirmationSaving = false }
+                    do {
+                        operationConfirmation = try await api.setChatOperationConfirmation(chatID: chat.id, enabled: enabled)
+                    } catch {
+                        sendError = "Не удалось изменить режим подтверждений."
+                        await loadOperationConfirmation()
+                    }
+                }
+            }
+        )
+    }
+
+    private func loadOperationConfirmation() async {
+        guard chat.hasOwnSettings, buzzClient == nil else {
+            operationConfirmation = nil
+            return
+        }
+        let next = try? await api.chatOperationConfirmation(chatID: chat.id)
+        guard !Task.isCancelled else { return }
+        operationConfirmation = next
     }
 
     private func reloadComposerStatus() async {
