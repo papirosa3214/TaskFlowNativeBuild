@@ -1,5 +1,4 @@
 import SwiftUI
-import WebKit
 
 // Превью рабочего процесса в карточке задачи (вместо прежнего блока
 // «Команда»/ганта), нативная шторка описания задачи и полноэкранное полотно
@@ -175,87 +174,6 @@ struct TaskDescriptionSheet: View {
 
 // MARK: - Полноэкранное полотно графа
 
-@MainActor
-private final class N8NEditorController {
-    weak var webView: WKWebView?
-
-    func click(_ selector: String, onUnavailable: @escaping () -> Void) {
-        guard let webView else { onUnavailable(); return }
-        let script = """
-        (() => {
-          if (location.origin !== 'https://maksim-ms-7d27.tail2c7bba.ts.net:8454') return false;
-          const selector = '\(selector)';
-          const element = document.querySelector(selector) ||
-            (selector === '[data-test-id="instance-ai-canvas-action-button"]' ? document.querySelector('#instance-ai') : null);
-          if (!element || element.disabled) return false;
-          if (element.target === '_blank' && element.href) return element.href;
-          element.click();
-          return true;
-        })()
-        """
-        webView.evaluateJavaScript(script) { result, error in
-            if let address = result as? String, let url = URL(string: address), url.scheme == "https" {
-                UIApplication.shared.open(url)
-            } else if error != nil || (result as? Bool) != true {
-                onUnavailable()
-            }
-        }
-    }
-}
-
-private struct N8NEditorView: UIViewRepresentable {
-    let controller: N8NEditorController
-
-    func makeCoordinator() -> Coordinator { Coordinator() }
-
-    func makeUIView(context: Context) -> WKWebView {
-        let content = WKUserContentController()
-        let script = """
-        if (location.origin === 'https://maksim-ms-7d27.tail2c7bba.ts.net:8454') {
-          const style = document.createElement('style');
-          style.textContent = `
-            .app-grid:has([data-test-id="canvas"]) > #sidebar,
-            .app-grid:has([data-test-id="instance-ai-container"]) > #sidebar { display: none !important; }
-            .app-grid:has([data-test-id="canvas"]) #header [data-test-id="folder-breadcrumbs"],
-            .app-grid:has([data-test-id="canvas"]) #header [data-test-id="radio-button-executions"],
-            .app-grid:has([data-test-id="canvas"]) #header [data-test-id="radio-button-evaluation"],
-            .app-grid:has([data-test-id="canvas"]) [data-test-id="node-creator-plus-button"],
-            .app-grid:has([data-test-id="canvas"]) [data-test-id="instance-ai-canvas-action-button"],
-            .app-grid:has([data-test-id="canvas"]) [data-test-id="command-bar-button"],
-            .app-grid:has([data-test-id="canvas"]) [data-test-id="add-sticky-button"],
-            .app-grid:has([data-test-id="canvas"]) [data-test-id="toggle-focus-panel-button"] { display: none !important; }
-            [data-test-id="instance-ai-container"] [data-test-id="chat-input-composer"] [contenteditable="true"] {
-              --chat-input-editor--min-rows: 1 !important;
-            }
-          `;
-          document.head.appendChild(style);
-        }
-        """
-        content.addUserScript(WKUserScript(source: script, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
-        let configuration = WKWebViewConfiguration()
-        configuration.userContentController = content
-        let webView = WKWebView(frame: .zero, configuration: configuration)
-        webView.uiDelegate = context.coordinator
-        controller.webView = webView
-        if let url = URL(string: "https://maksim-ms-7d27.tail2c7bba.ts.net:8454/") {
-            webView.load(URLRequest(url: url))
-        }
-        return webView
-    }
-
-    func updateUIView(_ webView: WKWebView, context: Context) {}
-
-    final class Coordinator: NSObject, WKUIDelegate {
-        func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
-                     for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
-            if navigationAction.targetFrame == nil, let url = navigationAction.request.url {
-                UIApplication.shared.open(url)
-            }
-            return nil
-        }
-    }
-}
-
 struct TaskWorkflowFullScreen: View {
     let graphSlug: String
     var graphVersion: Int? = nil
@@ -271,11 +189,6 @@ struct TaskWorkflowFullScreen: View {
     @State private var showImport = false
     @State private var showTemplates = false
     @State private var headerHeight: CGFloat = 0
-    @State private var canvasPickerHeight: CGFloat = 0
-    @State private var showingN8N = false
-    @State private var openedN8N = false
-    @State private var n8nEditor = N8NEditorController()
-    @State private var n8nActionUnavailable = false
 
     /// Тот же масштабируемый размер, что рисует полотно: проверка свободного
     /// места при вставке не должна расходиться с отрисовкой.
@@ -336,77 +249,19 @@ struct TaskWorkflowFullScreen: View {
 
     var body: some View {
         NavigationStack {
-            ZStack(alignment: .top) {
-                canvasBody
-                    .opacity(showingN8N ? 0 : 1)
-                    .allowsHitTesting(!showingN8N)
-                    .accessibilityHidden(showingN8N)
-                if openedN8N {
-                    VStack(spacing: 0) {
-                        Color.clear.frame(height: canvasPickerHeight)
-                        N8NEditorView(controller: n8nEditor)
+            canvasBody
+                .tfNativeHeader(model.factory.template?.name ?? "Граф")
+                .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Закрыть граф", systemImage: "xmark") { dismiss() }
+                            .accessibilityIdentifier("task.graph.collapse")
                     }
-                    .opacity(showingN8N ? 1 : 0)
-                    .allowsHitTesting(showingN8N)
-                    .accessibilityHidden(!showingN8N)
-                }
-                Picker("Полотно", selection: $showingN8N) {
-                    Text("Фабрика").tag(false)
-                    Text("n8n").tag(true)
-                }
-                .pickerStyle(.segmented)
-                .padding(.horizontal, TFSpacing.screenHorizontal)
-                .padding(.vertical, TFSpacing.xs)
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { canvasPickerHeight = $0 }
-            }
-            .background {
-                if showingN8N {
-                    Color(uiColor: UIColor(white: 23.0 / 255.0, alpha: 1)).ignoresSafeArea()
-                }
-            }
-            .onChange(of: showingN8N) { _, selected in
-                if selected { openedN8N = true }
-            }
-            .tfNativeHeader(model.factory.template?.name ?? "Граф")
-            .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Закрыть граф", systemImage: "xmark") { dismiss() }
-                        .accessibilityIdentifier("task.graph.collapse")
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    if showingN8N {
-                        Menu {
-                            Button("Помощник") { n8nClick("[data-test-id=\"instance-ai-canvas-action-button\"]") }
-                            Button("Добавить узел") { n8nClick("[data-test-id=\"node-creator-plus-button\"]") }
-                            Button("Добавить заметку") { n8nClick("[data-test-id=\"add-sticky-button\"]") }
-                            Button("Палитра команд") { n8nClick("[data-test-id=\"command-bar-button\"]") }
-                            Button("Панель фокуса") { n8nClick("[data-test-id=\"toggle-focus-panel-button\"]") }
-                            Divider()
-                            Button("Все процессы") { n8nClick("#home") }
-                            Button("Шаблоны") { n8nClick("#templates") }
-                            Button("Запуски") { n8nClick("[data-test-id=\"radio-button-executions\"]") }
-                            Button("Проверки") { n8nClick("[data-test-id=\"radio-button-evaluation\"]") }
-                            Button("Настройки n8n") { n8nClick("#settings") }
-                        } label: {
-                            Image(systemName: "ellipsis")
-                        }
-                        .accessibilityLabel("Действия n8n")
-                    } else {
+                    ToolbarItem(placement: .topBarTrailing) {
                         graphActions
                     }
                 }
-            }
-            .alert("Действие недоступно", isPresented: $n8nActionUnavailable) {
-                Button("Понятно", role: .cancel) {}
-            } message: {
-                Text("Откройте граф n8n и повторите попытку.")
-            }
         }
-    }
-
-    private func n8nClick(_ selector: String) {
-        n8nEditor.click(selector) { n8nActionUnavailable = true }
     }
 
     private var canvasBody: some View {
@@ -487,7 +342,6 @@ struct TaskWorkflowFullScreen: View {
 
             VStack(spacing: 0) {
                 header
-                    .padding(.top, canvasPickerHeight)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headerHeight = $0 }
                 Spacer(minLength: 0)
                 footer

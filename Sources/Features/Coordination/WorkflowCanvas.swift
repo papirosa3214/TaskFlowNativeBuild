@@ -458,6 +458,12 @@ struct FactoryConfigFields: View {
     @State private var loadingPromptSnippets = false
     @State private var nodeHelpOpen = false
     @State private var contextFilesDraft: String?
+    @State private var triggerResources: [String: [String]] = [:]
+    @State private var loadingTriggerResources = false
+
+    private var triggerChoice: WorkflowConfigInput.TriggerChoice {
+        WorkflowConfigInput.triggerChoice(scalar("event"))
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: TFSpacing.md) {
@@ -482,6 +488,46 @@ struct FactoryConfigFields: View {
             if kind == .worker, workerRoles == nil || workerModels == nil { await loadWorkerCatalog() }
             if (kind == .skill || kind == .worker), promptSnippets == nil { await loadPromptSnippets() }
         }
+        .task(id: triggerChoice.raw) {
+            if kind == .trigger { await loadTriggerResources(for: triggerChoice.raw) }
+        }
+    }
+
+    /// Реальные списки для выбранного запуска: webhook-подписки, аккаунты
+    /// Composio, почтовые аккаунты и календари. Выдуманных подключений нет.
+    private func loadTriggerResources(for raw: String) async {
+        let resources = Set(WorkflowConfigInput.triggerFields(for: raw).compactMap(\.resource))
+        guard !resources.isEmpty else {
+            triggerResources = [:]
+            return
+        }
+        loadingTriggerResources = true
+        defer { loadingTriggerResources = false }
+        let api = APIClient()
+        var loaded: [String: [String]] = [:]
+        for resource in resources {
+            switch resource {
+            case "webhooks":
+                loaded[resource] = (try? await api.webhooks())?
+                    .filter(\.enabled).map(\.name) ?? []
+            case "google_calendars":
+                loaded[resource] = (try? await api.googleCalendars())?.map(\.summary) ?? []
+            case "google_account":
+                loaded[resource] = (try? await api.integrationsStatus()).flatMap { $0.google.email }.map { [$0] } ?? []
+            case "mail_accounts":
+                loaded[resource] = (try? await api.mailAccounts().items)?
+                    .filter(\.connected).map(\.title) ?? []
+            default:
+                if resource.hasPrefix("composio:") {
+                    let toolkit = String(resource.dropFirst("composio:".count))
+                    loaded[resource] = (try? await api.composioAccounts(toolkit: toolkit))?
+                        .filter { $0.status == "ACTIVE" }
+                        .map { $0.alias ?? $0.address ?? $0.id } ?? []
+                }
+            }
+        }
+        guard !Task.isCancelled else { return }
+        triggerResources = loaded
     }
 
     private func loadWorkerCatalog() async {
@@ -580,7 +626,10 @@ struct FactoryConfigFields: View {
     private var fields: some View {
         switch kind {
         case .trigger:
-            fieldPicker(key: "event", label: "Запуск", options: Self.triggerEvents)
+            triggerPicker
+            ForEach(WorkflowConfigInput.triggerFields(for: triggerChoice.raw), id: \.key) { spec in
+                triggerExtraField(spec)
+            }
         case .context:
             contextSourceOptions
         case .script:
@@ -863,21 +912,6 @@ struct FactoryConfigFields: View {
         ("html", "HTML"),
     ]
 
-    private static let triggerEvents: [(raw: String, label: String)] = [
-        ("manual", "Ручной запуск"),
-        ("schedule", "По расписанию"),
-        ("webhook", "Webhook"),
-        ("telegram", "Telegram"),
-        ("chat.message", "Сообщение в чате TaskFlow"),
-        ("email.received", "Email получен"),
-        ("gmail", "Gmail"),
-        ("apple_calendar", "Apple Календарь"),
-        ("apple_reminders", "Apple Напоминания"),
-        ("todoist", "Todoist"),
-        ("google_calendar", "Google Календарь"),
-        ("github", "GitHub"),
-        ("linear", "Linear"),
-    ]
 
     private static let conditionPaths: [(raw: String, label: String)] = [
         ("input", "Входные данные"),
@@ -995,6 +1029,77 @@ struct FactoryConfigFields: View {
                 .background(Color.tfFieldDark, in: RoundedRectangle(cornerRadius: TFRadius.md, style: .continuous))
                 .accessibilityLabel(label)
                 .accessibilityIdentifier("factory.editor.config.\(nodeKey).\(key)")
+        }
+    }
+
+    /// Выбор запуска: зелёная точка доступности, пометка источника
+    /// (TaskFlow / n8n) и «?» рядом с подписью. Смена запуска очищает только
+    /// поля других запусков, не трогая остальной конфиг узла.
+    private var triggerPicker: some View {
+        let choice = triggerChoice
+        return fieldRow(label: "Запуск", key: "event") {
+            Menu {
+                ForEach(WorkflowConfigInput.triggerChoices, id: \.raw) { option in
+                    Button {
+                        config = WorkflowConfigInput.settingTrigger(option.raw, in: config)
+                    } label: {
+                        HStack(spacing: TFSpacing.xs) {
+                            Circle()
+                                .fill(option.available ? Color.tfGreen : Color.tfRed)
+                                .frame(width: 7, height: 7)
+                            Text(option.label)
+                            Spacer(minLength: TFSpacing.sm)
+                            Text(option.source)
+                                .foregroundStyle(Color.tfDim)
+                        }
+                    }
+                }
+            } label: {
+                HStack(spacing: TFSpacing.xs) {
+                    Circle()
+                        .fill(choice.available ? Color.tfGreen : Color.tfRed)
+                        .frame(width: 7, height: 7)
+                    Text(choice.label)
+                        .tfText(.meta)
+                        .foregroundStyle(Color.tfText)
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                    Text(choice.source)
+                        .tfText(.caption)
+                        .foregroundStyle(Color.tfDim)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(Color.tfFieldDark, in: Capsule())
+                    Image(systemName: "chevron.up.chevron.down")
+                        .tfTypeFont(size: 10, weight: .semibold)
+                        .foregroundStyle(Color.tfDim)
+                }
+                .frame(maxWidth: .infinity, minHeight: TFHitTarget.min, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .accessibilityIdentifier("factory.editor.config.\(nodeKey).event")
+        }
+    }
+
+    /// Доп. поле появляется только у выбранного запуска и предлагает только
+    /// реальные варианты (общие + загруженные с сервера), без ручного ввода.
+    private func triggerExtraField(_ spec: WorkflowConfigInput.TriggerField) -> some View {
+        let rawOptions = spec.fixedOptions + (triggerResources[spec.resource ?? ""] ?? [])
+        let options = rawOptions.reduce(into: [String]()) { acc, item in
+            if !acc.contains(item) { acc.append(item) }
+        }
+        return menuRow(label: spec.label, key: spec.key) {
+            if options.isEmpty {
+                Text(loadingTriggerResources ? "Загрузка…" : "Нет подключённых вариантов")
+            } else {
+                ForEach(options, id: \.self) { option in
+                    Button(option) { config[spec.key] = .string(option) }
+                }
+                Divider()
+                Button("Не выбрано") { config[spec.key] = nil }
+            }
+        } current: {
+            Text(scalar(spec.key) ?? "Не выбрано")
         }
     }
 

@@ -123,6 +123,45 @@ final class WorkflowConfigInputTests: XCTestCase {
         XCTAssertNil(WorkflowConfigInput.text(" \n"))
     }
 
+    func testTriggerChoicesCarrySourceAndAvailability() {
+        XCTAssertEqual(WorkflowConfigInput.triggerChoices.count, 13)
+        XCTAssertEqual(WorkflowConfigInput.triggerChoice(nil),
+                       WorkflowConfigInput.TriggerChoice(raw: "manual", label: "Ручной запуск", source: "TaskFlow", available: true))
+        XCTAssertEqual(WorkflowConfigInput.triggerChoice("schedule").source, "n8n")
+        XCTAssertEqual(WorkflowConfigInput.triggerChoice("chat.message").source, "TaskFlow")
+        XCTAssertTrue(WorkflowConfigInput.triggerChoices.allSatisfy(\.available))
+        XCTAssertEqual(WorkflowConfigInput.triggerChoice("unknown").raw, "manual")
+    }
+
+    func testTriggerFieldsAppearOnlyForSelectedLaunch() {
+        XCTAssertTrue(WorkflowConfigInput.triggerFields(for: "manual").isEmpty)
+        let schedule = WorkflowConfigInput.triggerFields(for: "schedule")
+        XCTAssertEqual(schedule.map(\.label), ["Расписание", "Часовой пояс"])
+        XCTAssertEqual(schedule[0].fixedOptions.first, "Каждые 5 минут")
+        XCTAssertTrue(WorkflowConfigInput.triggerFields(for: "webhook").contains { $0.resource == "webhooks" })
+        XCTAssertTrue(WorkflowConfigInput.triggerFields(for: "gmail").contains { $0.resource == "composio:gmail" })
+        XCTAssertTrue(WorkflowConfigInput.triggerFields(for: "google_calendar").contains { $0.resource == "google_calendars" })
+        XCTAssertTrue(WorkflowConfigInput.triggerFields(for: "email.received").contains { $0.resource == "mail_accounts" })
+    }
+
+    func testSwitchingTriggerDropsOnlyOtherTriggerFields() {
+        let config: [String: JSONValue] = [
+            "event": .string("schedule"),
+            "schedule": .string("Каждый день в 09:00"),
+            "timezone": .string("Europe/Moscow"),
+            "webhook": .string("Любой входящий webhook"),
+            "method": .string("POST"),
+            "custom_note": .string("Сохранить"),
+        ]
+        let switched = WorkflowConfigInput.settingTrigger("webhook", in: config)
+        XCTAssertEqual(switched["event"], .string("webhook"))
+        XCTAssertNil(switched["schedule"])
+        XCTAssertNil(switched["timezone"])
+        XCTAssertNil(switched["webhook"])
+        XCTAssertNil(switched["method"])
+        XCTAssertEqual(switched["custom_note"], .string("Сохранить"))
+    }
+
     func testSelectedConfigLabelPicksFixedOption() {
         let options: [(raw: String, label: String)] = [
             ("ls", "Список файлов"),

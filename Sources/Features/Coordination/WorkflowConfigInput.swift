@@ -1,6 +1,141 @@
 import Foundation
 
 enum WorkflowConfigInput {
+    // MARK: Запуск триггера
+
+    /// Один вариант запуска: Human-подпись, источник реализации и точка
+    /// доступности (зелёная — доступно, красная — только когда что-то отвалилось).
+    struct TriggerChoice: Equatable, Sendable {
+        let raw: String
+        let label: String
+        let source: String
+        let available: Bool
+    }
+
+    /// Поле, которое появляется только для выбранного запуска.
+    /// `fixedOptions` — общие варианты; `resource` — реальный список с сервера.
+    struct TriggerField: Equatable, Sendable {
+        let key: String
+        let label: String
+        let fixedOptions: [String]
+        let resource: String?
+    }
+
+    static let triggerChoices: [TriggerChoice] = [
+        TriggerChoice(raw: "manual", label: "Ручной запуск", source: "TaskFlow", available: true),
+        TriggerChoice(raw: "schedule", label: "По расписанию", source: "n8n", available: true),
+        TriggerChoice(raw: "webhook", label: "Webhook", source: "n8n", available: true),
+        TriggerChoice(raw: "telegram", label: "Telegram", source: "n8n", available: true),
+        TriggerChoice(raw: "chat.message", label: "Сообщение в чате TaskFlow", source: "TaskFlow", available: true),
+        TriggerChoice(raw: "email.received", label: "Email получен", source: "n8n", available: true),
+        TriggerChoice(raw: "gmail", label: "Gmail", source: "n8n", available: true),
+        TriggerChoice(raw: "apple_calendar", label: "Apple Календарь", source: "n8n", available: true),
+        TriggerChoice(raw: "apple_reminders", label: "Apple Напоминания", source: "n8n", available: true),
+        TriggerChoice(raw: "todoist", label: "Todoist", source: "n8n", available: true),
+        TriggerChoice(raw: "google_calendar", label: "Google Календарь", source: "n8n", available: true),
+        TriggerChoice(raw: "github", label: "GitHub", source: "n8n", available: true),
+        TriggerChoice(raw: "linear", label: "Linear", source: "n8n", available: true),
+    ]
+
+    static func triggerChoice(_ raw: String?) -> TriggerChoice {
+        guard let raw, let found = triggerChoices.first(where: { $0.raw == raw }) else {
+            return triggerChoices[0]
+        }
+        return found
+    }
+
+    private static let schedulePresets = [
+        "Каждые 5 минут", "Каждые 15 минут", "Каждый час",
+        "Каждый день в 09:00", "По будням в 09:00", "Каждую неделю (понедельник 09:00)",
+    ]
+    private static let timezones = ["Europe/Moscow", "UTC", "Asia/Yekaterinburg"]
+
+    /// Дополнительные поля строго выбранного запуска; для ручного запуска их нет.
+    static func triggerFields(for raw: String) -> [TriggerField] {
+        switch raw {
+        case "schedule":
+            return [
+                TriggerField(key: "schedule", label: "Расписание", fixedOptions: schedulePresets, resource: nil),
+                TriggerField(key: "timezone", label: "Часовой пояс", fixedOptions: timezones, resource: nil),
+            ]
+        case "webhook":
+            return [
+                TriggerField(key: "webhook", label: "Webhook", fixedOptions: ["Любой входящий webhook"], resource: "webhooks"),
+                TriggerField(key: "method", label: "Метод", fixedOptions: ["POST", "GET", "PUT"], resource: nil),
+            ]
+        case "telegram":
+            return [
+                TriggerField(key: "connection", label: "Подключение", fixedOptions: ["Любой бот TaskFlow"], resource: "composio:telegram"),
+                TriggerField(key: "trigger_event", label: "Событие", fixedOptions: ["Новое сообщение", "Команда", "Нажатие кнопки"], resource: nil),
+                TriggerField(key: "chat", label: "Чат / канал", fixedOptions: ["Любой чат", "Личные сообщения", "Выбранный чат"], resource: nil),
+            ]
+        case "chat.message":
+            return [
+                TriggerField(key: "space", label: "Где", fixedOptions: ["Любой чат TaskFlow", "Выбранный чат"], resource: nil),
+                TriggerField(key: "trigger_event", label: "Событие", fixedOptions: ["Новое сообщение", "Сообщение от владельца", "Сообщение с упоминанием"], resource: nil),
+            ]
+        case "email.received":
+            return [
+                TriggerField(key: "connection", label: "Подключение", fixedOptions: [], resource: "mail_accounts"),
+                TriggerField(key: "folder", label: "Папка", fixedOptions: ["Входящие", "Все письма", "Выбранная папка"], resource: nil),
+            ]
+        case "gmail":
+            return [
+                TriggerField(key: "account", label: "Аккаунт", fixedOptions: [], resource: "composio:gmail"),
+                TriggerField(key: "trigger_event", label: "Событие", fixedOptions: ["Новое письмо", "Письмо с меткой", "Новое вложение"], resource: nil),
+                TriggerField(key: "label", label: "Метка", fixedOptions: ["Любая", "INBOX", "Важно", "Выбранная метка"], resource: nil),
+            ]
+        case "apple_calendar":
+            return [
+                TriggerField(key: "calendar", label: "Календарь", fixedOptions: ["Все календари", "Выбранный календарь"], resource: nil),
+                TriggerField(key: "trigger_event", label: "Событие", fixedOptions: ["Событие создано", "Событие изменено", "Событие начинается", "Событие закончено"], resource: nil),
+            ]
+        case "apple_reminders":
+            return [
+                TriggerField(key: "list", label: "Список напоминаний", fixedOptions: ["Все списки", "Выбранный список"], resource: nil),
+                TriggerField(key: "trigger_event", label: "Событие", fixedOptions: ["Напоминание создано", "Напоминание выполнено", "Срок наступил"], resource: nil),
+            ]
+        case "todoist":
+            return [
+                TriggerField(key: "connection", label: "Подключение", fixedOptions: [], resource: "composio:todoist"),
+                TriggerField(key: "project", label: "Проект", fixedOptions: ["Все проекты", "Выбранный проект"], resource: nil),
+                TriggerField(key: "trigger_event", label: "Событие", fixedOptions: ["Задача создана", "Задача завершена", "Задача изменена"], resource: nil),
+            ]
+        case "google_calendar":
+            return [
+                TriggerField(key: "account", label: "Аккаунт", fixedOptions: [], resource: "google_account"),
+                TriggerField(key: "calendar", label: "Календарь", fixedOptions: ["Все календари", "Основной"], resource: "google_calendars"),
+                TriggerField(key: "trigger_event", label: "Событие", fixedOptions: ["Событие создано", "Событие изменено", "Событие начинается", "Событие отменено"], resource: nil),
+            ]
+        case "github":
+            return [
+                TriggerField(key: "connection", label: "Подключение", fixedOptions: [], resource: "composio:github"),
+                TriggerField(key: "repo", label: "Репозиторий", fixedOptions: ["Все репозитории", "Выбранный репозиторий"], resource: nil),
+                TriggerField(key: "trigger_event", label: "Событие", fixedOptions: ["Push", "Pull request", "Issue", "Issue comment", "Release"], resource: nil),
+            ]
+        case "linear":
+            return [
+                TriggerField(key: "connection", label: "Подключение", fixedOptions: [], resource: "composio:linear"),
+                TriggerField(key: "team", label: "Команда", fixedOptions: ["Все команды", "Выбранная команда"], resource: nil),
+                TriggerField(key: "trigger_event", label: "Событие", fixedOptions: ["Issue создана", "Issue обновлена", "Комментарий добавлен", "Статус изменён"], resource: nil),
+            ]
+        default:
+            return []
+        }
+    }
+
+    /// Все ключи доп. полей всех запусков: при смене запуска убираются только
+    /// чужие ключи, произвольные поля конфига не затрагиваются.
+    private static let allTriggerFieldKeys: Set<String> = Set(
+        triggerChoices.flatMap { triggerFields(for: $0.raw).map(\.key) }
+    )
+
+    static func settingTrigger(_ raw: String, in config: [String: JSONValue]) -> [String: JSONValue] {
+        var next = config.filter { !allTriggerFieldKeys.contains($0.key) }
+        next["event"] = .string(raw)
+        return next
+    }
+
     static func conditionOperator(_ value: String?, isLoop: Bool) -> String {
         guard let value, !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             return isLoop ? "" : "exists"
