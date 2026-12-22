@@ -349,7 +349,10 @@ struct ChatVoiceComposer: View {
             }
             if let operationConfirmation {
                 Divider()
-                Toggle("Подтверждать операции", isOn: operationConfirmation)
+                Picker("Подтверждение операций", selection: operationConfirmation) {
+                    Text("Подтверждать").tag(true)
+                    Text("Без подтверждений").tag(false)
+                }
                     .disabled(operationConfirmationSaving)
                     .accessibilityHint("Если выключено, изменения в выбранной рабочей области не требуют согласования или проверки Qwen.")
                     .accessibilityIdentifier("chat.operationConfirmation")
