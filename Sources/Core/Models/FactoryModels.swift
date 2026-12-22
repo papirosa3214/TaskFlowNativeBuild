@@ -222,3 +222,20 @@ public struct ApiFactoryRunDetail: Codable, Sendable, Hashable {
         case nodeRuns = "node_runs"
     }
 }
+
+/// Навык, который фабрика реально может загрузить: её JSON-пакет или
+/// навык из библиотеки на сервере (`GET /api/factories/skills`).
+public struct ApiFactorySkill: Codable, Sendable, Hashable, Identifiable {
+    public let id: String
+    public let title: String
+    public let category: String
+    public let description: String
+    public let descriptionRu: String?
+    public let version: Int
+    enum CodingKeys: String, CodingKey {
+        case id, title, category, description, version
+        case descriptionRu = "description_ru"
+    }
+    /// Русское описание, если сервер его знает; иначе исходное.
+    public var humanDescription: String { descriptionRu ?? description }
+}

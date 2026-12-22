@@ -4,6 +4,7 @@ import Foundation
 // Контракт — `server/src/routes/factories.ts`.
 
 private struct FactoryTemplatesEnvelope: Decodable { let templates: [ApiFactoryTemplateSummary] }
+private struct FactorySkillsEnvelope: Decodable { let skills: [ApiFactorySkill] }
 private struct FactoryRunsEnvelope: Decodable { let runs: [ApiFactoryRun] }
 private struct FactoryPublishResult: Decodable { let slug: String; let version: Int; let status: String }
 private struct FactoryStartResult: Decodable { let taskId: String?; let runId: String; let status: String
@@ -15,6 +16,13 @@ public extension APIClient {
     func factoryTemplates() async throws -> [ApiFactoryTemplateSummary] {
         let env: FactoryTemplatesEnvelope = try await request(.get, "/factories")
         return env.templates
+    }
+
+    /// `GET /api/factories/skills` — навыки, которые фабрика может загрузить:
+    /// её собственные пакеты и библиотека навыков на сервере.
+    func factorySkills() async throws -> [ApiFactorySkill] {
+        let env: FactorySkillsEnvelope = try await request(.get, "/factories/skills")
+        return env.skills
     }
 
     /// `GET /api/factories/:slug` — шаблон целиком: узлы, рёбра, контракты.

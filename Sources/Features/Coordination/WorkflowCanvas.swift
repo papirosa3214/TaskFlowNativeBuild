@@ -459,6 +459,9 @@ struct FactoryConfigFields: View {
     @State private var contextFilesDraft: String?
     @State private var openTriggerMenu: String?
     @State private var openFieldHelp: String?
+    @State private var factorySkills: [ApiFactorySkill]?
+    @State private var factorySkillsFailed = false
+    @State private var skillCatalogPresented = false
 
     private var triggerChoice: WorkflowConfigInput.TriggerChoice {
         WorkflowConfigInput.triggerChoice(scalar("event"))
@@ -486,6 +489,7 @@ struct FactoryConfigFields: View {
         .task(id: kind) {
             if kind == .worker, workerModels == nil { await loadWorkerCatalog() }
             if (kind == .skill || kind == .worker), promptSnippets == nil { await loadPromptSnippets() }
+            if (kind == .skill || kind == .worker), factorySkills == nil { await loadFactorySkills() }
         }
     }
 
@@ -506,6 +510,18 @@ struct FactoryConfigFields: View {
                 }
         }
         workerCatalogFailed = modelResult == nil
+    }
+
+    private func loadFactorySkills() async {
+        do {
+            let loaded = try await APIClient().factorySkills()
+            guard !Task.isCancelled else { return }
+            factorySkills = loaded
+            factorySkillsFailed = false
+        } catch {
+            guard !Task.isCancelled else { return }
+            factorySkillsFailed = true
+        }
     }
 
     private func loadPromptSnippets() async {
@@ -538,6 +554,33 @@ struct FactoryConfigFields: View {
             }
         }
         return false
+    }
+
+    /// Выбор навыка из того, что фабрика реально может загрузить: её пакеты
+    /// и библиотека навыков на сервере, по разделам, с описанием.
+    private var skillPicker: some View {
+        let selected = scalar("skill_id")
+        let chosen = factorySkills?.first { $0.id == selected }
+        return TFListRow(
+            title: chosen?.title ?? selected ?? "Без навыка",
+            subtitle: chosen.map(\.category) ?? (selected == nil ? "Навык не выбран" : "Навык не найден"),
+            titleColor: chosen == nil && selected == nil ? .tfDim : .tfText,
+            verticalPadding: TFSpacing.xs,
+            horizontalPadding: 0,
+            chevron: .shown,
+            action: { skillCatalogPresented = true }
+        )
+        .accessibilityIdentifier("factory.editor.config.\(nodeKey).skill_id")
+        .tfSheet(isPresented: $skillCatalogPresented) {
+            FactorySkillCatalogSheet(
+                skills: factorySkills ?? [],
+                failed: factorySkillsFailed,
+                selected: selected
+            ) { picked in
+                config["skill_id"] = picked.map { JSONValue.string($0) }
+                skillCatalogPresented = false
+            }
+        }
     }
 
     /// Инструменты worker-узла: ровно `FACTORY_WORKER_TOOL_ALLOWLIST` из
@@ -624,9 +667,6 @@ struct FactoryConfigFields: View {
         switch kind {
         case .trigger:
             triggerPicker
-            DisclosureGroup("Дополнительно") {
-                field(key: "events", label: "Какие события принимать", isList: true)
-            }
         case .context:
             contextSourceOptions
         case .script:
@@ -634,9 +674,6 @@ struct FactoryConfigFields: View {
             field(key: "command", label: "Команда git", isList: true)
             DisclosureGroup("Дополнительно") {
                 field(key: "timeout_sec", label: "Таймаут, секунды", isNumber: true)
-                field(key: "cwd", label: "Рабочая папка")
-                boolMenu(key: "allow_failure", label: "Продолжать при ошибке",
-                         onText: "Да", offText: "Нет")
             }
         case .wait:
             secondsStepper
@@ -665,15 +702,13 @@ struct FactoryConfigFields: View {
                 fieldPicker(key: "false_key", label: "Метка результата «Нет»", options: [("false", "Нет (false)"), ("true", "Да (true)")])
             }
         case .skill:
-            field(key: "skill_id", label: "Какой навык использовать")
+            skillPicker
             promptTextField(key: "instruction", label: "Что сделать дополнительно")
             DisclosureGroup("Дополнительно") {
                 workerToolsMenu
                 workerToolPresetMenu
-                field(key: "version", label: "Версия навыка", isNumber: true)
                 field(key: "max_turns", label: "Максимум шагов", isNumber: true)
                 field(key: "timeout_sec", label: "Таймаут, секунды", isNumber: true)
-                field(key: "max_fix_rounds", label: "Раундов исправлений", isNumber: true)
             }
         case .worker:
             workerLaneMenu
@@ -691,11 +726,9 @@ struct FactoryConfigFields: View {
             DisclosureGroup("Инструменты и навык") {
                 workerToolsMenu
                 workerToolPresetMenu
-                field(key: "skill_id", label: "Навык")
-                field(key: "version", label: "Версия навыка", isNumber: true)
+                skillPicker
                 field(key: "max_turns", label: "Максимум шагов", isNumber: true)
                 field(key: "timeout_sec", label: "Таймаут, секунды", isNumber: true)
-                field(key: "max_fix_rounds", label: "Раундов исправлений", isNumber: true)
             }
         case .text:
             promptTextField(key: "text", label: "Текст")
@@ -744,10 +777,6 @@ struct FactoryConfigFields: View {
                     TextField("Один относительный путь на строку", text: contextFilesBinding, axis: .vertical)
                         .tfText(.body)
                 }
-            }
-            DisclosureGroup("Дополнительно") {
-                field(key: "max_tokens", label: "Лимит токенов", isNumber: true)
-                field(key: "max_files", label: "Максимум файлов", isNumber: true)
             }
         }
     }
@@ -1903,5 +1932,103 @@ struct FactoryImportSheet: View {
         importing = true
         defer { importing = false }
         if let failure = await onImport(trimmed) { error = failure } else { dismiss() }
+    }
+}
+
+/// Каталог навыков фабрики: поиск, разделы библиотеки и понятное описание,
+/// для чего навык применять. Показывается только то, что сервер реально
+/// может загрузить (`GET /api/factories/skills`).
+private struct FactorySkillCatalogSheet: View {
+    let skills: [ApiFactorySkill]
+    let failed: Bool
+    let selected: String?
+    let onPick: (String?) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var query = ""
+
+    private var filtered: [ApiFactorySkill] {
+        let needle = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !needle.isEmpty else { return skills }
+        return skills.filter {
+            ($0.title + " " + $0.humanDescription + " " + $0.category).lowercased().contains(needle)
+        }
+    }
+
+    private var groups: [(category: String, items: [ApiFactorySkill])] {
+        Dictionary(grouping: filtered, by: \.category)
+            .map { key, value in
+                (category: key,
+                 items: value.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending })
+            }
+            .sorted { $0.category.localizedStandardCompare($1.category) == .orderedAscending }
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    pickRow(title: "Без навыка", description: "Узел выполнится без инструкции навыка.", id: nil)
+                }
+                if failed {
+                    Section {
+                        Text("Список навыков не загрузился: сервер не ответил. Закрой и открой заново.")
+                            .tfText(.action)
+                            .foregroundStyle(Color.tfSub)
+                    }
+                } else if skills.isEmpty {
+                    Section {
+                        TFLoading(.inline)
+                    }
+                }
+                ForEach(groups, id: \.category) { group in
+                    Section(group.category) {
+                        ForEach(group.items) { skill in
+                            pickRow(title: skill.title, description: skill.humanDescription, id: skill.id)
+                        }
+                    }
+                }
+            }
+            .listStyle(.plain)
+            .navigationTitle("Навык")
+            .navigationBarTitleDisplayMode(.inline)
+            .searchable(text: $query, prompt: "Поиск навыка")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Закрыть") { dismiss() }
+                }
+            }
+        }
+        .presentationBackground(Color.tfSheetBackground)
+    }
+
+    private func pickRow(title: String, description: String, id: String?) -> some View {
+        Button {
+            onPick(id)
+            dismiss()
+        } label: {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: TFSpacing.xs) {
+                    Text(title)
+                        .tfText(.body)
+                        .foregroundStyle(Color.tfText)
+                    Spacer(minLength: TFSpacing.sm)
+                    if selected == id {
+                        Image(systemName: "checkmark")
+                            .tfTypeFont(size: 11, weight: .semibold)
+                            .foregroundStyle(Color.tfDim)
+                    }
+                }
+                Text(description)
+                    .tfText(.action)
+                    .foregroundStyle(Color.tfSub)
+                    .lineLimit(3)
+                    .multilineTextAlignment(.leading)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("factory.skill.\(id ?? "none")")
     }
 }
