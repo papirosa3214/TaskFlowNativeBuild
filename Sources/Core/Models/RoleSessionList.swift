@@ -266,7 +266,7 @@ public enum RoleSessionList {
             }
         }
         if chat.roomKind == "dm" || chat.parentChatID != nil { return false }
-        let isGroup = chat.roomKind == "common" || chat.kind == "group" || chat.otherMemberIDs.count > 1
+        let isGroup = chat.roomKind == "common" || chat.otherMemberIDs.count > 1
         switch scope {
         case .groups: return isGroup
         case .role(let id): return !isGroup && chat.otherMemberIDs == [id]

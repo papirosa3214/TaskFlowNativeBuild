@@ -128,7 +128,7 @@ public struct RoleChat: Decodable, Identifiable, Sendable {
         let names = others(excluding: userID)
             .map { $0.name.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
-        return names.isEmpty ? (kind == "group" ? "Групповой чат" : "Чат") : names.joined(separator: ", ")
+        return names.isEmpty ? "Тред" : names.joined(separator: ", ")
     }
 }
 
@@ -204,7 +204,7 @@ public struct ApiTaskChat: Decodable, Identifiable, Sendable, Hashable {
         if let title = title?.trimmingCharacters(in: .whitespacesAndNewlines), !title.isEmpty {
             return title
         }
-        return kind == "group" ? "Групповой чат" : "Чат"
+        return "Тред"
     }
 }
 
@@ -1234,7 +1234,7 @@ extension RoleChat {
             }
         }
     }
-    var hasOwnSettings: Bool { taskID == nil && kind != "group" && composerRoleKeys.count == 1 }
+    var hasOwnSettings: Bool { taskID == nil && members.count == 2 && composerRoleKeys.count == 1 }
 }
 
 

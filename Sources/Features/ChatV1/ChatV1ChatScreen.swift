@@ -817,7 +817,6 @@ struct ChatV1ChatScreen: View {
     /// Помощником владельца: то же условие, что было у кнопки в шапке
     private var canStartVoiceCall: Bool {
         session.currentUser?.role == .owner
-            && chat.kind == "direct"
             && chat.members.count == 2
             && chat.members.contains { $0.id == "u-secretary" }
             && voiceSession != nil
@@ -998,7 +997,7 @@ struct ChatV1ChatScreen: View {
         return { messageID in Task { await openBranch(from: messageID) } }
     }
     private var promptLibraryNeedsAddress: Bool {
-        chat.kind == "group" || chat.composerRoleKeys.count > 1
+        chat.members.count > 2 || chat.composerRoleKeys.count > 1
     }
 
     private var promptLibraryRoles: [ChatPromptLibraryRole] {

@@ -54,7 +54,7 @@ struct ChatArchiveScreen: View {
             TFListRow(
                 icon: "bubble.left.and.bubble.right",
                 iconStyle: .plain,
-                title: chat.title ?? (chat.kind == "direct" ? "Личная переписка" : "Групповой чат"),
+                title: chat.title ?? "Тред",
                 subtitle: subtitle(chat),
                 trailing: AnyView(
                     Text(ChatListTime.label(chat.lastMessage?.createdAt) ?? "")

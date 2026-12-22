@@ -10,6 +10,15 @@ final class RoleSessionListTests: XCTestCase {
                              subagentRoleID: subagent)
     }
 
+    func testThreadAddressingIgnoresLegacyKind() {
+        let list = [
+            item("one", others: ["secretary"], kind: "group"),
+            item("two", others: ["secretary", "designer"], kind: "direct"),
+        ]
+        XCTAssertEqual(RoleSessionList.select(list, scope: .role("secretary")), ["one"])
+        XCTAssertEqual(RoleSessionList.select(list, scope: .groups), ["two"])
+    }
+
     func testRoleShowsOnlyItsOwnPrivateSessions() {
         let list = [
             item("mine", others: ["secretary"], last: "2026-11-05 01:00:00"),

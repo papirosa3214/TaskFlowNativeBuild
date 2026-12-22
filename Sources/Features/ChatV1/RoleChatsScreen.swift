@@ -1232,7 +1232,7 @@ struct RoleChatsScreen: View {
            chat.title?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true {
             let peers = chat.others(excluding: ownerID)
             if peers.count == 1, peers.first?.id == roleID {
-                return chat.kind == "group" ? "Групповой чат" : "Чат"
+                return "Тред"
             }
         }
         let title = chat.displayTitle(excluding: ownerID)
@@ -1254,7 +1254,7 @@ struct RoleChatsScreen: View {
         guard !body.isEmpty else { return "" }
         if last.fromUserID == session.currentUser?.id { return "Вы: \(body)" }
         // В общем списке групп имя помогает ориентироваться; внутри роли оно не дублируется.
-        if !isRoleCatalog, chat.kind == "group", let name = last.fromUserName, !name.isEmpty {
+        if !isRoleCatalog, chat.members.count > 2, let name = last.fromUserName, !name.isEmpty {
             return "\(name): \(body)"
         }
         return body

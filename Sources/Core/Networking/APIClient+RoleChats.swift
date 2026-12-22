@@ -30,7 +30,6 @@ private struct RoleChatChecklistEnvelope: Decodable { let checklist_state: [Chec
 
 private struct CreateRoleChatBody: Encodable {
     let title: String?
-    let kind: String
     let member_ids: [String]
     /// Привязка к задаче: чат появляется в её переписке (сервер принимает
     /// `task_id` в `POST /api/chats`).
@@ -191,7 +190,6 @@ public extension APIClient {
     func createRoleChat(title: String?, memberIDs: [String], taskID: String? = nil) async throws -> RoleChat {
         let body = CreateRoleChatBody(
             title: title,
-            kind: memberIDs.count == 1 ? "direct" : "group",
             member_ids: memberIDs,
             task_id: taskID
         )
