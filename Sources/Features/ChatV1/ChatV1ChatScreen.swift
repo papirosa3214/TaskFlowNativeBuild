@@ -89,7 +89,8 @@ struct ChatV1ChatScreen: View {
     @State private var followScrollTick = 0
     private static let feedEndID = "chat-v1-feed-end"
     @State private var scrollFollower = ChatV1ScrollFollower()
-    @State private var outgoingScrollID: String?
+    @State private var turnAnchor = ChatV1TurnAnchor()
+    private static let feedContentSpace = "chat-v1-feed-content"
     /// «Стоп» уже ушёл: второй тап не шлёт второй запрос.
     @State private var isStopping = false
     @State private var showsComposerCommands = false
@@ -463,6 +464,15 @@ struct ChatV1ChatScreen: View {
                             _ = await reloadHistory()
                         }
                     )
+                    .background {
+                        if turnAnchor.rowID == row.messageID {
+                            Color.clear.onGeometryChange(for: ChatV1TurnAnchor.Measurement.self) { geometry in
+                                .init(id: row.messageID, y: geometry.frame(in: .named(Self.feedContentSpace)).minY.rounded())
+                            } action: { measurement in
+                                turnAnchor.updateRowTop(measurement)
+                            }
+                        }
+                    }
                 }
                 if feedReadFailed {
                     TFButton("Лента не обновляется. Повторить", icon: "arrow.clockwise", variant: .outline) {
@@ -472,9 +482,25 @@ struct ChatV1ChatScreen: View {
                 if !unrecoveredMessageIDs.isEmpty {
                     snapshotFailureFooter
                 }
-                feedEndMarker
-                    .id(Self.feedEndID)
+                VStack(spacing: 0) {
+                    feedEndMarker
+                        .id(Self.feedEndID)
+                        .background {
+                            if let id = turnAnchor.rowID {
+                                Color.clear.onGeometryChange(for: ChatV1TurnAnchor.Measurement.self) { geometry in
+                                    .init(id: id, y: geometry.frame(in: .named(Self.feedContentSpace)).maxY.rounded())
+                                } action: { measurement in
+                                    if turnAnchor.updateTailBottom(measurement), scrollFollower.canFollow {
+                                        followScrollTick += 1
+                                    }
+                                }
+                            }
+                        }
+                    Color.clear.frame(height: turnAnchor.spacerHeight)
+                        .accessibilityHidden(true)
+                }
             }
+            .coordinateSpace(name: Self.feedContentSpace)
             .padding(.horizontal, TFSpacing.screenHorizontal)
             .padding(.top, TFSpacing.lg)
         }
@@ -488,11 +514,16 @@ struct ChatV1ChatScreen: View {
             Self.followSample(geometry)
         } action: { _, sample in
             if isNearBottomByGeometry != sample.isNearEnd { isNearBottomByGeometry = sample.isNearEnd }
-            if scrollFollower.observe(sample) { followScrollTick += 1 }
+            let viewportHeight = max(0, sample.viewportHeight - sample.topInset - sample.bottomInset)
+            if turnAnchor.viewport != viewportHeight { turnAnchor.updateViewport(viewportHeight) }
+            if scrollFollower.observe(sample), !turnAnchor.blocksTailFollow { followScrollTick += 1 }
         }
         .onScrollPhaseChange { _, phase, context in
             switch phase {
-            case .tracking, .interacting, .decelerating:
+            case .tracking:
+                scrollFollower.userScrollBegan()
+            case .interacting, .decelerating:
+                turnAnchor.detachForUserScroll()
                 scrollFollower.userScrollBegan()
             case .idle:
                 scrollFollower.userScrollEnded(at: Self.followSample(context.geometry),
@@ -511,12 +542,21 @@ struct ChatV1ChatScreen: View {
             guard atTop else { return }
             Task { await loadOlderPage() }
         }
+        .onChange(of: turnAnchor.positionRequest, initial: true) { _, id in
+            guard let id, turnAnchor.positionRequest == id else { return }
+            scrollFollower.resume()
+            withAnimation(reduceMotion ? nil : .smooth(duration: 0.26, extraBounce: 0)) {
+                reader.scrollTo(id, anchor: .top)
+            }
+            turnAnchor.didPosition(id)
+        }
         .onChange(of: scrollDownTick) { _, _ in
+            turnAnchor.clear()
             scrollFollower.resume()
             moveToFeedBookmark(reader)
         }
         .onChange(of: followScrollTick) { _, _ in
-            if scrollFollower.canFollow { moveToFeedBookmark(reader) }
+            if scrollFollower.canFollow, !turnAnchor.blocksTailFollow { moveToFeedBookmark(reader) }
         }
         // Панель над полем выросла или сжалась (раскрылся план из пилюли,
         // пришёл новый вопрос): конец ленты остаётся тем же местом на экране.
@@ -562,7 +602,7 @@ struct ChatV1ChatScreen: View {
     private func keepFeedTailOnPanelChange(_ reader: ScrollViewProxy, height: CGFloat) {
         let growth = height - lastAccessoriesHeight
         lastAccessoriesHeight = height
-        guard abs(growth) >= 1, scrollFollower.canFollow else { return }
+        guard abs(growth) >= 1, scrollFollower.canFollow, !turnAnchor.blocksTailFollow else { return }
         // Считаем, был ли конец на экране ДО изменения: inset уже новый, а
         // прокрутка ещё старая, поэтому прирост панели вычитаем из расстояния.
         let wasAtTail = scrollFollower.distanceToEnd - max(0, growth)
@@ -1182,9 +1222,8 @@ struct ChatV1ChatScreen: View {
                 // Черновики идут в конце, поэтому первая строка без
                 // черновика — самая старая на экране.
                 oldestSequence = rows.first { !$0.isDraft }?.sequence
-                if let id = outgoingScrollID, rows.contains(where: { $0.id == id }) {
-                    outgoingScrollID = nil
-                    scrollDownTick += 1
+                if let id = turnAnchor.rowID {
+                    turnAnchor.requestPositionIfPresent(feedProjection.rows.contains { $0.messageID == id })
                 }
             }, onFailure: {
                 feedReadFailed = true
@@ -1944,7 +1983,8 @@ struct ChatV1ChatScreen: View {
         attachments.clearError()
         sendError = nil
         isSending = true
-        outgoingScrollID = pending.id
+        scrollFollower.resume()
+        turnAnchor.begin(pending.id)
         Task { await deliver(pending) }
     }
 
@@ -1983,12 +2023,9 @@ struct ChatV1ChatScreen: View {
                 if pending.mode == RoleChatWorkMode.goal.rawValue, !pending.queued {
                     goalReceipt = (message.id, raw)
                 }
-                if outgoingScrollID == pending.id {
-                    outgoingScrollID = pending.queued ? nil : message.id
-                    if feedProjection.rows.contains(where: { $0.messageID == message.id }) {
-                        outgoingScrollID = nil
-                        scrollDownTick += 1
-                    }
+                turnAnchor.accept(localID: pending.id, savedID: message.id, queued: pending.queued)
+                if let id = turnAnchor.rowID {
+                    turnAnchor.requestPositionIfPresent(feedProjection.rows.contains { $0.messageID == id })
                 }
                 // Сокет мог уже заменить local-id. Не возвращаем его в
                 // базу после подтверждённой строки, даже на один кадр.

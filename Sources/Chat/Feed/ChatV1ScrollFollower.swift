@@ -73,3 +73,113 @@ final class ChatV1ScrollFollower {
         lastTarget = latest?.bottomExtent
     }
 }
+
+/// One outgoing turn, not a second feed. The missing part of the current
+/// viewport is a temporary tail spacer, so native scrollTo(.top) can also
+/// align the last row. Live text consumes that space before tail following.
+struct ChatV1TurnAnchor {
+    struct Measurement: Equatable, Sendable {
+        let id: String
+        let y: CGFloat
+    }
+
+    private(set) var rowID: String?
+    private(set) var positionRequest: String?
+    private var localID: String?
+    private(set) var viewport: CGFloat = 0
+    private var rowTop: CGFloat?
+    private var tailBottom: CGFloat?
+    private var unmeasuredReserve: CGFloat?
+    private var positioned = false
+    private var detached = false
+
+    var spacerHeight: CGFloat {
+        guard rowID != nil else { return 0 }
+        if let rowTop, let tailBottom, tailBottom >= rowTop {
+            return max(0, viewport - (tailBottom - rowTop))
+        }
+        return min(viewport, unmeasuredReserve ?? viewport)
+    }
+
+    var blocksTailFollow: Bool { rowID != nil && (!positioned || spacerHeight > 0) }
+
+    mutating func updateViewport(_ height: CGFloat) {
+        viewport = max(0, height)
+        releaseIfFilled()
+    }
+
+    mutating func begin(_ id: String) {
+        clear()
+        localID = id
+        rowID = id
+    }
+
+    mutating func requestPositionIfPresent(_ present: Bool) {
+        guard present, !positioned, !detached, positionRequest == nil else { return }
+        positionRequest = rowID
+    }
+
+    mutating func didPosition(_ id: String) {
+        guard positionRequest == id, rowID == id else { return }
+        positioned = true
+        positionRequest = nil
+        releaseIfFilled()
+    }
+
+    mutating func accept(localID: String, savedID: String, queued: Bool) {
+        guard self.localID == localID else { return }
+        if queued { clear(); return }
+        guard rowID != savedID else { return }
+        // The socket may replace the local draft before its POST returns.
+        // Transfer the top anchor only while the user is still in this turn.
+        unmeasuredReserve = spacerHeight
+        rowID = savedID
+        positionRequest = nil
+        rowTop = nil
+        tailBottom = nil
+        positioned = detached
+    }
+
+    mutating func updateRowTop(_ measurement: Measurement) {
+        guard rowID == measurement.id else { return }
+        rowTop = measurement.y
+        releaseIfFilled()
+    }
+
+    /// A large streamed block can fill and exceed the reserve in one layout
+    /// pass. Request one tail adjustment even if content geometry was observed
+    /// before the reserve finished shrinking. The caller still honors drag.
+    @discardableResult
+    mutating func updateTailBottom(_ measurement: Measurement) -> Bool {
+        guard rowID == measurement.id else { return false }
+        let wasFollowingShortTurn = positioned && !detached && rowTop != nil && tailBottom != nil && spacerHeight > 0
+        tailBottom = measurement.y
+        let overflow = rowTop.map { max(0, measurement.y - $0 - viewport) } ?? 0
+        releaseIfFilled()
+        return wasFollowingShortTurn && rowID == nil && overflow >= ChatV1ScrollFollower.step
+    }
+
+    mutating func detachForUserScroll() {
+        guard rowID != nil else { return }
+        if !positioned { clear(); return }
+        detached = true
+        positionRequest = nil
+    }
+
+    mutating func clear() {
+        localID = nil
+        rowID = nil
+        positionRequest = nil
+        rowTop = nil
+        tailBottom = nil
+        unmeasuredReserve = nil
+        positioned = false
+        detached = false
+    }
+
+    private mutating func releaseIfFilled() {
+        // Once the real conversation fills the viewport, never recreate the
+        // padding (or snap back to the owner) after a text reflow or receipt.
+        if positioned, viewport > 0, rowTop != nil, tailBottom != nil, spacerHeight == 0 { clear() }
+    }
+}
