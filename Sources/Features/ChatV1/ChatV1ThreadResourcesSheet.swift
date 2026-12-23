@@ -14,6 +14,7 @@ enum ChatV1ThreadResourceSection: String, CaseIterable, Identifiable {
 struct ChatV1ThreadResourcesSheet: View {
     let chatID: String
     let section: ChatV1ThreadResourceSection
+    var workspaceChoice: ChatWorkspaceChoice? = nil
     let onOpenDestination: (ChatV1ThreadDestination) -> Void
     @Environment(\.openURL) private var openURL
     @State private var resources: ChatThreadResources?
@@ -21,7 +22,8 @@ struct ChatV1ThreadResourcesSheet: View {
     @State private var errorText: String?
     @State private var loading = false
     @State private var path = ""
-    @State private var toolOutput: ToolResultArtifactRequest?
+    @State private var showsWorkspacePicker = false
+    @State private var pickerSelection: String?
     private let api = APIClient()
 
     var body: some View {
@@ -40,8 +42,19 @@ struct ChatV1ThreadResourcesSheet: View {
                 }
             }
             .disabled(loading)
-            .tfSheet(item: $toolOutput) { request in ToolResultArtifactSheet(artifactID: request.id) }
-            .navigationTitle(section.title).navigationBarTitleDisplayMode(.inline)
+            .tfSheet(isPresented: $showsWorkspacePicker, onDismiss: {
+                if pickerSelection != workspaceChoice?.selected {
+                    path = ""
+                    listing = nil
+                    Task { await load() }
+                }
+            }) {
+                if let workspaceChoice {
+                    ChatWorkspaceBrowser(choice: workspaceChoice)
+                        .presentationDetents([.medium, .large]).presentationDragIndicator(.hidden)
+                }
+            }
+            .navigationTitle(workspaceChoice == nil ? section.title : "Рабочая папка").navigationBarTitleDisplayMode(.inline)
             .task { await load() }
             .refreshable { await load() }
         }
@@ -70,6 +83,15 @@ struct ChatV1ThreadResourcesSheet: View {
         }
     }
     @ViewBuilder private var files: some View {
+        if let workspaceChoice {
+            Button {
+                pickerSelection = workspaceChoice.selected
+                showsWorkspacePicker = true
+            } label: {
+                row("Сменить папку", subtitle: workspaceChoice.selected == nil ? "Файлы сессии" : workspaceChoice.title, icon: "folder")
+            }
+            .accessibilityIdentifier("chat.workspace.change")
+        }
         if let listing {
             if let parent = listing.parent {
                 Button { path = parent; Task { await load() } } label: { row("Наверх", icon: "chevron-left") }
@@ -91,15 +113,18 @@ struct ChatV1ThreadResourcesSheet: View {
     }
     @ViewBuilder private var attachments: some View {
         if let resources {
-            if resources.attachments.isEmpty && resources.artifacts.isEmpty {
+            let userArtifacts = resources.artifacts.filter { $0.kind != "tool_output" }
+            if resources.attachments.isEmpty && userArtifacts.isEmpty {
                 Text("Вложений и артефактов нет").foregroundStyle(Color.tfSub)
             }
             ForEach(resources.attachments) { item in
                 ChatV1AttachmentPreview(attachment: ApiChatAttachment(id: item.id, fileName: item.name, mime: item.mime, size: item.size))
             }
-            ForEach(resources.artifacts) { item in
-                if item.kind == "tool_output" {
-                    Button { toolOutput = ToolResultArtifactRequest(id: item.id) } label: { row(item.title ?? "Полный вывод", icon: "file") }
+            ForEach(userArtifacts) { item in
+                if item.kind == "html_artifact" {
+                    NavigationLink {
+                        ChatV1ThreadArtifactView(chatID: chatID, artifactID: item.id, isHTML: true, title: item.title ?? "HTML-артефакт")
+                    } label: { row(item.title ?? "HTML-артефакт", icon: "file") }
                 } else if let destination = ChatMaterialDestination.resolve(item.url ?? item.path, kind: item.kind ?? "artifact") {
                     if case let .file(path, line) = destination {
                         NavigationLink { ChatFileScreen(path: path, chatID: chatID, line: line) } label: { row(item.title ?? item.path, icon: "file") }
@@ -160,15 +185,20 @@ struct ChatV1ThreadResourcesSheet: View {
 private struct ChatV1ThreadArtifactView: View {
     let chatID: String
     let artifactID: String
+    var isHTML = false
+    var title = "Артефакт"
     @State private var text: String?
     @State private var errorText: String?
     var body: some View {
         ScrollView {
-            if let text { Text(text).textSelection(.enabled).padding() }
+            if let text {
+                if isHTML { ChatHTMLView(html: text, allowsCommands: false).padding() }
+                else { Text(text).textSelection(.enabled).padding() }
+            }
             else if let errorText { Text(errorText).foregroundStyle(Color.tfRed).padding() }
             else { TFLoading(.block) }
         }
-        .navigationTitle("Артефакт").navigationBarTitleDisplayMode(.inline)
+        .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
         .task {
             do { text = try await APIClient().chatThreadArtifact(chatID: chatID, artifactID: artifactID) }
             catch { errorText = error.localizedDescription }

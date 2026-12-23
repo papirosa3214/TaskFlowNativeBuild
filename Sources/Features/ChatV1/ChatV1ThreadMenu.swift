@@ -52,8 +52,7 @@ private struct ChatV1ThreadMenuModifier: ViewModifier {
             }
             .tfSheet(isPresented: $showsModel) { ChatModelPickerSheet(choice: composerSession.modelChoice) }
             .tfSheet(isPresented: $showsWorkspace) {
-                ChatWorkspaceBrowser(choice: composerSession.workspaceChoice)
-                    .presentationDetents([.medium, .large]).presentationDragIndicator(.hidden)
+                ChatV1ThreadResourcesSheet(chatID: chat.id, section: .files, workspaceChoice: composerSession.workspaceChoice) { _ in }
             }
             .tfSheet(isPresented: $showsRename) {
                 ChatV1RenameSheet(initialTitle: confirmedTitle ?? chat.title ?? "") { title in await rename(title) }
@@ -121,7 +120,7 @@ private struct ChatV1ThreadMenuModifier: ViewModifier {
                 }.accessibilityIdentifier("chat.threadCopyID")
             }
             Section {
-                ForEach(ChatV1ThreadResourceSection.allCases) { section in
+                ForEach(ChatV1ThreadResourceSection.allCases.filter { $0 != .files || !(canEdit && chat.hasOwnSettings) }) { section in
                     Button { resourceSection = section } label: {
                         Label { Text(section.title) } icon: { TFActionIcon(name: section.icon) }
                     }.accessibilityIdentifier("chat.thread." + section.rawValue)
