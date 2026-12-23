@@ -143,9 +143,10 @@ struct ChatV1ThreadResourcesSheet: View {
     private func subagentState(_ item: ChatThreadResources.Subagent) -> String {
         switch item.state {
         case "running", "working": "В работе"
-        case "done", "completed": "Завершён"
+        case "done", "completed", "finished": "Завершён"
         case "error", "failed": "Ошибка"
         case "queued": "В очереди"
+        case "open": "Открыт"
         default: item.kind == "branch" ? "Ветка" : "Фоновое поручение"
         }
     }

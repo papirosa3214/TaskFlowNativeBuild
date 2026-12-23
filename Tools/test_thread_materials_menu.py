@@ -17,6 +17,7 @@ class MaterialsTests(unittest.TestCase):
         self.assertIn('Section("Входящие и исходящие обращения")', RESOURCES)
         self.assertIn('systemImage: section.symbol', MENU)
         self.assertIn('systemImage: "archivebox"', MENU)
+        self.assertIn('case "done", "completed", "finished": "Завершён"', RESOURCES)
     def test_user_artifacts_only(self):
         self.assertIn('filter { $0.kind != "tool_output" }', RESOURCES)
         self.assertNotIn('ToolResultArtifactSheet', RESOURCES)
