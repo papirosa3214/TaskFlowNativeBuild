@@ -30,7 +30,10 @@ struct ChatVoiceComposer: View {
     var goalManagedMode: RoleChatWorkMode? = nil
     var availableModes: [RoleChatWorkMode] = [.work, .plan]
     var v1Controls: ChatComposerV1Controls? = nil
-    var onOpenWorkflows: (() -> Void)? = nil
+    var workflows: [ChatWorkflowToggle] = []
+    var workflowSelection: Binding<String?>? = nil
+    var workflowSaving = false
+    var onReloadWorkflows: (() -> Void)? = nil
     var operationConfirmation: Binding<Bool>? = nil
     var operationConfirmationSaving = false
     /// Доступное место над клавиатурой, за вычетом остальных строк композера.
@@ -341,28 +344,47 @@ struct ChatVoiceComposer: View {
 
     private func glyphModeMenu(_ selection: Binding<RoleChatWorkMode>) -> some View {
         Menu {
-            Picker("Режим работы", selection: selection) {
-                ForEach(availableModes, id: \.self) { mode in
-                    Label { Text(mode.composerTitle) } icon: { TFActionIcon(name: mode.actionIcon) }
-                        .tag(mode)
+            Section("Режим работы") {
+                Picker("Режим работы", selection: selection) {
+                    ForEach(availableModes, id: \.self) { mode in
+                        Label { Text(mode.composerTitle) } icon: { TFActionIcon(name: mode.actionIcon) }
+                            .tag(mode)
+                    }
                 }
+                .pickerStyle(.inline)
             }
             if let operationConfirmation {
-                Divider()
-                Picker("Подтверждение операций", selection: operationConfirmation) {
-                    Text("Подтверждать").tag(true)
-                    Text("Без подтверждений").tag(false)
-                }
+                Section("Разрешения") {
+                    Picker("Подтверждение операций", selection: operationConfirmation) {
+                        Label("Подтверждать", systemImage: "checkmark.shield").tag(true)
+                        Label("Без подтверждений", systemImage: "xmark.shield").tag(false)
+                    }
+                    .pickerStyle(.inline)
                     .disabled(operationConfirmationSaving)
                     .accessibilityHint("Если выключено, изменения в выбранной рабочей области не требуют согласования или проверки Qwen.")
                     .accessibilityIdentifier("chat.operationConfirmation")
-            }
-            if let onOpenWorkflows {
-                Divider()
-                Button(action: onOpenWorkflows) {
-                    Label { Text("Воркфлоу") } icon: { TFActionIcon(name: "target") }
                 }
-                .accessibilityIdentifier("chat.workflows")
+            }
+            if let onReloadWorkflows {
+                Section("Workflow") {
+                    if let workflowSelection {
+                        Picker("Workflow", selection: workflowSelection) {
+                            Text("Выключен").tag(String?.none)
+                            ForEach(workflows) { workflow in
+                                Text(workflow.title).tag(Optional(workflow.id))
+                            }
+                        }
+                        .pickerStyle(.inline)
+                        .disabled(workflowSaving)
+                        .accessibilityIdentifier("chat.workflows")
+                    } else {
+                        if workflowSaving {
+                            Text("Загрузка…")
+                        } else {
+                            Button("Обновить список", systemImage: "arrow.clockwise", action: onReloadWorkflows)
+                        }
+                    }
+                }
             }
         } label: {
             HStack(spacing: 0) {

@@ -40,7 +40,10 @@ struct ChatV1ChatScreen: View {
     @State private var rateWindows: [ChatComposerRateWindow] = []
     @State private var rateProvider: String? = nil
     @State private var isPromptLibraryOpen = false
-    @State private var isWorkflowsOpen = false
+    @State private var chatWorkflows: [ChatWorkflowToggle]?
+    @State private var workflowsChatID: String?
+    @State private var workflowSaving = false
+    @State private var workflowLoading = false
     /// Один проигрыватель на комнату — `VoicePlayer`: его читает
     /// голосовой пузырь сохранённой строки через окружение. Второго плеера
     /// и своей логики воспроизведения экран не заводит.
@@ -301,9 +304,6 @@ struct ChatV1ChatScreen: View {
         .overlay(alignment: .top) {
             TFErrorBanner(branchError, variant: .inline)
                 .padding(.horizontal, TFSpacing.screenHorizontal)
-                .tfSheet(isPresented: $isWorkflowsOpen) {
-                    ChatWorkflowsSheet(chatID: chat.id)
-                }
         }
         .onAppear { ChatSectionState.shared.hold("chat-v1." + chat.id) }
         .task {
@@ -324,6 +324,7 @@ struct ChatV1ChatScreen: View {
         .task(id: chat.id) { await reloadChatGoal() }
         .task(id: chat.id) { await reloadComposerStatus() }
         .task(id: chat.id) { await loadOperationConfirmation() }
+        .task(id: chat.id) { await loadChatWorkflows() }
         .onChange(of: composerSession.modelChoice.selected) { _, _ in
             Task { await loadRateWindows(force: true) }
         }
@@ -920,7 +921,10 @@ struct ChatV1ChatScreen: View {
                         keyboardVisible: keyboardUp || composerFocused,
                         rateWindows: rateWindows
                     ),
-                    onOpenWorkflows: { isWorkflowsOpen = true },
+                    workflows: chatWorkflows ?? [],
+                    workflowSelection: workflowSelectionBinding,
+                    workflowSaving: workflowSaving || workflowLoading,
+                    onReloadWorkflows: canConfigureWorkflows ? { Task { await loadChatWorkflows() } } : nil,
                     operationConfirmation: operationConfirmationBinding,
                     operationConfirmationSaving: operationConfirmationSaving,
                     availableHeight: composerAvailableHeight,
@@ -982,7 +986,8 @@ struct ChatV1ChatScreen: View {
     /// Годен ли ввод к отправке: правило экрана — `ChatV1ComposerPolicy`,
     /// второе такое же не пишется.
     private var canSend: Bool {
-        (buzzClient != nil || composerSession.modelIsReadyToSend(in: chat))
+        !workflowSaving && !operationConfirmationSaving
+            && (buzzClient != nil || composerSession.modelIsReadyToSend(in: chat))
             && ChatV1ComposerPolicy.canSend(
                 text: draft,
                 attachmentCount: attachments.count,
@@ -1629,6 +1634,53 @@ struct ChatV1ChatScreen: View {
         }
     }
 
+    private var canConfigureWorkflows: Bool { chat.hasOwnSettings && buzzClient == nil && session.currentUser?.role == .owner }
+
+    private var workflowSelectionBinding: Binding<String?>? {
+        guard canConfigureWorkflows, workflowsChatID == chat.id, chatWorkflows != nil else { return nil }
+        return Binding(
+            get: { chatWorkflows?.first(where: \.enabled)?.id },
+            set: { selected in
+                guard !workflowSaving, !workflowLoading,
+                      let workflows = chatWorkflows else { return }
+                let current = workflows.first(where: \.enabled)?.id
+                guard current != selected else { return }
+                workflowSaving = true
+                Task { @MainActor in
+                    defer { workflowSaving = false }
+                    do {
+                        // Сервер при включении одного Workflow сам выключает предыдущий.
+                        if let selected {
+                            try await api.setChatWorkflowEnabled(chatID: chat.id, workflowID: selected, enabled: true)
+                        } else if let current {
+                            try await api.setChatWorkflowEnabled(chatID: chat.id, workflowID: current, enabled: false)
+                        }
+                    } catch {
+                        sendError = "Не удалось изменить Workflow."
+                    }
+                    await loadChatWorkflows()
+                }
+            }
+        )
+    }
+
+    private func loadChatWorkflows() async {
+        guard canConfigureWorkflows, !workflowLoading else { return }
+        workflowLoading = true
+        defer { workflowLoading = false }
+        do {
+            let next = try await api.chatWorkflows(chatID: chat.id)
+            guard !Task.isCancelled else { return }
+            chatWorkflows = next
+            workflowsChatID = chat.id
+        } catch {
+            guard !Task.isCancelled else { return }
+            // Не показываем устаревшую галочку как подтверждённое состояние.
+            chatWorkflows = nil
+            workflowsChatID = nil
+        }
+    }
+
     private var operationConfirmationBinding: Binding<Bool>? {
         guard operationConfirmation?.available == true else { return nil }
         return Binding(
@@ -1845,6 +1897,10 @@ struct ChatV1ChatScreen: View {
     }
 
     private func send(replacingGoalID: String?) {
+        guard !workflowSaving, !operationConfirmationSaving else {
+            sendError = "Дождитесь сохранения настроек композера."
+            return
+        }
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         if buzzClient != nil, (!attachments.idsForSend().isEmpty || replyTarget != nil ||
                               replacingGoalID != nil || text.hasPrefix("/") || text.utf8.count > 2000) {
@@ -1967,108 +2023,6 @@ struct ChatV1ChatScreen: View {
             } catch {
                 sendError = "Не удалось обновить состояние отправки. Сообщение сохранено в ленте."
             }
-        }
-    }
-}
-
-/// Воркфлоу чата (владелец 20.12.2026): два переключателя, которые включают
-/// серверный цикл для чата. Сервер хранит состояние и подмешивает воркфлоу
-/// в контекст хода — телефон только показывает и переключает.
-struct ChatWorkflowsSheet: View {
-    let chatID: String
-
-    private let api = APIClient()
-    @Environment(\.dismiss) private var dismiss
-    @State private var workflows: [ChatWorkflowToggle] = []
-    @State private var isLoading = true
-    @State private var errorText: String?
-    @State private var pending: Set<String> = []
-
-    var body: some View {
-        NavigationStack {
-            List {
-                if let errorText {
-                    Text(errorText)
-                        .tfText(.meta)
-                        .foregroundStyle(Color.tfRed)
-                        .listRowSeparator(.hidden)
-                        .listRowBackground(Color.clear)
-                }
-                if isLoading && workflows.isEmpty {
-                    TFLoading(.block)
-                        .listRowSeparator(.hidden)
-                        .listRowBackground(Color.clear)
-                } else if workflows.isEmpty {
-                    Text("В библиотеке TaskFlow нет воркфлоу.")
-                        .tfText(.body)
-                        .foregroundStyle(Color.tfSub)
-                        .listRowSeparator(.hidden)
-                        .listRowBackground(Color.clear)
-                } else {
-                    ForEach(workflows) { item in
-                        HStack(alignment: .center, spacing: TFSpacing.md) {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(item.title)
-                                    .tfText(.body)
-                                    .foregroundStyle(Color.tfText)
-                                Text(item.enabled ? "Включён: сервер ведёт чат по этому циклу" : "Выключен")
-                                    .tfText(.meta)
-                                    .foregroundStyle(Color.tfSub)
-                            }
-                            Spacer()
-                            TFToggle(isOn: binding(for: item))
-                                .disabled(pending.contains(item.id))
-                                .accessibilityIdentifier("chat.workflow." + item.id)
-                        }
-                        .listRowBackground(Color.clear)
-                    }
-                }
-            }
-            .listStyle(.plain)
-            .scrollContentBackground(.hidden)
-            .navigationTitle("Воркфлоу")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Закрыть") { dismiss() }
-                }
-            }
-            .task { await reload() }
-        }
-    }
-
-    private func binding(for item: ChatWorkflowToggle) -> Binding<Bool> {
-        Binding(
-            get: { workflows.first(where: { $0.id == item.id })?.enabled ?? item.enabled },
-            set: { newValue in Task { await setEnabled(newValue, for: item) } }
-        )
-    }
-
-    private func reload() async {
-        isLoading = true
-        defer { isLoading = false }
-        do {
-            workflows = try await api.chatWorkflows(chatID: chatID)
-            errorText = nil
-        } catch {
-            errorText = "Не удалось загрузить воркфлоу"
-        }
-    }
-
-    private func setEnabled(_ enabled: Bool, for item: ChatWorkflowToggle) async {
-        guard !pending.contains(item.id) else { return }
-        pending.insert(item.id)
-        defer { pending.remove(item.id) }
-        let previous = workflows
-        if let idx = workflows.firstIndex(where: { $0.id == item.id }) {
-            workflows[idx] = ChatWorkflowToggle(id: item.id, title: item.title, enabled: enabled, updatedAt: item.updatedAt)
-        }
-        do {
-            try await api.setChatWorkflowEnabled(chatID: chatID, workflowID: item.id, enabled: enabled)
-            errorText = nil
-        } catch {
-            workflows = previous
-            errorText = "Не удалось сохранить"
         }
     }
 }
