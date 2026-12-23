@@ -62,3 +62,14 @@ markdown = (ROOT / "Sources/Chat/Output/RoleReplyMarkdown.swift").read_text()
 assert "ChatHTMLView(html: html, allowsCommands: allowsCommands && fade == nil)" in markdown
 assert "ChatStructuredOutputView(json: json, checklist: checklist, allowsCommands: allowsCommands && fade == nil" in markdown
 print("PASS panel permission wiring: role reply, standalone HTML, both Markdown paths")
+
+# Source comes from saved message metadata, is captured in native request, not JS.
+api=(ROOT/"Sources/Core/Networking/APIClient+OwnerCommand.swift").read_text()
+bridge=(ROOT/"Sources/Chat/Output/PanelCommandBridge.swift").read_text()
+html=(ROOT/"Sources/Chat/Output/ChatHTMLView.swift").read_text()
+assert 'case chatID = "chat_id"' in api and 'case messageID = "message_id"' in api
+assert 'source: request.source' in bridge and 'source: source)' in bridge
+assert 'source: source)' in html and 'commandSource: commandSource' in html
+assert 'OwnerCommandSource(chatID: message.conversationID, messageID: message.messageID)' in source
+assert 'allowsCommands: allowsCommands && saved != nil' in source
+print("PASS native saved-message source binding")

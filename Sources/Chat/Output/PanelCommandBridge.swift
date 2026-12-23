@@ -8,6 +8,7 @@ struct PanelCommandRequest: Identifiable {
     /// Человекочитаемое описание действия от панели; показываем на подтверждении.
     let label: String?
     let webView: WKWebView
+    let source: OwnerCommandSource?
 
     static func validated(_ body: Any) -> (id: String, command: String, label: String?)? {
         guard let json = body as? [String: Any], let id = json["id"] as? String,
@@ -25,9 +26,9 @@ final class PanelCommandBridge {
     var pending: PanelCommandRequest?
     private(set) var running = false
 
-    func receive(_ body: Any, from webView: WKWebView, allowed: Bool) {
+    func receive(_ body: Any, from webView: WKWebView, allowed: Bool, source: OwnerCommandSource? = nil) {
         guard let input = PanelCommandRequest.validated(body) else { return }
-        let request = PanelCommandRequest(id: input.id, command: input.command, label: input.label, webView: webView)
+        let request = PanelCommandRequest(id: input.id, command: input.command, label: input.label, webView: webView, source: source)
         guard allowed else { reply(request, error: "Действия доступны только владельцу в ответе роли"); return }
         guard pending == nil && !running else { reply(request, error: "Другое действие ещё не завершено"); return }
         pending = request
@@ -44,7 +45,7 @@ final class PanelCommandBridge {
         Task {
             defer { running = false }
             do {
-                let result = try await APIClient().runOwnerCommand(request.command)
+                let result = try await APIClient().runOwnerCommand(request.command, source: request.source)
                 var json: [String: Any] = ["id": request.id, "outcome": result.outcome,
                     "stdout": result.stdout, "stderr": result.stderr, "durationSeconds": result.durationMs / 1000,
                     "requestId": result.requestId, "exitCode": result.exitCode.map { $0 as Any } ?? NSNull()]

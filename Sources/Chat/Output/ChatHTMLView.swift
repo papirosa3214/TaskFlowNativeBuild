@@ -11,9 +11,20 @@ import WebKit
 /// (`nonPersistent`), переходы по ссылкам уходят в Safari, а не внутрь
 /// артефакта, страница сообщает высоту и может запросить команду через
 /// TaskFlow.runCommand; выполнение требует нативного подтверждения владельца. Скрипты с CDN (Chart.js, D3 и т.п.) грузятся — базовый адрес https.
+private struct OwnerCommandSourceKey: EnvironmentKey {
+    static let defaultValue: OwnerCommandSource? = nil
+}
+extension EnvironmentValues {
+    var ownerCommandSource: OwnerCommandSource? {
+        get { self[OwnerCommandSourceKey.self] }
+        set { self[OwnerCommandSourceKey.self] = newValue }
+    }
+}
+
 struct ChatHTMLView: View {
     let html: String
     var allowsCommands = false
+    @Environment(\.ownerCommandSource) private var commandSource
     @State private var commands = PanelCommandBridge()
     @State private var height: CGFloat
     @State private var width: CGFloat = 0
@@ -34,7 +45,7 @@ struct ChatHTMLView: View {
             .modifier(PanelCommandConfirmation(bridge: commands, active: !isFullScreen))
             .fullScreenCover(isPresented: $isFullScreen) {
             NavigationStack {
-                ChatWebView(html: html, height: .constant(0), isScrollEnabled: true, commands: commands, allowsCommands: allowsCommands)
+                ChatWebView(html: html, height: .constant(0), isScrollEnabled: true, commands: commands, allowsCommands: allowsCommands, commandSource: commandSource)
                     .ignoresSafeArea(edges: .bottom)
                     .tfScreenBackground()
                     .navigationTitle(Self.title(of: html) ?? "Интерактив")
@@ -77,7 +88,7 @@ struct ChatHTMLView: View {
     }
 
     private var inlineWebView: some View {
-        ChatWebView(html: html, height: $height, isScrollEnabled: height > Self.inlineMaxHeight, commands: commands, allowsCommands: allowsCommands)
+        ChatWebView(html: html, height: $height, isScrollEnabled: height > Self.inlineMaxHeight, commands: commands, allowsCommands: allowsCommands, commandSource: commandSource)
             .frame(height: min(max(height, 60), Self.inlineMaxHeight))
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { newWidth in
                 width = newWidth
@@ -199,6 +210,7 @@ struct ChatWebView: UIViewRepresentable {
     var isScrollEnabled: Bool
     var commands: PanelCommandBridge? = nil
     var allowsCommands = false
+    var commandSource: OwnerCommandSource? = nil
 
     /// Сообщает высоту документа при каждом её изменении.
     private static let heightScript = """
@@ -213,7 +225,7 @@ struct ChatWebView: UIViewRepresentable {
     })();
     """
 
-    func makeCoordinator() -> Coordinator { Coordinator(height: $height, commands: commands, allowed: allowsCommands) }
+    func makeCoordinator() -> Coordinator { Coordinator(height: $height, commands: commands, allowed: allowsCommands, source: commandSource) }
 
     func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
@@ -244,6 +256,7 @@ struct ChatWebView: UIViewRepresentable {
         webView.scrollView.bounces = isScrollEnabled
         context.coordinator.commands = commands
         context.coordinator.allowed = allowsCommands
+        context.coordinator.source = commandSource
         context.coordinator.height = $height
         context.coordinator.load(html, into: webView)
     }
@@ -258,9 +271,10 @@ struct ChatWebView: UIViewRepresentable {
         var height: Binding<CGFloat>
         var commands: PanelCommandBridge?
         var allowed: Bool
+        var source: OwnerCommandSource?
         private var loadedHTML: String?
 
-        init(height: Binding<CGFloat>, commands: PanelCommandBridge?, allowed: Bool) { self.height = height; self.commands = commands; self.allowed = allowed }
+        init(height: Binding<CGFloat>, commands: PanelCommandBridge?, allowed: Bool, source: OwnerCommandSource?) { self.height = height; self.commands = commands; self.allowed = allowed; self.source = source }
 
         /// Грузим только новый код: перерисовка ленты не должна сбрасывать
         /// состояние артефакта (набранное, нажатое).
@@ -275,7 +289,7 @@ struct ChatWebView: UIViewRepresentable {
             if message.name == "tfCommand" {
                 guard message.frameInfo.isMainFrame, let webView = message.webView,
                       webView.url?.host == "artifact.taskflow.local" else { return }
-                commands?.receive(message.body, from: webView, allowed: allowed)
+                commands?.receive(message.body, from: webView, allowed: allowed, source: source)
                 return
             }
             guard message.name == "tfHeight", let value = message.body as? NSNumber else { return }

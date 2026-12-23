@@ -117,7 +117,7 @@ struct ChatV1ProjectedMessageRow: View {
                 authorName: author?.name,
                 // Цитата «В ответ на» — внутри пузыря, перед блоками.
                 quote: quote(saved),
-                allowsCommands: allowsCommands,
+                allowsCommands: allowsCommands && saved != nil,
                 hidesFinishedActionGroups: !footerItems.isEmpty
             )
             .equatable()
@@ -465,8 +465,9 @@ struct ChatV1MessageRow: View, Equatable {
                         row: row,
                         message: message,
                         checklist: checklist,
-                        allowsCommands: allowsCommands && message.role == .assistant && !isOwnMessage
+                        allowsCommands: allowsCommands && message.role == .assistant && !isOwnMessage && message.status == .complete
                     )
+                    .environment(\.ownerCommandSource, message.status == .complete && message.role == .assistant && allowsCommands ? OwnerCommandSource(chatID: message.conversationID, messageID: message.messageID) : nil)
                 case let .actions(group):
                     if isStreaming || !hidesFinishedActionGroups {
                         ChatV1ActionsGroupView(

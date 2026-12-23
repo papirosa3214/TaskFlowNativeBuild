@@ -36,6 +36,17 @@ final class OwnerCommandTests: XCTestCase {
         XCTAssertEqual(json["command"] as? String, "printf 'two words'")
         XCTAssertEqual(json["confirm"] as? Bool, true)
     }
+    func testConfirmedPanelSourceUsesNativeMessageIDs() async throws {
+        CommandURLProtocol.status = 200
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [CommandURLProtocol.self]
+        let api = APIClient(session: URLSession(configuration: configuration))
+        _ = try await api.runOwnerCommand("printf fixture", source: OwnerCommandSource(chatID: "chat-native", messageID: "message-native"))
+        let data = try XCTUnwrap(CommandURLProtocol.lastBody)
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let source = try XCTUnwrap(json["source"] as? [String: String])
+        XCTAssertEqual(source, ["chat_id": "chat-native", "message_id": "message-native"])
+    }
     func testOnlyClosedBashBlocksParseAsExecutableCode() {
         let blocks = MarkdownParser.parse("```bash\nprintf 'ok'\n```")
         XCTAssertEqual(blocks.count, 1)
