@@ -466,8 +466,12 @@ struct ChatV1ChatScreen: View {
                     )
                     .background {
                         if turnAnchor.rowID == row.messageID {
+                            let needsPosition = turnAnchor.positionRequest == row.messageID
                             Color.clear.onGeometryChange(for: ChatV1TurnAnchor.Measurement.self) { geometry in
-                                .init(id: row.messageID, y: geometry.frame(in: .named(Self.feedContentSpace)).minY.rounded())
+                                .init(id: row.messageID,
+                                      y: geometry.frame(in: .named(Self.feedContentSpace)).minY.rounded(),
+                                      viewportY: needsPosition
+                                          ? geometry.frame(in: .scrollView(axis: .vertical)).minY.rounded() : nil)
                             } action: { measurement in
                                 turnAnchor.updateRowTop(measurement)
                             }
@@ -514,7 +518,9 @@ struct ChatV1ChatScreen: View {
             Self.followSample(geometry)
         } action: { _, sample in
             if isNearBottomByGeometry != sample.isNearEnd { isNearBottomByGeometry = sample.isNearEnd }
-            let viewportHeight = max(0, sample.viewportHeight - sample.topInset - sample.bottomInset)
+            // containerSize already represents the safe scroll viewport. The
+            // system bar/keyboard insets must not be subtracted a second time.
+            let viewportHeight = max(0, sample.viewportHeight)
             if turnAnchor.viewport != viewportHeight { turnAnchor.updateViewport(viewportHeight) }
             if scrollFollower.observe(sample), !turnAnchor.blocksTailFollow { followScrollTick += 1 }
         }
@@ -542,13 +548,28 @@ struct ChatV1ChatScreen: View {
             guard atTop else { return }
             Task { await loadOlderPage() }
         }
-        .onChange(of: turnAnchor.positionRequest, initial: true) { _, id in
-            guard let id, turnAnchor.positionRequest == id else { return }
-            scrollFollower.resume()
-            withAnimation(reduceMotion ? nil : .smooth(duration: 0.26, extraBounce: 0)) {
-                reader.scrollTo(id, anchor: .top)
-            }
-            turnAnchor.didPosition(id)
+        .task(id: turnAnchor.positionRequest) {
+            guard let id = turnAnchor.positionRequest else { return }
+            // The database projection and LazyVStack layout are separate.
+            // scrollTo immediately after projection can silently clamp to
+            // the old content extent, particularly while the keyboard moves.
+            // Wait for layout, verify the visible row, and retry only twice.
+            do {
+                try await Task.sleep(for: .milliseconds(40))
+                for attempt in 0..<3 {
+                    guard !Task.isCancelled, turnAnchor.positionRequest == id else { return }
+                    scrollFollower.resume()
+                    withAnimation(reduceMotion || attempt > 0 ? nil : .smooth(duration: 0.26, extraBounce: 0)) {
+                        reader.scrollTo(id, anchor: .top)
+                    }
+                    try await Task.sleep(for: .milliseconds(attempt == 0 ? 320 : 100))
+                    guard !Task.isCancelled, turnAnchor.positionRequest == id else { return }
+                    if turnAnchor.didPosition(id) { return }
+                }
+                // Do not trap the feed behind an impossible anchor. A new
+                // message starts its own request; manual scrolling stays free.
+                turnAnchor.abandonPosition(id)
+            } catch { return }
         }
         .onChange(of: scrollDownTick) { _, _ in
             turnAnchor.clear()

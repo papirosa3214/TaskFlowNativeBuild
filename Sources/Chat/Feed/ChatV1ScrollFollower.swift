@@ -81,6 +81,7 @@ struct ChatV1TurnAnchor {
     struct Measurement: Equatable, Sendable {
         let id: String
         let y: CGFloat
+        var viewportY: CGFloat? = nil
     }
 
     private(set) var rowID: String?
@@ -90,11 +91,15 @@ struct ChatV1TurnAnchor {
     private var rowTop: CGFloat?
     private var tailBottom: CGFloat?
     private var unmeasuredReserve: CGFloat?
+    private var observedViewportY: CGFloat?
     private var positioned = false
     private var detached = false
 
     var spacerHeight: CGFloat {
         guard rowID != nil else { return 0 }
+        // LazyVStack may not have laid out the outgoing ID or its tail yet.
+        // Keep enough actual scroll range until alignment is measured.
+        if !positioned && !detached { return viewport }
         if let rowTop, let tailBottom, tailBottom >= rowTop {
             return max(0, viewport - (tailBottom - rowTop))
         }
@@ -119,11 +124,19 @@ struct ChatV1TurnAnchor {
         positionRequest = rowID
     }
 
-    mutating func didPosition(_ id: String) {
-        guard positionRequest == id, rowID == id else { return }
+    @discardableResult
+    mutating func didPosition(_ id: String) -> Bool {
+        guard positionRequest == id, rowID == id,
+              let observedViewportY, abs(observedViewportY) <= 6 else { return false }
         positioned = true
         positionRequest = nil
         releaseIfFilled()
+        return true
+    }
+
+    mutating func abandonPosition(_ id: String) {
+        guard positionRequest == id, rowID == id else { return }
+        clear()
     }
 
     mutating func accept(localID: String, savedID: String, queued: Bool) {
@@ -137,12 +150,14 @@ struct ChatV1TurnAnchor {
         positionRequest = nil
         rowTop = nil
         tailBottom = nil
+        observedViewportY = nil
         positioned = detached
     }
 
     mutating func updateRowTop(_ measurement: Measurement) {
         guard rowID == measurement.id else { return }
         rowTop = measurement.y
+        observedViewportY = measurement.viewportY
         releaseIfFilled()
     }
 
@@ -173,6 +188,7 @@ struct ChatV1TurnAnchor {
         rowTop = nil
         tailBottom = nil
         unmeasuredReserve = nil
+        observedViewportY = nil
         positioned = false
         detached = false
     }
