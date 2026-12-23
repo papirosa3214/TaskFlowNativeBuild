@@ -10,15 +10,18 @@ class ComposerMenuTests(unittest.TestCase):
     def test_native_sections_and_shields(self):
         for name in ('Режим работы', 'Разрешения', 'Подход к работе'):
             self.assertIn(f'composerMenuHeading("{name}")', COMPOSER)
-        self.assertIn('.menuOrder(.fixed)', COMPOSER)
-        self.assertIn('Button(title, action: {})', COMPOSER)
-        self.assertIn('.disabled(true)', COMPOSER)
+        self.assertIn('.popover(isPresented: $isWorkMenuPresented', COMPOSER)
+        self.assertIn('.presentationCompactAdaptation(.popover)', COMPOSER)
+        self.assertIn('ScrollView {', COMPOSER)
+        self.assertNotIn('Button(title, action: {})', COMPOSER)
         for symbol in ('checkmark.shield', 'xmark.shield', 'checklist', 'arrow.triangle.2.circlepath', 'book', 'circle.slash'):
             self.assertIn(symbol, COMPOSER)
-        self.assertIn('Picker("Подход к работе", selection: workflowSelection)', COMPOSER)
-        self.assertIn('String?.none', COMPOSER)
-        self.assertIn('Label(mode.composerTitle, systemImage: mode.symbol)', COMPOSER)
-        self.assertIn('Label(workflow.title, systemImage: composerApproachSymbol(workflow.id))', COMPOSER)
+        self.assertIn('workflowSelection.wrappedValue = nil', COMPOSER)
+        self.assertIn('workflowSelection.wrappedValue = workflow.id', COMPOSER)
+        self.assertIn('composerMenuChoice(mode.composerTitle, symbol: mode.symbol', COMPOSER)
+        self.assertIn('composerMenuChoice(workflow.title, symbol: composerApproachSymbol(workflow.id)', COMPOSER)
+        self.assertIn('isWorkMenuPresented = false', COMPOSER)
+        self.assertIn('.accessibilityAddTraits(.isHeader)', COMPOSER)
 
     def test_direct_single_selection(self):
         self.assertNotIn('ChatWorkflowsSheet', SCREEN)

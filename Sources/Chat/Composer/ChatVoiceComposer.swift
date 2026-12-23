@@ -73,6 +73,7 @@ struct ChatVoiceComposer: View {
     /// Поколение причины: старая отложенная уборка не гасит новую причину.
     @State private var glyphErrorToken = 0
     @State private var isAttachmentDialogPresented = false
+    @State private var isWorkMenuPresented = false
     @FocusState private var isTextFieldFocused: Bool
     private var textFieldFocus: FocusState<Bool>.Binding { focus ?? $isTextFieldFocused }
 
@@ -343,54 +344,7 @@ struct ChatVoiceComposer: View {
     }
 
     private func glyphModeMenu(_ selection: Binding<RoleChatWorkMode>) -> some View {
-        Menu {
-            Section {
-                composerMenuHeading("Режим работы")
-                Picker("Режим работы", selection: selection) {
-                    ForEach(Array(availableModes.reversed()), id: \.self) { mode in
-                        Label(mode.composerTitle, systemImage: mode.symbol)
-                            .tag(mode)
-                    }
-                }
-                .pickerStyle(.inline)
-            }
-            if let operationConfirmation {
-                Section {
-                    composerMenuHeading("Разрешения")
-                    Picker("Подтверждение операций", selection: operationConfirmation) {
-                        Label("Подтверждать", systemImage: "checkmark.shield").tag(true)
-                        Label("Без подтверждений", systemImage: "xmark.shield").tag(false)
-                    }
-                    .pickerStyle(.inline)
-                    .disabled(operationConfirmationSaving)
-                    .accessibilityHint("Если выключено, изменения в выбранной рабочей области не требуют согласования или проверки Qwen.")
-                    .accessibilityIdentifier("chat.operationConfirmation")
-                }
-            }
-            if let onReloadWorkflows {
-                Section {
-                    composerMenuHeading("Подход к работе")
-                    if let workflowSelection {
-                        Picker("Подход к работе", selection: workflowSelection) {
-                            ForEach(workflows) { workflow in
-                                Label(workflow.title, systemImage: composerApproachSymbol(workflow.id))
-                                    .tag(Optional(workflow.id))
-                            }
-                            Label("Выключено", systemImage: "circle.slash").tag(String?.none)
-                        }
-                        .pickerStyle(.inline)
-                        .disabled(workflowSaving)
-                        .accessibilityIdentifier("chat.workflows")
-                    } else {
-                        if workflowSaving {
-                            Text("Загрузка…")
-                        } else {
-                            Button("Обновить список", systemImage: "arrow.clockwise", action: onReloadWorkflows)
-                        }
-                    }
-                }
-            }
-        } label: {
+        Button { isWorkMenuPresented = true } label: {
             HStack(spacing: 0) {
                 TFActionIcon(name: selection.wrappedValue.actionIcon, size: 20)
                     .frame(width: 44, height: 44)
@@ -403,11 +357,110 @@ struct ChatVoiceComposer: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
         }
-        .menuOrder(.fixed)
+        .buttonStyle(.plain)
+        .popover(isPresented: $isWorkMenuPresented, attachmentAnchor: .rect(.bounds)) {
+            // Native popover + native controls: the compact Menu crops long inline
+            // Pickers and renders disabled heading actions as full-sized rows.
+            ScrollView {
+                VStack(spacing: 0) {
+                    composerMenuHeading("Режим работы")
+                    ForEach(Array(availableModes.reversed()), id: \.self) { mode in
+                        composerMenuChoice(mode.composerTitle, symbol: mode.symbol,
+                                           selected: selection.wrappedValue == mode) {
+                            selection.wrappedValue = mode
+                        }
+                    }
+                    if let operationConfirmation {
+                        Divider().padding(.vertical, 4)
+                        composerMenuHeading("Разрешения")
+                        Group {
+                            composerMenuChoice("Подтверждать", symbol: "checkmark.shield",
+                                               selected: operationConfirmation.wrappedValue) {
+                                operationConfirmation.wrappedValue = true
+                            }
+                            composerMenuChoice("Без подтверждений", symbol: "xmark.shield",
+                                               selected: !operationConfirmation.wrappedValue) {
+                                operationConfirmation.wrappedValue = false
+                            }
+                        }
+                        .disabled(operationConfirmationSaving)
+                        .accessibilityHint("Если выключено, изменения в выбранной рабочей области не требуют согласования или проверки Qwen.")
+                    }
+                    if let onReloadWorkflows {
+                        Divider().padding(.vertical, 4)
+                        composerMenuHeading("Подход к работе")
+                        if let workflowSelection {
+                            Group {
+                                ForEach(workflows) { workflow in
+                                    composerMenuChoice(workflow.title, symbol: composerApproachSymbol(workflow.id),
+                                                       selected: workflowSelection.wrappedValue == workflow.id) {
+                                        workflowSelection.wrappedValue = workflow.id
+                                    }
+                                }
+                                composerMenuChoice("Выключено", symbol: "circle.slash",
+                                                   selected: workflowSelection.wrappedValue == nil) {
+                                    workflowSelection.wrappedValue = nil
+                                }
+                            }
+                            .disabled(workflowSaving)
+                        } else if workflowSaving {
+                            ProgressView().frame(minHeight: 44)
+                        } else {
+                            Button("Обновить список", systemImage: "arrow.clockwise", action: onReloadWorkflows)
+                                .frame(minHeight: 44)
+                        }
+                    }
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(idealWidth: 340, maxWidth: 340, idealHeight: workMenuHeight, maxHeight: workMenuHeight)
+            .presentationCompactAdaptation(.popover)
+        }
         .accessibilityLabel("Режим работы")
         .accessibilityValue(selection.wrappedValue.title)
         .accessibilityIdentifier("chat.session.workMode")
         .hintAnchor(HintAnchorID.chatWorkMode)
+    }
+
+    private var workMenuHeight: CGFloat {
+        var rows = availableModes.count
+        var sections = 1
+        if operationConfirmation != nil { rows += 2; sections += 1 }
+        if onReloadWorkflows != nil {
+            rows += workflowSelection == nil ? 1 : workflows.count + 1
+            sections += 1
+        }
+        return CGFloat(rows * 44 + sections * 24 + (sections - 1) * 9 + 16)
+    }
+
+    private func composerMenuChoice(_ title: String, symbol: String, selected: Bool,
+                                    action: @escaping () -> Void) -> some View {
+        Button {
+            action()
+            isWorkMenuPresented = false
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "checkmark")
+                    .tfTypeFont(size: 17, weight: .semibold)
+                    .opacity(selected ? 1 : 0)
+                    .frame(width: 20)
+                    .accessibilityHidden(true)
+                Image(systemName: symbol)
+                    .tfTypeFont(size: 18, weight: .regular)
+                    .frame(width: 24)
+                    .accessibilityHidden(true)
+                Text(title)
+                    .tfText(.action)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     /// Use the same native SF Symbols menu rows as the permission picker.
@@ -420,11 +473,11 @@ struct ChatVoiceComposer: View {
         }
     }
 
-    // iOS compact menus can omit Section titles; make the headings native, noninteractive rows.
-    // The system owns title alignment and appearance.
     private func composerMenuHeading(_ title: String) -> some View {
-        Button(title, action: {})
-            .disabled(true)
+        Text(title)
+            .tfText(.meta)
+            .foregroundStyle(Color.tfSub)
+            .frame(maxWidth: .infinity, minHeight: 24)
             .accessibilityAddTraits(.isHeader)
     }
 
