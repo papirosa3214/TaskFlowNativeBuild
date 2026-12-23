@@ -3,7 +3,7 @@ import SwiftUI
 /// Отображает только подготовленные сервером блоки; исходный текст не разбирает.
 struct RoleReplyMarkdown: View, Equatable {
     static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.text == rhs.text && lhs.color == rhs.color && lhs.allowsCommands == rhs.allowsCommands && lhs.fade == rhs.fade && lhs.isStreaming == rhs.isStreaming && lhs.serverBlocks == rhs.serverBlocks && lhs.prepared == rhs.prepared && lhs.usesChatTables == rhs.usesChatTables && lhs.textGroup == rhs.textGroup
+        lhs.text == rhs.text && lhs.color == rhs.color && lhs.allowsCommands == rhs.allowsCommands && lhs.fade == rhs.fade && lhs.isStreaming == rhs.isStreaming && lhs.serverBlocks == rhs.serverBlocks && lhs.prepared == rhs.prepared && lhs.usesChatTables == rhs.usesChatTables && lhs.textGroup == rhs.textGroup && lhs.streamReveal == rhs.streamReveal && lhs.streamRevealCharactersAfter == rhs.streamRevealCharactersAfter
     }
 
     let text: String
@@ -29,6 +29,9 @@ struct RoleReplyMarkdown: View, Equatable {
     var usesChatTables = true
     /// Рассуждения используют собственную группу внутри Markdown, а не внешний font.
     var textGroup: TFChatTypeGroup = .body
+    /// Optional display-only timing from Chat V1. Other consumers are unchanged.
+    var streamReveal: ChatV1RevealWave? = nil
+    var streamRevealCharactersAfter = 0
     /// Жирный читает «Подзаголовок» — без этого счётчика `.equatable()` не
     /// перерисует ответ при смене ступени в настройках.
     @AppStorage(TFTypeScale.revisionKey) private var typeRevision = 0
@@ -53,9 +56,11 @@ struct RoleReplyMarkdown: View, Equatable {
                 // номер в списке: когда посреди ответа встаёт таблица, абзац
                 // за ней не пересоздаётся и не мигает (владелец 07.11.2026).
                 let keys = Self.segmentKeys(segments)
+                let after = streamReveal == nil ? [] : Self.charactersAfterSegments(segments)
                 ForEach(Array(zip(keys, segments.indices)), id: \.0) { pair in
                     segmentView(segments[pair.1], fade: Self.tailFade(fade, isLast: pair.1 == segments.count - 1),
-                                widgetKey: widgetKey(in: segments, at: pair.1))
+                                widgetKey: widgetKey(in: segments, at: pair.1),
+                                streamCharactersAfter: streamRevealCharactersAfter + (after.isEmpty ? 0 : after[pair.1]))
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -105,10 +110,10 @@ struct RoleReplyMarkdown: View, Equatable {
     }
 
     @ViewBuilder
-    private func segmentView(_ segment: ChatRichSegment, fade: RoleTextFade?, widgetKey: String?) -> some View {
+    private func segmentView(_ segment: ChatRichSegment, fade: RoleTextFade?, widgetKey: String?, streamCharactersAfter: Int) -> some View {
         switch segment {
         case .document(let blocks, _):
-            documentBody(blocks, fade: fade)
+            documentBody(blocks, fade: fade, streamCharactersAfter: streamCharactersAfter)
         case .table(let table):
             ChatTableView(table: table, color: color, textGroup: textGroup)
         case .widget(let json):
@@ -150,9 +155,11 @@ struct RoleReplyMarkdown: View, Equatable {
 
     /// Блоки текста — разобранные здесь или пришедшие с сервера готовыми.
     @ViewBuilder
-    private func documentBody(_ parsed: [NoteBlock], fade: RoleTextFade?? = .none) -> some View {
+    private func documentBody(_ parsed: [NoteBlock], fade: RoleTextFade?? = .none, streamCharactersAfter: Int? = nil) -> some View {
         let fade: RoleTextFade? = fade ?? self.fade
         let blocks = Self.numbered(parsed)
+        let after = streamReveal == nil ? [] : Self.charactersAfter(parsed)
+        let tail = streamCharactersAfter ?? streamRevealCharactersAfter
         // Один `roleReveal` на всё дерево: иначе каждый `Text` заводит свою
         // историю и абзацы одной длины проявляются синхронно (владелец
         // 03.11.2026). Общая история слотов печатает сверху вниз.
@@ -164,7 +171,10 @@ struct RoleReplyMarkdown: View, Equatable {
                 // все выше уже напечатаны. Одна история на все блоки путала
                 // их длины — от заголовков оставались первые буквы
                 // (владелец 07.11.2026, скрин «Д / И / Итог»).
-                blockView(item.block, number: item.number)
+                let window = after.isEmpty ? nil : streamReveal?.window(
+                    charactersAfter: tail + after[index],
+                    visibleLength: item.block.runs.reduce(0) { $0 + $1.text.count })
+                blockView(item.block, number: item.number, streamWindow: window)
                     .roleReveal(fade?.revealsForward == false
                                 ? Self.tailFade(fade, isLast: index == blocks.count - 1) : nil)
             }
@@ -205,27 +215,28 @@ struct RoleReplyMarkdown: View, Equatable {
     }
 
     @ViewBuilder
-    private func blockView(_ block: NoteBlock, number: Int) -> some View {
+    private func blockView(_ block: NoteBlock, number: Int, streamWindow: ChatV1RevealWindow?) -> some View {
         switch block.kind {
         case .paragraph:
-            inline(block)
+            inline(block, streamWindow: streamWindow)
         case .heading(let level):
             // Заголовок ответа — группа «Заголовок» шкалы чата; h1 чуть крупнее h2.
             inline(block, liftBold: false,
-                   baseFont: .tfChat(.heading, weight: .semibold, scale: level <= 1 ? 1.15 : 1))
+                   baseFont: .tfChat(.heading, weight: .semibold, scale: level <= 1 ? 1.15 : 1),
+                   streamWindow: streamWindow)
                 .padding(.top, TFSpacing.xs)
         case .bulletItem:
-            listRow(marker: Text("•"), block: block)
+            listRow(marker: Text("•"), block: block, streamWindow: streamWindow)
         case .orderedItem:
-            listRow(marker: Text("\(number)."), block: block)
+            listRow(marker: Text("\(number)."), block: block, streamWindow: streamWindow)
         case .taskItem(let checked):
-            listRow(marker: Text(Image(systemName: checked ? "checkmark.square" : "square")), block: block)
+            listRow(marker: Text(Image(systemName: checked ? "checkmark.square" : "square")), block: block, streamWindow: streamWindow)
         case .blockquote:
             HStack(alignment: .top, spacing: TFSpacing.sm) {
                 RoundedRectangle(cornerRadius: 1.5)
                     .fill(Color.tfStroke)
                     .frame(width: 3)
-                inline(block)
+                inline(block, streamWindow: streamWindow)
                     .foregroundStyle(Color.tfSub)
             }
             .fixedSize(horizontal: false, vertical: true)
@@ -254,13 +265,13 @@ struct RoleReplyMarkdown: View, Equatable {
         }
     }
 
-    private func listRow(marker: Text, block: NoteBlock) -> some View {
+    private func listRow(marker: Text, block: NoteBlock, streamWindow: ChatV1RevealWindow?) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: TFSpacing.sm) {
             marker
                 .font(.tfChat(textGroup == .thinking ? .thinking : .body))
                 .foregroundStyle(Color.tfSub)
                 .frame(minWidth: 14, alignment: .trailing)
-            inline(block)
+            inline(block, streamWindow: streamWindow)
         }
         .padding(.leading, CGFloat(block.level) * TFSpacing.lg)
     }
@@ -268,11 +279,12 @@ struct RoleReplyMarkdown: View, Equatable {
     /// `liftBold` — увеличивать ли жирное на ступень. В обычном тексте да,
     /// в заголовках нет: там жирное и так крупное, и лишний шаг вверх
     /// сбивал бы уровень (владелец 17.10.2026: жирное сливалось с текстом).
-    private func inline(_ block: NoteBlock, liftBold: Bool = true, baseFont: Font? = nil) -> some View {
+    private func inline(_ block: NoteBlock, liftBold: Bool = true, baseFont: Font? = nil, streamWindow: ChatV1RevealWindow? = nil) -> some View {
         Self.readableText(Self.pieces(for: block), color: color, liftBold: liftBold, baseFont: baseFont, textGroup: textGroup)
             .textSelection(.enabled)
             .frame(maxWidth: .infinity, alignment: .leading)
             .fixedSize(horizontal: false, vertical: true)
+            .chatV1Reveal(streamWindow)
     }
 
     /// Кегли — из шкалы «Шрифт чата» (владелец 03.11.2026). Цвет у основного

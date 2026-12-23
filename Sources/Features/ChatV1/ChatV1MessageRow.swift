@@ -404,34 +404,73 @@ struct ChatV1MessageRow: View, Equatable {
     var allowsCommands = false
     var hidesFinishedActionGroups = false
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var revealWave = ChatV1RevealWave()
+
+    private struct RevealInput: Equatable {
+        let count: Int
+        let streaming: Bool
+        let animate: Bool
+    }
+
     var body: some View {
-        if isOwnMessage {
-            // Своё — справа: слева только отступ, пузырь не растягивается.
-            HStack(alignment: .top, spacing: TFSpacing.sm) {
-                Spacer(minLength: 48)
-                content
-                    // У голосового подложка и отступ — в самом пузыре
-                    // (`RoleChatRemoteVoiceBubble`):
-                    // второго фона и рамки вокруг него нет.
-                    .padding(hasAudio ? 0 : TFSpacing.md)
-                    .background {
-                        if !hasAudio {
-                            // Подложка текстовой реплики: `tfFieldDark`.
-                            RoundedRectangle(cornerRadius: TFRadius.lg, style: .continuous)
-                                .fill(Color.tfFieldDark)
+        let rows = renderRows
+        let streaming = message.status == .streaming
+        let animate = message.role == .assistant && !reduceMotion
+        // One schedule for the whole answer, including different text blocks.
+        // Historical rows don't even build this visual offset map.
+        let offsets = animate && (streaming || revealWave.isTracking)
+            ? Self.revealOffsets(rows) : (count: 0, after: [:])
+        let input = RevealInput(count: offsets.count, streaming: streaming, animate: animate)
+        let wave = revealWave.advanced(to: input.count, streaming: input.streaming,
+                                       animate: input.animate, now: .now)
+        Group {
+            if isOwnMessage {
+                // Своё — справа: слева только отступ, пузырь не растягивается.
+                HStack(alignment: .top, spacing: TFSpacing.sm) {
+                    Spacer(minLength: 48)
+                    content(rows: rows, wave: wave, after: offsets.after)
+                        .padding(hasAudio ? 0 : TFSpacing.md)
+                        .background {
+                            if !hasAudio {
+                                RoundedRectangle(cornerRadius: TFRadius.lg, style: .continuous)
+                                    .fill(Color.tfFieldDark)
+                            }
                         }
-                    }
+                }
+            } else {
+                content(rows: rows, wave: wave, after: offsets.after)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
-        } else {
-            // Чужая реплика — слева, без подложки строки.
-            content
-                .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .onChange(of: input, initial: true) { _, value in
+            revealWave = revealWave.advanced(to: value.count, streaming: value.streaming,
+                                             animate: value.animate, now: .now)
+        }
+        .task(id: input) {
+            let remaining = wave.deadline.timeIntervalSinceNow
+            guard remaining > 0 else { return }
+            do { try await Task.sleep(for: .seconds(remaining + 0.02)) } catch { return }
+            guard !Task.isCancelled else { return }
+            revealWave = revealWave.settled()
+        }
+    }
+
+    private static func revealOffsets(_ rows: [ChatMessageV1RenderRow]) -> (count: Int, after: [ChatMessageV1RenderRow.Identity: Int]) {
+        var after: [ChatMessageV1RenderRow.Identity: Int] = [:]
+        var count = 0
+        for row in rows.reversed() {
+            guard case let .text(content, _) = row.payload else { continue }
+            after[row.id] = count
+            count += content.count
+        }
+        return (count, after)
     }
 
     /// Автор, цитата, блоки в серверном порядке, вложения и признак прерывания.
     /// Подряд идущие шаги и размышления объединяются визуальной группой.
-    private var content: some View {
+    private func content(rows: [ChatMessageV1RenderRow], wave: ChatV1RevealWave,
+                         after: [ChatMessageV1RenderRow.Identity: Int]) -> some View {
         VStack(alignment: .leading, spacing: TFSpacing.sm) {
             if isOwnMessage, let authorName, !authorName.isEmpty, !hasAudio {
                 // У голосового имя уже находится в заголовке пузыря.
@@ -449,7 +488,7 @@ struct ChatV1MessageRow: View, Equatable {
             }
             // Подряд идущие шаги и размышления — одной полосой «Действия»
             // (владелец 20.11.2026, как в удалённых сессиях).
-            let segments = ChatV1ActionSegment.split(renderRows)
+            let segments = ChatV1ActionSegment.split(rows)
             let lastActionsIndex = segments.lastIndex {
                 if case .actions = $0 { return true }
                 return false
@@ -465,7 +504,9 @@ struct ChatV1MessageRow: View, Equatable {
                         row: row,
                         message: message,
                         checklist: checklist,
-                        allowsCommands: allowsCommands && message.role == .assistant && !isOwnMessage && message.status == .complete
+                        allowsCommands: allowsCommands && message.role == .assistant && !isOwnMessage && message.status == .complete,
+                        revealWave: wave,
+                        revealCharactersAfter: after[row.id] ?? 0
                     )
                     .environment(\.ownerCommandSource, message.status == .complete && message.role == .assistant && allowsCommands ? OwnerCommandSource(chatID: message.conversationID, messageID: message.messageID) : nil)
                 case let .actions(group):
@@ -548,6 +589,8 @@ private struct ChatV1BlockView: View {
     let message: ChatMessageV1
     let checklist: ChecklistSyncContext?
     var allowsCommands = false
+    var revealWave = ChatV1RevealWave()
+    var revealCharactersAfter = 0
 
     var body: some View {
         switch row.payload {
@@ -565,7 +608,9 @@ private struct ChatV1BlockView: View {
                     serverBlocks: row.serverBlocks,
                     serverTail: row.serverTail,
                     checklist: checklist,
-                    allowsCommands: allowsCommands
+                    allowsCommands: allowsCommands,
+                    revealWave: revealWave,
+                    revealCharactersAfter: revealCharactersAfter
                 )
             }
         case let .widget(propsJSON):
@@ -611,7 +656,11 @@ private struct ChatV1TextBlockView: View {
     /// Checked by the parent row; preserve it in both Markdown rendering paths.
     let allowsCommands: Bool
 
+    let revealWave: ChatV1RevealWave
+    let revealCharactersAfter: Int
+
     var body: some View {
+        let wave = revealWave
         let drawing = ChatV1BlocksTail.drawing(
             text: content,
             blocks: serverBlocks,
@@ -621,34 +670,40 @@ private struct ChatV1TextBlockView: View {
         switch drawing {
         case .blocks, .blocksWithTail:
             // Keep the same view identity whether there is an uncovered tail or not.
+            let tailLength = if case let .blocksWithTail(tail) = drawing { tail.count } else { 0 }
             VStack(alignment: .leading, spacing: 0) {
                 RoleReplyMarkdown(
                     text: content,
                     allowsCommands: allowsCommands,
                     isStreaming: isStreaming,
                     checklist: checklist,
-                    serverBlocks: serverBlocks
+                    serverBlocks: serverBlocks,
+                    streamReveal: wave.deadline > .now ? wave : nil,
+                    streamRevealCharactersAfter: revealCharactersAfter + tailLength
                 )
                 if case let .blocksWithTail(tail) = drawing {
-                    plainText(tail)
+                    plainText(tail, wave: wave)
                 }
             }
         case .plain:
             if isStreaming {
                 // Older servers can send live text before the prepared blocks.
-                plainText(content)
+                plainText(content, wave: wave)
             } else {
                 // Historical replies without server markup retain the old renderer.
-                RoleReplyMarkdown(text: content, allowsCommands: allowsCommands, isStreaming: false, checklist: checklist)
+                RoleReplyMarkdown(text: content, allowsCommands: allowsCommands, isStreaming: false,
+                                  checklist: checklist, streamReveal: wave.deadline > .now ? wave : nil,
+                                  streamRevealCharactersAfter: revealCharactersAfter)
             }
         }
     }
 
-    private func plainText(_ text: String) -> some View {
+    private func plainText(_ text: String, wave: ChatV1RevealWave) -> some View {
         Text(verbatim: text)
             .tfText(.body)
             .foregroundStyle(Color.tfChatText)
             .frame(maxWidth: .infinity, alignment: .leading)
+            .chatV1Reveal(wave.window(charactersAfter: revealCharactersAfter, visibleLength: text.count))
     }
 }
 
