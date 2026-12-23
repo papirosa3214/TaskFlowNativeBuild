@@ -32,10 +32,11 @@ struct GlyphWordsView: View, Equatable {
     }
 }
 
-/// Native text layout is retained: only glyph opacity changes. The old
-/// prefix is drawn as a line, and only the active 180 ms need glyph slices.
+/// Native text layout is retained. An impacted glyph blooms softly, then
+/// becomes sharp; settled lines are drawn in one call, without blur.
 private struct GlyphWordRevealRenderer: TextRenderer {
     var elapsed: TimeInterval
+    var displayPadding: EdgeInsets { .init(top: 4, leading: 4, bottom: 4, trailing: 4) }
 
     var animatableData: Double {
         get { elapsed }
@@ -52,11 +53,14 @@ private struct GlyphWordRevealRenderer: TextRenderer {
         for line in layout {
             for run in line {
                 for glyph in run {
-                    let opacity = GlyphFlight.letterOpacity(elapsed: elapsed, index: index, count: total)
+                    let appearance = GlyphFlight.letterAppearance(elapsed: elapsed, index: index, count: total)
                     index += 1
-                    guard opacity > 0 else { continue }
+                    guard appearance.opacity > 0 else { continue }
                     var copy = context
-                    copy.opacity *= opacity
+                    copy.opacity *= appearance.opacity
+                    if appearance.blur > 0.08 {
+                        copy.addFilter(.blur(radius: CGFloat(appearance.blur)))
+                    }
                     copy.draw(glyph)
                 }
             }
@@ -266,10 +270,10 @@ struct GlyphMoundCanvas: View {
                                                  jitter: r1, speed: r2)
                 guard let sample = flight.sample(at: age) else { continue }
 
-                // Each grain leaves the mound at its own time and vanishes on
-                // impact. No line segments, accumulating dots, or baseline.
+                // A compact volley leaves the crest. The faint short tail
+                // exists only during flight; nothing sticks to the baseline.
                 let launchTime = max(0, t - age + flight.launch)
-                let localStartX = moundCentre(w, launchTime) + (r3 - 0.5) * w * 0.70
+                let localStartX = moundCentre(w, launchTime) + (r3 - 0.5) * w * 0.18
                 let startX = moundFrame.minX + localStartX
                 let thinkingAge = phase == .thinking
                     ? phaseStart.map { max(0, launchTime - $0.timeIntervalSince(takeStart ?? $0)) } : nil
@@ -287,6 +291,17 @@ struct GlyphMoundCanvas: View {
                                    CGPoint(x: endX, y: endY),
                                    sample.progress)
                 let size = CGFloat(0.95 + r4 * 0.85)
+                if sample.progress > 0.06, sample.progress < 1 {
+                    let behind = bezier(CGPoint(x: startX, y: startY),
+                                        CGPoint(x: cX, y: cY),
+                                        CGPoint(x: endX, y: endY),
+                                        max(0, sample.progress - 0.06))
+                    var streak = Path()
+                    streak.move(to: behind)
+                    streak.addLine(to: point)
+                    context.stroke(streak, with: .color(accentColor.opacity(0.36 * sample.opacity)),
+                                   lineWidth: size * 0.65)
+                }
                 let dot = CGRect(x: point.x - size / 2, y: point.y - size / 2, width: size, height: size)
                 context.fill(Path(ellipseIn: dot), with: .color(accentColor.opacity(0.88 * sample.opacity)))
             }

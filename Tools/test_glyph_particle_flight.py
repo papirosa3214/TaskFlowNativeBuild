@@ -5,7 +5,7 @@ import subprocess
 root = Path(__file__).resolve().parents[1]
 src = (root / "Sources/Chat/Composer/GlyphMoundCanvas.swift").read_text()
 draw = src[src.index("    private func drawParticles("):src.index("    private var accentColor:")]
-assert "context.stroke(" not in draw, "FAIL: trails are still drawn"
+assert "sample.progress > 0.06, sample.progress < 1" in draw, "FAIL: missing short in-flight-only tail"
 assert "GlyphParticleFlight" in draw, "FAIL: particles share the old word clock"
 harness = r"""
 import Foundation
@@ -26,7 +26,11 @@ check("flight time is short", flights.allSatisfy { $0.arrival - $0.launch >= 0.1
 check("starts within the same word clock", flights.allSatisfy { $0.launch >= 0 && $0.arrival <= GlyphFlight.duration + GlyphFlight.fadeDuration })
 check("distinct arrival times", Set(flights.map(\.arrival)).count > 20)
 check("many grains target each normal letter", (0..<glyphCount).allSatisfy { j in flights.filter { $0.letter == j }.count == 8 })
-check("first grains strike before text starts", flights.contains { $0.arrival < 0.40 })
+check("each impact stays close to the letter reveal", flights.allSatisfy {
+    let reveal = GlyphFlight.duration + GlyphFlight.letterStartOffset(index: $0.letter, count: glyphCount)
+    return $0.arrival >= reveal - 0.045 && $0.arrival <= reveal + 0.075
+})
+check("first grains hit just before blurred letters appear", flights.contains { $0.arrival < GlyphFlight.duration && $0.arrival > GlyphFlight.duration - 0.045 })
 check("last grains arrive while the last letters appear", flights.contains { $0.arrival > 0.70 })
 check("grain never lingers on letter", flights.allSatisfy { $0.sample(at: $0.arrival) == nil && $0.sample(at: $0.arrival + 0.1) == nil })
 check("no grain before launch", flights.allSatisfy { $0.sample(at: $0.launch - 0.01) == nil })

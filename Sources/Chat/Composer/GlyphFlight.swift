@@ -16,15 +16,26 @@ enum GlyphFlight {
         (max(0, duration - age), min(fadeDuration, max(0, duration + fadeDuration - age)))
     }
 
-    /// The word already occupies its final layout. Stagger its visible glyphs
-    /// inside the original post-arrival window, without adding transcription lag.
-    static func letterOpacity(elapsed: TimeInterval, index: Int, count: Int) -> Double {
-        guard elapsed > 0 else { return 0 }
-        guard elapsed < fadeDuration else { return 1 }
+    struct LetterAppearance {
+        let opacity: Double
+        let blur: Double
+    }
+
+    /// The word already occupies its final layout. The first impacts make
+    /// a diffuse, visible letter; it resolves in the same bounded window.
+    static func letterAppearance(elapsed: TimeInterval, index: Int, count: Int) -> LetterAppearance {
         let lead = letterStartOffset(index: max(0, count - 1), count: count)
         let offset = letterStartOffset(index: index, count: count)
         let u = min(1, max(0, (elapsed - offset) / (fadeDuration - lead)))
-        return u * u * (3 - 2 * u)
+        let smooth = u * u * (3 - 2 * u)
+        let quick = min(1, u / 0.18)
+        let onset = quick * quick * (3 - 2 * quick)
+        return LetterAppearance(opacity: 0.32 * onset + 0.68 * smooth,
+                                blur: 3.8 * (1 - smooth))
+    }
+
+    static func letterOpacity(elapsed: TimeInterval, index: Int, count: Int) -> Double {
+        letterAppearance(elapsed: elapsed, index: index, count: count).opacity
     }
 
     static func letterStartOffset(index: Int, count: Int) -> TimeInterval {
@@ -78,10 +89,11 @@ struct GlyphParticleFlight {
         targetFraction = fraction
         let withinLetter = position - floor(position)
         let offset = GlyphFlight.letterStartOffset(index: letter, count: glyphCount)
-        // Early impacts precede the letter; the last tiny grains disappear
-        // during its reveal. Long words share the same bounded deadline.
-        let impact = GlyphFlight.duration + offset - 0.30 + 0.38 * withinLetter
-            + (min(1, max(0, jitter)) - 0.5) * 0.03
+        // A tight volley hits this letter immediately before and during
+        // its diffuse reveal, instead of disappearing a third of a second
+        // before any text is visible.
+        let impact = GlyphFlight.duration + offset - 0.035 + 0.095 * withinLetter
+            + (min(1, max(0, jitter)) - 0.5) * 0.016
         arrival = min(GlyphFlight.duration + GlyphFlight.fadeDuration - 0.007, impact)
         let travel = 0.16 + 0.10 * min(1, max(0, speed))
         launch = max(0, arrival - travel)
