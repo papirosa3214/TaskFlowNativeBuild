@@ -48,17 +48,19 @@ struct ChatComposerContextDisc: View {
     var body: some View {
         Canvas { context, size in
             let centre = CGPoint(x: size.width / 2, y: size.height / 2)
-            let radius = max(0, min(size.width, size.height) / 2 - 1.5)
-            let stroke = StrokeStyle(lineWidth: 1.5, lineCap: .round)
+            let stroke = StrokeStyle(lineWidth: 1.8, lineCap: .round)
+            let radius = max(0, min(size.width, size.height) / 2 - stroke.lineWidth / 2 - 0.6)
+            // Та же основная тональность, что у соседних иконок;
+            // занятая часть шкалы по-прежнему выделена полной непрозрачностью.
             var scale = Path()
             scale.addArc(center: centre, radius: radius, startAngle: .degrees(135),
                          endAngle: .degrees(405), clockwise: false)
-            context.stroke(scale, with: .color(Color.tfSub.opacity(0.65)), style: stroke)
+            context.stroke(scale, with: .color(Color.tfText.opacity(0.82)), style: stroke)
             for degree in [135.0, 202.5, 270, 337.5, 405] {
                 var tick = Path()
                 tick.move(to: point(centre, radius: radius * 0.78, degrees: degree))
                 tick.addLine(to: point(centre, radius: radius, degrees: degree))
-                context.stroke(tick, with: .color(Color.tfSub), style: stroke)
+                context.stroke(tick, with: .color(Color.tfText.opacity(0.9)), style: stroke)
             }
             if let angle = ChatContextGaugeGeometry.needleAngle(fraction: fraction) {
                 var used = Path()
@@ -75,7 +77,7 @@ struct ChatComposerContextDisc: View {
                 var unknown = Path()
                 unknown.move(to: CGPoint(x: centre.x - 1.5, y: centre.y))
                 unknown.addLine(to: CGPoint(x: centre.x + 1.5, y: centre.y))
-                context.stroke(unknown, with: .color(Color.tfSub), style: stroke)
+                context.stroke(unknown, with: .color(Color.tfText), style: stroke)
             }
         }
         .accessibilityHidden(true)

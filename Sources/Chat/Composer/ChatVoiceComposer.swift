@@ -295,7 +295,8 @@ struct ChatVoiceComposer: View {
                 if let v1Controls, let onOpenContext = v1Controls.onOpenContext {
                     Button(action: onOpenContext) {
                         ChatComposerContextDisc(fraction: v1Controls.fraction)
-                            .frame(width: 20, height: 20).frame(width: 44, height: 44)
+                            .frame(width: 22, height: 22).frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain).accessibilityLabel("Контекст")
                     .accessibilityValue(v1Controls.context?.summary ?? "Нет замера")
