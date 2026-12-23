@@ -138,6 +138,8 @@ public final class DictationEngine {
     /// Уведомляет композер один раз: пора сохранить принятый отрезок.
     public private(set) var recordingTimeLimitReached = false
     private var recordingGeneration = 0
+    private var startGeneration = 0
+    private var isStartingRecording = false
 
     /// Живой уровень громкости записи (0…1) — для анимации амплитуды у
     /// микрофона (LOCK-254, владелец 30.09.2026: «посмотри, как в чате
@@ -348,15 +350,20 @@ public final class DictationEngine {
         // После ошибки состояние остаётся .failed, а следующая диктовка
         // молча выходила по guard ниже: кнопка «мертва» до перезапуска
         // приложения (владелец 08.12.2026). Новая попытка снимает ошибку.
+        guard !isStartingRecording else { return }
         if case .failed = recordingState { recordingState = .idle }
         guard recordingState == .idle else { return }
+        isStartingRecording = true
+        startGeneration &+= 1
+        let startID = startGeneration
+        defer { isStartingRecording = false }
         // Выключено в настройках — не пишем и не докачиваем модель втихую.
         guard isEnabled else {
             recordingState = .failed("Диктовка на устройстве выключена в настройках")
             return
         }
         let granted = await AVAudioApplication.requestRecordPermission()
-        guard !Task.isCancelled else { return }
+        guard !Task.isCancelled, startGeneration == startID else { return }
         guard granted else {
             recordingState = .failed("Нет доступа к микрофону — разрешите в Настройках iOS")
             return
@@ -365,10 +372,10 @@ public final class DictationEngine {
         // Иначе первая же серверная диктовка тянула бы веса Parakeet впустую.
         if source == .onDevice, asrManager == nil {
             await downloadModelIfNeeded()
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, startGeneration == startID else { return }
             guard asrManager != nil else { return }
         }
-        // Пока ждали разрешение или локальную модель, другой тап мог начать запись.
+        // Пока ждали разрешение или локальную модель, состояние могло измениться.
         guard recordingState == .idle else { return }
         liveTextRequestedByRecording = alwaysShowLiveText
         do {
@@ -395,10 +402,19 @@ public final class DictationEngine {
             }
             partialText = ""
             previewReset()
-            try recorder.start()
+            try await recorder.start {
+                try Task.checkCancellation()
+                guard self.startGeneration == startID, self.isEnabled else { throw CancellationError() }
+            }
+            // Отмена могла прийти между возвратом async-захвата и этим продолжением.
+            guard !Task.isCancelled, startGeneration == startID, isEnabled else {
+                _ = recorder.stop()
+                return
+            }
             recordingState = .recording
             installPreviewFeed()
         } catch {
+            guard !Task.isCancelled, startGeneration == startID, !(error is CancellationError) else { return }
             let reason = Self.message(error)
             // Причина видна владельцу сразу и в журнале телефона на сервере:
             // без этого отказ записи был молчаливым и разбирать было нечем.
@@ -547,6 +563,7 @@ public final class DictationEngine {
     }
 
     public func cancelRecording() {
+        startGeneration &+= 1
         // Чистим экран и превью ДО проверки состояния: после ошибки записи
         // состояние `.failed`, а полуфраза от превью на экране осталась бы.
         partialText = ""
@@ -738,17 +755,39 @@ public final class DictationEngine {
 // MARK: - Повтор аппаратного запуска
 
 enum DictationCaptureStart {
-    static func run<T>(_ start: (_ fallback: Bool) throws -> T) throws -> T {
+    @MainActor
+    static func run<T>(_ start: (_ fallback: Bool) async throws -> T) async throws -> T {
         do {
-            return try start(false)
+            return try await start(false)
         } catch {
             let failure = error as NSError
-            // kAudioUnitErr_FormatNotSupported. Остальные ошибки повторять не надо.
-            guard failure.code == -10868,
-                  failure.domain == "com.apple.coreaudio.avfaudio" || failure.domain == NSOSStatusErrorDomain
-            else { throw error }
-            return try start(true)
+            // Реальный журнал 23.12: после setActive вход ещё пуст; прежний fallback
+            // срабатывал только на kAudioUnitErr_FormatNotSupported (-10868).
+            let unsupportedFormat = failure.code == -10868 &&
+                (failure.domain == "com.apple.coreaudio.avfaudio" || failure.domain == NSOSStatusErrorDomain)
+            let missingInput = failure.domain == "DictationEngine" && failure.code == 1
+            guard unsupportedFormat || missingInput else { throw error }
+            try Task.checkCancellation()
+            return try await start(true)
         }
+    }
+
+    /// На готовом маршруте стартуем сразу. При переходном пустом входе ждём
+    /// максимум 500 мс на активированной сессии, не блокируя UI и не создавая tap.
+    @MainActor
+    static func waitForInput<T>(
+        check: () throws -> Void,
+        sleep: (Int) async throws -> Void = { try await Task.sleep(for: .milliseconds($0)) },
+        probe: () -> T?
+    ) async throws -> T {
+        for delay in [0, 50, 100, 150, 200] {
+            try check()
+            if delay > 0 { try await sleep(delay) }
+            try check()
+            if let input = probe() { return input }
+        }
+        throw NSError(domain: "DictationEngine", code: 1,
+                      userInfo: [NSLocalizedDescriptionKey: "Микрофон недоступен"])
     }
 }
 
@@ -775,14 +814,15 @@ private final class MicRecorder {
     private var limitReported = false
 
     @MainActor
-    func start() throws {
-        engine = try DictationCaptureStart.run { fallback in
-            try startCapture(fallback: fallback)
+    func start(check: @MainActor () throws -> Void) async throws {
+        engine = try await DictationCaptureStart.run { fallback in
+            try check()
+            return try await startCapture(fallback: fallback, check: check)
         }
     }
 
     @MainActor
-    private func startCapture(fallback: Bool) throws -> AVAudioEngine {
+    private func startCapture(fallback: Bool, check: @MainActor () throws -> Void) async throws -> AVAudioEngine {
         let session = AVAudioSession.sharedInstance()
         let mode: AVAudioSession.Mode = fallback ? .default : .measurement
         var stage = "category"
@@ -797,13 +837,19 @@ private final class MicRecorder {
 
             // Новый граф после активации: прежний мог удержать формат старого входа.
             stage = "input-format"
-            let freshEngine = AVAudioEngine()
-            capture = freshEngine
-            let input = freshEngine.inputNode
-            let format = input.outputFormat(forBus: 0)
-            guard format.sampleRate > 0, format.channelCount > 0 else {
-                throw NSError(domain: "DictationEngine", code: 1, userInfo: [NSLocalizedDescriptionKey: "Микрофон недоступен"])
+            let freshEngine: AVAudioEngine = try await DictationCaptureStart.waitForInput(check: check) {
+                guard session.isInputAvailable, !session.currentRoute.inputs.isEmpty else { return nil }
+                let candidate = AVAudioEngine()
+                let input = candidate.inputNode
+                let hardware = input.inputFormat(forBus: 0)
+                let output = input.outputFormat(forBus: 0)
+                guard hardware.sampleRate > 0, hardware.channelCount > 0,
+                      output.sampleRate > 0, output.channelCount > 0 else { return nil }
+                return candidate
             }
+            capture = freshEngine
+            try check()
+            let input = freshEngine.inputNode
             clearCaptureBuffer()
 
             // Не навязываем формат шине: при смене маршрута это может привести к SIGABRT.
@@ -819,6 +865,7 @@ private final class MicRecorder {
             if fallback {
                 ClientLog.shared.add("dictation:capture-recovered mode=default")
             }
+            ClientLog.shared.add("dictation:capture-ready mode=\(mode.rawValue)")
             return freshEngine
         } catch {
             let failure = error as NSError

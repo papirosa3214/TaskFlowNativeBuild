@@ -546,6 +546,9 @@ struct ChatVoiceComposer: View {
             endGlyphTake()
             scheduleGlyphErrorDismiss()
         case .idle:
+            // Снятие предыдущей ошибки перед новым стартом не завершает новую запись.
+            // Во время подготовки результат обрабатывает glyphStartTask.
+            guard glyphPhase == .listening else { return }
             text = ChatDictationDraft.appending(glyphInserted.joined(separator: " "), to: glyphBaseText)
             endGlyphTake()
         case .recording, .transcribing:
