@@ -366,10 +366,10 @@ struct ChatVoiceComposer: View {
                 }
             }
             if let onReloadWorkflows {
-                Section("Workflow") {
+                Section("Подход к работе") {
                     if let workflowSelection {
-                        Picker("Workflow", selection: workflowSelection) {
-                            Text("Выключен").tag(String?.none)
+                        Picker("Подход к работе", selection: workflowSelection) {
+                            Text("Обычный (выключено)").tag(String?.none)
                             ForEach(workflows) { workflow in
                                 Text(workflow.title).tag(Optional(workflow.id))
                             }

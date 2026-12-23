@@ -1656,7 +1656,7 @@ struct ChatV1ChatScreen: View {
                             try await api.setChatWorkflowEnabled(chatID: chat.id, workflowID: current, enabled: false)
                         }
                     } catch {
-                        sendError = "Не удалось изменить Workflow."
+                        sendError = "Не удалось изменить подход к работе."
                     }
                     await loadChatWorkflows()
                 }

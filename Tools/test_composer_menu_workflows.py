@@ -8,11 +8,11 @@ SCREEN = (ROOT / 'Sources/Features/ChatV1/ChatV1ChatScreen.swift').read_text()
 
 class ComposerMenuTests(unittest.TestCase):
     def test_native_sections_and_shields(self):
-        for name in ('Режим работы', 'Разрешения', 'Workflow'):
+        for name in ('Режим работы', 'Разрешения', 'Подход к работе'):
             self.assertIn(f'Section("{name}")', COMPOSER)
         for symbol in ('checkmark.shield', 'xmark.shield'):
             self.assertIn(symbol, COMPOSER)
-        self.assertIn('Picker("Workflow", selection: workflowSelection)', COMPOSER)
+        self.assertIn('Picker("Подход к работе", selection: workflowSelection)', COMPOSER)
         self.assertIn('String?.none', COMPOSER)
 
     def test_direct_single_selection(self):
