@@ -32,11 +32,44 @@ struct GlyphWordsView: View, Equatable {
     }
 }
 
+/// Native text layout is retained: only glyph opacity changes. The old
+/// prefix is drawn as a line, and only the active 180 ms need glyph slices.
+private struct GlyphWordRevealRenderer: TextRenderer {
+    var elapsed: TimeInterval
+
+    var animatableData: Double {
+        get { elapsed }
+        set { elapsed = newValue }
+    }
+
+    func draw(layout: Text.Layout, in context: inout GraphicsContext) {
+        if elapsed >= GlyphFlight.fadeDuration {
+            for line in layout { context.draw(line) }
+            return
+        }
+        let total = layout.reduce(0) { count, line in count + line.reduce(0) { $0 + $1.count } }
+        var index = 0
+        for line in layout {
+            for run in line {
+                for glyph in run {
+                    let opacity = GlyphFlight.letterOpacity(elapsed: elapsed, index: index, count: total)
+                    index += 1
+                    guard opacity > 0 else { continue }
+                    var copy = context
+                    copy.opacity *= opacity
+                    copy.draw(glyph)
+                }
+            }
+        }
+    }
+}
+
 private struct GlyphRevealedWord: View, Equatable {
     let word: String
     let frame: CGRect
     let flight: MoundWord?
-    @State private var visible = false
+    @State private var revealBirth: Date?
+    @State private var revealElapsed: TimeInterval = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     static func == (lhs: Self, rhs: Self) -> Bool {
@@ -45,30 +78,36 @@ private struct GlyphRevealedWord: View, Equatable {
 
     var body: some View {
         let settled = flight.map { GlyphFlight.revealTiming(age: Date().timeIntervalSince($0.born)).fade == 0 } ?? true
+        let elapsed = reduceMotion || settled ? GlyphFlight.fadeDuration
+            : (revealBirth == flight?.born ? revealElapsed : 0)
         Text(word)
             .tfTypeFont(size: GlyphWordLayout.fontSize, weight: .regular)
             .foregroundStyle(Color.tfText)
             .lineLimit(1)
             .minimumScaleFactor(0.5)
+            .textRenderer(GlyphWordRevealRenderer(elapsed: elapsed))
             .frame(width: frame.width, height: frame.height)
             .position(x: frame.midX, y: frame.midY)
-            .opacity(reduceMotion || settled || visible ? 1 : 0)
             .task(id: flight?.born) {
-                guard let flight, !reduceMotion else { visible = true; return }
+                guard let flight, !reduceMotion else { return }
                 let timing = GlyphFlight.revealTiming(age: Date().timeIntervalSince(flight.born))
-                if timing.fade == 0 { visible = true; return }
-                visible = false
+                revealBirth = flight.born
+                revealElapsed = GlyphFlight.fadeDuration - timing.fade
+                if timing.fade == 0 { return }
                 if timing.delay > 0 {
                     do { try await Task.sleep(for: .seconds(timing.delay)) }
                     catch { return }
                 }
                 guard !Task.isCancelled else { return }
                 let remaining = GlyphFlight.revealTiming(age: Date().timeIntervalSince(flight.born)).fade
-                // Reduce Motion: без въезда — глиф просто на месте
-                // (канон TFMotion: вместо перемещения короткое затухание).
+                revealElapsed = GlyphFlight.fadeDuration - remaining
                 if remaining > 0, !reduceMotion {
-                    withAnimation(.easeInOut(duration: remaining)) { visible = true }
-                } else { visible = true }
+                    // One finite native animation per new word, not a second
+                    // TimelineView and not a separate view for every letter.
+                    withAnimation(.linear(duration: remaining)) {
+                        revealElapsed = GlyphFlight.fadeDuration
+                    }
+                } else { revealElapsed = GlyphFlight.fadeDuration }
             }
     }
 }

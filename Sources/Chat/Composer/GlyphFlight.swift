@@ -20,6 +20,18 @@ enum GlyphFlight {
         (max(0, duration - age), min(fadeDuration, max(0, duration + fadeDuration - age)))
     }
 
+    /// The word already occupies its final layout. Stagger its visible glyphs
+    /// inside the original post-arrival window, without adding transcription lag.
+    static func letterOpacity(elapsed: TimeInterval, index: Int, count: Int) -> Double {
+        guard elapsed > 0 else { return 0 }
+        guard elapsed < fadeDuration else { return 1 }
+        let last = max(0, count - 1)
+        let lead = min(0.10, Double(last) * 0.014)
+        let offset = last == 0 ? 0 : lead * Double(min(last, max(0, index))) / Double(last)
+        let u = min(1, max(0, (elapsed - offset) / (fadeDuration - lead)))
+        return u * u * (3 - 2 * u)
+    }
+
     static func landedCount<Word>(in words: [Word], from previous: Int, at now: Date,
                                   born: (Word) -> Date) -> Int {
         var index = min(words.count, max(0, previous))

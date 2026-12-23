@@ -221,13 +221,23 @@ stubs = r'''import Foundation
     var onLimitReached: (() -> Void)?
     var onLevel: ((Double, Double) -> Void)?
     var starts = 0
-    func start() throws { starts += 1 }
+    var stops = 0
+    func start(_ check: () throws -> Void) async throws {
+        await Task.yield()
+        if cancelAt == "capture" { withUnsafeCurrentTask { $0?.cancel() } }
+        try check()
+        starts += 1
+        if cancelAt == "afterCapture" { withUnsafeCurrentTask { $0?.cancel() } }
+    }
+    func stop() -> [Float] { stops += 1; return [] }
 }
 @MainActor struct PreviewPolicy { mutating func start(at: TimeInterval) {} }
 @MainActor final class Engine {
     enum State: Equatable { case idle, recording, failed(String) }
     enum Source { case onDevice }
     var recordingState = State.idle
+    var isStartingRecording = false
+    var startGeneration = 0
     var source = Source.onDevice
     var isEnabled = true
     var asrManager: Int?
@@ -252,13 +262,17 @@ runner = r'''
 @main struct CancellationTests {
     @MainActor static func main() async {
         var failures = 0
-        for point in ["permission", "model", "none"] {
+        for point in ["permission", "model", "capture", "afterCapture", "none"] {
             cancelAt = point
             let engine = Engine()
             let task = Task { await engine.startRecording(alwaysShowLiveText: true) }
             await task.value
-            let expected = point == "none" ? 1 : 0
-            let ok = engine.recorder.starts == expected && engine.liveTextRequestedByRecording == (point == "none")
+            let expected = point == "none" || point == "afterCapture" ? 1 : 0
+            let ok = engine.recorder.starts == expected
+                && engine.recorder.stops == (point == "afterCapture" ? 1 : 0)
+                && engine.recordingState == (point == "none" ? .recording : .idle)
+                && !engine.isStartingRecording
+                && (point != "none" || engine.liveTextRequestedByRecording)
             print("\(ok ? "PASS" : "FAIL") microphone starts after \(point): \(engine.recorder.starts)")
             if !ok { failures += 1 }
             if point == "none" {
