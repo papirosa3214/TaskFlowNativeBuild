@@ -1,13 +1,13 @@
 import SwiftUI
 
 enum ChatV1ThreadResourceSection: String, CaseIterable, Identifiable {
-    case subagents, colleagues, files, attachments
+    case roleContacts, files, attachments
     var id: String { rawValue }
     var title: String {
-        switch self { case .subagents: "Вызовы ролей"; case .colleagues: "Коллеги"; case .files: "Файлы"; case .attachments: "Вложения" }
+        switch self { case .roleContacts: "Обращения к ролям"; case .files: "Файлы"; case .attachments: "Вложения" }
     }
-    var icon: String {
-        switch self { case .subagents: "bot"; case .colleagues: "users"; case .files: "folder"; case .attachments: "paperclip" }
+    var symbol: String {
+        switch self { case .roleContacts: "person.2"; case .files: "folder"; case .attachments: "paperclip" }
     }
 }
 
@@ -35,8 +35,9 @@ struct ChatV1ThreadResourcesSheet: View {
                     Button("Повторить") { Task { await load() } }
                 }
                 switch section {
-                case .subagents: subagents
-                case .colleagues: colleagues
+                case .roleContacts:
+                    Section("Вызовы и поручения") { subagents }
+                    Section("Входящие и исходящие обращения") { colleagues }
                 case .files: files
                 case .attachments: attachments
                 }

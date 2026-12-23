@@ -99,30 +99,30 @@ private struct ChatV1ThreadMenuModifier: ViewModifier {
             if canEdit, chat.hasOwnSettings {
                 Section {
                     Button { showsWorkspace = true } label: {
-                        Label { Text("Рабочая папка: " + composerSession.workspaceChoice.title) } icon: { TFActionIcon(name: "folder") }
+                        Label(composerSession.workspaceChoice.selected == nil ? "Рабочая папка" : "Рабочая папка: " + composerSession.workspaceChoice.title, systemImage: "folder")
                     }.accessibilityIdentifier("chat.workspace")
                     Button(action: onShowPrompts) {
-                        Label { Text("Промпты") } icon: { TFActionIcon(name: "book-open") }
+                        Label("Промпты", systemImage: "book")
                     }.accessibilityIdentifier("chat.thread.prompts")
                 }
             }
             Section {
                 if canEdit {
                     Button { togglePin() } label: {
-                        Label { Text(pinned ? "Открепить" : "Закрепить") } icon: { TFActionIcon(name: pinned ? "pin-off" : "pin") }
+                        Label(pinned ? "Открепить" : "Закрепить", systemImage: pinned ? "pin.slash" : "pin")
                     }.accessibilityIdentifier("chat.threadPin")
                     Button { showsRename = true } label: {
-                        Label { Text("Переименовать") } icon: { TFActionIcon(name: "pencil") }
+                        Label("Переименовать", systemImage: "pencil")
                     }.accessibilityIdentifier("chat.threadRename")
                 }
                 Button { UIPasteboard.general.string = chat.id } label: {
-                    Label { Text("Скопировать ID треда") } icon: { TFActionIcon(name: "copy") }
+                    Label("Скопировать ID треда", systemImage: "doc.on.doc")
                 }.accessibilityIdentifier("chat.threadCopyID")
             }
             Section {
                 ForEach(ChatV1ThreadResourceSection.allCases.filter { $0 != .files || !(canEdit && chat.hasOwnSettings) }) { section in
                     Button { resourceSection = section } label: {
-                        Label { Text(section.title) } icon: { TFActionIcon(name: section.icon) }
+                        Label(section.title, systemImage: section.symbol)
                     }.accessibilityIdentifier("chat.thread." + section.rawValue)
                 }
             }
@@ -135,13 +135,14 @@ private struct ChatV1ThreadMenuModifier: ViewModifier {
         // Системное троеточие, как в шапке списка чатов и комнат ролей:
         // нарисованное Lucide рядом с ними заметно отличалось (владелец 06.12.2026).
         } label: { Image(systemName: "ellipsis") }
+        .menuOrder(.fixed)
         .disabled(actions.pending != nil)
         .accessibilityLabel("Меню треда").accessibilityIdentifier("chat.threadMenu")
     }
 
     private var archiveButton: some View {
         Button { confirmsArchive = true } label: {
-            Label { Text("Архивировать") } icon: { TFActionIcon(name: "archive") }
+            Label("Архивировать", systemImage: "archivebox")
         }.accessibilityIdentifier("chat.threadArchive")
     }
 

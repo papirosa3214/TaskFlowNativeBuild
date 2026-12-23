@@ -9,6 +9,14 @@ class MaterialsTests(unittest.TestCase):
         self.assertIn('$0 != .files || !(canEdit && chat.hasOwnSettings)', MENU)
         self.assertIn('Сменить папку', RESOURCES)
         self.assertIn('ChatWorkspaceBrowser(choice: workspaceChoice)', RESOURCES)
+    def test_role_contacts_one_entry(self):
+        self.assertIn('case roleContacts, files, attachments', RESOURCES)
+        self.assertIn('"Обращения к ролям"', RESOURCES)
+        self.assertIn('case .roleContacts:', RESOURCES)
+        self.assertIn('Section("Вызовы и поручения")', RESOURCES)
+        self.assertIn('Section("Входящие и исходящие обращения")', RESOURCES)
+        self.assertIn('systemImage: section.symbol', MENU)
+        self.assertIn('systemImage: "archivebox"', MENU)
     def test_user_artifacts_only(self):
         self.assertIn('filter { $0.kind != "tool_output" }', RESOURCES)
         self.assertNotIn('ToolResultArtifactSheet', RESOURCES)
