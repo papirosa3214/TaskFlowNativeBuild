@@ -344,17 +344,19 @@ struct ChatVoiceComposer: View {
 
     private func glyphModeMenu(_ selection: Binding<RoleChatWorkMode>) -> some View {
         Menu {
-            Section("Режим работы") {
+            Section {
+                composerMenuHeading("Режим работы")
                 Picker("Режим работы", selection: selection) {
-                    ForEach(availableModes, id: \.self) { mode in
-                        Label { Text(mode.composerTitle) } icon: { TFActionIcon(name: mode.actionIcon) }
+                    ForEach(Array(availableModes.reversed()), id: \.self) { mode in
+                        Label(mode.composerTitle, systemImage: mode.symbol)
                             .tag(mode)
                     }
                 }
                 .pickerStyle(.inline)
             }
             if let operationConfirmation {
-                Section("Разрешения") {
+                Section {
+                    composerMenuHeading("Разрешения")
                     Picker("Подтверждение операций", selection: operationConfirmation) {
                         Label("Подтверждать", systemImage: "checkmark.shield").tag(true)
                         Label("Без подтверждений", systemImage: "xmark.shield").tag(false)
@@ -366,13 +368,15 @@ struct ChatVoiceComposer: View {
                 }
             }
             if let onReloadWorkflows {
-                Section("Подход к работе") {
+                Section {
+                    composerMenuHeading("Подход к работе")
                     if let workflowSelection {
                         Picker("Подход к работе", selection: workflowSelection) {
-                            Text("Обычный (выключено)").tag(String?.none)
                             ForEach(workflows) { workflow in
-                                Text(workflow.title).tag(Optional(workflow.id))
+                                Label(workflow.title, systemImage: composerApproachSymbol(workflow.id))
+                                    .tag(Optional(workflow.id))
                             }
+                            Label("Выключено", systemImage: "circle.slash").tag(String?.none)
                         }
                         .pickerStyle(.inline)
                         .disabled(workflowSaving)
@@ -399,10 +403,29 @@ struct ChatVoiceComposer: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
         }
+        .menuOrder(.fixed)
         .accessibilityLabel("Режим работы")
         .accessibilityValue(selection.wrappedValue.title)
         .accessibilityIdentifier("chat.session.workMode")
         .hintAnchor(HintAnchorID.chatWorkMode)
+    }
+
+    /// Use the same native SF Symbols menu rows as the permission picker.
+    private func composerApproachSymbol(_ id: String) -> String {
+        switch id {
+        case "sequential-verification": "checklist"
+        case "self-improvement-cycle": "arrow.triangle.2.circlepath"
+        case "learning-forward": "book"
+        default: "circle.grid.cross"
+        }
+    }
+
+    // iOS compact menus can omit Section titles; make the headings native, noninteractive rows.
+    // The system owns title alignment and appearance.
+    private func composerMenuHeading(_ title: String) -> some View {
+        Button(title, action: {})
+            .disabled(true)
+            .accessibilityAddTraits(.isHeader)
     }
 
     private var glyphStopButton: some View {
