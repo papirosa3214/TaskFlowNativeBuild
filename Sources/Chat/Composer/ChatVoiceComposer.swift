@@ -36,6 +36,7 @@ struct ChatVoiceComposer: View {
     var onReloadWorkflows: (() -> Void)? = nil
     var operationConfirmation: Binding<Bool>? = nil
     var operationConfirmationSaving = false
+    var workSettingsError: String? = nil
     /// Доступное место над клавиатурой, за вычетом остальных строк композера.
     var availableHeight: CGFloat? = nil
     var focus: FocusState<Bool>.Binding? = nil
@@ -72,25 +73,14 @@ struct ChatVoiceComposer: View {
     @State private var glyphReachedDurationLimit = false
     /// Поколение причины: старая отложенная уборка не гасит новую причину.
     @State private var glyphErrorToken = 0
-    @State private var isAttachmentDialogPresented = false
     @State private var isWorkMenuPresented = false
+    @State private var workMenuDetent: PresentationDetent = .medium
     @FocusState private var isTextFieldFocused: Bool
     private var textFieldFocus: FocusState<Bool>.Binding { focus ?? $isTextFieldFocused }
 
     var body: some View {
         glyphCard
             .contentShape(Rectangle())
-            // Тап по «+» в Chat V1: фото, файл, камера — те же три источника, что
-            // в меню прежнего композера (план 03.12.2026).
-            // «+» и вложения открывают нижнее окошко-меню, как троеточие треда
-            // (владелец 12.12.2026): без центрированного диалога и без стрелки.
-            .tfPromptSheet(isPresented: $isAttachmentDialogPresented, title: "Вложение", showsCloseButton: false) {
-                [
-                    TFPromptSheetRow("Фото", icon: "image") { onAttachmentSource(.photo) },
-                    TFPromptSheetRow("Файл", icon: "file") { onAttachmentSource(.file) },
-                    TFPromptSheetRow("Камера", icon: "camera") { onAttachmentSource(.camera) },
-                ]
-            }
             // Карточка с холмом живёт только на время диктовки: если движок
             // остановился сам (прервали запись, выключили диктовку), причина
             // видна словами, а напечатанное остаётся в поле.
@@ -168,10 +158,8 @@ struct ChatVoiceComposer: View {
     private var glyphCard: some View {
         VStack(alignment: .leading, spacing: 0) {
             if glyphPhase == .idle {
-                if let v1Controls {
-                    ChatComposerUsageLine(windows: v1Controls.rateWindows)
-                        .padding(.horizontal, 16)
-                }
+                // Лимиты только в шторке контекста. Пустое текстовое поле и
+                // диктовка используют одну высоту: minimumTextHeight + footerHeight.
                 TextField(placeholder, text: $text, axis: .vertical)
                     .lineLimit(1...max(1, Int((glyphMaximumTextHeight - 24) / GlyphWordLayout.lineHeight)))
                     .tfTypeFont(size: GlyphWordLayout.fontSize, weight: .regular)
@@ -289,9 +277,18 @@ struct ChatVoiceComposer: View {
                 Spacer(minLength: 0)
                 glyphStopButton
             } else {
-                Button { isAttachmentDialogPresented = true } label: {
-                    TFActionIcon(name: "plus", size: 20).frame(width: 44, height: 44)
+                // Три простых действия — штатное Menu iOS, не отдельная шторка.
+                Menu {
+                    Button("Фото", systemImage: "photo.on.rectangle") { onAttachmentSource(.photo) }
+                    Button("Файл", systemImage: "doc") { onAttachmentSource(.file) }
+                    Button("Камера", systemImage: "camera") { onAttachmentSource(.camera) }
+                } label: {
+                    Image(systemName: "paperclip")
+                        .tfTypeFont(size: 20, weight: .regular)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
+                .menuOrder(.fixed)
                 .buttonStyle(.plain).accessibilityLabel("Вложения")
                 .accessibilityIdentifier("chat.attachments")
                 .hintAnchor(HintAnchorID.chatComposerActions)
@@ -305,25 +302,21 @@ struct ChatVoiceComposer: View {
                     .accessibilityIdentifier("chat.context-window")
                     .hintAnchor(HintAnchorID.chatContextWindow)
                 }
-                // Тип работы — сразу за спидометром, как было изначально:
-                // строка лимитов уходила вперёд и значок «уезжал» вправо
-                // (владелец 06.12.2026).
-                if let goalManagedMode {
-                    HStack(spacing: 0) {
-                        TFActionIcon(name: goalManagedMode.actionIcon, size: 20)
-                            .frame(width: 44, height: 44)
+                // Все настройки чата живут за одной системой управления;
+                // активная цель показывает текущий этап внутри шторки, не даёт
+                // вручную поменять управляемый сервером режим.
+                if let workMode {
+                    glyphModeMenu(workMode)
+                } else if let goalManagedMode {
+                    HStack(spacing: TFSpacing.xs) {
+                        Image(systemName: goalManagedMode.symbol).tfTypeFont(size: 20, weight: .regular)
                         Text(goalManagedMode.title).tfText(.action).lineLimit(1)
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityLabel("Этап цели")
                     .accessibilityValue(goalManagedMode.title)
                     .accessibilityIdentifier("chat.session.goalPhase")
-                } else if let workMode {
-                    glyphModeMenu(workMode)
                 }
-                if workMode == nil && goalManagedMode == nil {
-                    Spacer(minLength: 12)
-                }
+                Spacer(minLength: TFSpacing.md)
                 if let v1Controls {
                     ChatComposerMicKnob(size: 44, flat: true,
                         callAvailable: v1Controls.onCall != nil,
@@ -345,125 +338,143 @@ struct ChatVoiceComposer: View {
 
     private func glyphModeMenu(_ selection: Binding<RoleChatWorkMode>) -> some View {
         Button { isWorkMenuPresented = true } label: {
-            HStack(spacing: 0) {
-                TFActionIcon(name: selection.wrappedValue.actionIcon, size: 20)
-                    .frame(width: 44, height: 44)
-                HStack(spacing: 5) {
-                    Text(selection.wrappedValue.composerTitle).tfText(.action).lineLimit(1)
-                    TFActionIcon(name: "chevron-down", size: 12)
-                }
-            }
-            .frame(minHeight: 44)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(Rectangle())
+            Image(systemName: "gearshape")
+                .tfTypeFont(size: 20, weight: .regular)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .popover(isPresented: $isWorkMenuPresented, attachmentAnchor: .rect(.bounds)) {
-            // Native popover + native controls: the compact Menu crops long inline
-            // Pickers and renders disabled heading actions as full-sized rows.
-            ScrollView {
-                VStack(spacing: 0) {
-                    composerMenuHeading("Режим работы")
-                    ForEach(Array(availableModes.reversed()), id: \.self) { mode in
-                        composerMenuChoice(mode.composerTitle, symbol: mode.symbol,
-                                           selected: selection.wrappedValue == mode) {
-                            selection.wrappedValue = mode
+        .tfSheet(isPresented: $isWorkMenuPresented) {
+            // То же системное представление, что у спидометра: шторка со
+            // скроллом, без ручной отрисовки поверхности и жестов закрытия.
+            NavigationStack {
+                List {
+                    if let workSettingsError {
+                        TFErrorBanner(workSettingsError, variant: .inline)
+                    }
+                    Section("Режим работы") {
+                        if let goalManagedMode {
+                            Label {
+                                VStack(alignment: .leading, spacing: TFSpacing.xs) {
+                                    Text("Текущий этап: " + goalManagedMode.title).tfText(.body)
+                                    Text("Этап активной цели меняет сервер; его нельзя переключить вручную.")
+                                        .tfText(.action).foregroundStyle(Color.tfSub)
+                                }
+                            } icon: {
+                                Image(systemName: goalManagedMode.symbol)
+                            }
+                        } else {
+                            ForEach(Array(availableModes.reversed()), id: \.self) { mode in
+                                composerMenuChoice(mode.composerTitle, description: modeDescription(mode),
+                                                   symbol: mode.symbol, selected: selection.wrappedValue == mode) {
+                                    selection.wrappedValue = mode
+                                }
+                            }
                         }
                     }
                     if let operationConfirmation {
-                        Divider().padding(.vertical, 4)
-                        composerMenuHeading("Разрешения")
-                        Group {
-                            composerMenuChoice("Подтверждать", symbol: "checkmark.shield",
-                                               selected: operationConfirmation.wrappedValue) {
+                        Section("Разрешения") {
+                            composerMenuChoice("Подтверждать",
+                                               description: "Правки кода, приложений и сервера требуют согласования. Обычная диагностика и документы вне проекта не требуют.",
+                                               symbol: "checkmark.shield", selected: operationConfirmation.wrappedValue) {
                                 operationConfirmation.wrappedValue = true
                             }
-                            composerMenuChoice("Без подтверждений", symbol: "xmark.shield",
-                                               selected: !operationConfirmation.wrappedValue) {
+                            .disabled(operationConfirmationSaving)
+                            composerMenuChoice("Без подтверждений",
+                                               description: "Изменения в выбранной рабочей области выполняются без согласования и без проверки Qwen. Ограничения сервера сохраняются.",
+                                               symbol: "xmark.shield", selected: !operationConfirmation.wrappedValue,
+                                               warning: true) {
                                 operationConfirmation.wrappedValue = false
                             }
+                            .disabled(operationConfirmationSaving)
+                            if operationConfirmationSaving { ProgressView("Сохранение разрешений…") }
                         }
-                        .disabled(operationConfirmationSaving)
-                        .accessibilityHint("Если выключено, изменения в выбранной рабочей области не требуют согласования или проверки Qwen.")
                     }
                     if let onReloadWorkflows {
-                        Divider().padding(.vertical, 4)
-                        composerMenuHeading("Подход к работе")
-                        if let workflowSelection {
-                            Group {
+                        Section("Подход к работе") {
+                            if let workflowSelection {
                                 ForEach(workflows) { workflow in
-                                    composerMenuChoice(workflow.title, symbol: composerApproachSymbol(workflow.id),
+                                    composerMenuChoice(workflow.title, description: approachDescription(workflow.id),
+                                                       symbol: composerApproachSymbol(workflow.id),
                                                        selected: workflowSelection.wrappedValue == workflow.id) {
                                         workflowSelection.wrappedValue = workflow.id
                                     }
+                                    .disabled(workflowSaving)
                                 }
-                                composerMenuChoice("Выключено", symbol: "circle.slash",
-                                                   selected: workflowSelection.wrappedValue == nil) {
+                                composerMenuChoice("Выключено", description: "Обычная работа без дополнительных фоновых указаний.",
+                                                   symbol: "circle.slash", selected: workflowSelection.wrappedValue == nil) {
                                     workflowSelection.wrappedValue = nil
                                 }
+                                .disabled(workflowSaving)
+                            } else if !workflowSaving {
+                                Button("Обновить список", systemImage: "arrow.clockwise", action: onReloadWorkflows)
                             }
-                            .disabled(workflowSaving)
-                        } else if workflowSaving {
-                            ProgressView().frame(minHeight: 44)
-                        } else {
-                            Button("Обновить список", systemImage: "arrow.clockwise", action: onReloadWorkflows)
-                                .frame(minHeight: 44)
+                            if workflowSaving { ProgressView("Загрузка подходов…") }
                         }
                     }
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
+                .navigationTitle("Настройки работы")
+                .navigationBarTitleDisplayMode(.inline)
             }
-            .scrollBounceBehavior(.basedOnSize)
-            .frame(idealWidth: 340, maxWidth: 340, idealHeight: workMenuHeight, maxHeight: workMenuHeight)
-            .presentationCompactAdaptation(.popover)
+            .presentationDetents([.medium, .large], selection: $workMenuDetent)
+            .presentationDragIndicator(.hidden)
         }
-        .accessibilityLabel("Режим работы")
-        .accessibilityValue(selection.wrappedValue.title)
+        .accessibilityLabel("Настройки работы")
+        .accessibilityValue((goalManagedMode ?? selection.wrappedValue).title)
         .accessibilityIdentifier("chat.session.workMode")
         .hintAnchor(HintAnchorID.chatWorkMode)
     }
 
-    private var workMenuHeight: CGFloat {
-        var rows = availableModes.count
-        var sections = 1
-        if operationConfirmation != nil { rows += 2; sections += 1 }
-        if onReloadWorkflows != nil {
-            rows += workflowSelection == nil ? 1 : workflows.count + 1
-            sections += 1
-        }
-        return CGFloat(rows * 44 + sections * 24 + (sections - 1) * 9 + 16)
-    }
-
-    private func composerMenuChoice(_ title: String, symbol: String, selected: Bool,
-                                    action: @escaping () -> Void) -> some View {
-        Button {
-            action()
-            isWorkMenuPresented = false
-        } label: {
-            HStack(spacing: 10) {
+    private func composerMenuChoice(_ title: String, description: String, symbol: String, selected: Bool,
+                                    warning: Bool = false, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(alignment: .top, spacing: TFSpacing.md) {
+                Image(systemName: symbol)
+                    .tfTypeFont(size: 18, weight: .regular)
+                    .frame(width: 26, height: 22)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: TFSpacing.xs) {
+                    Text(title).tfText(.body)
+                    Text(description)
+                        .tfText(.action)
+                        .foregroundStyle(warning ? Color.tfOrange : Color.tfSub)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: TFSpacing.xs)
                 Image(systemName: "checkmark")
                     .tfTypeFont(size: 17, weight: .semibold)
                     .opacity(selected ? 1 : 0)
-                    .frame(width: 20)
+                    .frame(width: 20, height: 22)
                     .accessibilityHidden(true)
-                Image(systemName: symbol)
-                    .tfTypeFont(size: 18, weight: .regular)
-                    .frame(width: 24)
-                    .accessibilityHidden(true)
-                Text(title)
-                    .tfText(.action)
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
             }
-            .frame(minHeight: 44)
+            .frame(minHeight: 44, alignment: .leading)
+            .padding(.vertical, TFSpacing.xs)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
-    /// Use the same native SF Symbols menu rows as the permission picker.
+    // Краткие описания сверены с chatWorkMode.ts и серверными workflows/*.json.
+    private func modeDescription(_ mode: RoleChatWorkMode) -> String {
+        switch mode {
+        case .work: "Отвечает или выполняет поручение. Начинает действия только по твоему запросу."
+        case .plan: "Изучает материалы и составляет план с критериями проверки, но не вносит правки."
+        case .goal: "Ведёт работу по сохранённой цели до проверяемого результата; запрашивает ввод, если без него не продолжить."
+        case .deepResearch: "Исследует вопрос по источникам, делает выводы и сохраняет отчёт со ссылками (не менее трёх)."
+        }
+    }
+
+    private func approachDescription(_ id: String) -> String {
+        switch id {
+        case "sequential-verification": "Учитывает зависимости и проверяет важный результат. Не считает ошибку успехом."
+        case "self-improvement-cycle": "Из ошибок и удачных решений извлекает уроки, проверяет улучшения и сохраняет полезный опыт, если доступна память."
+        case "learning-forward": "Закрывает пробелы знаний по текущей задаче, проверяет новое на практике и сохраняет подтверждённое знание, если доступна память."
+        default: "Дополнительные инструкции к обычной работе в пределах выбранного режима и разрешений."
+        }
+    }
+
     private func composerApproachSymbol(_ id: String) -> String {
         switch id {
         case "sequential-verification": "checklist"
@@ -471,14 +482,6 @@ struct ChatVoiceComposer: View {
         case "learning-forward": "book"
         default: "circle.grid.cross"
         }
-    }
-
-    private func composerMenuHeading(_ title: String) -> some View {
-        Text(title)
-            .tfText(.meta)
-            .foregroundStyle(Color.tfSub)
-            .frame(maxWidth: .infinity, minHeight: 24)
-            .accessibilityAddTraits(.isHeader)
     }
 
     private var glyphStopButton: some View {

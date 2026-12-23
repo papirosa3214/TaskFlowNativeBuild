@@ -14,11 +14,9 @@ struct ChatComposerV1Controls {
     /// Живой звонок. Есть только там, где он был: личный чат Помощника.
     var onCall: (() -> Void)? = nil
     var keyboardVisible = false
-    /// Окна лимитов подписки активного провайдера: 5 часов, неделя, месяц.
-    var rateWindows: [ChatComposerRateWindow] = []
 }
 
-/// Одно окно лимита подписки для строки над полем ввода.
+/// Одно окно лимита подписки для шторки контекста.
 struct ChatComposerRateWindow: Identifiable, Equatable {
     let id: String
     let percent: Int
@@ -32,36 +30,6 @@ struct ChatComposerRateWindow: Identifiable, Equatable {
         }
     }
     var usedFraction: Double { min(max(Double(percent) / 100, 0), 1) }
-}
-
-/// Строка над полем ввода: проценты окон подписки. Имя модели — только
-/// в шторке замера (владелец 06.12.2026 и 21.12.2026: в композере модель не пишем).
-struct ChatComposerUsageLine: View {
-    let windows: [ChatComposerRateWindow]
-
-    private var hasContent: Bool { !windows.isEmpty }
-
-    var body: some View {
-        if hasContent {
-            HStack(spacing: 8) {
-                ForEach(windows) { w in
-                    HStack(spacing: 3) {
-                        Text(w.caption)
-                            .tfText(.caption)
-                            .foregroundStyle(Color.secondary)
-                        Text("\(w.percent)%")
-                            .tfText(.caption)
-                            .monospacedDigit()
-                            .foregroundStyle(Color.secondary)
-                    }
-                    .accessibilityLabel("Лимит \(w.caption): \(w.percent)%")
-                }
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 10)
-            .accessibilityIdentifier("chat.usage.line")
-        }
-    }
 }
 
 /// Только проекция готового серверного замера в геометрию UI.

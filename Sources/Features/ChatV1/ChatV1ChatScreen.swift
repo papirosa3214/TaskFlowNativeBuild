@@ -67,6 +67,7 @@ struct ChatV1ChatScreen: View {
     @State private var composerStatus = ChatComposerStatus.empty
     @State private var operationConfirmation: ChatOperationConfirmation?
     @State private var operationConfirmationSaving = false
+    @State private var workSettingsError: String?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// План ролей: ревизия растит перечитывание, событие кладётся в полосу
     /// без повторного запроса.
@@ -918,8 +919,7 @@ struct ChatV1ChatScreen: View {
                             isContextSheetOpen = true
                             Task { await loadRateWindows(force: true) }
                         },
-                        keyboardVisible: keyboardUp || composerFocused,
-                        rateWindows: rateWindows
+                        keyboardVisible: keyboardUp || composerFocused
                     ),
                     workflows: chatWorkflows ?? [],
                     workflowSelection: workflowSelectionBinding,
@@ -927,6 +927,7 @@ struct ChatV1ChatScreen: View {
                     onReloadWorkflows: canConfigureWorkflows ? { Task { await loadChatWorkflows() } } : nil,
                     operationConfirmation: operationConfirmationBinding,
                     operationConfirmationSaving: operationConfirmationSaving,
+                    workSettingsError: workSettingsError,
                     availableHeight: composerAvailableHeight,
                     focus: $composerFocused
                 )
@@ -1645,6 +1646,7 @@ struct ChatV1ChatScreen: View {
                       let workflows = chatWorkflows else { return }
                 let current = workflows.first(where: \.enabled)?.id
                 guard current != selected else { return }
+                workSettingsError = nil
                 workflowSaving = true
                 Task { @MainActor in
                     defer { workflowSaving = false }
@@ -1656,7 +1658,8 @@ struct ChatV1ChatScreen: View {
                             try await api.setChatWorkflowEnabled(chatID: chat.id, workflowID: current, enabled: false)
                         }
                     } catch {
-                        sendError = "Не удалось изменить подход к работе."
+                        workSettingsError = "Не удалось изменить подход к работе. Повтори попытку."
+                        sendError = workSettingsError
                     }
                     await loadChatWorkflows()
                 }
@@ -1687,13 +1690,16 @@ struct ChatV1ChatScreen: View {
             get: { operationConfirmation?.confirmOperations ?? true },
             set: { enabled in
                 guard !operationConfirmationSaving else { return }
+                guard operationConfirmation?.confirmOperations != enabled else { return }
+                workSettingsError = nil
                 operationConfirmationSaving = true
                 Task { @MainActor in
                     defer { operationConfirmationSaving = false }
                     do {
                         operationConfirmation = try await api.setChatOperationConfirmation(chatID: chat.id, enabled: enabled)
                     } catch {
-                        sendError = "Не удалось изменить режим подтверждений."
+                        workSettingsError = "Не удалось изменить режим подтверждений. Повтори попытку."
+                        sendError = workSettingsError
                         await loadOperationConfirmation()
                     }
                 }
