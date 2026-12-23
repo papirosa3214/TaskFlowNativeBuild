@@ -1,15 +1,11 @@
 import Foundation
 import CoreGraphics
 
-/// Тайминги переноса слов из холма в поле — из браузерного образца
-/// (glyph-mound-voice-input.tsx, блок T), а не выдуманные.
-///
-/// Там слово вылетает из кучи и становится читаемым только после прилёта:
-/// полёт 0.62 с, слово печатается ровно тогда, когда частицы долетели, а
-/// следующие слова идут с шагом 0.3 с. Пока эти числа жили в разных местах,
-/// текст и частицы шли вразнобой.
+/// Временная шкала текста из исходного браузерного образца. Визуальный
+/// поток частиц теперь имеет отдельные, более короткие полёты, но момент
+/// появления слова и длительность проявления букв не меняются.
 enum GlyphFlight {
-    /// Полёт слова из вершины к строке.
+    /// Возраст слова, при котором начинается проявление текста.
     static let duration: TimeInterval = 0.62
     /// Шаг между соседними словами. Владелец 06.12.2026: задержка после речи
     /// высоковата — шаг укорочен, полёт и синхронизация искр не менялись.
@@ -25,11 +21,17 @@ enum GlyphFlight {
     static func letterOpacity(elapsed: TimeInterval, index: Int, count: Int) -> Double {
         guard elapsed > 0 else { return 0 }
         guard elapsed < fadeDuration else { return 1 }
-        let last = max(0, count - 1)
-        let lead = min(0.10, Double(last) * 0.014)
-        let offset = last == 0 ? 0 : lead * Double(min(last, max(0, index))) / Double(last)
+        let lead = letterStartOffset(index: max(0, count - 1), count: count)
+        let offset = letterStartOffset(index: index, count: count)
         let u = min(1, max(0, (elapsed - offset) / (fadeDuration - lead)))
         return u * u * (3 - 2 * u)
+    }
+
+    static func letterStartOffset(index: Int, count: Int) -> TimeInterval {
+        guard count > 1 else { return 0 }
+        let last = count - 1
+        let lead = min(0.10, Double(last) * 0.014)
+        return lead * Double(min(last, max(0, index))) / Double(last)
     }
 
     static func landedCount<Word>(in words: [Word], from previous: Int, at now: Date,
@@ -49,16 +51,47 @@ enum GlyphFlight {
         let u = min(1, max(0, (age - 0.05) / 0.9))
         return u * u * (3 - 2 * u)
     }
+}
 
-    /// Все частицы прибывают одновременно, даже если стартовали с задержкой.
-    static func progress(age: TimeInterval, delay: TimeInterval = 0) -> Double {
-        let start = min(max(0, delay), duration * 0.5)
-        return min(1, max(0, (age - start) / (duration - start)))
+/// Independent grain clock. The letter's existing reveal is the target of
+/// a short volley, not a simultaneous landing of particles on a baseline.
+struct GlyphParticleFlight {
+    struct Sample {
+        let progress: Double
+        let opacity: Double
     }
 
-    static func opacity(age: TimeInterval) -> Double {
-        let u = min(1, max(0, (age - duration) / fadeDuration))
-        return u * u * (3 - 2 * u)
+    let letter: Int
+    let targetFraction: Double
+    let launch: TimeInterval
+    let arrival: TimeInterval
+
+    static func count(for glyphCount: Int) -> Int {
+        guard glyphCount > 0 else { return 0 }
+        return max(24, min(9, glyphCount) * 8)
+    }
+
+    init(index: Int, count: Int, glyphCount: Int, jitter: Double, speed: Double) {
+        let fraction = (Double(index) + 0.5) / Double(max(1, count))
+        let position = fraction * Double(max(1, glyphCount))
+        letter = max(0, min(glyphCount - 1, Int(position)))
+        targetFraction = fraction
+        let withinLetter = position - floor(position)
+        let offset = GlyphFlight.letterStartOffset(index: letter, count: glyphCount)
+        // Early impacts precede the letter; the last tiny grains disappear
+        // during its reveal. Long words share the same bounded deadline.
+        let impact = GlyphFlight.duration + offset - 0.30 + 0.38 * withinLetter
+            + (min(1, max(0, jitter)) - 0.5) * 0.03
+        arrival = min(GlyphFlight.duration + GlyphFlight.fadeDuration - 0.007, impact)
+        let travel = 0.16 + 0.10 * min(1, max(0, speed))
+        launch = max(0, arrival - travel)
+    }
+
+    func sample(at age: TimeInterval) -> Sample? {
+        guard age > launch, age < arrival, arrival > launch else { return nil }
+        let u = (age - launch) / (arrival - launch)
+        let a = min(1, u / 0.10, (1 - u) / 0.18)
+        return Sample(progress: u, opacity: a * a * (3 - 2 * a))
     }
 }
 

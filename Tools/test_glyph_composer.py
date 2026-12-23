@@ -57,11 +57,12 @@ for stopAge in [0.2, 1.0, 20.0] {
     let atStop = GlyphFlight.moundEnvelope(age: stopAge)
     check("mound does not shrink while finalizing at \(stopAge)", abs(GlyphFlight.moundEnvelope(age: stopAge + 2, thinkingAge: 2) - atStop) < 0.000001)
 }
-for delay in [0.0, 0.05, 0.14, 0.3] {
-    check("particle arrives at the common deadline \(delay)", GlyphFlight.progress(age: GlyphFlight.duration, delay: delay) == 1)
+for index in [0, 7, 14, 23] {
+    let flight = GlyphParticleFlight(index: index, count: 24, glyphCount: 3, jitter: 0.5, speed: 0.5)
+    check("particle disappears at its independent arrival \(index)", flight.sample(at: flight.arrival) == nil)
 }
-check("word stays hidden before arrival", GlyphFlight.opacity(age: GlyphFlight.duration - 0.001) == 0)
-check("word fully visible after arrival fade", GlyphFlight.opacity(age: GlyphFlight.duration + 0.2) == 1)
+check("word stays hidden before reveal", GlyphFlight.letterOpacity(elapsed: -0.001, index: 0, count: 3) == 0)
+check("word fully visible after reveal fade", GlyphFlight.letterOpacity(elapsed: 0.2, index: 2, count: 3) == 1)
 for width: CGFloat in [180, 280, 320, 420] {
     let frames = GlyphWordLayout.frames(widths: [30, 70, 3000, 40, 100], width: width)
     check("all words fit container \(width)", frames.allSatisfy { $0.minX >= 0 && $0.maxX <= width })

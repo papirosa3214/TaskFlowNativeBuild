@@ -257,45 +257,38 @@ struct GlyphMoundCanvas: View {
             guard age >= 0, age < GlyphFlight.duration + 0.18 else { continue }
             let rect = GlyphComposerGeometry.visibleWordFrame(rects[slot], scrollOffset: scrollOffset)
             guard GlyphComposerGeometry.flightTargetIsVisible(rect, viewport: textViewport) else { continue }
-            let count = min(18, 8 + word.text.count)
+            let glyphCount = word.text.count
+            let count = GlyphParticleFlight.count(for: glyphCount)
             for k in 0..<count {
                 let seed = Double(word.id * 137 + k)
                 let r1 = noise(seed, 1), r2 = noise(seed, 2), r3 = noise(seed, 3), r4 = noise(seed, 4)
-                let u = GlyphFlight.progress(age: age, delay: r1 * 0.14)
-                guard u > 0 else { continue }
+                let flight = GlyphParticleFlight(index: k, count: count, glyphCount: glyphCount,
+                                                 jitter: r1, speed: r2)
+                guard let sample = flight.sample(at: age) else { continue }
 
-                let launchTime = max(0, t - age)
+                // Each grain leaves the mound at its own time and vanishes on
+                // impact. No line segments, accumulating dots, or baseline.
+                let launchTime = max(0, t - age + flight.launch)
                 let localStartX = moundCentre(w, launchTime) + (r3 - 0.5) * w * 0.70
                 let startX = moundFrame.minX + localStartX
-                // Старт — внутри кучи: на один ряд ниже её поверхности, чтобы
-                // частицы вылетали ИЗ горки, а не висели над ней.
-                let launchEnv = word.sourceEnvelope ?? GlyphFlight.moundEnvelope(age: launchTime)
-                let startY = base - moundHeight(localStartX, w, launchTime, launchEnv, loudness: word.sourceLevel) + GlyphMoundStyle.rowHeight
-                let endX = rect.minX + (CGFloat(k) + 0.5) / CGFloat(count) * rect.width
-                let endY = rect.midY
-                let cX = (startX + endX) / 2 + (r2 - 0.3) * 40
-                let cY = min(startY, endY) - 8 - r3 * 22
-
-                let fade = 1 - GlyphFlight.opacity(age: age)
+                let thinkingAge = phase == .thinking
+                    ? phaseStart.map { max(0, launchTime - $0.timeIntervalSince(takeStart ?? $0)) } : nil
+                let launchEnv = max(word.sourceEnvelope ?? 0,
+                                    GlyphFlight.moundEnvelope(age: launchTime, thinkingAge: thinkingAge))
+                let startY = base - moundHeight(localStartX, w, launchTime, launchEnv, loudness: word.sourceLevel)
+                    + GlyphMoundStyle.rowHeight
+                let targetJitter = (r2 - 0.5) * min(2, rect.width / CGFloat(max(1, count)))
+                let endX = min(rect.maxX, max(rect.minX, rect.minX + CGFloat(flight.targetFraction) * rect.width + targetJitter))
+                let endY = rect.midY + (r4 - 0.5) * rect.height * 0.48
+                let cX = (startX + endX) / 2 + (r2 - 0.5) * 38
+                let cY = min(startY, endY) - 6 - r3 * 18
                 let point = bezier(CGPoint(x: startX, y: startY),
                                    CGPoint(x: cX, y: cY),
                                    CGPoint(x: endX, y: endY),
-                                   min(1, u))
-                let size = CGFloat(1.4 + r4 * 1.0)
-
-                if u > 0.06, u < 1 {
-                    let behind = bezier(CGPoint(x: startX, y: startY),
-                                        CGPoint(x: cX, y: cY),
-                                        CGPoint(x: endX, y: endY),
-                                        max(0, u - 0.06))
-                    var streak = Path()
-                    streak.move(to: behind)
-                    streak.addLine(to: point)
-                    context.stroke(streak, with: .color(accentColor.opacity(0.36 * fade)), lineWidth: size * 0.65)
-                }
-
-                let square = CGRect(x: point.x - size / 2, y: point.y - size / 2, width: size, height: size)
-                context.fill(Path(square), with: .color(accentColor.opacity(0.9 * fade)))
+                                   sample.progress)
+                let size = CGFloat(0.95 + r4 * 0.85)
+                let dot = CGRect(x: point.x - size / 2, y: point.y - size / 2, width: size, height: size)
+                context.fill(Path(ellipseIn: dot), with: .color(accentColor.opacity(0.88 * sample.opacity)))
             }
         }
     }
@@ -331,7 +324,9 @@ struct GlyphMoundCanvas: View {
     }
 
     private func bezier(_ start: CGPoint, _ control: CGPoint, _ end: CGPoint, _ u: Double) -> CGPoint {
-        let q = u < 0.5 ? 4 * u * u * u : 1 - pow(-2 * u + 2, 3) / 2
+        // The small grains travel briskly along the curve without slowing
+        // to a stationary row of dots at their destinations.
+        let q = min(1, max(0, u))
         let a = 1 - q
         return CGPoint(x: a * a * start.x + 2 * a * q * control.x + q * q * end.x,
                        y: a * a * start.y + 2 * a * q * control.y + q * q * end.y)
