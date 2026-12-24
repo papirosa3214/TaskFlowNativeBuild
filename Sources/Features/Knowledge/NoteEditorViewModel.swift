@@ -59,6 +59,11 @@ final class NoteEditorViewModel {
             let note = try await apiClient.note(id: noteID, format: "markdown")
             document = try NoteDocument.fromServer(note.content)
             reading.load(note.markdown ?? MarkdownEncoder.encode(document.blocks))
+            // Новый пустой документ должен сразу открываться для ввода,
+            // а не показывать пустой экран чтения с одной кнопкой карандаша.
+            if document.isEffectivelyEmpty && reading.markdown.isEmpty {
+                reading.beginEditing()
+            }
             loadErrorMessage = nil
         } catch {
             loadErrorMessage = "Не удалось загрузить заметку"

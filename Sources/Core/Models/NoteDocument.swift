@@ -42,6 +42,10 @@ struct NoteDocument: Equatable {
     static func fromServer(_ value: JSONValue?) throws -> NoteDocument {
         let object: [String: Any]
         if case .string(let json) = value {
+            // Старый POST /notes сохранял пустую строку для новой заметки.
+            // Это пустой документ, а не ошибка JSON. Непустую битую строку
+            // по-прежнему отклоняем, чтобы не скрыть повреждённые данные.
+            if json.isEmpty { return NoteDocument(blocks: [NoteBlock(kind: .paragraph)]) }
             guard let decoded = try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any] else {
                 throw URLError(.cannotParseResponse)
             }

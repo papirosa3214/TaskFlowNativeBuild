@@ -37,12 +37,7 @@ public struct NotesScreen: View {
     private let startsNewNote: Bool
     @State private var hasStartedNewNote = false
 
-    @State private var showRenameSheet = false
-    @State private var renameText = ""
-    @State private var showMovePicker = false
-    @State private var showDeleteConfirm = false
     @State private var pendingNoteID: String?
-    @State private var shareURLs: [URL] = []
 
     private var trimmedKnowledgeQuery: String {
         knowledgeQuery.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -110,8 +105,10 @@ public struct NotesScreen: View {
         }
         .navigationDestination(item: $area) { area in
             switch area {
-            case .notes: notesPage
-            case .materials: materialsPage
+            case .notes:
+                NotesDirectoryPage(viewModel: viewModel, materials: false, reload: reload, createNoteAndNavigate: createNoteAndNavigate)
+            case .materials:
+                NotesDirectoryPage(viewModel: viewModel, materials: true, reload: reload, createNoteAndNavigate: createNoteAndNavigate)
             case .collections: collectionsPage
             }
         }
@@ -215,13 +212,187 @@ public struct NotesScreen: View {
         }
     }
 
-    private var notesPage: some View {
+    private func knowledgeSectionTitle(_ title: String, icon: String) -> some View {
+        TFSectionHeader(title, style: .inbox, leading: AnyView(
+            Image(systemName: icon)
+                .imageScale(.large)
+                .foregroundStyle(Color.tfTeal)
+                .accessibilityHidden(true)
+        ))
+        .padding(.horizontal, TFSpacing.screenHorizontal)
+    }
+
+    // MARK: - Меню «…» (нативные, см. комментарий в начале файла)
+
+    private var collectionsMenu: some View {
+        Menu {
+            Button("Новая коллекция", systemImage: "square.stack.badge.plus") {
+                newDatasetName = ""
+                isDatasetCreationOpen = true
+            }
+            .disabled(library.isSaving)
+            Button("Новый раздел", systemImage: "folder.badge.plus") {
+                sectionEditor = SectionEditorState(section: nil, title: "")
+            }
+            .disabled(library.isSaving)
+        } label: {
+            Image(systemName: "ellipsis")
+        }
+        .accessibilityLabel("Действия с коллекциями")
+    }
+
+    private func open(_ destination: KnowledgeDocumentDestination) {
+        switch destination {
+        case .note(let id): pendingNoteID = id
+        case .indexed(let id, let datasetId):
+            openedDocument = KnowledgeDocumentRef(id: id, title: "Документ базы знаний", datasetId: datasetId)
+        }
+    }
+
+    private func reload() async {
+        async let notes: Void = viewModel.load()
+        async let datasets: Void = library.load()
+        _ = await (notes, datasets)
+        libraryRevision += 1
+    }
+
+    private func createNoteAndNavigate() async {
+        if let id = await viewModel.createNote() {
+            pendingNoteID = id
+        }
+    }
+
+    // MARK: - Смысловой поиск в той же базе
+
+    @ViewBuilder
+    private var knowledgeSearchContent: some View {
+        VStack(alignment: .leading, spacing: TFSpacing.sm) {
+            if trimmedKnowledgeQuery.count < 2 {
+                TFEmptyState(
+                    icon: "magnifyingglass",
+                    text: "Введите минимум два символа для поиска по содержимому документов"
+                )
+            } else if isSearchingKnowledge && knowledgeChunks.isEmpty {
+                TFLoading(.block)
+            } else if knowledgeChunks.isEmpty && knowledgeSearchError == nil {
+                TFEmptyState(
+                    icon: "magnifyingglass",
+                    text: "В коллекциях не найдено похожих фрагментов"
+                )
+            } else {
+                ForEach(knowledgeChunks) { chunk in
+                    knowledgeChunkCard(chunk)
+                }
+            }
+
+            TFErrorBanner(knowledgeSearchError, variant: .block)
+        }
+        .padding(.horizontal, TFSpacing.screenHorizontal)
+        .padding(.top, TFSpacing.sm)
+    }
+
+    private func knowledgeChunkCard(_ chunk: ApiKnowledgeChunk) -> some View {
+        Button {
+            if let destination = KnowledgeDocumentDestination.resolve(
+                noteId: chunk.docId, documentId: chunk.ragflowId, datasetId: chunk.datasetId
+            ) { open(destination) }
+        } label: {
+            TFCard {
+                VStack(alignment: .leading, spacing: TFSpacing.sm) {
+                    HStack(spacing: TFSpacing.sm) {
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(chunk.title?.isEmpty == false ? chunk.title! : "Документ")
+                                .tfText(.caption)
+                                .foregroundStyle(Color.tfText)
+                                .lineLimit(1)
+                            Text(chunk.docId != nil ? "Дневник" : (library.datasets.first { $0.id == chunk.datasetId }?.name ?? "AgentMemory"))
+                                .tfText(.caption)
+                                .foregroundStyle(Color.tfSub)
+                            if let project = chunk.project, !project.isEmpty {
+                                Text(project)
+                                    .tfText(.caption)
+                                    .foregroundStyle(Color.tfSub)
+                                    .lineLimit(1)
+                            }
+                        }
+                        Spacer(minLength: 0)
+                        if let score = chunk.score {
+                            Text(String(format: "%.0f%%", score * 100))
+                                .tfText(.caption)
+                                .foregroundStyle(Color.tfDim)
+                                .monospacedDigit()
+                        }
+                    }
+                    Text(Self.cleanedKnowledgeSnippet(chunk.text))
+                        .tfText(.body)
+                        .foregroundStyle(Color.tfText)
+                        .lineLimit(6)
+                        .multilineTextAlignment(.leading)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .buttonStyle(TFTapRowStyle())
+        .disabled(KnowledgeDocumentDestination.resolve(
+            noteId: chunk.docId, documentId: chunk.ragflowId, datasetId: chunk.datasetId
+        ) == nil)
+    }
+
+    private static func cleanedKnowledgeSnippet(_ text: String) -> String {
+        var body = text
+        if body.hasPrefix("---") {
+            let parts = body.components(separatedBy: "\n---")
+            if parts.count > 1 {
+                body = parts.dropFirst().joined(separator: "\n---")
+            }
+        }
+        return body.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+}
+
+/// Отдельный View назначения: состояние дерева читается в его body, а не
+/// в отложенном замыкании navigationDestination родительского экрана.
+/// Тогда Observation перерисовывает открытый список сразу после изменения.
+private struct NotesDirectoryPage: View {
+    @Bindable var viewModel: NotesViewModel
+    let materials: Bool
+    let reload: @MainActor () async -> Void
+    let createNoteAndNavigate: @MainActor () async -> Void
+
+    @State private var showRenameSheet = false
+    @State private var renameText = ""
+    @State private var showMovePicker = false
+    @State private var showDeleteConfirm = false
+    @State private var shareURLs: [URL] = []
+
+    var body: some View {
+        let groups = NotesTreeRow.groupRootFolders(viewModel.rows)
+        let expanded = viewModel.expandedFolderIDs
+        if materials {
+            materialsPage(rows: groups.artifacts, expanded: expanded)
+        } else {
+            notesPage(rows: groups.regular, expanded: expanded)
+        }
+    }
+
+    private func knowledgePage<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        ZStack {
+            TFScreenFill()
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: TFSpacing.lg, content: content)
+                    .padding(.vertical, TFSpacing.sm)
+            }
+            .refreshable { await reload() }
+        }
+    }
+
+    private func notesPage(rows: [NotesTreeRow], expanded: Set<Int>) -> some View {
         knowledgePage {
             VStack(alignment: .leading, spacing: TFSpacing.sm) {
                 notesErrors
                 if viewModel.isCreatingFolder { createFolderRow }
 
-                let rows = NotesTreeRow.groupRootFolders(viewModel.rows).regular
                 if viewModel.isLoading && !viewModel.hasAnyContent {
                     TFLoading(.block).frame(maxWidth: .infinity)
                 } else if rows.isEmpty && !viewModel.isCreatingFolder {
@@ -233,7 +404,7 @@ public struct NotesScreen: View {
                     ) { Task { await createNoteAndNavigate() } }
                     .padding(.horizontal, TFSpacing.screenHorizontal)
                 } else if !rows.isEmpty {
-                    TFCard(padding: 0, surface: .grouped) { knowledgeRows(rows) }
+                    TFCard(padding: 0, surface: .grouped) { knowledgeRows(rows, expanded: expanded) }
                         .padding(.horizontal, TFSpacing.screenHorizontal)
                 }
             }
@@ -267,17 +438,16 @@ public struct NotesScreen: View {
         }
     }
 
-    private var materialsPage: some View {
+    private func materialsPage(rows: [NotesTreeRow], expanded: Set<Int>) -> some View {
         knowledgePage {
             notesErrors
-            let rows = NotesTreeRow.groupRootFolders(viewModel.rows).artifacts
             if viewModel.isLoading && !viewModel.hasAnyContent {
                 TFLoading(.block).frame(maxWidth: .infinity)
             } else if rows.isEmpty {
                 TFEmptyState(icon: "tray.full", text: "Материалов задач пока нет")
                     .padding(.horizontal, TFSpacing.screenHorizontal)
             } else {
-                TFCard(padding: 0, surface: .grouped) { knowledgeRows(rows) }
+                TFCard(padding: 0, surface: .grouped) { knowledgeRows(rows, expanded: expanded) }
                     .padding(.horizontal, TFSpacing.screenHorizontal)
             }
         }
@@ -293,44 +463,15 @@ public struct NotesScreen: View {
         .padding(.horizontal, TFSpacing.screenHorizontal)
     }
 
-    private func knowledgeSectionTitle(_ title: String, icon: String) -> some View {
-        TFSectionHeader(title, style: .inbox, leading: AnyView(
-            Image(systemName: icon)
-                .imageScale(.large)
-                .foregroundStyle(Color.tfTeal)
-                .accessibilityHidden(true)
-        ))
-        .padding(.horizontal, TFSpacing.screenHorizontal)
-    }
-
-    private func knowledgeRows(_ rows: [NotesTreeRow]) -> some View {
+    private func knowledgeRows(_ rows: [NotesTreeRow], expanded: Set<Int>) -> some View {
         LazyVStack(alignment: .leading, spacing: 0) {
             ForEach(rows) { row in
                 if row.id != rows.first?.id {
                     TFDivider(inset: TFSpacing.lg)
                 }
-                rowView(row)
+                rowView(row, expanded: expanded)
             }
         }
-    }
-
-    // MARK: - Меню «…» (нативные, см. комментарий в начале файла)
-
-    private var collectionsMenu: some View {
-        Menu {
-            Button("Новая коллекция", systemImage: "square.stack.badge.plus") {
-                newDatasetName = ""
-                isDatasetCreationOpen = true
-            }
-            .disabled(library.isSaving)
-            Button("Новый раздел", systemImage: "folder.badge.plus") {
-                sectionEditor = SectionEditorState(section: nil, title: "")
-            }
-            .disabled(library.isSaving)
-        } label: {
-            Image(systemName: "ellipsis")
-        }
-        .accessibilityLabel("Действия с коллекциями")
     }
 
     private var notesMenu: some View {
@@ -434,10 +575,10 @@ public struct NotesScreen: View {
     // MARK: - Строка дерева
 
     @ViewBuilder
-    private func rowView(_ row: NotesTreeRow) -> some View {
+    private func rowView(_ row: NotesTreeRow, expanded: Set<Int>) -> some View {
         switch row.kind {
         case .folder(let folder, let noteCount, let latestNote):
-            folderRow(row, folder: folder, noteCount: noteCount, latestNote: latestNote)
+            folderRow(row, folder: folder, noteCount: noteCount, latestNote: latestNote, isExpanded: expanded.contains(folder.id))
         case .note(let note):
             noteRow(row, note: note)
         }
@@ -447,7 +588,8 @@ public struct NotesScreen: View {
         _ row: NotesTreeRow,
         folder: ApiJournalFolder,
         noteCount: Int,
-        latestNote: NoteListItem?
+        latestNote: NoteListItem?,
+        isExpanded: Bool
     ) -> some View {
         Button {
             if viewModel.isSelecting { viewModel.toggleSelected(row) }
@@ -458,7 +600,7 @@ public struct NotesScreen: View {
                 if viewModel.isSelecting {
                     TFCheckbox(isChecked: viewModel.isSelected(row))
                 }
-                Image(systemName: viewModel.expandedFolderIDs.contains(folder.id) ? "chevron.down" : "chevron.right")
+                Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
                     .tfTypeFont(size: 12, weight: .semibold)
                     .foregroundStyle(Color.tfDim)
                     .frame(width: 16)
@@ -573,27 +715,6 @@ public struct NotesScreen: View {
         }
     }
 
-    private func open(_ destination: KnowledgeDocumentDestination) {
-        switch destination {
-        case .note(let id): pendingNoteID = id
-        case .indexed(let id, let datasetId):
-            openedDocument = KnowledgeDocumentRef(id: id, title: "Документ базы знаний", datasetId: datasetId)
-        }
-    }
-
-    private func reload() async {
-        async let notes: Void = viewModel.load()
-        async let datasets: Void = library.load()
-        _ = await (notes, datasets)
-        libraryRevision += 1
-    }
-
-    private func createNoteAndNavigate() async {
-        if let id = await viewModel.createNote() {
-            pendingNoteID = id
-        }
-    }
-
     private func updatedDateText(for note: NoteListItem) -> String {
         let date = NotesDateOrder.date(of: note)
         guard date != .distantPast else { return "дата неизвестна" }
@@ -606,93 +727,6 @@ public struct NotesScreen: View {
         formatter.dateFormat = "d MMM yyyy, HH:mm"
         return formatter
     }()
-
-    // MARK: - Смысловой поиск в той же базе
-
-    @ViewBuilder
-    private var knowledgeSearchContent: some View {
-        VStack(alignment: .leading, spacing: TFSpacing.sm) {
-            if trimmedKnowledgeQuery.count < 2 {
-                TFEmptyState(
-                    icon: "magnifyingglass",
-                    text: "Введите минимум два символа для поиска по содержимому документов"
-                )
-            } else if isSearchingKnowledge && knowledgeChunks.isEmpty {
-                TFLoading(.block)
-            } else if knowledgeChunks.isEmpty && knowledgeSearchError == nil {
-                TFEmptyState(
-                    icon: "magnifyingglass",
-                    text: "В коллекциях не найдено похожих фрагментов"
-                )
-            } else {
-                ForEach(knowledgeChunks) { chunk in
-                    knowledgeChunkCard(chunk)
-                }
-            }
-
-            TFErrorBanner(knowledgeSearchError, variant: .block)
-        }
-        .padding(.horizontal, TFSpacing.screenHorizontal)
-        .padding(.top, TFSpacing.sm)
-    }
-
-    private func knowledgeChunkCard(_ chunk: ApiKnowledgeChunk) -> some View {
-        Button {
-            if let destination = KnowledgeDocumentDestination.resolve(
-                noteId: chunk.docId, documentId: chunk.ragflowId, datasetId: chunk.datasetId
-            ) { open(destination) }
-        } label: {
-            TFCard {
-                VStack(alignment: .leading, spacing: TFSpacing.sm) {
-                    HStack(spacing: TFSpacing.sm) {
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(chunk.title?.isEmpty == false ? chunk.title! : "Документ")
-                                .tfText(.caption)
-                                .foregroundStyle(Color.tfText)
-                                .lineLimit(1)
-                            Text(chunk.docId != nil ? "Дневник" : (library.datasets.first { $0.id == chunk.datasetId }?.name ?? "AgentMemory"))
-                                .tfText(.caption)
-                                .foregroundStyle(Color.tfSub)
-                            if let project = chunk.project, !project.isEmpty {
-                                Text(project)
-                                    .tfText(.caption)
-                                    .foregroundStyle(Color.tfSub)
-                                    .lineLimit(1)
-                            }
-                        }
-                        Spacer(minLength: 0)
-                        if let score = chunk.score {
-                            Text(String(format: "%.0f%%", score * 100))
-                                .tfText(.caption)
-                                .foregroundStyle(Color.tfDim)
-                                .monospacedDigit()
-                        }
-                    }
-                    Text(Self.cleanedKnowledgeSnippet(chunk.text))
-                        .tfText(.body)
-                        .foregroundStyle(Color.tfText)
-                        .lineLimit(6)
-                        .multilineTextAlignment(.leading)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-        }
-        .buttonStyle(TFTapRowStyle())
-        .disabled(KnowledgeDocumentDestination.resolve(
-            noteId: chunk.docId, documentId: chunk.ragflowId, datasetId: chunk.datasetId
-        ) == nil)
-    }
-
-    private static func cleanedKnowledgeSnippet(_ text: String) -> String {
-        var body = text
-        if body.hasPrefix("---") {
-            let parts = body.components(separatedBy: "\n---")
-            if parts.count > 1 {
-                body = parts.dropFirst().joined(separator: "\n---")
-            }
-        }
-        return body.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
 
 }
 

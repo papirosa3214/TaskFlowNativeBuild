@@ -25,7 +25,11 @@ public extension APIClient {
     }
 
     func createNote(folderId: Int? = nil, content: JSONValue) async throws -> ApiNote {
-        var body: [String: JSONValue] = ["content": content]
+        // Сервер хранит TipTap как JSON-строку, не как пустую строку.
+        // Нормализуем общий путь создания (из базы, папки и проекта).
+        let documentContent: JSONValue = content == .string("")
+            ? .string(NoteDocument.empty.encodeToJSONString()) : content
+        var body: [String: JSONValue] = ["content": documentContent]
         if let folderId { body["folder_id"] = .number(Double(folderId)) }
         return try await request(.post, "/notes", body: body)
     }
