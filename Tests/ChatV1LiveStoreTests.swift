@@ -191,7 +191,8 @@ final class ChatV1LiveStoreTests: XCTestCase {
         revision: Int,
         blockRevision: Int,
         text: String,
-        messageID: String? = nil
+        messageID: String? = nil,
+        blockType: String? = nil
     ) -> MessageEventV1 {
         event(
             seq: seq,
@@ -199,7 +200,7 @@ final class ChatV1LiveStoreTests: XCTestCase {
             messageID: messageID,
             type: .blockDelta,
             payload: .blockDelta(
-                MessageBlockDeltaV1(blockID: blockID, revision: blockRevision, appendText: text)
+                MessageBlockDeltaV1(blockID: blockID, revision: blockRevision, appendText: text, blockType: blockType)
             )
         )
     }
@@ -349,7 +350,7 @@ final class ChatV1LiveStoreTests: XCTestCase {
     func testLateJoinMidTurnDrawsLiveTextWithoutSnapshot() {
         let store = makeStore()
 
-        store.applyAndFlush(delta(seq: 8, revision: 8, blockRevision: 8, text: "Прод"))
+        store.applyAndFlush(delta(seq: 8, revision: 8, blockRevision: 8, text: "Прод", blockType: "text"))
 
         XCTAssertTrue(store.recoveryMessageIDs.isEmpty)
         XCTAssertTrue(store.snapshotFailures.isEmpty)
@@ -470,4 +471,19 @@ final class ChatV1LiveStoreTests: XCTestCase {
         XCTAssertEqual(drafts.commits.count, 1)
         XCTAssertTrue(drafts.drafts.isEmpty)
     }
+    func testLiveSnapshotRestoresTypedBlocksAndCannotRollBack() {
+        let store = makeStore()
+        let thinking = MessageBlockV1(blockID: blockID, type: "thinking", revision: 3,
+            status: .streaming, kind: .thinking(.init(content: "internal", collapsed: true)))
+        let snapshot = message(revision: 10, eventSeq: 10, status: .streaming, blocks: [thinking])
+        XCTAssertTrue(store.restoreLiveSnapshot(snapshot))
+        XCTAssertEqual(feed().first?.blocks.first?.kind, thinking.kind)
+        store.applyAndFlush(delta(seq: 11, revision: 11, blockRevision: 4, text: " more", blockType: "thinking"))
+        XCTAssertEqual(feed().first?.blocks.first?.kind, .thinking(.init(content: "internal more", collapsed: true)))
+        XCTAssertFalse(store.restoreLiveSnapshot(snapshot))
+        XCTAssertEqual(feed().first?.eventSeq, 11)
+        store.apply(complete(seq: 12, revision: 12, content: "public reply"))
+        XCTAssertFalse(store.restoreLiveSnapshot(snapshot))
+    }
+
 }

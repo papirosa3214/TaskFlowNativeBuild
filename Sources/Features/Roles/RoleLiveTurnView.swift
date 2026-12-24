@@ -615,11 +615,14 @@ struct RoleThinkingLiveRow: View {
     /// (владелец 30.11.2026: «как в T3 Code — сразу фраза, а не надпись»).
     let phrase: String?
     @State private var isExpanded: Bool
+    var onOpenDetails: (() -> Void)?
 
     /// `startsExpanded` — уровень «Подробно»: окошко с мыслями открыто сразу.
-    init(thinking: RoleChatThinking?, startsExpanded: Bool = false, phrase: String? = nil) {
+    init(thinking: RoleChatThinking?, startsExpanded: Bool = false, phrase: String? = nil,
+         onOpenDetails: (() -> Void)? = nil) {
         self.thinking = thinking
         self.phrase = phrase
+        self.onOpenDetails = onOpenDetails
         _isExpanded = State(initialValue: startsExpanded)
     }
 
@@ -636,7 +639,8 @@ struct RoleThinkingLiveRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: TFSpacing.sm) {
             Button {
-                withAnimation(.snappy(duration: 0.28)) { isExpanded.toggle() }
+                if let onOpenDetails { onOpenDetails() }
+                else { withAnimation(.snappy(duration: 0.28)) { isExpanded.toggle() } }
             } label: {
                 HStack(alignment: .firstTextBaseline, spacing: TFSpacing.sm) {
                     Image(systemName: "brain")
@@ -667,7 +671,7 @@ struct RoleThinkingLiveRow: View {
             .accessibilityLabel("Думает")
             .accessibilityHint(hasText ? (isExpanded ? "Скрыть размышления" : "Показать размышления") : "")
 
-            if isExpanded, let thinking, hasText {
+            if onOpenDetails == nil, isExpanded, let thinking, hasText {
                 RoleThinkingWindow(text: thinking.text)
                     .transition(.opacity.combined(with: .move(edge: .top)))
             }

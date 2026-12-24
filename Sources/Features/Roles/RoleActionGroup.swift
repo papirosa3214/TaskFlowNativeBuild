@@ -93,7 +93,6 @@ struct RoleActionGroup<Row: View>: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric(relativeTo: .footnote) private var expandedRowHeight: CGFloat = 24
-    @State private var contentHeight: CGFloat?
 
     var body: some View {
         VStack(alignment: .leading, spacing: tightPreview && !isExpanded ? 0 : TFSpacing.sm) {
@@ -149,17 +148,20 @@ struct RoleActionGroup<Row: View>: View {
             ScrollViewReader { proxy in
                 actionScrollView
                     .defaultScrollAnchor(.bottom, for: .initialOffset)
-                    // Новый шаг двигает окно; обновление текста/статуса того же шага — нет.
-                    .onChange(of: items.last?.id, initial: true) { _, lastID in
-                        guard let lastID else { return }
-                        proxy.scrollTo(lastID, anchor: .bottom)
+                    .defaultScrollAnchor(.bottom, for: .sizeChanges)
+                    // Exact sizes from the visible row count, never from a
+                    // transient content measurement. From row six onward the
+                    // outer scroll height is constant.
+                    .frame(height: min(estimated, maximum))
+                    .animation(TFMotion.animation(TFMotion.standard, reduceMotion: reduceMotion), value: visible)
+                    .task(id: items.last?.id) {
+                        guard let lastID = items.last?.id else { return }
+                        try? await Task.sleep(for: .milliseconds(35))
+                        guard !Task.isCancelled else { return }
+                        withAnimation(TFMotion.animation(TFMotion.standard, reduceMotion: reduceMotion)) {
+                            proxy.scrollTo(lastID, anchor: .bottom)
+                        }
                     }
-                    .onScrollGeometryChange(for: CGFloat.self) { geometry in
-                        min(ceil(geometry.contentSize.height), maximum)
-                    } action: { _, height in
-                        if height > 0 { contentHeight = height }
-                    }
-                    .frame(height: min(contentHeight ?? estimated, maximum))
             }
         } else {
             actionScrollView
@@ -171,10 +173,10 @@ struct RoleActionGroup<Row: View>: View {
     private var actionScrollView: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: TFSpacing.sm) {
-                ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+                ForEach(items) { item in
                     if expandedRowLimit != nil {
                         row(item)
-                            .frame(minHeight: expandedRowHeight, alignment: .leading)
+                            .frame(height: expandedRowHeight, alignment: .leading)
                             .id(item.id)
                     } else {
                         row(item)

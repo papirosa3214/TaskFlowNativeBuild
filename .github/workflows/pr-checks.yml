@@ -45,9 +45,10 @@ jobs:
       - name: Critical chat and native component regressions
         run: |
           set -e
-          for test in Tools/test_chat_v1_new_thread_starter.py Tools/test_chat_workspace.py Tools/test_chat_composer_controls.py Tools/test_chat_v1_native_anchor.py Tools/test_chat_v1_stream_reveal.py; do
+          for test in Tools/test_chat_v1_new_thread_starter.py Tools/test_chat_workspace.py Tools/test_chat_composer_controls.py Tools/test_chat_v1_native_anchor.py Tools/test_chat_v1_stream_reveal.py Tools/test_chat_v1_scroll_follower.py Tools/test_chat_v1_live_store.py; do
             python3 "$test"
           done
+          swift test --package-path Packages/NewChatCore --filter MessageReducerV1Tests
       - name: Changed Swift and test files
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
@@ -75,7 +76,10 @@ jobs:
           test "$revision" = "$expected"
           mkdir -p "$HOME/Library/org.swift.swiftpm/security" "$HOME/.swiftpm/security"
           printf '[{"fingerprint":"%s","packageIdentity":"openui","targetName":"OpenUIMacros"}]\n' "$expected" > "$HOME/Library/org.swift.swiftpm/security/macros.json"
-          cp "$HOME/Library/org.swift.swiftpm/security/macros.json" "$HOME/.swiftpm/security/macros.json"
+          # SwiftPM may create an alias to the same security directory.
+          if [[ ! "$HOME/Library/org.swift.swiftpm/security/macros.json" -ef "$HOME/.swiftpm/security/macros.json" ]]; then
+            cp "$HOME/Library/org.swift.swiftpm/security/macros.json" "$HOME/.swiftpm/security/macros.json"
+          fi
       - name: Compile the real iOS application without signing
         env:
           HOMEBREW_NO_AUTO_UPDATE: "1"

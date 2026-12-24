@@ -55,6 +55,12 @@ visibleMarker.userScrollBegan()
 visibleMarker.userScrollEnded(at: clipped, endMarkerVisible: true)
 check(ChatV1ScrollFollower.isNearEnd(estimated: clipped.isNearEnd, endMarkerVisible: true), "actual end hides the arrow regardless of estimated offset")
 check(!ChatV1ScrollFollower.isNearEnd(estimated: clipped.isNearEnd, endMarkerVisible: false), "arrow remains available when the last marker is out of sight")
+let actionFollower = ChatV1ScrollFollower()
+check(!actionFollower.showsDownButton(estimatedNearEnd: false, endMarkerVisible: false), "growing actions cannot split the pill while following")
+actionFollower.userScrollBegan()
+check(actionFollower.showsDownButton(estimatedNearEnd: false, endMarkerVisible: false), "manual history scroll shows down button")
+actionFollower.resume()
+check(!actionFollower.showsDownButton(estimatedNearEnd: false, endMarkerVisible: false), "tapping down hides button immediately, not after layout")
 check(visibleMarker.observe(sample(1_000, 440)), "user can reattach by actually reaching the last marker")
 
 

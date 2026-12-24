@@ -133,6 +133,7 @@ public enum MessageReducerV1 {
             // дописываются, остальным дописывать некуда — это расхождение с
             // сервером.
             guard block.status == .streaming,
+                  delta.blockType == nil || delta.blockType == block.type,
                   let appendedKind = MessageBlockAppendingV1.appending(
                       delta.appendText,
                       to: block.kind
@@ -321,14 +322,16 @@ public enum MessageReducerV1 {
         case let .blockComplete(block):
             blocks = [block]
         case let .blockDelta(delta):
-            // Дельта по контракту бывает только у текста: блок восстанавливается
-            // как текст с пустым началом, дельта допишет своё.
-            blocks = [MessageBlockV1(
-                blockID: delta.blockID,
-                revision: max(delta.revision - 1, 0),
-                status: .streaming,
-                text: ""
-            )]
+            // A missing block.start is not evidence that the block is text.
+            // Old servers without a type must recover an authoritative snapshot.
+            if delta.blockType == "thinking" {
+                blocks = [MessageBlockV1(blockID: delta.blockID, type: "thinking",
+                    revision: max(delta.revision - 1, 0), status: .streaming,
+                    kind: .thinking(MessageThinkingV1(content: "", collapsed: true)))]
+            } else if delta.blockType == "text" {
+                blocks = [MessageBlockV1(blockID: delta.blockID,
+                    revision: max(delta.revision - 1, 0), status: .streaming, text: "")]
+            }
         default:
             break
         }

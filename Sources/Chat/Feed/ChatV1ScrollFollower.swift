@@ -1,8 +1,10 @@
 import Foundation
+import Observation
 
 /// A display-only bookmark below the last line. Growth may consume part of
 /// the reserve without moving the viewport. Only the user's gesture changes
 /// whether the view follows new content.
+@Observable
 final class ChatV1ScrollFollower {
     static let step: CGFloat = 36
     static let reserve: CGFloat = 52
@@ -19,8 +21,8 @@ final class ChatV1ScrollFollower {
         var isNearEnd: Bool { distance <= ChatV1ScrollFollower.reattachDistance }
     }
 
-    private var latest: Sample?
-    private var lastTarget: CGFloat?
+    @ObservationIgnored private var latest: Sample?
+    @ObservationIgnored private var lastTarget: CGFloat?
     private var follows = true
     private var touched = false
 
@@ -57,6 +59,12 @@ final class ChatV1ScrollFollower {
 
     static func isNearEnd(estimated: Bool, endMarkerVisible: Bool) -> Bool {
         endMarkerVisible || estimated
+    }
+
+    /// A growing action list is not a user scrolling away. Keep the button
+    /// hidden while following even if layout temporarily reports a gap.
+    func showsDownButton(estimatedNearEnd: Bool, endMarkerVisible: Bool) -> Bool {
+        !canFollow && !Self.isNearEnd(estimated: estimatedNearEnd, endMarkerVisible: endMarkerVisible)
     }
 
     func userScrollEnded(at sample: Sample, endMarkerVisible: Bool = false) {
