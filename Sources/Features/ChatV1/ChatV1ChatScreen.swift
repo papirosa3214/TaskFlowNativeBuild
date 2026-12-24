@@ -118,6 +118,7 @@ struct ChatV1ChatScreen: View {
     @StateObject private var feedExpansion = RoleFeedExpansion()
     @State private var feedTask: Task<Void, Never>?
     @State private var feedReadFailed = false
+    @State private var feedSnapshotReceived = false
     /// Сколько строк читает наблюдение базы. Начинается со страницы истории
     /// (`ChatV1FeedWindow.pageSize`) и растёт на прочитанную страницу вверх:
     /// окно меньше страницы выглядело бы потерянной историей.
@@ -271,7 +272,7 @@ struct ChatV1ChatScreen: View {
         // плеер из окружения — один на всю комнату.
         .environment(player)
         // Голосовой разговор — справа в шапке рядом с меню (владелец 03.12.2026).
-        .navigationTitle(renamedTitle ?? chat.title ?? "Чат")
+        .navigationTitle(renamedTitle ?? (showsNewThreadStarter ? "Новый тред" : chat.title ?? "Чат"))
         .navigationBarTitleDisplayMode(.inline)
         // Меню треда и отдельный голосовой разговор в шапке.
         .chatV1ThreadMenu(chat: chat, isReadOnly: isReadOnlyDirectRoom,
@@ -384,6 +385,20 @@ struct ChatV1ChatScreen: View {
         return store.snapshotFailures.intersection(shown)
     }
 
+    /// Приветствие — только у нового обычного треда Помощника, не у
+    /// остальных ролей, групп, веток или ещё не прочитанной истории.
+    private var showsNewThreadStarter: Bool {
+        chat.isAssistantOnly && chat.hasOwnSettings && chat.roomKind == nil &&
+        chat.parentChatID == nil && chat.branchOfChatID == nil &&
+        chat.effectiveCallRoleID == nil && chat.lastMessage == nil &&
+        !chat.isArchived && chat.closedAt == nil &&
+        session.currentUser?.role == .owner && !isReadOnlyDirectRoom &&
+        buzzClient == nil && serverAnswerKnown && feedSnapshotReceived &&
+        !historyFailed && !feedReadFailed && !isLoadingHistory &&
+        serverHasOlder != true && feedProjection.rows.isEmpty &&
+        !isSending && !awaitingServerStart && !feedProjection.isWorking
+    }
+
     @ViewBuilder
     private var feed: some View {
         if isLoadingHistory, feedProjection.rows.isEmpty {
@@ -399,6 +414,11 @@ struct ChatV1ChatScreen: View {
             )
         } else {
             ScrollViewReader(content: scrollableFeed)
+                .overlay {
+                    if showsNewThreadStarter && !keyboardUp && !composerFocused {
+                        ChatV1NewThreadStarter(workspace: composerSession.workspaceChoice)
+                    }
+                }
         }
     }
 
@@ -1243,6 +1263,7 @@ struct ChatV1ChatScreen: View {
                 // Черновики идут в конце, поэтому первая строка без
                 // черновика — самая старая на экране.
                 oldestSequence = rows.first { !$0.isDraft }?.sequence
+                feedSnapshotReceived = true
                 if let id = turnAnchor.rowID {
                     turnAnchor.requestPositionIfPresent(feedProjection.rows.contains { $0.messageID == id })
                 }
