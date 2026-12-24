@@ -4,6 +4,8 @@ import Observation
 /// Локальный сервер и сопряжённые хосты, без дублирования метрик сервера.
 struct RemoteMachinesScreen: View {
     @State private var viewModel = RemoteMachinesViewModel()
+    @State private var expandedMachineID: String?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         // Урок 2026-09-25 (чёрные треугольники в углах системной клавиатуры,
@@ -63,10 +65,30 @@ struct RemoteMachinesScreen: View {
             VStack(spacing: 0) {
                 ForEach(Array(viewModel.displayedMachines.enumerated()), id: \.element.id) { index, машина in
                     if index > 0 { TFDivider() }
-                    MachineRow(машина: машина, onRemove: машина.isLocalServer ? nil : {
-                        Task { await viewModel.отключить(машина) }
-                    })
-                    .accessibilityIdentifier("remote-machines-row-\(машина.name)")
+                    if машина.online && машина.revokedAt == nil {
+                        Button {
+                            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.22)) {
+                                expandedMachineID = expandedMachineID == машина.id ? nil : машина.id
+                            }
+                        } label: {
+                            MachineRow(машина: машина, onRemove: машина.isLocalServer ? nil : {
+                                Task { await viewModel.отключить(машина) }
+                            }, expanded: expandedMachineID == машина.id)
+                        }
+                        .buttonStyle(TFTapRowStyle())
+                        .accessibilityValue(expandedMachineID == машина.id ? "Развёрнуто" : "Свёрнуто")
+                        .accessibilityIdentifier("remote-machines-row-\(машина.name)")
+                        if expandedMachineID == машина.id {
+                            MachineMetricsPanel(machineID: машина.id)
+                                .transition(.opacity.combined(with: .move(edge: .top)))
+                                .clipped()
+                        }
+                    } else {
+                        MachineRow(машина: машина, onRemove: машина.isLocalServer ? nil : {
+                            Task { await viewModel.отключить(машина) }
+                        })
+                        .accessibilityIdentifier("remote-machines-row-\(машина.name)")
+                    }
                 }
             }
         }
@@ -124,6 +146,7 @@ struct MachineRow: View {
     /// настроек было нечем, поэтому в списке навсегда висели отозванные
     /// тестовые записи. Зажатие строки открывает меню — как он и просил.
     var onRemove: (() -> Void)?
+    var expanded: Bool? = nil
 
     var body: some View {
         HStack(spacing: TFSpacing.md) {
@@ -140,6 +163,12 @@ struct MachineRow: View {
                 .foregroundStyle(машина.online && машина.revokedAt == nil ? Color.green : Color.tfDim)
                 .tfTypeFont(size: TFIconSize.md)
                 .accessibilityLabel(подпись)
+            if let expanded {
+                Image(systemName: expanded ? "chevron.up" : "chevron.down")
+                    .tfTypeFont(size: TFIconSize.xs)
+                    .foregroundStyle(Color.tfDim)
+                    .accessibilityHidden(true)
+            }
         }
         .padding(.vertical, TFSpacing.md)
         .contentShape(Rectangle())

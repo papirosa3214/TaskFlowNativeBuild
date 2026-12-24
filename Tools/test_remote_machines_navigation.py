@@ -60,6 +60,18 @@ class RemoteMachinesNavigation(unittest.TestCase):
         self.assertIn('machines.filter { !$0.isLocalServer }', self.model)
         self.assertNotIn("Picker(", self.machines)
 
+    def test_metrics_are_only_mounted_in_expanded_online_row(self):
+        self.assertIn("@State private var expandedMachineID: String?", self.machines)
+        self.assertIn("if expandedMachineID == машина.id", self.machines)
+        self.assertIn("MachineMetricsPanel(machineID: машина.id)", self.machines)
+        self.assertIn("машина.online && машина.revokedAt == nil", self.machines)
+        panel = read("Sources/Features/Settings/MachineMetricsPanel.swift")
+        self.assertIn(".gaugeStyle(.accessoryCircularCapacity)", panel)
+        self.assertIn(".task(id: scenePhase)", panel)
+        self.assertIn("guard scenePhase == .active", panel)
+        self.assertIn("while !Task.isCancelled", panel)
+        self.assertIn("caching: false", panel)
+
 
 if __name__ == "__main__":
     unittest.main()
