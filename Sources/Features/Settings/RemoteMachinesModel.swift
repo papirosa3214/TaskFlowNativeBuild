@@ -24,6 +24,7 @@ struct RemoteMachine: Decodable, Identifiable, Sendable {
     let tokenPrefix: String?
     let allowedRoots: [String]
     let hostVersion: String?
+    let connectionIp: String?
     let createdAt: String?
     let lastSeenAt: String?
     let online: Bool
@@ -35,6 +36,7 @@ struct RemoteMachine: Decodable, Identifiable, Sendable {
         case tokenPrefix = "token_prefix"
         case allowedRoots = "allowed_roots"
         case hostVersion = "host_version"
+        case connectionIp = "connection_ip"
         case createdAt = "created_at"
         case lastSeenAt = "last_seen_at"
         case revokedAt = "revoked_at"
@@ -44,6 +46,8 @@ struct RemoteMachine: Decodable, Identifiable, Sendable {
     var isLocalServer: Bool { id == "server-110" }
 
     var имяДляЧеловека: String {
+        if isLocalServer { return platform == "linux" ? "Linux-ВМ (сервер TaskFlow)" : "Сервер TaskFlow" }
+        if platform == "darwin", name.lowercased() == "mac" { return "MacBook" }
         let естьИмя = !name.trimmingCharacters(in: .whitespaces).isEmpty
         return естьИмя ? name : "Без имени"
     }
@@ -77,6 +81,12 @@ final class RemoteMachinesViewModel {
 
     var remoteMachines: [RemoteMachine] {
         machines.filter { !$0.isLocalServer }
+    }
+
+    /// Локальная машина исполняет роли напрямую, удалённые — через шлюз.
+    /// В списке показываем обе, но локальный сервер не считается сопряжённым хостом.
+    var displayedMachines: [RemoteMachine] {
+        machines.filter { $0.isLocalServer } + remoteMachines
     }
 
     var hasRemoteMachineOnline: Bool {
@@ -123,6 +133,7 @@ final class RemoteMachinesViewModel {
     /// просто ожидание с перечитыванием списка. Никакого секрета на телефоне
     /// не появляется — иначе пришлось бы хранить его тут.
     func отключить(_ машина: RemoteMachine) async {
+        guard !машина.isLocalServer else { return }
         do {
             // У DELETE нет содержимого, поэтому requestVoid, а не request с
             // приведением к словарю: тот тип тут выдуман и не декодируется.

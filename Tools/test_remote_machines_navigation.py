@@ -34,7 +34,8 @@ class RemoteMachinesNavigation(unittest.TestCase):
             self.assertIn(marker, card)
             self.assertNotIn(marker, rest)
         self.assertNotIn("TFDivider()", card)
-        self.assertRegex(card, r'(?s)if session\.currentUser\?\.role == \.owner \{\s+ServerRestartRow\(\)\s+NavigationLink\(value: AppRoute\.remoteMachines\).*?\.accessibilityIdentifier\("system-remote-machines"\)\s+\}\s+TFListRow\(icon: "clock\.arrow\.circlepath"')
+        self.assertIn("VStack(spacing: 0)", card)
+        self.assertRegex(card, r'(?s)if session\.currentUser\?\.role == \.owner \{\s+TFDivider\(inset: ServerStatusSection.rowDividerInset\)\s+ServerRestartRow\(\)\s+TFDivider\(inset: ServerStatusSection.rowDividerInset\)\s+NavigationLink\(value: AppRoute\.remoteMachines\).*?\.accessibilityIdentifier\("system-remote-machines"\)\s+\}\s+TFDivider\(inset: ServerStatusSection.rowDividerInset\)\s+TFListRow\(icon: "clock\.arrow\.circlepath"')
 
     def test_both_links_have_separate_destinations(self):
         self.assertNotIn(".remoteMachines", read("Sources/Features/Settings/SettingsScreen.swift"))
@@ -44,11 +45,16 @@ class RemoteMachinesNavigation(unittest.TestCase):
         self.assertIn('route: .notifications, title: "Состояние системы"', read("Sources/Features/Overview/OverviewScreen.swift"))
         self.assertIn('.navigationDestination(isPresented: $showsIncidentHistory) { incidentHistory }', self.overview)
 
-    def test_remote_machines_only_lists_remote_hosts(self):
+    def test_machine_list_includes_local_server_but_does_not_change_pairing(self):
         self.assertNotIn("ServerStatusSection(", self.machines)
         self.assertNotIn("ServerRestartRow(", self.machines)
         self.assertIn("ServerRestartRow()", self.overview)
-        self.assertIn("viewModel.remoteMachines.enumerated()", self.machines)
+        self.assertIn("viewModel.displayedMachines.enumerated()", self.machines)
+        self.assertIn("machines.filter { $0.isLocalServer } + remoteMachines", self.model)
+        self.assertIn("машина.isLocalServer ? nil", self.machines)
+        self.assertNotIn("TFCard(padding: 0, bordered: true)", self.machines)
+        self.assertIn('connectionIp = "connection_ip"', self.model)
+        self.assertNotIn("машина.tokenPrefix", self.machines)
         self.assertIn('machines.filter { !$0.isLocalServer }', self.model)
         self.assertNotIn("Picker(", self.machines)
 

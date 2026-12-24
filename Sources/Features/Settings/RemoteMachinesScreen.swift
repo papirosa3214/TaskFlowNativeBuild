@@ -1,8 +1,7 @@
 import SwiftUI
 import Observation
 
-/// Статусы удалённых хостов; сводка основного сервера остаётся на экране
-/// «Состояние системы». Назначение роли здесь не меняется.
+/// Локальный сервер и сопряжённые хосты, без дублирования метрик сервера.
 struct RemoteMachinesScreen: View {
     @State private var viewModel = RemoteMachinesViewModel()
 
@@ -51,26 +50,23 @@ struct RemoteMachinesScreen: View {
 
     @ViewBuilder
     private var loaded: some View {
-        Text("Здесь видно, какие машины подключены к TaskFlow.")
+        Text("Сервер TaskFlow и сопряжённые машины.")
             .tfText(.caption)
             .foregroundStyle(Color.tfSub)
 
-        if viewModel.remoteMachines.isEmpty {
+        if viewModel.displayedMachines.isEmpty {
             TFEmptyState(
                 text: "Машин пока нет",
                 description: "Поставьте taskflow-host на мак — он сам покажет код для сопряжения."
             )
         } else {
-            TFCard(padding: 0, bordered: true) {
-                VStack(spacing: 0) {
-                    ForEach(Array(viewModel.remoteMachines.enumerated()), id: \.element.id) { index, машина in
-                        if index > 0 { TFDivider(inset: TFSpacing.lg + 40 + TFSpacing.md) }
-                        MachineRow(машина: машина, onRemove: {
-                            Task { await viewModel.отключить(машина) }
-                        })
-                            .padding(.vertical, TFSpacing.xs)
-                            .accessibilityIdentifier("remote-machines-row-\(машина.name)")
-                    }
+            VStack(spacing: 0) {
+                ForEach(Array(viewModel.displayedMachines.enumerated()), id: \.element.id) { index, машина in
+                    if index > 0 { TFDivider() }
+                    MachineRow(машина: машина, onRemove: машина.isLocalServer ? nil : {
+                        Task { await viewModel.отключить(машина) }
+                    })
+                    .accessibilityIdentifier("remote-machines-row-\(машина.name)")
                 }
             }
         }
@@ -131,28 +127,21 @@ struct MachineRow: View {
 
     var body: some View {
         HStack(spacing: TFSpacing.md) {
-            Image(systemName: машина.online ? "desktopcomputer" : "desktopcomputer.trianglebadge.exclamationmark")
-                .foregroundStyle(машина.online ? Color.green : Color.secondary)
-                .tfTypeFont(size: TFIconSize.md)
-
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 4) {
                 Text(машина.имяДляЧеловека)
                     .tfText(.body)
                     .foregroundStyle(Color.tfText)
-                Text(подпись)
+                Text(машина.connectionIp ?? "IP не определён")
                     .tfText(.meta)
                     .foregroundStyle(Color.tfSub)
             }
-
             Spacer(minLength: TFSpacing.sm)
-
-            if let префикс = машина.tokenPrefix {
-                Text(префикс)
-                    .tfText(.caption)
-                    .monospaced()
-                    .foregroundStyle(Color.tfSub)
-            }
+            Image(systemName: машина.online && машина.revokedAt == nil ? "desktopcomputer" : "desktopcomputer.trianglebadge.exclamationmark")
+                .foregroundStyle(машина.online && машина.revokedAt == nil ? Color.green : Color.tfDim)
+                .tfTypeFont(size: TFIconSize.md)
+                .accessibilityLabel(подпись)
         }
+        .padding(.vertical, TFSpacing.md)
         .contentShape(Rectangle())
         .contextMenu {
             if let onRemove {
@@ -169,7 +158,6 @@ struct MachineRow: View {
     private var подпись: String {
         if машина.revokedAt != nil { return "отключено" }
         guard машина.online else { return "нет связи" }
-        guard let префикс = машина.tokenPrefix else { return "на связи" }
-        return "на связи · ключ \(префикс)…"
+        return "на связи"
     }
 }
