@@ -54,7 +54,7 @@ struct RemoteMachine: Decodable, Identifiable, Sendable {
         case "local": kind = "локальное"
         case "tailscale": kind = "Tailscale"
         case "vpn": kind = "VPN"
-        case "direct": kind = "прямое"
+        case "direct": kind = "Публичный IP"
         default: kind = "тип не определён"
         }
         return "\(ip) — \(kind)"

@@ -55,6 +55,7 @@ class RemoteMachinesNavigation(unittest.TestCase):
         self.assertNotIn("TFCard(padding: 0, bordered: true)", self.machines)
         self.assertIn('connectionIp = "connection_ip"', self.model)
         self.assertIn('connectionKind = "connection_kind"', self.model)
+        self.assertIn('case "direct": kind = "Публичный IP"', self.model)
         self.assertIn("машина.connectionDescription", self.machines)
         self.assertNotIn("машина.tokenPrefix", self.machines)
         self.assertIn('machines.filter { !$0.isLocalServer }', self.model)
