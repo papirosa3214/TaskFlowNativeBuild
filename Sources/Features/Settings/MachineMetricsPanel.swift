@@ -136,7 +136,7 @@ struct MachineMetricsGrid: View {
         switch percent {
         case ..<60: return .tfGreen
         case ..<85: return .tfYellow
-        default: return .tfOrange
+        default: return .tfMachineHighLoad
         }
     }
 

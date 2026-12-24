@@ -79,7 +79,9 @@ class RemoteMachinesNavigation(unittest.TestCase):
         self.assertIn("Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])", panel)
         self.assertIn("case ..<60: return .tfGreen", panel)
         self.assertIn("case ..<85: return .tfYellow", panel)
-        self.assertIn("default: return .tfOrange", panel)
+        self.assertIn("default: return .tfMachineHighLoad", panel)
+        palette = read("Sources/DesignSystem/Theme/Color+Palette.swift")
+        self.assertIn('tfMachineHighLoad = dynamic(dark: "#ff691f", light: "#b23e00")', palette)
         self.assertIn(".tint(loadTint(percent))", panel)
 
 
