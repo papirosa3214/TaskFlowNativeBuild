@@ -29,6 +29,18 @@ jobs:
           if ! git cat-file -e "$base^{commit}" 2>/dev/null; then base=HEAD; fi
           python3 Tools/design-system-guard.py --diff "$base"
           python3 Tools/test_chat_thin_client_guard.py
+      - name: Locate XCTest runtime for native stands
+        run: |
+          python3 - <<'PY2'
+          import os, pathlib, subprocess
+          root=pathlib.Path(subprocess.check_output(["xcode-select","-p"],text=True).strip())
+          frameworks=[p.parent for p in root.rglob("XCTestCore.framework") if "MacOSX.platform" in str(p)]
+          if not frameworks:
+              frameworks=[p.parent for p in root.rglob("XCTestCore.framework") if "iPhone" not in str(p)]
+          if not frameworks: raise RuntimeError("XCTestCore runtime not found")
+          with open(os.environ["GITHUB_ENV"],"a") as out:
+              print("DYLD_FRAMEWORK_PATH="+":".join(str(p) for p in dict.fromkeys(frameworks)),file=out)
+          PY2
       - name: Critical chat and native component regressions
         run: |
           set -e
