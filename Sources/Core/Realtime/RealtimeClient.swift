@@ -189,7 +189,7 @@ public final class RealtimeClient {
         lifecycleObservers.append(NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in
                 guard let self, !self.allowsBackgroundConnection else { return }
-                self.closeConnection()
+                self.closeConnection(reason: "background")
             }
         })
         lifecycleObservers.append(NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
@@ -217,10 +217,11 @@ public final class RealtimeClient {
 
     public func disconnect() {
         wantsConnection = false
-        closeConnection()
+        closeConnection(reason: "explicit")
     }
 
-    private func closeConnection() {
+    private func closeConnection(reason: String) {
+        if task != nil || isConnected { ClientLog.shared.add("ws:close reason=\(reason)") }
         if let diagnosticSocketID { AppDiagnostics.shared.end(diagnosticSocketID) }
         diagnosticSocketID = nil
         if let diagnosticWatchdogID { AppDiagnostics.shared.end(diagnosticWatchdogID) }
@@ -366,6 +367,11 @@ public final class RealtimeClient {
             return
         }
         confirmConnection(for: event)
+        // Record the first typed output at the decoded socket boundary, before
+        // dispatch to the screen, reducers, local database and the render path.
+        if case .roleChatV1Event(_, _, let messageEvent) = event {
+            ChatV1FirstResponseTiming.shared.receive(messageEvent, wireAt: message.receivedAt)
+        }
         record(event)
         if case .ping = event {
             // Keepalive — сервер шлёт ping, клиент обязан ответить pong (spec §4).
@@ -398,7 +404,7 @@ public final class RealtimeClient {
     /// WebSocket требует действующий токен. Обновляем его штатным LAN-входом
     /// один раз после отказа, не принимая отказ за восстановление соединения.
     private func recoverAuthorization(revoked: Bool) {
-        closeConnection()
+        closeConnection(reason: revoked ? "revoked" : "authorization")
         if revoked {
             rejectAuthorization()
             return
@@ -466,6 +472,7 @@ public final class RealtimeClient {
                         // придёт с failure чуть позже и (совпав по `task === socketTask`
                         // в старом коде) вызовет второй handleDisconnect/reconnect
                         // поверх уже переоткрытого сокета. См. guard в failure-ветке выше.
+                        ClientLog.shared.add("ws:close reason=watchdog")
                         let staleTask = self.task
                         self.task = nil
                         // 1006 (`abnormalClosure`) по протоколу в кадре закрытия
@@ -487,8 +494,11 @@ struct PreparedSocketMessage: @unchecked Sendable {
     let data: Data?
     let typeName: String?
     let event: RealtimeEvent?
+    // Capture at URLSession's receive callback, before JSON decode and main actor.
+    let receivedAt: TimeInterval
 
     init(_ message: URLSessionWebSocketTask.Message) {
+        receivedAt = ProcessInfo.processInfo.systemUptime
         guard case .string(let text) = message, let data = text.data(using: .utf8) else {
             self.text = nil; self.data = nil; self.typeName = nil; self.event = nil
             return

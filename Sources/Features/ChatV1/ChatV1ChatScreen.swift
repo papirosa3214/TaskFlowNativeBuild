@@ -150,9 +150,10 @@ struct ChatV1ChatScreen: View {
     @State private var observer: UUID?
     /// Последнее сообщение, до которого комната отмечена прочитанной на сервере.
     @State private var markedReadMessageID: String?
-    /// Первое подключение уже было: перечитывать историю в ответ на него
-    /// не нужно, это делает `.task` при открытии чата.
-    @State private var didConnect = false
+    /// One cancellable refresh for the active room. On a confirmed connection
+    /// the unfinished reply is recovered before the rest of the room.
+    @State private var roomRefresh = ChatV1RoomRefresh()
+    @State private var historyReloadID = UUID()
     /// Лента не обновилась после отправки: вопрос ушёл, но своей строки в
     /// ней нет. Это не `sendError`: само сообщение доставлено.
     @State private var refreshError: String?
@@ -316,11 +317,7 @@ struct ChatV1ChatScreen: View {
                 await observeBuzzChanges(buzzClient)
                 return
             }
-            await reloadHistory()
-            await loadRateWindows(force: true)
-            // Re-entry restores the typed live message and the server clock in
-            // the same request; existing content is displayed, not replayed.
-            await syncWorkStart(includeV1: true)
+            await refreshConnectedRoom(reconnect: false)
         }
         // Лимиты Go (владелец 06.12.2026) обновляются при входе и завершении
         // хода, а не по минутному таймеру открытого чата (13.12.2026).
@@ -348,6 +345,7 @@ struct ChatV1ChatScreen: View {
             #endif
             if let observer { realtime.removeObserver(observer) }
             observer = nil
+            roomRefresh.cancel()
             composerQuestionReloadTask?.cancel()
             composerQuestionReloadTask = nil
             feedTask?.cancel()
@@ -1472,24 +1470,36 @@ struct ChatV1ChatScreen: View {
                 case .chatSecretInputsChanged:
                     await refreshPendingSecretInput()
                 case .connected:
-                    // Переподключение: сервер не хранит пропущенное, историю
-                    // перечитываем явно. Первое подключение идёт сразу за
-                    // `.task` и вторую загрузку не повторяет — решение по
-                    // признаку подключения, а не по гонке с загрузкой.
-                    guard didConnect else {
-                        didConnect = true
-                        return
-                    }
-                    await refreshPendingSecretInput()
-                    await reloadComposerStatus()
-                    await reloadHistory()
-                    await syncWorkStart(includeV1: true)
-                    await reloadChatGoal()
+                    // Even the first handshake seen by this view can be a
+                    // reconnection: do not skip it because subscription started
+                    // when the app socket was already open. Supersede any slow
+                    // entry refresh and restore the active answer first.
+                    await refreshConnectedRoom(reconnect: true)
                 default:
                     break
                 }
             }
         }
+    }
+
+    private func refreshConnectedRoom(reconnect: Bool) async {
+        await roomRefresh.run(snapshot: {
+            // Re-entry restores the typed live message and server clock in
+            // one request; existing content is displayed, not replayed.
+            await syncWorkStart(includeV1: true)
+        }, history: {
+            _ = await reloadHistory()
+        }, extras: {
+            if reconnect {
+                await refreshPendingSecretInput()
+                guard !Task.isCancelled else { return }
+                await reloadComposerStatus()
+                guard !Task.isCancelled else { return }
+                await reloadChatGoal()
+            }
+            guard !Task.isCancelled else { return }
+            await loadRateWindows(force: true)
+        })
     }
 
     /// Отметить комнату прочитанной до последнего сообщения в ленте. Повторно
@@ -1502,8 +1512,10 @@ struct ChatV1ChatScreen: View {
 
     @discardableResult
     private func reloadHistory() async -> Bool {
+        let reloadID = UUID()
+        historyReloadID = reloadID
         isLoadingHistory = true
-        defer { isLoadingHistory = false }
+        defer { if historyReloadID == reloadID { isLoadingHistory = false } }
         do {
             // Страница истории пишется в базу, а не отдаётся ленте напрямую:
             // у ленты один источник (§4.1).
@@ -1519,6 +1531,7 @@ struct ChatV1ChatScreen: View {
                 hasMore = try await ChatV1HistoryLoading.loadAndSave(
                     chatID: chat.id, api: api, store: feedDatabase)
             }
+            guard !Task.isCancelled, historyReloadID == reloadID else { return false }
             // Признак «старше окна ещё есть» приходит с первой страницей:
             // длинный чат догружается курсом `before:`, а не считается
             // закончившимся на 200 строках.
@@ -1531,6 +1544,7 @@ struct ChatV1ChatScreen: View {
             refreshError = nil
             return true
         } catch {
+            guard !Task.isCancelled, historyReloadID == reloadID else { return false }
             historyFailed = true
             // Новый факт важнее прежнего: повторно упавшее «Обновить» не
             // должно оставлять старый текст ошибки.
@@ -1862,6 +1876,7 @@ struct ChatV1ChatScreen: View {
                   // A delayed response must not recreate a saved row's draft.
                   !feedProjection.rows.contains(where: { $0.messageID == message.messageID && $0.saved != nil }),
                   store.restoreLiveSnapshot(message) else { continue }
+            ChatV1FirstResponseTiming.shared.snapshot(message)
             restored.insert(message.messageID)
         }
         return restored
@@ -1875,7 +1890,7 @@ struct ChatV1ChatScreen: View {
         let query = includeV1 ? [URLQueryItem(name: "include_v1", value: "1")] : []
         let response: LiveActivityEnvelope? = try? await api.request(
             .get, "/threads/\(chat.id)/live-activity", query: query, timeout: 10, caching: false)
-        guard let activity = response?.activity else { return }
+        guard !Task.isCancelled, let activity = response?.activity else { return }
         if includeV1 { _ = restoreLiveMessages(response) }
         let next = ChatComposerWorkStatus.turnStart(
             working: activity.working,
@@ -2091,6 +2106,7 @@ struct ChatV1ChatScreen: View {
                         buzzClient, chatID: chat.id, text: pending.text,
                         clientSendID: pending.id, receiveSaved: { raw = $0 })
                 } else {
+                    ChatV1FirstResponseTiming.shared.outgoing(chatID: chat.id, localID: pending.id)
                     message = try await api.sendRoleChatMessage(
                         chatID: chat.id, text: pending.text, attachmentIDs: pending.attachmentIDs,
                         mode: RoleChatWorkMode(rawValue: pending.mode) ?? .work,
@@ -2099,6 +2115,8 @@ struct ChatV1ChatScreen: View {
                         replaceGoalID: pending.replaceGoalID,
                         clientSendID: pending.id,
                         receiveSaved: { raw = $0 })
+                    ChatV1FirstResponseTiming.shared.outgoing(chatID: chat.id, localID: pending.id,
+                                                              savedID: message.id, queued: message.queued == true)
                 }
                 Task { await composerSession.workspaceChoice.refreshAfterSend() }
                 pending.acceptedPayload = raw
