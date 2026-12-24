@@ -14,7 +14,8 @@ concurrency:
 jobs:
   checks:
     name: iOS / regression checks
-    runs-on: macos-latest
+    # OpenUI 1.3.0 requires Swift 6.4; Xcode 26 runners cannot resolve it.
+    runs-on: xcode-27
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
