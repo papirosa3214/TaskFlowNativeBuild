@@ -1,0 +1,55 @@
+name: TaskFlow iOS PR
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ios-pr-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  checks:
+    name: iOS / regression checks
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Design system and thin-client contracts
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          base="${BASE_SHA:-HEAD}"
+          if ! git cat-file -e "$base^{commit}" 2>/dev/null; then base=HEAD; fi
+          python3 Tools/design-system-guard.py --diff "$base"
+          python3 Tools/test_chat_thin_client_guard.py
+      - name: Critical chat and native component regressions
+        run: |
+          set -e
+          for test in Tools/test_chat_v1_new_thread_starter.py Tools/test_chat_workspace.py Tools/test_chat_composer_controls.py Tools/test_chat_v1_native_anchor.py Tools/test_chat_v1_stream_reveal.py; do
+            python3 "$test"
+          done
+      - name: Changed Swift and test files
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          python3 - <<'PY'
+          import os, subprocess
+          from pathlib import Path
+          base = os.environ.get("BASE_SHA") or "HEAD"
+          if subprocess.run(["git","cat-file","-e",base+"^{commit}"],capture_output=True).returncode:
+              base = "HEAD"
+          files = subprocess.check_output(["git","diff","--name-only","--diff-filter=ACMR","-z",base,"HEAD"]).decode().split("\0")
+          for name in files:
+              p=Path(name)
+              if name.endswith(".swift") and p.is_file():
+                  subprocess.run(["swiftc","-frontend","-parse",name],check=True)
+              if name.startswith("Tools/test_") and name.endswith(".py") and p.is_file():
+                  subprocess.run(["python3",name],check=True)
+          PY
