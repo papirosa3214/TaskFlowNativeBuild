@@ -1,12 +1,5 @@
 import SwiftUI
 
-/// Черновик быстрой задачи: `.sheet(item:)` требует `Identifiable`, а
-/// `TaskFormViewModel` — общий класс формы и своего `id` не имеет.
-private struct QuickAddDraft: Identifiable {
-    let id = UUID()
-    let viewModel: TaskFormViewModel
-}
-
 struct RootShellView: View {
     enum Tab: Int, CaseIterable, Hashable {
         /// Два корня (владелец 05.12.2026): главный экран — чат, «Обзор»
@@ -30,33 +23,8 @@ struct RootShellView: View {
     /// Главный экран — «Обзор» (владелец 07.12.2026): обычный корень стека,
     /// «Чаты» открываются пушем, назад — системным свайпом и стрелкой.
     @State private var selectedTab: Tab = .overview
-    /// Панель быстрого создания задачи: своя вью-модель живёт здесь, чтобы
-    /// пережить переход «развернуть» в полную форму без потери введённого.
-    ///
-    /// Подаётся `.sheet(item:)`, а НЕ `.sheet(isPresented:)` с `if let` внутри:
-    /// при втором варианте содержимое замыкания строится в той же транзакции,
-    /// где вью-модель ещё `nil`, и шторка открывается пустой во весь экран
-    /// (детент из пустого содержимого тоже не применяется). Проверено кадром
-    /// симулятора 31.08.2026 — даже отладочный `Text` внутри `if let` не рисовался.
-    @State private var quickAddDraft: QuickAddDraft?
-    /// «Развернуть» из панели — полная форма с ТОЙ ЖЕ вью-моделью. Через
-    /// `fullScreenCover`, а не пуш маршрута `/task/new`: маршрут строит экран
-    /// заново и заводит СВОЮ вью-модель, то есть введённое в панели название,
-    /// срок и выбранные файлы пропадали бы (проверено по коду `TaskFormScreen`
-    /// 01.09.2026 — у него для этого есть `init(expandingFrom:)`).
-    @State private var expandedDraft: QuickAddDraft?
-    /// Куда переходим ПОСЛЕ закрытия панели: открыть полную форму в той же
-    /// транзакции, где закрывается шторка, iOS не даёт — второе окно просто
-    /// не появляется. Поэтому «развернуть» лишь запоминает вью-модель, а
-    /// показ идёт из `onDismiss` (тем же приёмом сделан переход внутри
-    /// `TaskFormScreen`).
-    @State private var pendingExpand: TaskFormViewModel?
     @State private var paths: [Tab: NavigationPath] = [:]
     @Environment(\.scenePhase) private var scenePhase
-    #if DEBUG || TASKFLOW_DEV_ROUTES
-    /// Debug-роут `tasksheet:<id>` открывает ту же единую карточку, что и приложение.
-    @State private var debugTaskSheetID: String?
-    #endif
 
     /// Корень приложения — «Обзор», как обычный экран `NavigationStack`
     /// (владелец 07.12.2026: «обычное поведение, как нажал по менюшке и
@@ -91,24 +59,6 @@ struct RootShellView: View {
                 mainTabContent
                 #endif
             }
-            #if DEBUG || TASKFLOW_DEV_ROUTES
-            // Отдельный узел (не тот, что несёт `.sheet(item: $quickAddDraft)`
-            // ниже) — два `.sheet` на одном модификаторе в SwiftUI ненадёжны.
-            // Копия шторки задачи из `PlannerSection.swift` (detents/индикатор/
-            // радиус/фон) — единственный debug-роут, который реально
-            // воспроизводит нативную шторку, а не пуш.
-            .tfSheet(isPresented: Binding(
-                get: { debugTaskSheetID != nil },
-                set: { if !$0 { debugTaskSheetID = nil } }
-            )) {
-                if let id = debugTaskSheetID {
-                    NavigationStack {
-                        TaskFormScreen(taskID: id)
-                    }
-
-                }
-            }
-            #endif
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .environment(voiceSession)
@@ -133,17 +83,14 @@ struct RootShellView: View {
                 voiceSession.expand()
             }
         }
-        // Ссылки `note://id` и `task://id` в тексте ответа роли открывают
-        // заметку и карточку внутри приложения; системе такие адреса
-        // неизвестны, и нажатие молча пропадало (владелец 11.11.2026).
+        // Внутренние ссылки на заметки и файлы открываются в приложении.
         .environment(\.openURL, OpenURLAction { url in
             switch ChatMaterialDestination.resolve(url.absoluteString, kind: "link") {
             case .note(let id):
                 paths[selectedTab, default: NavigationPath()].append(AppRoute.noteEditor(noteID: id))
                 return .handled
-            case .task(let id):
-                paths[selectedTab, default: NavigationPath()].append(AppRoute.taskDetail(taskID: id))
-                return .handled
+            case .task:
+                return .discarded
             case .file(let path, let line):
                 // Путь в ответе роли открывает файл внутри приложения, а не
                 // системный Safari: сервер уже пометил его ссылкой (01.12.2026).
@@ -204,37 +151,6 @@ struct RootShellView: View {
         // годятся и лента, и история чата, и шторка размышлений (своего сеанса
         // шторке заводить нельзя — 20.10.2026 это роняло приложение).
         .modifier(RoleTranslationHost())
-        // Владелец 07.09.2026: панель быстрого создания — надстройка над
-        // клавиатурой с замутнённым фоном, а не выезжающая шторка. Отсюда
-        // прозрачный `fullScreenCover` вместо `.sheet`: `.sheet` с фокусом в
-        // поле резервирует место под клавиатуру и раздувается почти на весь
-        // экран, а свой оверлей (фон + карточка у нижней кромки) живёт внутри
-        // `QuickAddTaskView`.
-        .fullScreenCover(item: $quickAddDraft, onDismiss: {
-            if let viewModel = pendingExpand {
-                pendingExpand = nil
-                expandedDraft = QuickAddDraft(viewModel: viewModel)
-            }
-        }) { draft in
-            QuickAddTaskView(
-                viewModel: draft.viewModel,
-                onSaved: { quickAddDraft = nil },
-                onExpand: {
-                    // Развернуть — тот же незаконченный черновик, только
-                    // полной формой: вью-модель передаётся как есть,
-                    // введённое не теряется.
-                    pendingExpand = draft.viewModel
-                    quickAddDraft = nil
-                }
-            )
-            .presentationBackground(.clear)
-        }
-        .tfSheet(item: $expandedDraft) { draft in
-            NavigationStack {
-                TaskFormScreen(expandingFrom: draft.viewModel)
-            }
-
-        }
         #if DEBUG || TASKFLOW_DEV_ROUTES
         // Отладочный автопереход: снять экран в симуляторе иначе нечем —
         // тапать по нему из командной строки нельзя, а показывать владельцу
@@ -253,14 +169,6 @@ struct RootShellView: View {
             try? await Task.sleep(for: .seconds(2))
             let parts = raw.split(separator: ":", maxSplits: 1).map(String.init)
             switch parts[0] {
-            case "quickadd":
-                quickAddDraft = QuickAddDraft(viewModel: TaskFormViewModel(taskID: nil))
-            case "expand":
-                expandedDraft = QuickAddDraft(viewModel: TaskFormViewModel(taskID: nil))
-            case "task" where parts.count == 2:
-                debugTaskSheetID = parts[1]
-            case "tasksheet" where parts.count == 2:
-                debugTaskSheetID = parts[1]
             case "notifications": paths[selectedTab, default: NavigationPath()].append(AppRoute.notifications)
             case "alltasks": paths[selectedTab, default: NavigationPath()].append(AppRoute.allTasks)
             case "settings": paths[selectedTab, default: NavigationPath()].append(AppRoute.settings)

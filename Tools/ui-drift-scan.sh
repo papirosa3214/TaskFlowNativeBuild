@@ -62,7 +62,6 @@ SHEET_OK = {
     "Features/Tasks/Detail/PlanStepSheets.swift": "шторки шага плана, фон задаёт материал",
     "Features/Tasks/TaskFormScreen.swift": "шторка выбора связанной задачи, фон задаёт материал",
     "App/Navigation/RootShellView.swift": "отладочные превью-роуты, фон задаёт контейнер превью",
-    "Features/Knowledge/NoteExtractedTasksSheet.swift": "шторка извлечённых задач, фон задаёт материал",
     "DesignSystem/Components/AvatarCropEditor.swift": "подложка вырезки аватара: намеренно чёрная под маской",
     "DesignSystem/Components/TFRolePortrait.swift": "слой видеоплеера под маской портрета",
     "DesignSystem/Theme/Color+Palette.swift": "определение токена границы, не заливка экрана",

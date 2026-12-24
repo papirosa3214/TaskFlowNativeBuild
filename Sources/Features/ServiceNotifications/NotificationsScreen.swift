@@ -15,7 +15,6 @@ struct NotificationsScreen: View {
     @Environment(TaskStore.self) private var taskStore
     @Environment(SessionStore.self) private var session
 
-    @State private var route: AppRoute?
     @State private var isMarkingAllRead = false
     @State private var markAllErrorMessage: String?
     @State private var rowErrors: [String: String] = [:]
@@ -25,12 +24,6 @@ struct NotificationsScreen: View {
     @State private var isLoadingSystemState = false
     @State private var incidentFilter: IncidentFilter?
     @State private var showsIncidentHistory = false
-    @State private var incidentDraft: IncidentDraft?
-
-    private struct IncidentDraft: Identifiable {
-        let id: String
-        let viewModel: TaskFormViewModel
-    }
     @State private var serverStatus = ServerStatusViewModel()
     @State private var isSystemOverviewVisible = false
 
@@ -57,7 +50,7 @@ struct NotificationsScreen: View {
                     VStack(spacing: 0) {
                         ServerStatusSection(
                             viewModel: serverStatus,
-                            monitorsPing: isSystemOverviewVisible && !showsIncidentHistory && incidentFilter == nil && route == nil
+                            monitorsPing: isSystemOverviewVisible && !showsIncidentHistory && incidentFilter == nil
                         )
                         if session.currentUser?.role == .owner {
                             TFDivider(inset: ServerStatusSection.rowDividerInset)
@@ -88,13 +81,8 @@ struct NotificationsScreen: View {
         .onDisappear { isSystemOverviewVisible = false }
         .tfScreenBackground()
         .tfNativeHeader("Состояние системы", caps: true)
-        .taskCardNavigation(route: $route)
         .navigationDestination(isPresented: $showsIncidentHistory) { incidentHistory }
         .navigationDestination(item: $incidentFilter) { incidentsPage($0) }
-        .onChange(of: route) { old, new in
-            guard old != nil, new == nil, showsIncidentHistory else { return }
-            Task { await loadSystemState() }
-        }
         .onChange(of: taskStore.archivedRevision) { _, _ in
             guard showsIncidentHistory else { return }
             Task { await loadSystemState(); await notificationStore.load() }
@@ -108,10 +96,7 @@ struct NotificationsScreen: View {
                 if isLoadingSystemState && systemState == nil {
                     TFLoading(.block).frame(maxWidth: .infinity)
                 } else if systemState != nil {
-                    SystemSummaryRows(items: summaryItems) { id in
-                        guard let incident = systemState?.incidents.first(where: { $0.id == id }) else { return }
-                        openIncident(incident)
-                    }
+                    SystemSummaryRows(items: summaryItems)
                     .accessibilityIdentifier("system-state.summary")
                 }
             }
@@ -122,12 +107,6 @@ struct NotificationsScreen: View {
         .refreshable { await loadSystemState() }
         .tfScreenBackground()
         .tfNativeHeader("Сбои TaskFlow")
-        .tfSheet(item: $incidentDraft, onDismiss: { Task { await loadSystemState() } }) { draft in
-            NavigationStack {
-                TaskFormScreen(expandingFrom: draft.viewModel)
-            }
-
-        }
         .task { await loadSystemState() }
     }
 
@@ -192,25 +171,18 @@ struct NotificationsScreen: View {
     }
 
     private func incidentRow(_ incident: SystemState.Incident) -> some View {
-        Button {
-            openIncident(incident)
-        } label: {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(incident.title).tfText(.row).foregroundStyle(Color.tfText)
-                    .lineLimit(2).multilineTextAlignment(.leading)
-                Text(incident.statusLine).tfText(.action)
-                    .foregroundStyle(phaseColor(incident.phase))
-                if let work = incident.workLine {
-                    Text(work).tfText(.meta).foregroundStyle(Color.tfDim)
-                }
+        VStack(alignment: .leading, spacing: 2) {
+            Text(incident.title).tfText(.row).foregroundStyle(Color.tfText)
+                .lineLimit(2).multilineTextAlignment(.leading)
+            Text(incident.statusLine).tfText(.action)
+                .foregroundStyle(phaseColor(incident.phase))
+            if let work = incident.workLine {
+                Text(work).tfText(.meta).foregroundStyle(Color.tfDim)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, TFSpacing.md)
-            .padding(.vertical, TFSpacing.sm + 2)
-            .contentShape(Rectangle())
         }
-        .buttonStyle(TFTapRowStyle())
-        .disabled(!incident.opensCard)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, TFSpacing.md)
+        .padding(.vertical, TFSpacing.sm + 2)
     }
 
     private func phaseColor(_ phase: SystemState.Incident.Phase) -> Color {
@@ -334,25 +306,8 @@ struct NotificationsScreen: View {
                 rowErrors[n.id] = "Не удалось отметить прочитанным"
             }
         }
-        guard let taskId = n.taskId else { return }
-        // Тап по уведомлению на уже удалённую задачу раньше вёл на мёртвый
-        // экран «Задача не найдена» — тупик, владелец 27.09.2026. Проверяем
-        // существование перед переходом; если задачи нет — остаёмся в списке
-        // и показываем это прямо в строке (там уже сохранено `taskTitle`).
-        do {
-            _ = try await apiClient.task(id: taskId)
-            route = .taskDetail(taskID: taskId)
-        } catch {
-            rowErrors[n.id] = "Задача удалена или недоступна"
-        }
-    }
-
-    private func openIncident(_ incident: SystemState.Incident) {
-        if let taskID = incident.repairTaskID {
-            route = .taskDetail(taskID: taskID)
-        } else if incident.canCreateRepairTask {
-            incidentDraft = IncidentDraft(id: incident.id, viewModel: TaskFormViewModel(incident: incident))
-        }
+        // A notification may still refer to historical task data. Mark it
+        // read without attempting to open a retired task form.
     }
 
     private func delete(_ n: ApiNotification) async {

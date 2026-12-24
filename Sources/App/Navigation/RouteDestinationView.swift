@@ -17,10 +17,13 @@ func routeDestination(_ route: AppRoute) -> some View {
         // Каждый чат (роли, Помощник, групповые, проектные) выключает
         // настройку шрифтов: владелец 01.11.2026 просил чаты не трогать.
         RoleChatsScreen().tfChatTypography()
-    case .taskDetail(let taskID):
-        // Пуше внутрь NavigationStack, а не лист: свайп вниз здесь не
-        // работает, поэтому карточке нужен явный «×» (LOCK-TICKET-PUSH-EXIT).
-        TaskFormScreen(taskID: taskID, isPushedInNavigationStack: true)
+    case .taskDetail:
+        // Исторические ссылки не должны открывать упразднённую форму или пустой экран.
+        TFEmptyState(
+            icon: "archivebox",
+            text: "Карточки задач выведены из работы",
+            description: "Рабочие процессы теперь находятся в разделе «Фабрики»."
+        )
     case .notes:
         NotesScreen()
     case .noteCreate:

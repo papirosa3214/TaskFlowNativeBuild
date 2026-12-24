@@ -37,7 +37,6 @@ struct SystemSummaryItem: Identifiable {
     let area: String?
     let message: String
     let kind: Kind
-    let opensCard: Bool
 
     /// Поломки TaskFlow из `GET /api/system-state`. Закрытые архивом карточки
     /// починки сервер в `incidents` не отдаёт, поэтому отдельный список
@@ -48,14 +47,13 @@ struct SystemSummaryItem: Identifiable {
                  area: "Работа по устранению неисправности",
                  message: [incident.statusLine, incident.workLine].compactMap { $0 }
                     .joined(separator: "\n"),
-                 kind: incident.fixed ? .repaired : .broken, opensCard: incident.opensCard)
+                 kind: incident.fixed ? .repaired : .broken)
         }
     }
 }
 
 struct SystemSummaryRows: View {
     let items: [SystemSummaryItem]
-    let openTask: (String) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: TFSpacing.lg) {
@@ -75,11 +73,7 @@ struct SystemSummaryRows: View {
                     let matching = items.filter { $0.kind == kind }
                     if matching.isEmpty { Text("Нет").tfText(.row).foregroundStyle(Color.tfDim) }
                     ForEach(matching) { item in
-                        if item.opensCard {
-                            Button { openTask(item.id) } label: { SystemSummaryInformationRow(item: item, showsLink: true) }
-                                .buttonStyle(TFTapRowStyle())
-                                .accessibilityIdentifier("system-summary-task-\(item.id)")
-                        } else { SystemSummaryInformationRow(item: item, showsLink: false) }
+                        SystemSummaryInformationRow(item: item)
                     }
                 }
             }
@@ -90,7 +84,6 @@ struct SystemSummaryRows: View {
 
 struct SystemSummaryInformationRow: View {
     let item: SystemSummaryItem
-    var showsLink = true
 
     var body: some View {
         TFListRow(
@@ -112,7 +105,7 @@ struct SystemSummaryInformationRow: View {
             horizontalPadding: 0,
             spacing: TFSpacing.sm,
             alignment: .top,
-            chevron: showsLink ? .shown : .hidden
+            chevron: .hidden
         )
         .multilineTextAlignment(.leading)
         .frame(maxWidth: .infinity, alignment: .leading)

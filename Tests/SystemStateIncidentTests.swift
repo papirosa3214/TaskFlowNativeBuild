@@ -13,30 +13,22 @@ final class SystemStateIncidentTests: XCTestCase {
     func testNeverPassAnAlertIdAsTaskId() throws {
         let alert = try incident(#","kind":"alert","can_create_task":true,"description":"Подробности","priority":2"#)
         XCTAssertNil(alert.repairTaskID)
-        XCTAssertTrue(alert.canCreateRepairTask)
-        XCTAssertTrue(alert.opensCard)
+        XCTAssertEqual(alert.can_create_task, true) // legacy payload is still decoded
         XCTAssertEqual(alert.description, "Подробности")
         XCTAssertEqual(alert.priority, 2)
     }
 
-    func testLinkedTaskOpensInsteadOfDuplicateDraft() throws {
+    func testLinkedHistoricalTaskIdRemainsAvailableForStatus() throws {
         let linked = try incident(#","kind":"alert","task_id":"task-2","can_create_task":false"#)
         XCTAssertEqual(linked.repairTaskID, "task-2")
-        XCTAssertFalse(linked.canCreateRepairTask)
+        XCTAssertEqual(linked.can_create_task, false)
     }
 
     func testOldSchemasStillDecodeWithoutAnUnlinkedSave() throws {
         let legacy = try incident("")
         XCTAssertEqual(legacy.repairTaskID, "alert-1")
         let unlinked = try incident(#","kind":"alert""#)
-        XCTAssertFalse(unlinked.opensCard)
+        XCTAssertNil(unlinked.repairTaskID)
     }
 
-    func testCreationCarriesAlertIdOnlyForLinkedDraft() throws {
-        let encoder = JSONEncoder()
-        let normal = try JSONSerialization.jsonObject(with: encoder.encode(APIClient.NewTaskRequest(title: "Задача"))) as? [String: Any]
-        let linked = try JSONSerialization.jsonObject(with: encoder.encode(APIClient.NewTaskRequest(title: "Сбой", systemAlertId: "alert-1"))) as? [String: Any]
-        XCTAssertNil(normal?["system_alert_id"])
-        XCTAssertEqual(linked?["system_alert_id"] as? String, "alert-1")
-    }
 }
