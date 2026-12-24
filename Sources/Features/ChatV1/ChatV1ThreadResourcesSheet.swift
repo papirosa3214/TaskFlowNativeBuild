@@ -84,7 +84,7 @@ struct ChatV1ThreadResourcesSheet: View {
         }
     }
     @ViewBuilder private var files: some View {
-        if let workspaceChoice {
+        if let workspaceChoice, !workspaceChoice.environmentLocked {
             Button {
                 pickerSelection = workspaceChoice.selected
                 showsWorkspacePicker = true
@@ -92,6 +92,9 @@ struct ChatV1ThreadResourcesSheet: View {
                 row("Сменить папку", subtitle: workspaceChoice.selected == nil ? "Файлы сессии" : workspaceChoice.title, icon: "folder")
             }
             .accessibilityIdentifier("chat.workspace.change")
+        }
+        if let workspaceChoice, workspaceChoice.environmentLocked {
+            row("Рабочая папка", subtitle: workspaceChoice.environmentName + " · " + workspaceChoice.title, icon: "folder")
         }
         if let listing {
             if let parent = listing.parent {

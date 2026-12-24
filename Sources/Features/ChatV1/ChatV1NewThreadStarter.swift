@@ -1,17 +1,22 @@
 import SwiftUI
 
 /// Начало обычного треда Помощника. Это только представление:
-/// та же рабочая папка, тот же композер и тот же серверный поток.
+/// тот же композер, серверный выбор среды до первого сообщения.
 struct ChatV1NewThreadStarter: View {
     let workspace: ChatWorkspaceChoice
     @State private var machines: [RemoteMachine] = []
     @State private var machineLoadFailed = false
     @State private var showsMachines = false
+    @State private var selectingMachine = false
     private let api = APIClient()
 
-    private var localMachine: RemoteMachine? {
-        machines.first { $0.isLocalServer && $0.revokedAt == nil }
+    private var selectedMachine: RemoteMachine? {
+        machines.first { $0.id == (workspace.environmentID ?? "server-110") && $0.revokedAt == nil }
     }
+    private var machineTitle: String {
+        workspace.environmentID == nil ? "Linux-ВМ" : selectedMachine?.имяДляЧеловека ?? workspace.environmentName
+    }
+
 
     var body: some View {
         VStack(spacing: 0) {
@@ -46,11 +51,11 @@ struct ChatV1NewThreadStarter: View {
                 Button { showsMachines = true } label: {
                     HStack(spacing: TFSpacing.sm) {
                         Image(systemName: "desktopcomputer")
-                        Text("на Linux-ВМ")
+                        Text("на " + machineTitle)
                         Image(systemName: "chevron.right") // design-system-guard: ignore — центральная ссылка, не строка списка
                             .tfTypeFont(size: TFIconSize.xs, weight: .semibold)
                         Circle()
-                            .fill(localMachine.map { $0.online ? Color.tfGreen : Color.tfCoral } ?? Color.tfDim)
+                            .fill(selectedMachine.map { $0.online ? Color.tfGreen : Color.tfCoral } ?? Color.tfDim)
                             .frame(width: 6, height: 6)
                     }
                     .tfText(.body)
@@ -59,8 +64,8 @@ struct ChatV1NewThreadStarter: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Машина: Linux-ВМ, " + (localMachine.map { $0.online ? "на связи" : "нет связи" } ?? "статус неизвестен"))
-                .accessibilityHint("Показать доступность машин")
+                .accessibilityLabel("Машина: " + machineTitle + ", " + (selectedMachine.map { $0.online ? "на связи" : "нет связи" } ?? "статус неизвестен"))
+                .accessibilityHint("Выбрать машину исполнения")
                 .accessibilityIdentifier("chat.newThread.machine")
             }
             .padding(.horizontal, TFSpacing.screenHorizontal)
@@ -68,29 +73,44 @@ struct ChatV1NewThreadStarter: View {
             Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .task { await loadMachines() }
+        .task(id: workspace.state != nil) { await loadMachines() }
         .tfSheet(isPresented: $showsMachines) {
             NavigationStack {
                 List {
                     Section {
                         ForEach(machines.filter { $0.revokedAt == nil }) { machine in
-                            HStack(spacing: TFSpacing.sm) {
-                                VStack(alignment: .leading, spacing: TFSpacing.xs) {
-                                    Text(machine.имяДляЧеловека).tfText(.body)
-                                    Text(machine.isLocalServer ? "Текущая машина треда" : "Назначение папки пока недоступно")
-                                        .tfText(.caption)
-                                        .foregroundStyle(Color.tfSub)
+                            let environment = workspace.remoteEnvironments.first { $0.id == machine.id }
+                            let roots = environment?.roots ?? []
+                            Button {
+                                let id = machine.isLocalServer ? nil : machine.id
+                                Task {
+                                    selectingMachine = true
+                                    defer { selectingMachine = false }
+                                    if await workspace.selectEnvironment(id, root: roots.first) { showsMachines = false }
                                 }
-                                Spacer()
-                                Image(systemName: machine.online ? "desktopcomputer" : "exclamationmark.triangle")
-                                    .foregroundStyle(machine.online ? Color.tfGreen : Color.tfDim)
-                                    .accessibilityLabel(machine.online ? "На связи" : "Нет связи")
-                                if machine.isLocalServer {
-                                    Image(systemName: "checkmark")
-                                        .foregroundStyle(Color.tfText)
+                            } label: {
+                                HStack(spacing: TFSpacing.sm) {
+                                    VStack(alignment: .leading, spacing: TFSpacing.xs) {
+                                        Text(machine.имяДляЧеловека).tfText(.body)
+                                        Text(machine.isLocalServer ? "Сервер TaskFlow" : (roots.isEmpty ? "Исполнение пока недоступно" : "Рабочие папки Mac"))
+                                            .tfText(.caption)
+                                            .foregroundStyle(Color.tfSub)
+                                    }
+                                    Spacer()
+                                    Image(systemName: machine.online ? "desktopcomputer" : "exclamationmark.triangle")
+                                        .foregroundStyle(machine.online ? Color.tfGreen : Color.tfDim)
+                                        .accessibilityLabel(machine.online ? "На связи" : "Нет связи")
+                                    if machine.id == (workspace.environmentID ?? "server-110") {
+                                        Image(systemName: "checkmark").foregroundStyle(Color.tfText)
+                                    }
                                 }
                             }
+                            .buttonStyle(.plain)
+                            .disabled(selectingMachine || !machine.isLocalServer && roots.isEmpty || workspace.environmentLocked)
                             .tfSettingsListRow(background: .clear)
+                        }
+                        if let error = workspace.errorText {
+                            Text(error).tfText(.caption).foregroundStyle(Color.tfRed)
                         }
                         if machines.isEmpty {
                             Text(machineLoadFailed ? "Не удалось получить список машин" : "Список машин загружается")
@@ -100,7 +120,7 @@ struct ChatV1NewThreadStarter: View {
                             }
                         }
                     } footer: {
-                        Text("Рабочая папка треда пока доступна только на Linux-ВМ.")
+                        Text("Машина закрепляется за тредом после первого сообщения. Навыки и память Помощника остаются на сервере.")
                             .tfText(.caption).foregroundStyle(Color.tfSub)
                     }
                 }
@@ -126,6 +146,7 @@ struct ChatV1NewThreadStarter: View {
             guard !Task.isCancelled else { return }
             machines = loaded
             machineLoadFailed = false
+            await workspace.loadRemoteEnvironments()
         } catch {
             guard !Task.isCancelled else { return }
             machines = []
