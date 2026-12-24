@@ -1068,7 +1068,7 @@ struct ChatV1ChatScreen: View {
     /// Годен ли ввод к отправке: правило экрана — `ChatV1ComposerPolicy`,
     /// второе такое же не пишется.
     private var canSend: Bool {
-        !workflowSaving && !operationConfirmationSaving
+        !workflowSaving && !operationConfirmationSaving && !composerSession.workspaceChoice.environmentSelectionPending
             && (buzzClient != nil || composerSession.modelIsReadyToSend(in: chat))
             && ChatV1ComposerPolicy.canSend(
                 text: draft,
@@ -1984,7 +1984,7 @@ struct ChatV1ChatScreen: View {
     }
 
     private func send(replacingGoalID: String?) {
-        guard !workflowSaving, !operationConfirmationSaving else {
+        guard !workflowSaving, !operationConfirmationSaving, !composerSession.workspaceChoice.environmentSelectionPending else {
             sendError = "Дождитесь сохранения настроек композера."
             return
         }
@@ -2059,6 +2059,7 @@ struct ChatV1ChatScreen: View {
                         clientSendID: pending.id,
                         receiveSaved: { raw = $0 })
                 }
+                Task { await composerSession.workspaceChoice.refreshAfterSend() }
                 pending.acceptedPayload = raw
                 pending.queued = message.queued == true
                 awaitingServerStart = composerStatus.buzzWork == nil && !pending.queued && !feedProjection.isWorking

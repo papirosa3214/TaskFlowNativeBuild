@@ -10,18 +10,84 @@ import Observation
 final class ChatWorkspaceChoice {
     private(set) var state: ChatWorkspaceState?
     private(set) var errorText: String?
+    private(set) var remoteEnvironments: [ChatRemoteEnvironment] = []
+    private(set) var environmentSelectionPending = false
     private var chatID: String?
     private let api = APIClient()
 
     var isAvailable: Bool { !(state?.options.isEmpty ?? true) }
     var title: String { state?.title ?? "Папка" }
     var selected: String? { state?.selected }
+    var environmentID: String? { state?.environmentId }
+    var environmentName: String { state?.environmentName ?? "Linux-ВМ" }
+    var environmentLocked: Bool { state?.environmentLocked == true }
+
+    func loadRemoteEnvironments() async {
+        guard let chatID else { return }
+        do {
+            let status: ChatRemotePlacementStatus = try await api.request(
+                .get, "/threads/\(chatID)/remote-placement", caching: false)
+            guard self.chatID == chatID else { return }
+            remoteEnvironments = status.enabled ? status.environments : []
+            if environmentSelectionPending { await recoverEnvironment(chatID) }
+        } catch { remoteEnvironments = [] }
+    }
+
+    private func recoverEnvironment(_ chatID: String) async {
+        do {
+            let restored: ChatWorkspaceState = try await api.request(
+                .get, "/threads/\(chatID)/workspace", caching: false)
+            guard self.chatID == chatID else { return }
+            state = restored
+            environmentSelectionPending = false
+        } catch {
+            // The change may already be committed. Do not send a message
+            // under an unverified environment label.
+            errorText = "Не удалось подтвердить выбранную машину. Открой выбор машины и повтори."
+        }
+    }
+
+    @discardableResult
+    func selectEnvironment(_ id: String?, root: String?) async -> Bool {
+        guard let chatID, !environmentLocked else { return false }
+        if id == nil, environmentID == nil, !environmentSelectionPending { return true }
+        environmentSelectionPending = true
+        do {
+            struct SelectionReceipt: Decodable {
+                let draft: Draft?
+                let workspace: ChatWorkspaceState
+                struct Draft: Decodable { let environmentId: String; let workspaceRoot: String }
+            }
+            let receipt: SelectionReceipt = try await api.request(.put, "/threads/\(chatID)/remote-placement",
+                body: ChatRemoteSelection(environmentID: id, root: root))
+            guard self.chatID == chatID else { return false }
+            guard receipt.draft?.environmentId == id, receipt.workspace.environmentId == id else {
+                await recoverEnvironment(chatID)
+                return false
+            }
+            state = receipt.workspace
+            environmentSelectionPending = false
+            errorText = nil
+            return true
+        } catch {
+            errorText = error.localizedDescription
+            await recoverEnvironment(chatID)
+            return false
+        }
+    }
+
+    func refreshAfterSend() async {
+        guard environmentID != nil, let chatID else { return }
+        await recoverEnvironment(chatID)
+    }
 
     /// Рабочая папка есть в личном чате с одной ролью — у любой роли, а не
     /// только у Помощника (владелец 29.10.2026: «с другими всеми ролями
     /// должна быть именно та схема — мозг и папка»). В комнате ролей выбор
     /// папки не показывается: там своя схема (кольца контекста).
     func load(chat: RoleChat) async {
+        if chatID != chat.id { state = nil; errorText = nil; environmentSelectionPending = false }
+        remoteEnvironments = []
         guard chat.composerRoleKeys.count == 1 else {
             state = nil
             chatID = nil
@@ -30,7 +96,10 @@ final class ChatWorkspaceChoice {
         }
         chatID = chat.id
         do {
-            state = try await api.request(.get, "/threads/\(chat.id)/workspace")
+            let loaded: ChatWorkspaceState = try await api.request(.get, "/threads/\(chat.id)/workspace", caching: false)
+            guard chatID == chat.id else { return }
+            state = loaded
+            environmentSelectionPending = false
             errorText = nil
         } catch { state = nil; errorText = error.localizedDescription }
     }
@@ -49,13 +118,23 @@ final class ChatWorkspaceChoice {
     @discardableResult
     func select(_ name: String?) async -> Bool {
         guard let chatID else { errorText = "Настройки рабочей папки ещё не загружены"; return false }
+        guard !environmentLocked else { errorText = "Папка закреплена за этим тредом"; return false }
+        if name == nil, environmentID != nil { return await selectEnvironment(nil, root: nil) }
+        let isRemote = environmentID != nil
+        if isRemote { environmentSelectionPending = true }
         do {
             let updated: ChatWorkspaceState = try await api.request(
                 .put, "/threads/\(chatID)/workspace", body: ["name": name ?? ""])
+            guard self.chatID == chatID else { return false }
             state = updated
+            environmentSelectionPending = false
             errorText = nil
             return true
-        } catch { errorText = error.localizedDescription; return false }
+        } catch {
+            errorText = error.localizedDescription
+            if isRemote { await recoverEnvironment(chatID) }
+            return false
+        }
     }
 
 }
@@ -71,6 +150,7 @@ struct ChatWorkspaceMenu<MenuLabel: View>: View {
     var body: some View {
         Button { presentationDetent = .medium; isPresented = true } label: { label() }
             .buttonStyle(.plain)
+            .disabled(choice.environmentLocked)
             .accessibilityIdentifier("chat.workspace")
             .accessibilityLabel("Рабочая папка: " + choice.title)
             .tfSheet(isPresented: $isPresented) {
@@ -133,7 +213,7 @@ struct ChatWorkspaceBrowser: View {
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .disabled(path == choice.selected)
+                        .disabled(path == choice.selected || choice.environmentLocked)
                         .tfSettingsListRow(background: .clear)
                     }
                 }
@@ -148,7 +228,7 @@ struct ChatWorkspaceBrowser: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("По умолчанию") {
+                    Button(choice.environmentID == nil ? "По умолчанию" : "Вернуться на Linux-ВМ") {
                         Task { if await choice.select(nil) { dismiss() } }
                     }
                 }
