@@ -73,5 +73,15 @@ class RemoteMachinesNavigation(unittest.TestCase):
         self.assertIn("caching: false", panel)
 
 
+    def test_metrics_keep_two_columns_and_three_load_bands(self):
+        panel = read("Sources/Features/Settings/MachineMetricsPanel.swift")
+        self.assertNotIn(".gridCellColumns(2)", panel)
+        self.assertIn("Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])", panel)
+        self.assertIn("case ..<60: return .tfGreen", panel)
+        self.assertIn("case ..<85: return .tfYellow", panel)
+        self.assertIn("default: return .tfOrange", panel)
+        self.assertIn(".tint(loadTint(percent))", panel)
+
+
 if __name__ == "__main__":
     unittest.main()

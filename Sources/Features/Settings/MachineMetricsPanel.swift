@@ -117,7 +117,8 @@ struct MachineMetricsGrid: View {
                         capacityMetric("Основной диск", snapshot.disk)
                     } else {
                         capacityMetric("Основной диск", snapshot.disk)
-                            .gridCellColumns(2)
+                        Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
+                            .accessibilityHidden(true)
                     }
                 }
             }
@@ -127,6 +128,15 @@ struct MachineMetricsGrid: View {
                     .tfText(.caption).foregroundStyle(Color.tfDim)
                     .multilineTextAlignment(.center)
             }
+        }
+    }
+
+    /// Цвет отражает долю использования ресурса, а не его температуру или диагноз.
+    private func loadTint(_ percent: Double) -> Color {
+        switch percent {
+        case ..<60: return .tfGreen
+        case ..<85: return .tfYellow
+        default: return .tfOrange
         }
     }
 
@@ -151,7 +161,7 @@ struct MachineMetricsGrid: View {
                         .tfTypeFont(size: 14, weight: .semibold)
                 }
                 .gaugeStyle(.accessoryCircularCapacity)
-                .tint(percent >= 90 ? Color.tfCoral : Color.tfTeal)
+                .tint(loadTint(percent))
                 .scaleEffect(1.35)
                 .frame(height: 76)
             } else {
