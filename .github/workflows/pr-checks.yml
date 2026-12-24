@@ -15,7 +15,7 @@ jobs:
   checks:
     name: iOS / regression checks
     runs-on: macos-latest
-    timeout-minutes: 15
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
         with:
@@ -65,3 +65,15 @@ jobs:
               if name.startswith("Tools/test_") and name.endswith(".py") and p.is_file():
                   subprocess.run(["python3",name],check=True)
           PY
+
+      - name: Compile the real iOS application without signing
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+        run: |
+          set -e
+          command -v xcodegen >/dev/null || brew install xcodegen
+          xcodegen generate
+          set -o pipefail
+          xcodebuild -project TaskFlow.xcodeproj -scheme TaskFlow -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/TaskFlowBuild" \
+            -jobs 4 CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build -quiet
