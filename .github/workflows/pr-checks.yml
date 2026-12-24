@@ -76,7 +76,10 @@ jobs:
           test "$revision" = "$expected"
           mkdir -p "$HOME/Library/org.swift.swiftpm/security" "$HOME/.swiftpm/security"
           printf '[{"fingerprint":"%s","packageIdentity":"openui","targetName":"OpenUIMacros"}]\n' "$expected" > "$HOME/Library/org.swift.swiftpm/security/macros.json"
-          cp "$HOME/Library/org.swift.swiftpm/security/macros.json" "$HOME/.swiftpm/security/macros.json"
+          # SwiftPM may create an alias to the same security directory.
+          if [[ ! "$HOME/Library/org.swift.swiftpm/security/macros.json" -ef "$HOME/.swiftpm/security/macros.json" ]]; then
+            cp "$HOME/Library/org.swift.swiftpm/security/macros.json" "$HOME/.swiftpm/security/macros.json"
+          fi
       - name: Compile the real iOS application without signing
         env:
           HOMEBREW_NO_AUTO_UPDATE: "1"
