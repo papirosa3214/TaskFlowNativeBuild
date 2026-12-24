@@ -609,7 +609,7 @@ private struct ChatV1BlockView: View {
                 // ничего не рисует, приход дельты сам обновит список.
                 EmptyView()
             } else {
-                ChatV1TextBlockView(
+                let textView = ChatV1TextBlockView(
                     content: content,
                     isStreaming: isStreaming,
                     serverBlocks: row.serverBlocks,
@@ -619,6 +619,22 @@ private struct ChatV1BlockView: View {
                     revealWave: revealWave,
                     revealCharactersAfter: revealCharactersAfter
                 )
+                // Only newly observed assistant replies receive this probe.
+                // History, empty blocks, OpenUI programs and thinking/tool rows
+                // never masquerade as the first displayed answer text.
+                if message.role == .assistant,
+                   ChatV1FirstResponseTiming.shared.tracks(chatID: message.conversationID, messageID: message.messageID),
+                   content.unicodeScalars.contains(where: { !CharacterSet.whitespacesAndNewlines.contains($0) }) {
+                    let awaiting = ChatV1FirstResponseTiming.shared.awaitingDisplay(chatID: message.conversationID, messageID: message.messageID)
+                    let window = awaiting ? revealWave.window(charactersAfter: revealCharactersAfter, visibleLength: content.count) : nil
+                    ChatV1VisibleTextProbe(chatID: message.conversationID, messageID: message.messageID,
+                                           awaitsDisplay: awaiting,
+                                           waitsForGlyph: window?.firstUnsettledGlyph(glyphCount: content.count, now: .now) == 0) {
+                        textView
+                    }
+                } else {
+                    textView
+                }
             }
         case let .widget(propsJSON):
             // Нативный компонент TaskFlow `ChatWidgetView` получает JSON блока.
@@ -640,6 +656,44 @@ private struct ChatV1BlockView: View {
             // Адаптер к `ChatTableView` сохраняет серверные строки и ячейки.
             ChatV1TableBlockView(header: header, align: align, rows: rows)
         }
+    }
+}
+
+/// The scroll viewport is the native visibility signal, not the time when a
+/// SwiftUI body was evaluated. An animated first glyph also waits for the
+/// renderer's one-shot draw submission; stable native text uses its viewport
+/// signal. These are client UI milestones, not hardware scan-out timestamps.
+private struct ChatV1VisibleTextProbe<Content: View>: View {
+    let chatID: String
+    let messageID: String
+    let awaitsDisplay: Bool
+    let waitsForGlyph: Bool
+    @ViewBuilder let content: () -> Content
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var visible = false
+    @State private var finished = false
+    @State private var probe = ChatV1GlyphDrawProbe()
+
+    var body: some View {
+        content()
+            .environment(\.chatV1GlyphDrawProbe, awaitsDisplay && !finished ? probe : nil)
+            .onScrollVisibilityChange(threshold: 0.01) { isVisible in
+                visible = isVisible
+                observeDisplay(isVisible: isVisible)
+            }
+            .onChange(of: probe.drewGlyph) { _, _ in observeDisplay() }
+            .onChange(of: waitsForGlyph) { _, _ in observeDisplay() }
+            .onChange(of: scenePhase) { _, _ in observeDisplay() }
+    }
+
+    private func observeDisplay(isVisible: Bool? = nil) {
+        guard isVisible ?? visible, scenePhase == .active, awaitsDisplay, !finished else { return }
+        let timing = ChatV1FirstResponseTiming.shared
+        timing.visible(chatID: chatID, messageID: messageID, basis: "viewport")
+        guard !waitsForGlyph || probe.drewGlyph else { return }
+        timing.displayed(chatID: chatID, messageID: messageID,
+                         basis: probe.drewGlyph ? "glyph_draw_visible" : "native_visible", glyphDrawAt: probe.drewGlyphAt)
+        finished = true
     }
 }
 

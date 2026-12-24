@@ -1,4 +1,5 @@
 import SwiftUI
+import Observation
 
 /// A cosmetic schedule for newly received characters. The full server text
 /// is always laid out immediately; only the newest glyphs change opacity.
@@ -97,19 +98,61 @@ struct ChatV1RevealWindow: Equatable, Sendable {
 
 // MARK: - Native drawing
 
+/// One signal from TextRenderer when it actually submits a nonzero-opacity
+/// glyph. Drawing may run outside the main actor; do not mutate SwiftUI state
+/// or log there. The gate makes this a single dispatch, not one per frame.
+@MainActor
+@Observable
+final class ChatV1GlyphDrawProbe {
+    private final class Gate: @unchecked Sendable {
+        private let lock = NSLock()
+        private var done = false
+        func claim() -> Bool {
+            lock.withLock {
+                guard !done else { return false }
+                done = true
+                return true
+            }
+        }
+    }
+    private nonisolated let gate = Gate()
+    private(set) var drewGlyphAt: TimeInterval?
+    var drewGlyph: Bool { drewGlyphAt != nil }
+
+    nonisolated func submittedGlyph() {
+        guard gate.claim() else { return }
+        let timestamp = ProcessInfo.processInfo.systemUptime
+        Task { @MainActor [weak self] in self?.drewGlyphAt = timestamp }
+    }
+}
+
+private struct ChatV1GlyphDrawProbeKey: EnvironmentKey {
+    static let defaultValue: ChatV1GlyphDrawProbe? = nil
+}
+
+extension EnvironmentValues {
+    var chatV1GlyphDrawProbe: ChatV1GlyphDrawProbe? {
+        get { self[ChatV1GlyphDrawProbeKey.self] }
+        set { self[ChatV1GlyphDrawProbeKey.self] = newValue }
+    }
+}
+
 private struct ChatV1GlyphRevealRenderer: TextRenderer {
     let window: ChatV1RevealWindow
     let now: Date
+    let probe: ChatV1GlyphDrawProbe?
 
     func draw(layout: Text.Layout, in context: inout GraphicsContext) {
         let total = layout.reduce(0) { count, line in count + line.reduce(0) { $0 + $1.count } }
         let settled = window.firstUnsettledGlyph(glyphCount: total, now: now)
         var index = 0
+        var submitted = false
         for line in layout {
             let length = line.reduce(0) { $0 + $1.count }
             // Stable lines are drawn in a single call, not glyph-by-glyph.
             if index + length <= settled {
                 context.draw(line)
+                if length > 0 { submitted = true }
                 index += length
                 continue
             }
@@ -121,8 +164,21 @@ private struct ChatV1GlyphRevealRenderer: TextRenderer {
                     var copy = context
                     copy.opacity = opacity
                     copy.draw(glyph)
+                    submitted = true
                 }
             }
+        }
+        if submitted { probe?.submittedGlyph() }
+    }
+}
+
+private struct ChatV1RevealModifier: ViewModifier {
+    let window: ChatV1RevealWindow
+    @Environment(\.chatV1GlyphDrawProbe) private var probe
+
+    func body(content: Content) -> some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30)) { context in
+            content.textRenderer(ChatV1GlyphRevealRenderer(window: window, now: context.date, probe: probe))
         }
     }
 }
@@ -131,9 +187,7 @@ extension View {
     @ViewBuilder
     func chatV1Reveal(_ window: ChatV1RevealWindow?) -> some View {
         if let window {
-            TimelineView(.animation(minimumInterval: 1.0 / 30)) { context in
-                self.textRenderer(ChatV1GlyphRevealRenderer(window: window, now: context.date))
-            }
+            modifier(ChatV1RevealModifier(window: window))
         } else {
             self
         }

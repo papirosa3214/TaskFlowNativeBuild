@@ -60,6 +60,9 @@ enum ChatV1HistoryLoading {
         store: LocalStore
     ) async throws -> Bool? {
         let page = try await api.roleChatMessagesPage(id: chatID, limit: pageSize)
+        // A new connection can supersede an in-flight recovery; do not write
+        // its older history after the active snapshot has already been restored.
+        try Task.checkCancellation()
         try store.upsertMessages(chatID: chatID, payload: page.data)
         // Признак «окно кончилось» включает догон новее курсора
         // (`SyncEngine.syncMessages`). Старая комната ставит его так же — без
