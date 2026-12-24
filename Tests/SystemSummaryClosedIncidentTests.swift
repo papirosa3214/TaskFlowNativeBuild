@@ -35,7 +35,7 @@ final class SystemSummaryClosedIncidentTests: XCTestCase {
     private func liveIncident() -> SystemState.Incident {
         SystemState.Incident(id: "live-1", key: "automerge-dirty", title: "Автослияние стоит",
                              fixed: false, state: nil, assignee_name: nil,
-                             work_seconds: 0, workers: [])
+                             work_seconds: 0, workers: [], kind: nil, task_id: nil, can_create_task: nil, description: nil, priority: nil)
     }
 
     // MARK: - Разбор ответа сервера
@@ -64,7 +64,6 @@ final class SystemSummaryClosedIncidentTests: XCTestCase {
         XCTAssertEqual(rows.first?.id, "live-1")
         XCTAssertEqual(rows.first?.title, "Автослияние стоит")
         XCTAssertEqual(rows.first?.kind, .broken)
-        XCTAssertEqual(rows.first?.taskID, "live-1")
     }
 
     /// Поломка, чью карточку починки отправили в архив, из сводки исчезает:
@@ -73,17 +72,17 @@ final class SystemSummaryClosedIncidentTests: XCTestCase {
         let state = try decode(stateJSON)
         XCTAssertEqual(state.closed.first?.id, "closed-1")
         let rows = SystemSummaryItem.compose(incidents: state.incidents)
-        XCTAssertFalse(rows.contains { $0.taskID == "closed-1" })
+        XCTAssertFalse(rows.contains { $0.id == "closed-1" })
     }
 
     /// Починенная поломка остаётся в сводке отдельной строкой «Починено».
     func test_fixedIncidentIsAReplacedRow() {
         let fixed = SystemState.Incident(id: "live-2", key: "automerge-dirty",
                                          title: "Автослияние стоит", fixed: true, state: nil,
-                                         assignee_name: nil, work_seconds: 0, workers: [])
+                                         assignee_name: nil, work_seconds: 0, workers: [], kind: nil, task_id: nil, can_create_task: nil, description: nil, priority: nil)
         let rows = SystemSummaryItem.compose(incidents: [liveIncident(), fixed])
         XCTAssertEqual(rows.map(\.kind), [.broken, .repaired])
-        XCTAssertEqual(rows.map(\.taskID), ["live-1", "live-2"])
+        XCTAssertEqual(rows.map(\.id), ["live-1", "live-2"])
     }
 
     /// Пустое состояние — пустая сводка: строк проверок больше неоткуда взять.

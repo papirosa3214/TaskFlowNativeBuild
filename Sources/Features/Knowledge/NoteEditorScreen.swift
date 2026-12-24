@@ -117,11 +117,6 @@ struct NoteEditorScreen: View {
                 Task { await viewModel.moveToFolder(folderID) }
             }
         }
-        .tfBottomSheet(isPresented: $viewModel.showExtractedTasksSheet, title: "Задачи из текста") {
-            NoteExtractedTasksSheetContent(tasks: viewModel.extractedTasks) {
-                viewModel.showExtractedTasksSheet = false
-            }
-        }
     }
 
 
@@ -236,18 +231,6 @@ struct NoteEditorScreen: View {
                 }
                 Button { Task { await runAssist(.expand) } } label: {
                     Label("Развить в шаги", systemImage: "list.bullet.indent")
-                }
-                Button {
-                    let selection = focus.controller?.selectedText()
-                    Task { await viewModel.runExtractTasks(selectedText: selection) }
-                } label: {
-                    Label("Собрать задачи из текста", systemImage: "checklist")
-                }
-                Button {
-                    let selection = focus.controller?.selectedText()
-                    Task { await viewModel.collectDraft(selectedText: selection) }
-                } label: {
-                    Label("Собрать постановку", systemImage: "point.3.connected.trianglepath.dotted")
                 }
             }
             .disabled(viewModel.aiBusy || viewModel.reading.isEditing)

@@ -59,8 +59,7 @@ struct SystemState: Decodable, Sendable {
         let priority: Int?
 
         var repairTaskID: String? { kind == "alert" ? task_id : id }
-        var canCreateRepairTask: Bool { kind == "alert" && !fixed && task_id == nil && can_create_task == true }
-        var opensCard: Bool { repairTaskID != nil || canCreateRepairTask }
+        // Legacy task identifiers are decoded only for historical status, not navigation.
 
         /// Состояние починки; цвет строки задаёт экран (владелец 12.10.2026):
         /// никого нет — красный, работают — зелёный, сдано и ждёт — синий,

@@ -67,7 +67,6 @@ Sources/Features/Markdown/MarkdownKeyboardAccessoryBar.swift	red-button	return B
 Sources/Features/Knowledge/FolderPickerSheet.swift	implicit-system-blue	Button("Отмена") { dismiss() }
 Sources/Features/Knowledge/NoteEditorScreen.swift	implicit-system-blue	Button {
 Sources/Features/Knowledge/NoteEditorScreen.swift	implicit-system-blue	Menu {
-Sources/Features/Knowledge/NoteExtractedTasksSheet.swift	red-button	TFButton(confirmButtonTitle, variant: .primary, isEnabled: canConfirm) {
 Sources/Features/Knowledge/NotesScreen.swift	implicit-system-blue	Button("Отмена") { viewModel.exitSelecting() }
 Sources/Features/Knowledge/NotesScreen.swift	implicit-system-blue	Menu {
 Sources/Features/Knowledge/NotesScreen.swift	implicit-system-blue	Menu {
