@@ -59,25 +59,23 @@ public struct NotesScreen: View {
             }
             .padding(.horizontal, TFSpacing.screenHorizontal)
 
-            directoryGroup("Мои материалы", icon: "folder") {
+            directoryGroup("Мои материалы", icon: "folder", hint: """
+                Заметки и папки — ваши записи, отчёты и документы, которые сохраняете вы или агенты. Плюс создаёт документ, меню «…» в списке позволяет создать документ или папку.
+
+                Материалы задач — сохранённые результаты прежних задач из связанных с ними папок. Новые личные материалы создавайте в «Заметках и папках».
+                """) {
                 TFListRow(icon: "folder", iconStyle: .plain, title: "Заметки и папки") { area = .notes }
                 TFDivider(inset: TFSpacing.lg)
                 TFListRow(icon: "tray.full", iconStyle: .plain, title: "Материалы задач") { area = .materials }
                     .accessibilityIdentifier("knowledge.taskMaterials")
             }
-            directoryGroup("Работа с источниками", icon: "books.vertical") {
-                HStack(spacing: 0) {
-                    TFListRow(icon: "books.vertical", iconStyle: .plain,
-                              content: AnyView(
-                                Text("Коллекции документов")
-                                    .tfText(.body)
-                                    .foregroundStyle(Color.tfText)
-                                    .fixedSize(horizontal: false, vertical: true)
-                              )) { area = .collections }
-                    TFInfoHint("Это документы в AgentMemory. Векторный поиск помогает найти фрагменты по смыслу, а не только по совпадению слов.")
-                        .padding(.trailing, TFSpacing.md)
-                }
-                .hintAnchor(HintAnchorID.knowledgeShelves)
+            directoryGroup("Работа с источниками", icon: "books.vertical", hint: """
+                Коллекции документов — общая библиотека для поиска по смыслу. Создайте коллекцию через «…» и загрузите файл внутри неё. Доступные коллекции могут использовать агенты.
+
+                Блокноты исследований — отдельное пространство для изучения выбранных источников. Создайте блокнот, добавьте PDF, статьи, ссылки или видео и задавайте вопросы по материалам со ссылками на оригиналы.
+                """) {
+                TFListRow(icon: "books.vertical", iconStyle: .plain, title: "Коллекции документов") { area = .collections }
+                    .hintAnchor(HintAnchorID.knowledgeShelves)
                 TFDivider(inset: TFSpacing.lg)
                 TFListRow(icon: "book.closed", iconStyle: .plain, title: "Блокноты исследований") {
                     isNotebookOpen = true
@@ -150,10 +148,10 @@ public struct NotesScreen: View {
     }
 
     private func directoryGroup<Content: View>(
-        _ title: String, icon: String, @ViewBuilder _ content: () -> Content
+        _ title: String, icon: String, hint: String, @ViewBuilder _ content: () -> Content
     ) -> some View {
         VStack(alignment: .leading, spacing: TFSpacing.sm) {
-            knowledgeSectionTitle(title, icon: icon)
+            knowledgeSectionTitle(title, icon: icon, hint: hint)
             TFCard(padding: 0, surface: .grouped) { VStack(spacing: 0, content: content) }
                 .padding(.horizontal, TFSpacing.screenHorizontal)
         }
@@ -212,13 +210,13 @@ public struct NotesScreen: View {
         }
     }
 
-    private func knowledgeSectionTitle(_ title: String, icon: String) -> some View {
+    private func knowledgeSectionTitle(_ title: String, icon: String, hint: String) -> some View {
         TFSectionHeader(title, style: .inbox, leading: AnyView(
             Image(systemName: icon)
                 .imageScale(.large)
                 .foregroundStyle(Color.tfTeal)
                 .accessibilityHidden(true)
-        ))
+        ), trailing: { AnyView(TFInfoHint(hint)) })
         .padding(.horizontal, TFSpacing.screenHorizontal)
     }
 
