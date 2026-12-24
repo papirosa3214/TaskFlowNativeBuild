@@ -25,6 +25,7 @@ struct RemoteMachine: Decodable, Identifiable, Sendable {
     let allowedRoots: [String]
     let hostVersion: String?
     let connectionIp: String?
+    let connectionKind: String?
     let createdAt: String?
     let lastSeenAt: String?
     let online: Bool
@@ -37,10 +38,26 @@ struct RemoteMachine: Decodable, Identifiable, Sendable {
         case allowedRoots = "allowed_roots"
         case hostVersion = "host_version"
         case connectionIp = "connection_ip"
+        case connectionKind = "connection_kind"
         case createdAt = "created_at"
         case lastSeenAt = "last_seen_at"
         case revokedAt = "revoked_at"
         case revokeReason = "revoke_reason"
+    }
+
+    /// Сервер получает вид подключения от фактического интерфейса хоста.
+    /// Старый хост может не сообщить вид: не выдаём адрес CGNAT за Tailscale.
+    var connectionDescription: String {
+        guard let ip = connectionIp else { return "IP не определён" }
+        let kind: String
+        switch connectionKind {
+        case "local": kind = "локальное"
+        case "tailscale": kind = "Tailscale"
+        case "vpn": kind = "VPN"
+        case "direct": kind = "прямое"
+        default: kind = "тип не определён"
+        }
+        return "\(ip) — \(kind)"
     }
 
     var isLocalServer: Bool { id == "server-110" }

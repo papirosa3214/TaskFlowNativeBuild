@@ -131,7 +131,7 @@ struct MachineRow: View {
                 Text(машина.имяДляЧеловека)
                     .tfText(.body)
                     .foregroundStyle(Color.tfText)
-                Text(машина.connectionIp ?? "IP не определён")
+                Text(машина.connectionDescription)
                     .tfText(.meta)
                     .foregroundStyle(Color.tfSub)
             }
