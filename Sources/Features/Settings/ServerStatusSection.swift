@@ -152,11 +152,11 @@ struct ServerStatusSection: View {
                     } ?? APIClient.baseURL.absoluteString)),
                     titleStyle: .body, verticalPadding: TFSpacing.xs
                 )
-                TFDivider(inset: rowDividerInset)
+                TFDivider(inset: Self.rowDividerInset)
                 switch viewModel.phase {
                 case .failed:
                     TFListRow(icon: "xmark.circle", iconStyle: .plain, title: "TaskFlow API", trailing: AnyView(valueText("не отвечает", color: .tfCoral)), titleStyle: .body, verticalPadding: TFSpacing.xs)
-                    TFDivider(inset: rowDividerInset)
+                    TFDivider(inset: Self.rowDividerInset)
                     pingRow
                 case .loading:
                     TFListRow(icon: "server.rack", iconStyle: .plain, title: "TaskFlow API", trailing: AnyView(valueText("проверяю связь…")), titleStyle: .body, verticalPadding: TFSpacing.xs)
@@ -195,14 +195,14 @@ struct ServerStatusSection: View {
             // строка `serverModelTitle`/`serverModelValue`, тот же Ollama-
             // статус с того же /server-status. Здесь остаётся только то, что
             // именно про инфраструктуру сервера (аптайм/пинг/версия/задачи).
-            TFDivider(inset: rowDividerInset)
+            TFDivider(inset: Self.rowDividerInset)
             // «Пинг» — именно измерение задержки, а не «связь с сервером»:
             // что сервер отвечает, уже видно строкой выше (аптайм приходит
             // с того же ответа), а здесь владелец меряет только отклик.
             // Просьба владельца 20.09.2026: «надо написать просто пинг».
             pingRow
             if let bytes = status.dbBytes {
-                TFDivider(inset: rowDividerInset)
+                TFDivider(inset: Self.rowDividerInset)
                 TFListRow(icon: "internaldrive", iconStyle: .plain, title: "Размер базы",
                           trailing: AnyView(valueText(ServerStatusFormat.bytes(bytes))),
                           titleStyle: .body, verticalPadding: TFSpacing.xs)
@@ -210,7 +210,7 @@ struct ServerStatusSection: View {
         }
     }
 
-    private var rowDividerInset: CGFloat { TFSpacing.lg + 40 + TFSpacing.md }
+    static let rowDividerInset: CGFloat = TFSpacing.lg + 40 + TFSpacing.md
 
     private var pingRow: some View {
         TFListRow(

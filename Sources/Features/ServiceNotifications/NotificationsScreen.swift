@@ -54,20 +54,27 @@ struct NotificationsScreen: View {
             LazyVStack(alignment: .leading, spacing: TFSpacing.sm) {
                 TFSectionHeader("Сервер TaskFlow", style: .inbox)
                 TFCard(padding: 0, surface: .grouped) {
-                    ServerStatusSection(
-                        viewModel: serverStatus,
-                        monitorsPing: isSystemOverviewVisible && !showsIncidentHistory && incidentFilter == nil && route == nil
-                    )
-                    if session.currentUser?.role == .owner {
-                        ServerRestartRow()
-                        NavigationLink(value: AppRoute.remoteMachines) {
-                            TFListRow(icon: "desktopcomputer", iconStyle: .plain, title: "Удалённые машины", chevron: .shown)
+                    VStack(spacing: 0) {
+                        ServerStatusSection(
+                            viewModel: serverStatus,
+                            monitorsPing: isSystemOverviewVisible && !showsIncidentHistory && incidentFilter == nil && route == nil
+                        )
+                        if session.currentUser?.role == .owner {
+                            TFDivider(inset: ServerStatusSection.rowDividerInset)
+                            ServerRestartRow()
+                            TFDivider(inset: ServerStatusSection.rowDividerInset)
+                            NavigationLink(value: AppRoute.remoteMachines) {
+                                TFListRow(icon: "desktopcomputer", iconStyle: .plain, title: "Удалённые машины",
+                                          verticalPadding: TFSpacing.xs, chevron: .shown)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("system-remote-machines")
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("system-remote-machines")
-                    }
-                    TFListRow(icon: "clock.arrow.circlepath", iconStyle: .plain, title: "Сбой TaskFlow") {
-                        showsIncidentHistory = true
+                        TFDivider(inset: ServerStatusSection.rowDividerInset)
+                        TFListRow(icon: "clock.arrow.circlepath", iconStyle: .plain, title: "Сбой TaskFlow",
+                                  verticalPadding: TFSpacing.xs) {
+                            showsIncidentHistory = true
+                        }
                     }
                 }
                 .hintAnchor(HintAnchorID.systemSummary)

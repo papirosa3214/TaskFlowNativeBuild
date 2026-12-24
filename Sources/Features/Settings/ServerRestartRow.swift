@@ -64,6 +64,7 @@ struct ServerRestartRow: View {
                     trailing: viewModel.isRestarting ? AnyView(ProgressView()) : nil,
                     titleStyle: .body,
                     verticalPadding: TFSpacing.xs,
+                    chevron: .hidden,
                     action: {
                         guard !viewModel.isRestarting else { return }
                         showConfirm = true
