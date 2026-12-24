@@ -102,7 +102,8 @@ final class MessageReducerV1Tests: XCTestCase {
         blockID: String = "msg-1:text:0",
         blockRevision: Int,
         appendText: String,
-        eventID: String? = nil
+        eventID: String? = nil,
+        blockType: String? = nil
     ) -> MessageEventV1 {
         event(
             .blockDelta,
@@ -111,7 +112,8 @@ final class MessageReducerV1Tests: XCTestCase {
             payload: .blockDelta(MessageBlockDeltaV1(
                 blockID: blockID,
                 revision: blockRevision,
-                appendText: appendText
+                appendText: appendText,
+                blockType: blockType
             )),
             eventID: eventID
         )
@@ -374,7 +376,7 @@ final class MessageReducerV1Tests: XCTestCase {
         var state = makeState()
 
         XCTAssertEqual(reduce(&state, [
-            deltaEvent(seq: 8, revision: 8, blockRevision: 7, appendText: "Прод"),
+            deltaEvent(seq: 8, revision: 8, blockRevision: 7, appendText: "Прод", blockType: "text"),
         ]), [])
 
         XCTAssertFalse(state.requiresSnapshot)
@@ -1017,4 +1019,21 @@ final class MessageReducerV1Tests: XCTestCase {
         XCTAssertEqual(state.message?.status, .error)
         XCTAssertEqual(state.message?.partial, true)
     }
+    func testLateThinkingDeltaNeverBecomesVisibleAnswer() {
+        var state = makeState()
+        let delta = deltaEvent(seq: 71, revision: 71, blockID: "thinking-37", blockRevision: 15,
+                               appendText: "internal diagnostic", blockType: "thinking")
+        XCTAssertEqual(MessageReducerV1.reduce(&state, event: delta), [])
+        XCTAssertEqual(state.message?.blocks.first?.kind,
+                       .thinking(MessageThinkingV1(content: "internal diagnostic", collapsed: true)))
+    }
+
+    func testLateUntypedDeltaDoesNotGuessText() {
+        var state = makeState()
+        let delta = deltaEvent(seq: 71, revision: 71, blockID: "opaque", blockRevision: 15,
+                               appendText: "not public")
+        XCTAssertEqual(MessageReducerV1.reduce(&state, event: delta), [.requestSnapshot])
+        XCTAssertTrue(state.message?.blocks.isEmpty == true)
+    }
+
 }

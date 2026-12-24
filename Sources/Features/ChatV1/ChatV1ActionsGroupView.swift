@@ -218,8 +218,9 @@ private struct ChatV1ActionsGroupBody: View {
         case .thinking(let thinking):
             let hasText = !thinking.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             if thinking.isRunning {
-                if hasText {
-                    RoleThinkingLiveRow(thinking: thinking, startsExpanded: expanded)
+                if hasText || !expanded {
+                    RoleThinkingLiveRow(thinking: thinking, startsExpanded: expanded,
+                        onOpenDetails: expanded ? nil : { detail = .thinking(thinking) })
                 }
             } else {
                 Button { detail = .thinking(thinking) } label: {

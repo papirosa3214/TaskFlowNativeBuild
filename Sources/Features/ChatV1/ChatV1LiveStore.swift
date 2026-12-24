@@ -123,6 +123,30 @@ public final class ChatV1LiveStore {
         }
     }
 
+    /// Reopen from the server's canonical v1 snapshot. Never replace a newer
+    /// streaming state or resurrect a completed message. Any held, newer
+    /// events are reduced normally, with their original block types.
+    @discardableResult
+    func restoreLiveSnapshot(_ snapshot: ChatMessageV1) -> Bool {
+        guard snapshot.conversationID == conversationID, snapshot.status == .streaming else { return false }
+        let id = snapshot.messageID
+        let prior = states[id]
+        guard prior?.isTerminal != true, (prior?.lastSequence ?? 0) <= snapshot.eventSeq else { return false }
+        let newer = prior?.buffer.sequences.compactMap { sequence in
+            sequence > snapshot.eventSeq ? prior?.buffer.event(sequence: sequence) : nil
+        } ?? []
+        var state = MessageStateV1(snapshot: snapshot)
+        var effects: [MessageEffectV1] = []
+        for event in newer { effects += MessageReducerV1.reduce(&state, event: event) }
+        states[id] = state
+        resolveSnapshot(messageID: id)
+        register(effects, for: id)
+        syncRequests(for: id, state: state)
+        if state.isTerminal { closedMessageIDs.insert(id) }
+        if let message = state.message { writeNow(message) }
+        return true
+    }
+
     /// Сохранённой строки закрывшегося хода ещё нет: ждать её будет `chat:new`,
     /// а не повторный запрос истории на каждое следующее событие.
     public func dropClosed(_ messageID: String) {

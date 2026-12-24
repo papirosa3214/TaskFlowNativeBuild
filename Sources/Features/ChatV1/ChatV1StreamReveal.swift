@@ -50,6 +50,15 @@ struct ChatV1RevealWave: Equatable, Sendable {
         return next
     }
 
+    /// Re-entering a live thread displays the existing snapshot immediately.
+    /// Animation starts only with characters received after this baseline.
+    static func seeded(count: Int, streaming: Bool) -> Self {
+        var wave = Self()
+        wave.count = max(0, count)
+        wave.wasStreaming = streaming
+        return wave
+    }
+
     func settled() -> Self {
         var next = self
         next.bands.removeAll()

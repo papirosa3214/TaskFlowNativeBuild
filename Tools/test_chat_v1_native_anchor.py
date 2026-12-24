@@ -35,6 +35,14 @@ section = section[:a] + section[b:]
 a = section.index("        .environment(")
 b = section.index("        .defaultScrollAnchor", a)
 section = section[:a] + section[b:]
+# Exercise a real distant lazy row, then the production down action.
+section = section.replace("        .task(id: scrollDownTick)", """        .task(id: testTopTick) {
+            guard testTopTick > 0 else { return }
+            turnAnchor.detachForUserScroll()
+            scrollFollower.userScrollBegan()
+            reader.scrollTo("history-0", anchor: .top)
+        }
+        .task(id: scrollDownTick)""")
 # These display helpers have no network dependency other than pagination,
 # which the stand stubs. Keep the actual follower and marker implementation.
 # Include marker, isNearBottom, followSample, keepFeedTailOnPanelChange,
@@ -54,6 +62,7 @@ struct Harness: View {
     @State private var turnAnchor = ChatV1TurnAnchor()
     @State private var scrollFollower = ChatV1ScrollFollower()
     @State private var scrollDownTick = 0
+    @State private var testTopTick = 0
     @State private var followScrollTick = 0
     @State private var endMarkerVisible = false
     @State private var isNearBottomByGeometry = true
@@ -85,8 +94,19 @@ struct Harness: View {
                 try? await Task.sleep(for: .milliseconds(350))
                 let second = abs(actualTop) <= 6 && turnAnchor.spacerHeight > 0
                 print("After short reply: top=\(actualTop), reserve=\(turnAnchor.spacerHeight)")
+                testTopTick += 1
+                try? await Task.sleep(for: .milliseconds(350))
+                let manualAway = !isNearBottom
+                scrollDownTick += 1
+                try? await Task.sleep(for: .milliseconds(800))
+                let down = isNearBottom && endMarkerVisible && turnAnchor.rowID == nil
+                print("After down: manualAway=\(manualAway), marker=\(endMarkerVisible), anchorCleared=\(turnAnchor.rowID == nil)")
+                rows.append(contentsOf: (0..<5).map { Row(messageID: "action-\($0)") })
+                try? await Task.sleep(for: .milliseconds(450))
+                let growth = isNearBottom && endMarkerVisible
+                print("After growth: marker=\(endMarkerVisible), buttonHidden=\(isNearBottom)")
                 fflush(stdout)
-                exit(first && second ? 0 : 1)
+                exit(first && second && manualAway && down && growth ? 0 : 1)
             }
     }
 """

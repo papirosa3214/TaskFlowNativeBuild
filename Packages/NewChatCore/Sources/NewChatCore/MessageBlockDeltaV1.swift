@@ -8,6 +8,8 @@ import Foundation
 /// принимаются и отбрасываются: недопустимой дельту не делают.
 public struct MessageBlockDeltaV1: Equatable, Sendable, JSONValueDecodable {
     public let blockID: String
+    /// A late subscriber cannot infer the block kind from its text.
+    public let blockType: String?
     public let revision: Int
     public let appendText: String
     /// Готовая серверная разметка блока на этот момент, если пришла.
@@ -23,9 +25,11 @@ public struct MessageBlockDeltaV1: Equatable, Sendable, JSONValueDecodable {
         revision: Int,
         appendText: String,
         textBlocks: JSONValue? = nil,
-        textTail: String? = nil
+        textTail: String? = nil,
+        blockType: String? = nil
     ) {
         self.blockID = blockID
+        self.blockType = blockType
         self.revision = revision
         self.appendText = appendText
         self.textBlocks = textBlocks
@@ -44,13 +48,16 @@ public struct MessageBlockDeltaV1: Equatable, Sendable, JSONValueDecodable {
             textBlocks = .array(items)
         }
         let textTail = object["text_tail"]?.stringValue
+        let blockType = object["block_type"]?.stringValue
+        if object["block_type"] != nil, blockType != "text", blockType != "thinking" { return nil }
 
         self.init(
             blockID: blockID,
             revision: revision,
             appendText: appendText,
             textBlocks: textBlocks,
-            textTail: textTail
+            textTail: textTail,
+            blockType: blockType
         )
     }
 }

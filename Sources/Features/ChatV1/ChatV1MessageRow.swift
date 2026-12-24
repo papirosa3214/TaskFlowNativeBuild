@@ -406,6 +406,7 @@ struct ChatV1MessageRow: View, Equatable {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var revealWave = ChatV1RevealWave()
+    @State private var hasRevealBaseline = false
 
     private struct RevealInput: Equatable {
         let count: Int
@@ -422,8 +423,9 @@ struct ChatV1MessageRow: View, Equatable {
         let offsets = animate && (streaming || revealWave.isTracking)
             ? Self.revealOffsets(rows) : (count: 0, after: [:])
         let input = RevealInput(count: offsets.count, streaming: streaming, animate: animate)
-        let wave = revealWave.advanced(to: input.count, streaming: input.streaming,
-                                       animate: input.animate, now: .now)
+        let wave = hasRevealBaseline
+            ? revealWave.advanced(to: input.count, streaming: input.streaming, animate: input.animate, now: .now)
+            : ChatV1RevealWave.seeded(count: input.count, streaming: input.streaming)
         Group {
             if isOwnMessage {
                 // Своё — справа: слева только отступ, пузырь не растягивается.
@@ -444,8 +446,13 @@ struct ChatV1MessageRow: View, Equatable {
             }
         }
         .onChange(of: input, initial: true) { _, value in
-            revealWave = revealWave.advanced(to: value.count, streaming: value.streaming,
-                                             animate: value.animate, now: .now)
+            if hasRevealBaseline {
+                revealWave = revealWave.advanced(to: value.count, streaming: value.streaming,
+                                                 animate: value.animate, now: .now)
+            } else {
+                revealWave = ChatV1RevealWave.seeded(count: value.count, streaming: value.streaming)
+                hasRevealBaseline = true
+            }
         }
         .task(id: input) {
             let remaining = wave.deadline.timeIntervalSinceNow

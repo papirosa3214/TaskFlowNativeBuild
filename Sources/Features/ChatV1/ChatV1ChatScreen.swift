@@ -318,9 +318,9 @@ struct ChatV1ChatScreen: View {
             }
             await reloadHistory()
             await loadRateWindows(force: true)
-            // Вход в чат посреди хода: время пилюли продолжается с серверного
-            // начала, а не с открытия экрана.
-            await syncWorkStart()
+            // Re-entry restores the typed live message and the server clock in
+            // the same request; existing content is displayed, not replayed.
+            await syncWorkStart(includeV1: true)
         }
         // Лимиты Go (владелец 06.12.2026) обновляются при входе и завершении
         // хода, а не по минутному таймеру открытого чата (13.12.2026).
@@ -508,7 +508,6 @@ struct ChatV1ChatScreen: View {
                 }
                 VStack(spacing: 0) {
                     feedEndMarker
-                        .id(Self.feedEndID)
                         .background {
                             if let id = turnAnchor.rowID {
                                 Color.clear.onGeometryChange(for: ChatV1TurnAnchor.Measurement.self) { geometry in
@@ -523,6 +522,9 @@ struct ChatV1ChatScreen: View {
                     Color.clear.frame(height: turnAnchor.spacerHeight)
                         .accessibilityHidden(true)
                 }
+                // Direct LazyVStack child: the inner marker is not materialized
+                // when reading far above the end, and scrollTo silently failed.
+                .id(Self.feedEndID)
             }
             .coordinateSpace(name: Self.feedContentSpace)
             .padding(.horizontal, TFSpacing.screenHorizontal)
@@ -534,6 +536,7 @@ struct ChatV1ChatScreen: View {
         .hideComposerScrollEdgeEffect()
         .defaultScrollAnchor(.bottom, for: .initialOffset)
         .defaultScrollAnchor(.bottom, for: .alignment)
+        .defaultScrollAnchor(scrollFollower.canFollow && !turnAnchor.blocksTailFollow ? .bottom : nil, for: .sizeChanges)
         .onScrollGeometryChange(for: ChatV1ScrollFollower.Sample.self) { geometry in
             Self.followSample(geometry)
         } action: { _, sample in
@@ -547,7 +550,8 @@ struct ChatV1ChatScreen: View {
         .onScrollPhaseChange { _, phase, context in
             switch phase {
             case .tracking:
-                scrollFollower.userScrollBegan()
+                // A tap on an action or a nested scrolling list is not a drag of the feed.
+                break
             case .interacting, .decelerating:
                 turnAnchor.detachForUserScroll()
                 scrollFollower.userScrollBegan()
@@ -591,10 +595,22 @@ struct ChatV1ChatScreen: View {
                 turnAnchor.abandonPosition(id)
             } catch { return }
         }
-        .onChange(of: scrollDownTick) { _, _ in
+        .task(id: scrollDownTick) {
+            guard scrollDownTick > 0 else { return }
+            let request = scrollDownTick
             turnAnchor.clear()
             scrollFollower.resume()
-            moveToFeedBookmark(reader)
+            // Clear the spacer first and wait for the real lazy tail layout.
+            // Retry once with no animation if a resize was still in flight.
+            do {
+                try await Task.sleep(for: .milliseconds(40))
+                guard !Task.isCancelled, scrollDownTick == request, scrollFollower.canFollow else { return }
+                moveToFeedBookmark(reader)
+                try await Task.sleep(for: .milliseconds(320))
+                guard !Task.isCancelled, scrollDownTick == request, scrollFollower.canFollow,
+                      !endMarkerVisible else { return }
+                withTransaction(Transaction(animation: nil)) { reader.scrollTo(Self.feedEndID, anchor: .bottom) }
+            } catch { return }
         }
         .onChange(of: followScrollTick) { _, _ in
             if scrollFollower.canFollow, !turnAnchor.blocksTailFollow { moveToFeedBookmark(reader) }
@@ -622,8 +638,8 @@ struct ChatV1ChatScreen: View {
     }
 
     private var isNearBottom: Bool {
-        ChatV1ScrollFollower.isNearEnd(estimated: isNearBottomByGeometry,
-                                       endMarkerVisible: endMarkerVisible)
+        !scrollFollower.showsDownButton(estimatedNearEnd: isNearBottomByGeometry,
+                                        endMarkerVisible: endMarkerVisible)
     }
 
     private static func followSample(_ geometry: ScrollGeometry) -> ChatV1ScrollFollower.Sample {
@@ -1467,6 +1483,7 @@ struct ChatV1ChatScreen: View {
                     await refreshPendingSecretInput()
                     await reloadComposerStatus()
                     await reloadHistory()
+                    await syncWorkStart(includeV1: true)
                     await reloadChatGoal()
                 default:
                     break
@@ -1576,6 +1593,11 @@ struct ChatV1ChatScreen: View {
         // ходу строку ещё пришлют.
         let needsSnapshot = store.requiresSnapshot(messageID)
         let isStreaming = store.message(id: messageID)?.status == .streaming
+        if needsSnapshot, store.message(id: messageID)?.status != .complete {
+            let live: LiveActivityEnvelope? = try? await api.request(
+                .get, "/threads/\(chat.id)/live-activity", query: [URLQueryItem(name: "include_v1", value: "1")], timeout: 10, caching: false)
+            if restoreLiveMessages(live).contains(messageID) { return }
+        }
         do {
             let limit = ChatV1HistoryLoading.recoveryPageLimit(
                 needsSnapshot: needsSnapshot, isStreaming: isStreaming)
@@ -1826,16 +1848,35 @@ struct ChatV1ChatScreen: View {
         if next != composerStatus { composerStatus = next }
     }
 
-    private struct LiveActivityEnvelope: Decodable { let activity: ChatActivitySnapshot }
+    private struct LiveActivityEnvelope: Decodable {
+        let activity: ChatActivitySnapshot
+        let messages_v1: [JSONValue]?
+    }
+
+    private func restoreLiveMessages(_ response: LiveActivityEnvelope?) -> Set<String> {
+        var restored: Set<String> = []
+        for value in response?.messages_v1 ?? [] {
+            guard let data = try? JSONEncoder().encode(value),
+                  let core = try? NewChatCore.JSONValue.parse(data),
+                  let message = ChatMessageV1(json: core),
+                  // A delayed response must not recreate a saved row's draft.
+                  !feedProjection.rows.contains(where: { $0.messageID == message.messageID && $0.saved != nil }),
+                  store.restoreLiveSnapshot(message) else { continue }
+            restored.insert(message.messageID)
+        }
+        return restored
+    }
 
     /// Настоящее начало хода — у сервера. Экран своего времени больше не
     /// придумывает: он показывает ответ сервера и снимает счётчик, когда
     /// работа кончилась.
-    private func syncWorkStart() async {
+    private func syncWorkStart(includeV1: Bool = false) async {
         guard buzzClient == nil else { return }
+        let query = includeV1 ? [URLQueryItem(name: "include_v1", value: "1")] : []
         let response: LiveActivityEnvelope? = try? await api.request(
-            .get, "/threads/\(chat.id)/live-activity", timeout: 10)
+            .get, "/threads/\(chat.id)/live-activity", query: query, timeout: 10, caching: false)
         guard let activity = response?.activity else { return }
+        if includeV1 { _ = restoreLiveMessages(response) }
         let next = ChatComposerWorkStatus.turnStart(
             working: activity.working,
             turnID: activity.turnID,

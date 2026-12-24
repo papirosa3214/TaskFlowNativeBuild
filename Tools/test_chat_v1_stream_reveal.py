@@ -35,6 +35,10 @@ check(wave.window(charactersAfter: 0, visibleLength: 42) != nil, "last live batc
 check(wave.advanced(to: 20, streaming: false, animate: true, now: t).window(charactersAfter: 0, visibleLength: 20) == nil, "shortening clears stale animation")
 check(ChatV1RevealWave().advanced(to: 2_000, streaming: false, animate: true, now: t).window(charactersAfter: 0, visibleLength: 2_000) == nil, "saved history never animates")
 check(wave.advanced(to: 43, streaming: true, animate: false, now: t).window(charactersAfter: 0, visibleLength: 43) == nil, "Reduce Motion disables effect")
+let restored = ChatV1RevealWave.seeded(count: 2_000, streaming: true)
+check(restored.window(charactersAfter: 0, visibleLength: 2_000) == nil, "existing live snapshot is not replayed")
+let nextLive = restored.advanced(to: 2_010, streaming: true, animate: true, now: t)
+check(nextLive.window(charactersAfter: 0, visibleLength: 2_010) != nil, "new delta after reopening still animates")
 let large = ChatV1RevealWave().advanced(to: 5_000, streaming: true, animate: true, now: t)
 let window = large.window(charactersAfter: 0, visibleLength: 5_000)!
 check(window.opacity(at: 0, glyphCount: 5_000, now: t) == 1, "large snapshot does not replay old prefix")
