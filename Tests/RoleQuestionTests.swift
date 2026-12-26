@@ -57,6 +57,54 @@ final class RoleQuestionTests: XCTestCase {
         XCTAssertEqual(question.questions.count, 0)
     }
 
+    // MARK: - Progressive disclosure for exact owner-command templates
+
+    func testOwnerCommandSeparatesPurposeAndPreservesExactTargetAndScript() throws {
+        let target = "Выполнить скрипт на Linux в /home/example/workspace?"
+        let script = "cd project\n  git status --short\n\nprintf '%s' test\n"
+        let original = "Проверяю состояние проекта\n\n" + target + "\n" + script
+        let item = ChatQuestionItem(question: original, header: "Команда Linux",
+                                    options: [ChatQuestionOption(label: "Разрешить", description: nil)])
+        let disclosure = try XCTUnwrap(item.operationDisclosure)
+        XCTAssertEqual(disclosure.summary, "Проверяю состояние проекта")
+        XCTAssertEqual(disclosure.details, target + "\n" + script)
+        XCTAssertEqual(item.question, original)
+        XCTAssertEqual(item.options.first?.label, "Разрешить")
+    }
+
+    func testOwnerCommandWithoutPurposeKeepsTargetVisible() throws {
+        let target = "Выполнить скрипт на MacBook в /Users/example/Проекты?"
+        let item = ChatQuestionItem(question: target + "\nsed -n '1,30p' file.swift",
+                                    header: "Команда Mac", options: [])
+        let disclosure = try XCTUnwrap(item.operationDisclosure)
+        XCTAssertEqual(disclosure.summary, target)
+        XCTAssertEqual(disclosure.details, "sed -n '1,30p' file.swift")
+    }
+
+    func testMCPArgumentsArePreservedWithoutTruncation() throws {
+        let args = "{\n  \"path\": \"long file\",\n  \"limit\": 80\n}"
+        let target = "Выполнить service / tool?"
+        let item = ChatQuestionItem(question: "Проверяю данные\n\n" + target + "\n" + args,
+                                    header: "Команда MCP", options: [])
+        let disclosure = try XCTUnwrap(item.operationDisclosure)
+        XCTAssertEqual(disclosure.summary, "Проверяю данные")
+        XCTAssertEqual(disclosure.details, target + "\n" + args)
+    }
+
+    func testOrdinaryQuestionsAndFileRangeApprovalsRemainVerbatim() {
+        let text = "Зачем?\n\nВыполнить скрипт на Linux в /work?\ncat file"
+        for header in ["Область правок", "Работа", "Разрешение", "Команда Linux (другая)"] {
+            XCTAssertNil(ChatQuestionItem(question: text, header: header, options: []).operationDisclosure)
+        }
+    }
+
+    func testAmbiguousOrEmptyCommandRemainsVerbatim() {
+        let target = "Выполнить скрипт на Linux в /work?"
+        for text in [target, target + "\n", target + "\n\n" + target + "\nls"] {
+            XCTAssertNil(ChatQuestionItem(question: text, header: "Команда Linux", options: []).operationDisclosure)
+        }
+    }
+
     // MARK: - Ответ
 
     func testAnswerEntryIsEmptyWhenNothingChosenOrWritten() {
