@@ -190,7 +190,7 @@ public extension Color {
     static let tfRedSolid = Color(hex: "#d63a28")
     /// Приоритет P2, предупреждения.
     static let tfOrange = dynamic(dark: "#ff9a14", light: "#945200")
-    /// Только высокая загрузка аппаратных ресурсов, не общий цвет предупреждений.
+    /// Высокая загрузка ресурсов: аппаратных и окна контекста; не общий цвет предупреждений.
     static let tfMachineHighLoad = dynamic(dark: "#ff691f", light: "#b23e00")
     /// Прикладной цвет меток/категорий.
     static let tfPink = dynamic(dark: "#ff7a8a", light: "#b32a55")
