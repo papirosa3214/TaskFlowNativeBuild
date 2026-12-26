@@ -58,13 +58,16 @@ public final class ServerPreviewStream: @unchecked Sendable {
                 do {
                     let message = try await socket.receive()
                     guard case .string(let text) = message else { continue }
-                    guard let payload = Self.parse(text), let value = payload.text else { continue }
+                    guard let payload = Self.parse(text) else { continue }
                     switch payload.type {
                     case "final":
-                        onText(value)
-                        self?.deliverFinal(value)
+                        self?.deliverFinal(payload.text)
+                        return
+                    case "error":
+                        self?.deliverFinal(nil)
+                        return
                     case "partial":
-                        onText(value)
+                        if let value = payload.text { onText(value) }
                     default:
                         continue
                     }
@@ -75,7 +78,7 @@ public final class ServerPreviewStream: @unchecked Sendable {
             }
         })
 
-        let sender = Task { [socket] in
+        let sender = Task { [weak self, socket] in
             var converter: AVAudioConverter?
             var output: AVAudioFormat?
             for await chunk in chunks {
@@ -91,6 +94,7 @@ public final class ServerPreviewStream: @unchecked Sendable {
                 do {
                     try await socket.send(.data(data))
                 } catch {
+                    self?.deliverFinal(nil)
                     return
                 }
             }
@@ -99,9 +103,9 @@ public final class ServerPreviewStream: @unchecked Sendable {
         tasks.append(sender)
     }
 
-    /// Распознать готовую запись целиком — когда живого потока не было
-    /// (выключен «Живой текст») или он отвалился. Тот же протокол и тот же
-    /// полноконтекстный финал на сервере, только одним куском.
+    /// Одноразовая расшифровка готовой записи. Не использовать как повтор
+    /// уже начатого живого потока: потерянный финал не доказывает, что
+    /// сервер не выполнил распознавание.
     public func transcribe(_ buffer: AVAudioPCMBuffer, timeout: Duration = .seconds(30)) async -> String? {
         guard Self.endpoint != nil else { return nil }
         let (chunks, continuation) = AsyncStream<AVAudioPCMBuffer>.makeStream()
@@ -115,6 +119,7 @@ public final class ServerPreviewStream: @unchecked Sendable {
 
     private let finalLock = NSLock()
     private var finalText: String?
+    private var finalResolved = false
     private var finalWaiter: CheckedContinuation<Void, Never>?
 
     /// Оборвать поток: микрофон уже не пишет, превью больше не нужно.
@@ -133,48 +138,52 @@ public final class ServerPreviewStream: @unchecked Sendable {
 
     /// Закончить фразу по-серверному: `{"type":"flush"}` → ждать `final`.
     ///
-    /// Сервер на `flush` делает полноконтекстный проход по всему звуку фразы
-    /// и присылает готовый текст с пунктуацией (`~/giga/asr_server.py`). Это и
-    /// есть финал диктовки. POST используется как запасной транспорт
-    /// и тоже обращается к GigaAM через API TaskFlow.
-    ///
-    /// `nil` — если поток не открылся, сокет отвалился или сервер молчит
-    /// дольше `timeout`. Вызывающий тогда идёт запасным путём.
+    /// `final` — кумулятивная фраза с подтверждённым префиксом и хвостом.
+    /// `nil` означает неподтверждённый финал (потеря сокета/таймаут),
+    /// а пустая строка — подтверждённую тишину. Не повторять весь инференс.
     public func finish(timeout: Duration = .seconds(15)) async -> String? {
-        guard let socket else { return nil }
+        let resources = lock.withLock { (socket, senderTask) }
+        guard let socket = resources.0 else { return nil }
+        // The deadline also covers flushing a stalled transport, not just
+        // waiting for an already-sent flush response.
+        let deadline = Task { [weak self, socket] in
+            do { try await Task.sleep(for: timeout) } catch { return }
+            self?.deliverFinal(nil)
+            socket.cancel(with: .goingAway, reason: nil)
+        }
+        defer { deadline.cancel() }
         // Сначала даём отправителю вытолкнуть остаток звука: иначе `flush`
         // обгонит последние кадры и сервер закончит фразу без хвоста.
-        if let sender = senderTask {
-            await Self.waitCompleted(sender, limit: .seconds(3))
+        if let sender = resources.1 {
+            await Self.waitCompleted(sender, limit: .seconds(3), socket: socket)
         }
-        try? await socket.send(.string(#"{"type":"flush"}"#))
+        do { try await socket.send(.string(#"{"type":"flush"}"#)) }
+        catch { deliverFinal(nil) }
         await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
             finalLock.lock()
-            if finalText != nil {
+            if finalResolved {
                 finalLock.unlock()
                 continuation.resume()
                 return
             }
             finalWaiter = continuation
             finalLock.unlock()
-            Task { [weak self] in
-                try? await Task.sleep(for: timeout)
-                self?.deliverFinal(nil)
-            }
         }
-        finalLock.lock()
-        let text = finalText
-        finalText = nil
-        finalLock.unlock()
+        let text = finalLock.withLock {
+            let value = finalText
+            finalText = nil
+            return value
+        }
         cancel()
-        let trimmed = text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return trimmed.isEmpty ? nil : trimmed
+        return text?.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     /// Разбудить ожидающего ровно один раз: и по приходу `final`, и по таймауту.
     private func deliverFinal(_ text: String?) {
         finalLock.lock()
-        if let text { finalText = text }
+        guard !finalResolved else { finalLock.unlock(); return }
+        finalResolved = true
+        finalText = text
         let waiter = finalWaiter
         finalWaiter = nil
         finalLock.unlock()
@@ -183,11 +192,11 @@ public final class ServerPreviewStream: @unchecked Sendable {
 
     /// Подождать задачу, но не дольше лимита: застрявшая отправка не должна
     /// держать стоп диктовки.
-    private static func waitCompleted(_ task: Task<Void, Never>, limit: Duration) async {
-        await withTaskGroup(of: Void.self) { group in
-            group.addTask { await task.value }
-            group.addTask { try? await Task.sleep(for: limit) }
-            await group.next()
+    private static func waitCompleted(_ task: Task<Void, Never>, limit: Duration, socket: URLSessionWebSocketTask) async {
+        await withTaskGroup(of: Bool.self) { group in
+            group.addTask { await task.value; return true }
+            group.addTask { do { try await Task.sleep(for: limit); return false } catch { return true } }
+            if await group.next() == false { task.cancel(); socket.cancel(with: .goingAway, reason: nil) }
             group.cancelAll()
         }
     }

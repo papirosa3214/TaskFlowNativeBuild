@@ -256,10 +256,10 @@ struct VoiceModelsScreen: View {
     /// управлять. Заменяет прежний отдельный абзац под карточкой.
     private var speechDescription: some View {
         VStack(alignment: .leading, spacing: TFSpacing.sm) {
-            Text("Parakeet TDT v3 (NVIDIA) — \(dictation.selectedModel.note).")
+            Text("\(dictation.selectedModel.displayName) — \(dictation.selectedModel.note).")
                 .tfText(.action)
                 .foregroundStyle(Color.tfSub)
-            Text("Движок работает полностью на телефоне, без сервера: диктовка задач, заметок и комментариев идёт офлайн и не отправляет аудио в сеть. Понимает русский и ещё два десятка языков.")
+            Text("После загрузки модель работает полностью на телефоне. Диктовка задач, заметок и комментариев не требует связи с сервером; аудио не отправляется в сеть. Распознавание настроено на русский язык.")
                 .tfText(.action)
                 .foregroundStyle(Color.tfSub)
             Text("Веса качаются один раз и живут на устройстве. Долгое нажатие на строку — скачать или обновить, заменить модель, удалить её или выключить диктовку.")

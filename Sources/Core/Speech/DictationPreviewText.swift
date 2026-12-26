@@ -44,3 +44,24 @@ public enum DictationWordReveal {
         return (current, shared)
     }
 }
+
+/// The server publishes a cumulative, immutable word prefix. Reject conflicting
+/// or shorter updates rather than replacing what is already visible or queued.
+struct StableDictationText {
+    private(set) var words: [String] = []
+    var text: String { words.joined(separator: " ") }
+
+    @discardableResult
+    mutating func accept(_ cumulative: String) -> Bool {
+        let next = DictationWordReveal.words(in: cumulative)
+        guard next.count > words.count, next.starts(with: words) else { return false }
+        words = next
+        return true
+    }
+
+    static func finalText(accepted: [String], candidate: String?) -> String {
+        let next = DictationWordReveal.words(in: candidate ?? "")
+        let tail = next.starts(with: accepted) ? next.dropFirst(accepted.count) : []
+        return (accepted + tail).joined(separator: " ")
+    }
+}
