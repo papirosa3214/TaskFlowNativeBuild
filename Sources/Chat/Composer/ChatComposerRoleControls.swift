@@ -34,9 +34,29 @@ struct ChatComposerRateWindow: Identifiable, Equatable {
 
 /// Только проекция готового серверного замера в геометрию UI.
 enum ChatContextGaugeGeometry {
+    enum Zone: Equatable { case green, yellow, high, red }
+    struct Band {
+        let zone: Zone
+        let start: Double
+        let end: Double
+    }
+
     static func needleAngle(fraction: Double?) -> Double? {
         guard let fraction, fraction.isFinite else { return nil }
         return 135 + 270 * min(1, max(0, fraction))
+    }
+
+    /// Цветом выделяется только занятая часть шкалы, не весь сектор сразу.
+    static func bands(fraction: Double?) -> [Band] {
+        guard let angle = needleAngle(fraction: fraction) else { return [] }
+        let zones: [(Zone, Double, Double)] = [
+            (.green, 135, 225), (.yellow, 225, 270),
+            (.high, 270, 315), (.red, 315, 405)
+        ]
+        return zones.compactMap { zone, start, end in
+            guard angle > start else { return nil }
+            return Band(zone: zone, start: start, end: min(angle, end))
+        }
     }
 }
 
@@ -50,8 +70,8 @@ struct ChatComposerContextDisc: View {
             let centre = CGPoint(x: size.width / 2, y: size.height / 2)
             let stroke = StrokeStyle(lineWidth: 1.8, lineCap: .round)
             let radius = max(0, min(size.width, size.height) / 2 - stroke.lineWidth / 2 - 0.6)
-            // Та же основная тональность, что у соседних иконок;
-            // занятая часть шкалы по-прежнему выделена полной непрозрачностью.
+            // Свободная часть нейтральная. Занятая дуга накапливается цветными
+            // отрезками, сохраняя белую стрелку и размер соседних иконок.
             var scale = Path()
             scale.addArc(center: centre, radius: radius, startAngle: .degrees(135),
                          endAngle: .degrees(405), clockwise: false)
@@ -63,10 +83,24 @@ struct ChatComposerContextDisc: View {
                 context.stroke(tick, with: .color(Color.tfText.opacity(0.9)), style: stroke)
             }
             if let angle = ChatContextGaugeGeometry.needleAngle(fraction: fraction) {
-                var used = Path()
-                used.addArc(center: centre, radius: radius, startAngle: .degrees(135),
-                            endAngle: .degrees(angle), clockwise: false)
-                context.stroke(used, with: .color(Color.tfText), style: stroke)
+                let bands = ChatContextGaugeGeometry.bands(fraction: fraction)
+                for band in bands {
+                    var used = Path()
+                    used.addArc(center: centre, radius: radius, startAngle: .degrees(band.start),
+                                endAngle: .degrees(band.end), clockwise: false)
+                    context.stroke(used, with: .color(color(for: band.zone)),
+                                   style: StrokeStyle(lineWidth: stroke.lineWidth, lineCap: .butt))
+                }
+                // Круглые края только всей заполненной дуги: внутренние границы
+                // не перекрашивают соседние цветовые зоны на маленькой иконке.
+                if let first = bands.first, let last = bands.last {
+                    for (degree, zone) in [(first.start, first.zone), (last.end, last.zone)] {
+                        let cap = point(centre, radius: radius, degrees: degree)
+                        let width = stroke.lineWidth
+                        context.fill(Path(ellipseIn: CGRect(x: cap.x - width / 2, y: cap.y - width / 2,
+                                                           width: width, height: width)), with: .color(color(for: zone)))
+                    }
+                }
                 var needle = Path()
                 needle.move(to: centre)
                 needle.addLine(to: point(centre, radius: radius * 0.63, degrees: angle))
@@ -81,6 +115,15 @@ struct ChatComposerContextDisc: View {
             }
         }
         .accessibilityHidden(true)
+    }
+
+    private func color(for zone: ChatContextGaugeGeometry.Zone) -> Color {
+        switch zone {
+        case .green: .tfGreen
+        case .yellow: .tfYellow
+        case .high: .tfMachineHighLoad
+        case .red: .tfRed
+        }
     }
 
     private func point(_ centre: CGPoint, radius: CGFloat, degrees: Double) -> CGPoint {

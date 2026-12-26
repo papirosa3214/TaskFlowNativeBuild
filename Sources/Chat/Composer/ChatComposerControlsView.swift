@@ -186,7 +186,7 @@ struct ChatContextSheet: View {
                             detailRow("Замер", value: RoleChatTime.date(measuredAt)?.formatted(date: .omitted, time: .shortened) ?? measuredAt)
                         }
                     } footer: {
-                        Text(snapshot.isEstimate ? "Части — оценка по тексту; итог — по последнему ответу модели." : "Итог — по последнему ответу модели.")
+                        Text(snapshot.isEstimate ? "Предварительная оценка по тексту; точный замер появится после ответа модели." : "Итог — по последнему ответу модели; состав может быть оценочным.")
                             .tfText(.caption)
                             .foregroundStyle(Color.tfSub)
                     }

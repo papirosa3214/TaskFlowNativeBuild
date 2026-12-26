@@ -20,6 +20,22 @@ for value:Double? in [nil, .nan, .infinity, -.infinity] {
 for (fraction,angle) in [(-2.0,135.0),(0,135),(0.5,270),(1,405),(4,405)] {
     check("actual fraction maps to bounded needle position \(fraction)", ChatContextGaugeGeometry.needleAngle(fraction:fraction)==angle)
 }
+for value:Double? in [nil, .nan, .infinity, -.infinity, -1, 0] {
+    check("no colored arc without positive measurement", ChatContextGaugeGeometry.bands(fraction:value).isEmpty)
+}
+let fractions: [(Double, [ChatContextGaugeGeometry.Zone])] = [
+    (0.25, [.green]), (1.0/3, [.green]), (0.4, [.green,.yellow]),
+    (0.5,[.green,.yellow]), (0.6,[.green,.yellow,.high]),
+    (2.0/3,[.green,.yellow,.high]), (0.8,[.green,.yellow,.high,.red]), (2,[.green,.yellow,.high,.red])
+]
+for (fraction,zones) in fractions {
+    let bands=ChatContextGaugeGeometry.bands(fraction:fraction)
+    check("ordered color bands \(fraction)",bands.map(\.zone)==zones)
+    check("colored arc ends exactly at needle \(fraction)",bands.last?.end==ChatContextGaugeGeometry.needleAngle(fraction:fraction))
+    check("adjacent arcs meet \(fraction)", zip(bands,bands.dropFirst()).allSatisfy{ $0.end == $1.start })
+}
+let all=ChatContextGaugeGeometry.bands(fraction:1)
+check("thresholds conform to requested thirds/half",all.map(\.end)==[225,270,315,405])
 if failures>0{fatalError("context gauge projection failed")}
 '''
 with tempfile.TemporaryDirectory(prefix='tf-context-gauge-') as tmp:

@@ -47,6 +47,15 @@ final class ChatComposerControlsTests: XCTestCase {
         XCTAssertTrue(context.summary.contains("тыс"))
         XCTAssertTrue(context.summary.contains("125%"))
     }
+    func testEstimatedContextSummaryIsExplicitlyApproximate() throws {
+        let estimate = try decodeContext(#"{"roleID":"s","sessionID":"x","model":"m","provider":"p","tokens":62242,"contextWindow":1000000,"status":"measured","isEstimate":true}"#)
+        let exact = try decodeContext(#"{"roleID":"s","sessionID":"x","model":"m","provider":"p","tokens":87221,"contextWindow":1000000,"status":"measured","isEstimate":false}"#)
+        XCTAssertTrue(estimate.summary.hasPrefix("Оценка контекста"))
+        XCTAssertTrue(estimate.summary.contains("≈6%"))
+        XCTAssertTrue(exact.summary.hasPrefix("Контекст"))
+        XCTAssertFalse(exact.summary.contains("≈"))
+        XCTAssertTrue(exact.summary.contains("9%"))
+    }
     func testNoSessionNeverShowsOldMeasurement() throws {
         let context = try decodeContext(#"{"roleID":"s","sessionID":null,"model":null,"provider":null,"tokens":900,"contextWindow":1000,"measuredAt":null,"status":"no_session","isEstimate":false}"#)
         XCTAssertNil(context.fraction)
