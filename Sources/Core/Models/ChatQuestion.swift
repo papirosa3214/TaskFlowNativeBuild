@@ -57,6 +57,12 @@ public struct ChatQuestion: Decodable, Sendable, Equatable {
     }
 }
 
+/// Unchanged command/target text, hidden by default only in presentation.
+struct ChatOperationDisclosure: Sendable, Equatable {
+    let summary: String
+    let details: String
+}
+
 /// Один вопрос с вариантами ответа.
 public struct ChatQuestionItem: Decodable, Sendable, Equatable, Identifiable {
     /// Текст вопроса — то, что роль спрашивает.
@@ -69,6 +75,36 @@ public struct ChatQuestionItem: Decodable, Sendable, Equatable, Identifiable {
     public let multiSelect: Bool
 
     public var id: String { question }
+
+    /// The server still owns the complete question and the approved command.
+    /// This is a presentation-only projection of its three exact command
+    /// templates. Ordinary questions and file-range approvals stay verbatim.
+    var operationDisclosure: ChatOperationDisclosure? {
+        let marker: String
+        switch header {
+        case "Команда Linux", "Команда Mac": marker = "Выполнить скрипт на "
+        case "Команда MCP": marker = "Выполнить "
+        default: return nil
+        }
+        let lines = question.split(separator: "\n", omittingEmptySubsequences: false)
+        let candidates = lines.indices.filter { index in
+            lines[index].hasPrefix(marker) && lines[index].hasSuffix("?")
+                && (index == 0 || lines[index - 1].isEmpty)
+        }
+        guard candidates.count == 1, let boundary = candidates.first,
+              boundary + 1 < lines.count else { return nil }
+        let command = lines[(boundary + 1)...].joined(separator: "\n")
+        guard !command.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        let intent = lines[..<boundary].joined(separator: "\n")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        if intent.isEmpty {
+            // Without a purpose description, keep the full operation target
+            // visible; only the command body is collapsed.
+            return ChatOperationDisclosure(summary: String(lines[boundary]), details: command)
+        }
+        return ChatOperationDisclosure(summary: intent,
+                                       details: lines[boundary...].joined(separator: "\n"))
+    }
 
     enum CodingKeys: String, CodingKey {
         case question, header, options

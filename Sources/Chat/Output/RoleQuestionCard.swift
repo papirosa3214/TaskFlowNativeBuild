@@ -93,8 +93,7 @@ struct RoleQuestionCard: View {
                     if let header = item.header, !header.isEmpty {
                         Text(header).tfChatText(.body)
                     }
-                    Text(item.question)
-                        .fixedSize(horizontal: false, vertical: true)
+                    questionPrompt(item, native: true)
                     ForEach(item.options) { option in
                         Button {
                             choose(index: draft.page, label: option.label, multi: item.multiSelect)
@@ -164,10 +163,7 @@ struct RoleQuestionCard: View {
             if let header = item.header, !header.isEmpty {
                 TFSectionHeader(header, style: .caps)
             }
-            Text(item.question)
-                .tfText(.body)
-                .foregroundStyle(Color.tfChatText)
-                .fixedSize(horizontal: false, vertical: true)
+            questionPrompt(item, native: false)
             options(index: index, item: item)
             if question.isAnswered {
                 answeredSelection(index: index, item: item)
@@ -175,6 +171,33 @@ struct RoleQuestionCard: View {
                 TFTextField("Свой вариант", text: customBinding(index: index), surface: .tile)
             }
         }
+    }
+
+    @ViewBuilder
+    private func questionPrompt(_ item: ChatQuestionItem, native: Bool) -> some View {
+        let disclosure = item.operationDisclosure
+        let text = disclosure?.summary ?? item.question
+        VStack(alignment: .leading, spacing: TFSpacing.xs) {
+            if native {
+                Text(text)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                Text(text)
+                    .tfText(.body)
+                    .foregroundStyle(Color.tfChatText)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let disclosure {
+                ApprovalCommandDisclosure(details: disclosure.details)
+                    .id(ApprovalDisclosureID(questionID: question.id, page: draft.page))
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private struct ApprovalDisclosureID: Hashable {
+        let questionID: String
+        let page: Int
     }
 
     private func customBinding(index: Int) -> Binding<String> {
@@ -318,5 +341,31 @@ struct RoleQuestionCard: View {
         } catch {
             failure = (error as? APIError)?.localizedDescription ?? error.localizedDescription
         }
+    }
+}
+
+/// A genuine SwiftUI disclosure. Its state is local to the individual
+/// approval, and collapsing it never changes the signed question or answer.
+struct ApprovalCommandDisclosure: View {
+    let details: String
+    @State private var isExpanded = false
+
+    var body: some View {
+        DisclosureGroup(isExpanded: $isExpanded) {
+            Text(verbatim: details)
+                .tfText(.meta)
+                .foregroundStyle(Color.tfText)
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.top, TFSpacing.xs)
+        } label: {
+            Label("Команда и параметры", systemImage: "terminal")
+                .tfText(.meta)
+                .foregroundStyle(Color.tfSub)
+                .frame(maxWidth: .infinity, minHeight: TFHitTarget.min, alignment: .leading)
+        }
+        .tint(Color.tfSub)
+        .accessibilityIdentifier("chat.question.commandDetails")
     }
 }
