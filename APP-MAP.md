@@ -325,7 +325,7 @@
 «Сжать сессию», команды и промпты, голосовой звонок.
 
 **Звонок Помощнику** (`canStartVoiceCall`, `ChatV1ChatScreen.swift:915`) — голосовой разговор
-(`SecretaryVoiceSession`).
+(`SecretaryVoiceViewModel`, `Sources/Features/Secretary/SecretaryVoiceScreen.swift:23`).
 
 **Файлы из ответа** — тап по чипу пути открывает экран файла
 (`Sources/Features/Projects/ChatFileScreen.swift:8`, маршрут `.fileReader`).
@@ -346,7 +346,7 @@
 | Живой ход | `Sources/Features/ChatV1/ChatV1LiveStore.swift` |
 | История | `Sources/Features/ChatV1/ChatV1HistoryLoading.swift` |
 | Меню треда | `Sources/Features/ChatV1/ChatV1ThreadMenu.swift` |
-| Общие части ответа | `Sources/Chat/Output/` (`RoleReplyMarkdown`, `ChatWidgetView`, `ChatTableBlockView` и др.) |
+| Общие части ответа | `Sources/Chat/Output/` (`RoleReplyMarkdown`, `ChatWidgetView`, `ChatStructuredOutputView` и др.) |
 
 ### Данные и API
 
