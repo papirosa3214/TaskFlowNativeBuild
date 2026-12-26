@@ -432,7 +432,7 @@ packages:
     from: 1.18.0
   FluidAudio:
     url: https://github.com/FluidInference/FluidAudio.git
-    from: 0.12.4
+    exactVersion: "0.18.8"
   SDWebImageSwiftUI:
     url: https://github.com/SDWebImage/SDWebImageSwiftUI.git
     from: 3.1.3

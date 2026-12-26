@@ -10,22 +10,9 @@ import Observation
 // см. их комментарии) — «в проекте нигде нет живого ASR-провода на native»
 // (было честно задокументировано, не мой недосмотр).
 //
-// Движок — NVIDIA Parakeet TDT v3 (0.6B, мультиязычный, 25 языков + русский)
-// через `FluidAudio` (SPM, `argmaxinc`-соседний проект `FluidInference`,
-// CoreML-порт, инференс на ANE). Владелец сам назвал эту модель — «маленькая,
-// все хвалят, мультиязычная» — и явно попросил НЕ городить пикер из
-// нескольких движков/размеров («не надо прям все это туда пикать это лишняя
-// информация мне»): один хороший движок вместо трёх помельче нарезанных.
-// WhisperKit не взят — Parakeet TDT v3 уже на голову быстрее (ANE, ~150-190x
-// realtime) при сравнимом или лучшем качестве, и не тащит отдельной загрузки
-// на 200МБ-1.5ГБ под каждый размер.
-//
-// Батч, не стриминг: жмём микрофон — пишем в буфер, отпускаем — одним
-// вызовом `transcribe()` получаем готовый текст. Живых частичных результатов
-// по ходу диктовки нет (FluidAudio даёт `SlidingWindowAsrManager` для этого,
-// но для диктовки задачи/абзаца в заметке ждать 1-3 секунды после короткой
-// фразы — не проблема, а стриминг — отдельный кусок сложности не по цели
-// этой правки).
+// Локально: прежний Parakeet TDT или Nemotron Unified (RU/FP16/560 мс).
+// GigaAM работает на сервере. Nemotron и GigaAM используют одну потоковую
+// сессию на фразу; стоп дополняет подтверждённый префикс, не переписывая его.
 @MainActor
 @Observable
 public final class DictationEngine {
@@ -52,13 +39,15 @@ public final class DictationEngine {
     public enum ModelChoice: String, CaseIterable, Identifiable, Sendable {
         case tdtCtc110m
         case v3
+        case nemotronUnified
 
         public var id: String { rawValue }
 
-        var version: AsrModelVersion {
+        var version: AsrModelVersion? {
             switch self {
             case .v3: .v3
             case .tdtCtc110m: .tdtCtc110m
+            case .nemotronUnified: nil
             }
         }
 
@@ -66,6 +55,7 @@ public final class DictationEngine {
             switch self {
             case .v3: "Parakeet TDT v3"
             case .tdtCtc110m: "Parakeet 110M"
+            case .nemotronUnified: "Nemotron Unified 0.6B"
             }
         }
 
@@ -73,6 +63,7 @@ public final class DictationEngine {
             switch self {
             case .v3: "тяжёлая, понимает русский"
             case .tdtCtc110m: "лёгкая и быстрая"
+            case .nemotronUnified: "русский, потоковая FP16 · 560 мс контекст"
             }
         }
     }
@@ -98,7 +89,7 @@ public final class DictationEngine {
 
         public var note: String {
             switch self {
-            case .onDevice: "Parakeet, работает офлайн"
+            case .onDevice: "Локальная модель, работает офлайн"
             case .server: "GigaAM на .110, нужна сеть"
             }
         }
@@ -107,9 +98,9 @@ public final class DictationEngine {
         public var detail: String {
             switch self {
             case .onDevice:
-                "Распознаёт Parakeet TDT v3 на телефоне. Интернет не нужен, аудио с устройства не уходит."
+                "Распознаёт выбранную локальную модель на телефоне. Интернет не нужен, аудио с устройства не уходит."
             case .server:
-                "Аудио уходит на `.110` и распознаётся GigaAM-v4 на процессоре. Нужна связь с сервером; живой текст идёт по ходу речи, итог фразы считается целиком — с запятыми и точками."
+                "Аудио уходит на сервер и распознаётся GigaAM-v4. Нужна связь с сервером. Слова и знаки препинания появляются по ходу речи; при остановке дописывается только остаток фразы."
             }
         }
     }
@@ -158,6 +149,28 @@ public final class DictationEngine {
     private var feedbackTask: Task<Void, Never>?
 
     private var asrManager: AsrManager?
+    private var modelGeneration = 0
+    private var nemotron: StreamingUnifiedAsrManager?
+    private var nemotronTask: Task<String?, Never>?
+    private var nemotronCleanupTask: Task<Void, Never>?
+    private var stablePreview = StableDictationText()
+    public private(set) var lastFinalizationError: String?
+    public var preservesLivePrefix: Bool { source == .server || selectedModel == .nemotronUnified }
+    private static let nemotronConfig = UnifiedConfig(leftFrames: 70, chunkFrames: 2, rightFrames: 5, family: .nemotronMultilingual(.ru))
+    private static var nemotronCacheBase: URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("TaskFlowNemotron560", isDirectory: true)
+    }
+    private static var nemotronCacheReady: Bool {
+        let family = nemotronConfig.family
+        let required = [family.streamingEncoderFile(precision: .fp16, contextSuffix: nemotronConfig.contextSuffix), family.decoderFile, family.jointDecisionFile, family.vocab]
+        // The SDK chooses the repository folder; only advertise a complete local bundle.
+        guard let dirs = try? FileManager.default.contentsOfDirectory(at: nemotronCacheBase, includingPropertiesForKeys: nil) else { return false }
+        return dirs.contains { dir in required.allSatisfy { FileManager.default.fileExists(atPath: dir.appendingPathComponent($0).path) } }
+    }
+    private var selectedFilesExist: Bool {
+        guard let version = selectedModel.version else { return Self.nemotronCacheReady }
+        return AsrModels.modelsExist(at: AsrModels.defaultCacheDirectory(for: version), version: version)
+    }
     /// Те же веса, что держит `asrManager`, — их переиспользует превью:
     /// второй загрузки на диск и второго комплекта моделей нет.
     private var loadedModels: AsrModels?
@@ -238,6 +251,7 @@ public final class DictationEngine {
         guard enabled != isLivePreviewEnabled else { return }
         isLivePreviewEnabled = enabled
         UserDefaults.standard.set(enabled, forKey: Self.livePreviewKey)
+        if recordingState == .recording, source == .server || selectedModel == .nemotronUnified { return }
         if !usesLiveText {
             partialText = ""
             previewReset()
@@ -261,7 +275,12 @@ public final class DictationEngine {
     /// подходят новому движку) и сразу качаем, если выбранной версии нет.
     public func selectModel(_ choice: ModelChoice) async {
         guard choice != selectedModel else { return }
+        cancelRecording()
+        modelGeneration &+= 1
+        nemotron = nil
+        loadedModels = nil
         selectedModel = choice
+        modelState = .unknown
         UserDefaults.standard.set(choice.rawValue, forKey: Self.selectedModelKey)
         asrManager = nil
         decoderState = nil
@@ -278,10 +297,7 @@ public final class DictationEngine {
     /// честно сообщаем по факту: весов нет — качаем; веса на месте — значит
     /// актуальны. Без сообщения кнопка выглядит нерабочей.
     public func checkModel() async {
-        let hadFiles = AsrModels.modelsExist(
-            at: AsrModels.defaultCacheDirectory(for: selectedModel.version),
-            version: selectedModel.version
-        )
+        let hadFiles = selectedFilesExist
         await downloadModelIfNeeded()
         switch modelState {
         case .ready: showFeedback(hadFiles ? "Модель актуальна" : "Модель скачана")
@@ -293,10 +309,14 @@ public final class DictationEngine {
     /// Удаление весов выбранной версии с диска. Статус пересчитывается по
     /// факту (папка), а не по флагу: прерванная загрузка флаг разъедет.
     public func deleteModel() {
+        if case .downloading = modelState { showFeedback("Дождитесь окончания загрузки"); return }
         cancelRecording()
+        modelGeneration &+= 1
+        loadedModels = nil
         asrManager = nil
         decoderState = nil
-        let dir = AsrModels.defaultCacheDirectory(for: selectedModel.version)
+        nemotron = nil
+        let dir = selectedModel.version.map { AsrModels.defaultCacheDirectory(for: $0) } ?? Self.nemotronCacheBase
         try? FileManager.default.removeItem(at: dir)
         refreshModelState()
         showFeedback("Модель удалена")
@@ -309,21 +329,40 @@ public final class DictationEngine {
     /// «скачана»/«не скачана», не имитируя.
     public func refreshModelState() {
         guard case .downloading = modelState else {
-            let dir = AsrModels.defaultCacheDirectory(for: selectedModel.version)
-            modelState = AsrModels.modelsExist(at: dir, version: selectedModel.version) ? .ready : .notDownloaded
+            modelState = selectedFilesExist ? .ready : .notDownloaded
             return
         }
     }
 
     public func downloadModelIfNeeded() async {
-        if case .ready = modelState, asrManager != nil { return }
-        let version = selectedModel.version
+        if case .ready = modelState, (selectedModel == .nemotronUnified ? nemotron != nil : asrManager != nil) { return }
+        if case .downloading = modelState { return }
+        let choice = selectedModel
+        modelGeneration &+= 1
+        let generation = modelGeneration
         modelState = .downloading(0)
+        if choice == .nemotronUnified {
+            do {
+                let manager = StreamingUnifiedAsrManager(config: Self.nemotronConfig, encoderPrecision: .fp16)
+                try await manager.loadModels(to: Self.nemotronCacheBase, progressHandler: { progress in
+                    Task { @MainActor in
+                        guard DictationEngine.shared.modelGeneration == generation else { return }
+                        if case .downloading = DictationEngine.shared.modelState { DictationEngine.shared.modelState = .downloading(progress.fractionCompleted) }
+                    }
+                })
+                guard selectedModel == choice, modelGeneration == generation else { return }
+                nemotron = manager
+                modelState = .ready
+            } catch { if selectedModel == choice, modelGeneration == generation { modelState = .failed(Self.message(error)) } }
+            return
+        }
+        guard let version = choice.version else { return }
         do {
             let models = try await AsrModels.downloadAndLoad(
                 version: version,
                 progressHandler: { progress in
                     Task { @MainActor in
+                        guard DictationEngine.shared.modelGeneration == generation else { return }
                         if case .downloading = DictationEngine.shared.modelState {
                             DictationEngine.shared.modelState = .downloading(progress.fractionCompleted)
                         }
@@ -332,12 +371,13 @@ public final class DictationEngine {
             )
             let manager = AsrManager(config: .default)
             try await manager.loadModels(models)
+            guard selectedModel == choice, modelGeneration == generation else { return }
             asrManager = manager
             loadedModels = models
             decoderState = try TdtDecoderState()
             modelState = .ready
         } catch {
-            modelState = .failed(Self.message(error))
+            if selectedModel == choice, modelGeneration == generation { modelState = .failed(Self.message(error)) }
         }
     }
 
@@ -370,11 +410,17 @@ public final class DictationEngine {
         }
         // Серверный источник модель в телефоне не трогает: ни качает, ни греет.
         // Иначе первая же серверная диктовка тянула бы веса Parakeet впустую.
-        if source == .onDevice, asrManager == nil {
+        if source == .onDevice, (selectedModel == .nemotronUnified ? nemotron == nil : asrManager == nil) {
             await downloadModelIfNeeded()
             guard !Task.isCancelled, startGeneration == startID else { return }
-            guard asrManager != nil else { return }
+            guard selectedModel == .nemotronUnified ? nemotron != nil : asrManager != nil else { return }
         }
+        if source == .onDevice, selectedModel == .nemotronUnified, let manager = nemotron {
+            await nemotronCleanupTask?.value
+            guard !Task.isCancelled, startGeneration == startID else { return }
+            do { try await manager.reset() } catch { recordingState = .failed(Self.message(error)); return }
+        }
+        lastFinalizationError = nil
         // Пока ждали разрешение или локальную модель, состояние могло измениться.
         guard recordingState == .idle else { return }
         liveTextRequestedByRecording = alwaysShowLiveText
@@ -433,6 +479,10 @@ public final class DictationEngine {
         recorder.onChunk = nil
         // Превью гасим ДО батч-прохода и дожидаемся: два распознавания на
         // одном наборе весов одновременно дают рваный текст.
+        let localStream = nemotronTask
+        nemotronTask = nil
+        let accepted = partialText
+        let recordingSource = source
         let preview = stopPreview()
         let serverStream = serverStreamToFinish
         serverStreamToFinish = nil
@@ -442,29 +492,41 @@ public final class DictationEngine {
         currentLevel = 0
         partialText = ""
         await preview?.cancel()
-        guard let buffer, buffer.frameLength > 0 else {
-            recordingState = .idle
-            return nil
-        }
-        if source == .server {
+        if let localStream {
             recordingState = .transcribing
             defer { recordingState = .idle }
-            // Сначала спрашиваем финал у потока GigaAM (`flush` → `final`): там
-            // полноконтекстный проход и пунктуация. Потока не было (живой
-            // текст выключен) или он отвалился — тот же протокол на готовой
-            // записи. POST через API — запасной транспорт к тому же GigaAM.
-            var text: String?
+            let final = await withTaskCancellationHandler { await localStream.value } onCancel: { localStream.cancel() }
+            let prefix = DictationWordReveal.words(in: accepted)
+            if final == nil || !DictationWordReveal.words(in: final ?? "").starts(with: prefix) { lastFinalizationError = "Локальная расшифровка не подтвердила продолжение; сохранён прежний текст" }
+            let result = StableDictationText.finalText(accepted: prefix, candidate: final)
+            if !result.isEmpty { DictationLog.addEntry(engine: "nemotron-unified", raw: result, normalized: result) }
+            return result
+        }
+        guard let buffer, buffer.frameLength > 0 else {
+            serverStream?.cancel()
+            recordingState = .idle
+            return accepted.isEmpty ? nil : accepted
+        }
+        if recordingSource == .server {
+            recordingState = .transcribing
+            defer { recordingState = .idle }
+            // Живой поток уже выполнил распознавание: только flush, без
+            // повторной отправки записи. Для записи без живого потока — один POST.
             if let stream = serverStream {
-                text = await stream.finish()
-            }
-            if text == nil {
-                text = await ServerPreviewStream().transcribe(buffer)
-            }
-            if let text {
-                DictationLog.addEntry(engine: "server", raw: text, normalized: text)
-                return text
+                let text = await withTaskCancellationHandler { await stream.finish() } onCancel: { stream.cancel() }
+                if text == nil {
+                    lastFinalizationError = "Сервер не подтвердил финал; сохранён распознанный текст"
+                    return accepted.isEmpty ? nil : accepted
+                }
+                let candidate = DictationWordReveal.words(in: text ?? "")
+                let prefix = DictationWordReveal.words(in: accepted)
+                if !candidate.starts(with: prefix) { lastFinalizationError = "Сервер изменил уже показанный текст; сохранён прежний префикс" }
+                let result = StableDictationText.finalText(accepted: prefix, candidate: text)
+                DictationLog.addEntry(engine: "server", raw: result, normalized: result)
+                return result
             }
             let fallback = await transcribeOnServer(buffer)
+            if fallback == nil { lastFinalizationError = "Сервер не вернул расшифровку" }
             if let fallback {
                 DictationLog.addEntry(engine: "server", raw: fallback, normalized: fallback)
             }
@@ -586,6 +648,28 @@ public final class DictationEngine {
     /// Кормить ли превью кусками звука. Выключенный флаг означает «ни окна,
     /// ни копии буфера»: копировать звук на аудио-потоке даром не нужно.
     private func installPreviewFeed() {
+        if source == .onDevice, selectedModel == .nemotronUnified, recordingState == .recording {
+            guard nemotronTask == nil, let manager = nemotron else { return }
+            let generation = previewGeneration
+            let chunks = previewPipe.open()
+            recorder.onChunk = { [weak self] chunk in self?.feedPreview(chunk) }
+            nemotronTask = Task { [weak self, manager] in
+                do {
+                    for await chunk in chunks {
+                        try Task.checkCancellation()
+                        try await manager.appendAudio(chunk)
+                        try await manager.processBufferedAudio()
+                        let text = await manager.getPartialTranscript()
+                        // Hold the unfinished last word (or punctuation) until a following word exists.
+                        let stable = DictationWordReveal.words(in: text).dropLast().joined(separator: " ")
+                        if self?.usesLiveText == true { self?.applyServerPreview(generation: generation, text: stable) }
+                    }
+                    try Task.checkCancellation()
+                    return try await manager.finish()
+                } catch { return nil }
+            }
+            return
+        }
         guard usesLiveText, recordingState == .recording else {
             recorder.onChunk = nil
             discardPreview()
@@ -619,12 +703,12 @@ public final class DictationEngine {
         }
     }
 
-    /// Текст серверного превью приходит целиком — заменяем, а не дописываем.
+    /// Серверное E2E-превью и подтверждённые слова Nemotron приходят
+    /// кумулятивно: принимаем только продолжение неизменяемого префикса.
     private func applyServerPreview(generation: Int, text: String) {
         guard previewGeneration == generation, recordingState == .recording else { return }
-        let shown = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !shown.isEmpty, shown != partialText else { return }
-        partialText = shown
+        guard stablePreview.accept(text) else { return }
+        partialText = stablePreview.text
     }
 
     /// Поднять сессию превью: менеджер скользящего окна на уже загруженных
@@ -730,12 +814,19 @@ public final class DictationEngine {
     /// Погасить превью, не дожидаясь менеджера. Годится там, где сразу после
     /// него нет батч-прохода: отмена записи, выключение флага, ошибка превью.
     private func discardPreview() {
+        if let task = nemotronTask {
+            task.cancel()
+            nemotronTask = nil
+            nemotronCleanupTask = Task { _ = await task.value }
+        }
+        serverPreview?.cancel()
+        serverPreview = nil
+        if let manager = stopPreview() {
+            Task { await manager.cancel() }
+        }
         if let stream = serverStreamToFinish {
             serverStreamToFinish = nil
             stream.cancel()
-        }
-        if let manager = stopPreview() {
-            Task { await manager.cancel() }
         }
     }
 
@@ -744,6 +835,7 @@ public final class DictationEngine {
         // обновления недействительным.
         previewGeneration &+= 1
         discardPreview()
+        stablePreview = StableDictationText()
         previewText = DictationPreviewText()
     }
 

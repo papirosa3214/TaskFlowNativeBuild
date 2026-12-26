@@ -601,6 +601,7 @@ struct ChatVoiceComposer: View {
         let words = DictationWordReveal.words(in: value)
         guard !words.isEmpty else { return }
         guard words != glyphInserted else { return }
+        if DictationEngine.shared.preservesLivePrefix, !words.starts(with: glyphInserted) { return }
         glyphPacer.update(with: words)
         glyphInserted = words
         glyphAllWords = glyphAllWords.prefix(glyphPacer.releasedCount).enumerated().map { index, old in
@@ -781,9 +782,13 @@ struct ChatVoiceComposer: View {
             let transcript = await DictationEngine.shared.stopRecordingAndTranscribe()
             guard !Task.isCancelled else { return }
             let final = transcript?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            let tail = final.isEmpty ? glyphInserted.joined(separator: " ") : final
+            let tail = DictationEngine.shared.preservesLivePrefix
+                ? StableDictationText.finalText(accepted: glyphInserted, candidate: final)
+                : (final.isEmpty ? glyphInserted.joined(separator: " ") : final)
             text = ChatDictationDraft.appending(tail, to: glyphBaseText)
+            glyphError = DictationEngine.shared.lastFinalizationError
             endGlyphTake()
+            if glyphError != nil { scheduleGlyphErrorDismiss() }
         }
     }
 
