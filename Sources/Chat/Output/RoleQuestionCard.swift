@@ -24,19 +24,23 @@ import SwiftUI
 struct RoleQuestionCard: View {
     let question: ChatQuestion
     var nativePresentation = false
+    var nativeBodyMaxHeight: CGFloat? = nil
     let onAnswer: ([ChatQuestionAnswerEntry], String?) async throws -> Void
 
     @StateObject private var draft: RoleQuestionDraft
     @State private var isSending = false
     @State private var failure: String?
+    @State private var nativeBodyHeight: CGFloat?
     /// Ответ ушёл: в чате карточка сразу убирается, не дожидаясь перечитки.
     @State private var submitted = false
 
     init(question: ChatQuestion,
          nativePresentation: Bool = false,
+         nativeBodyMaxHeight: CGFloat? = nil,
          onAnswer: @escaping ([ChatQuestionAnswerEntry], String?) async throws -> Void) {
         self.question = question
         self.nativePresentation = nativePresentation
+        self.nativeBodyMaxHeight = nativeBodyMaxHeight
         self.onAnswer = onAnswer
         _draft = StateObject(wrappedValue: RoleQuestionDraft.shared(for: question))
     }
@@ -81,6 +85,30 @@ struct RoleQuestionCard: View {
 
     private var nativeContent: some View {
         VStack(alignment: .leading, spacing: 16) {
+            if let maxHeight = nativeBodyMaxHeight {
+                // The composer is not a scroll view. Fit short questions naturally;
+                // for oversized questions scroll only the content, never the actions.
+                ScrollView(.vertical) {
+                    nativeQuestionBody
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
+                            nativeBodyHeight = $0
+                        }
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .frame(height: min(maxHeight, nativeBodyHeight ?? maxHeight), alignment: .topLeading)
+                .accessibilityIdentifier("chat.question.scrollBody")
+            } else {
+                nativeQuestionBody
+            }
+            bottomActions
+                .padding(.top, TFSpacing.md)
+                .padding(.bottom, TFSpacing.sm)
+            if let failure { Text(failure) }
+        }
+    }
+
+    private var nativeQuestionBody: some View {
+        VStack(alignment: .leading, spacing: 16) {
             Text(question.isAnswered ? "Ответ отправлен" : "Нужен ваш выбор")
                 .tfChatText(.heading, weight: .semibold)
             if question.questions.count > 1 {
@@ -93,8 +121,7 @@ struct RoleQuestionCard: View {
                     if let header = item.header, !header.isEmpty {
                         Text(header).tfChatText(.body)
                     }
-                    Text(item.question)
-                        .fixedSize(horizontal: false, vertical: true)
+                    questionPrompt(item, native: true)
                     ForEach(item.options) { option in
                         Button {
                             choose(index: draft.page, label: option.label, multi: item.multiSelect)
@@ -121,11 +148,8 @@ struct RoleQuestionCard: View {
                     TFTextField("Свой вариант", text: customBinding(index: draft.page), surface: .glass)
                 }
             }
-            bottomActions
-                .padding(.top, TFSpacing.md)
-                .padding(.bottom, TFSpacing.sm)
-            if let failure { Text(failure) }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// Вопрос текущей страницы; `nil`, если структура пустая.
@@ -164,10 +188,7 @@ struct RoleQuestionCard: View {
             if let header = item.header, !header.isEmpty {
                 TFSectionHeader(header, style: .caps)
             }
-            Text(item.question)
-                .tfText(.body)
-                .foregroundStyle(Color.tfChatText)
-                .fixedSize(horizontal: false, vertical: true)
+            questionPrompt(item, native: false)
             options(index: index, item: item)
             if question.isAnswered {
                 answeredSelection(index: index, item: item)
@@ -175,6 +196,33 @@ struct RoleQuestionCard: View {
                 TFTextField("Свой вариант", text: customBinding(index: index), surface: .tile)
             }
         }
+    }
+
+    @ViewBuilder
+    private func questionPrompt(_ item: ChatQuestionItem, native: Bool) -> some View {
+        let disclosure = item.operationDisclosure
+        let text = disclosure?.summary ?? item.question
+        VStack(alignment: .leading, spacing: TFSpacing.xs) {
+            if native {
+                Text(text)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                Text(text)
+                    .tfText(.body)
+                    .foregroundStyle(Color.tfChatText)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let disclosure {
+                ApprovalCommandDisclosure(details: disclosure.details)
+                    .id(ApprovalDisclosureID(questionID: question.id, page: draft.page))
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private struct ApprovalDisclosureID: Hashable {
+        let questionID: String
+        let page: Int
     }
 
     private func customBinding(index: Int) -> Binding<String> {
@@ -318,5 +366,31 @@ struct RoleQuestionCard: View {
         } catch {
             failure = (error as? APIError)?.localizedDescription ?? error.localizedDescription
         }
+    }
+}
+
+/// A genuine SwiftUI disclosure. Its state is local to the individual
+/// approval, and collapsing it never changes the signed question or answer.
+struct ApprovalCommandDisclosure: View {
+    let details: String
+    @State private var isExpanded = false
+
+    var body: some View {
+        DisclosureGroup(isExpanded: $isExpanded) {
+            Text(verbatim: details)
+                .tfText(.meta)
+                .foregroundStyle(Color.tfText)
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.top, TFSpacing.xs)
+        } label: {
+            Label("Команда и параметры", systemImage: "terminal")
+                .tfText(.meta)
+                .foregroundStyle(Color.tfSub)
+                .frame(maxWidth: .infinity, minHeight: TFHitTarget.min, alignment: .leading)
+        }
+        .tint(Color.tfSub)
+        .accessibilityIdentifier("chat.question.commandDetails")
     }
 }
