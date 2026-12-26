@@ -157,7 +157,9 @@ struct ChatContextSnapshot: Decodable, Equatable {
         if status == "no_session" { return "Новая сессия · замера ещё нет" }
         if status == "after_compaction" { return "После сжатия · ждём новый замер" }
         guard let fraction, let tokens, let contextWindow else { return "Контекст пока недоступен" }
-        return "Контекст \(Self.compact(tokens)) из \(Self.compact(contextWindow)) · \(Int((fraction * 100).rounded()))%"
+        let title = isEstimate ? "Оценка контекста" : "Контекст"
+        let approx = isEstimate ? "≈" : ""
+        return "\(title) \(approx)\(Self.compact(tokens)) из \(Self.compact(contextWindow)) · \(approx)\(Int((fraction * 100).rounded()))%"
     }
 
     /// 36 900 → «36,9 тыс», 1 000 000 → «1 млн».
