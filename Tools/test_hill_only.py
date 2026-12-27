@@ -1,4 +1,4 @@
-"""Structural checks for the single production composer and archived UI."""
+"""Structural checks for the single production composer without retired UI."""
 from pathlib import Path
 import unittest
 
@@ -20,15 +20,13 @@ class HillOnly(unittest.TestCase):
             self.assertNotIn(marker, settings)
         self.assertNotIn("chat-composer-style", read("Sources/DesignSystem/Hints/HintScenarios.swift"))
 
-    def test_legacy_views_and_assets_live_outside_app_targets(self):
+    def test_legacy_views_and_assets_removed_from_current_tree(self):
         project = read("project.yml")
         self.assertNotIn("Archive/", project)
         self.assertIn("- path: Sources", project)
         for name in ["TFTabBar.swift", "TFPillTabBar.swift"]:
             self.assertFalse((root / "Sources/DesignSystem/Navigation" / name).exists())
-            self.assertTrue(list((root / "Archive/UIComponents/BottomTabBars").rglob(name)))
-        legacy = root / "Archive/UIComponents/LegacyChatComposer/Sources/Chat/Composer/ChatVoiceComposer.swift"
-        self.assertIn("standardPanel", legacy.read_text())
+        self.assertFalse((root / "Archive/UIComponents").exists())
         self.assertNotIn("reservesTabBarSpace", read("Sources/App/Navigation/RouteDestinationView.swift"))
         self.assertNotIn("rootTabControls", read("Sources/App/Navigation/RootShellView.swift"))
 

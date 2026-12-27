@@ -14,14 +14,14 @@ final class TaskDueDateTests: XCTestCase {
     /// предыдущих суток. На сервер должен уйти выбранный день, а не прошлый.
     func testMoscowMidnightKeepsChosenDay() {
         let chosen = ISO8601DateFormatter().date(from: "2026-09-29T21:00:00Z")!
-        XCTAssertEqual(TaskFormViewModel.dueDateString(chosen), "2026-09-30")
+        XCTAssertEqual(TaskDay.string(from: chosen), "2026-09-30")
     }
 
     /// Срок, прочитанный с сервера, разбирается в UTC-полночь — при
     /// сохранении без изменений он не должен сдвинуться.
     func testLoadedUTCMidnightKeepsSameDay() {
         let loaded = DateFormats.calendarDate("2026-09-30")!
-        XCTAssertEqual(TaskFormViewModel.dueDateString(loaded), "2026-09-30")
+        XCTAssertEqual(TaskDay.string(from: loaded), "2026-09-30")
     }
 
     // MARK: Выбранный день доезжает до сервера тем же числом
@@ -32,9 +32,9 @@ final class TaskDueDateTests: XCTestCase {
         for identifier in Self.deviceZoneIdentifiers {
             let device = TimeZone(identifier: identifier)!
             let picked = Self.midnight(2026, 10, 23, in: device)
-            let stored = TaskFormViewModel.dueDateFromPicker(picked, deviceTimeZone: device)
+            let stored = TaskDay.instant(forPickerDay: picked, deviceTimeZone: device)
             XCTAssertEqual(
-                TaskFormViewModel.dueDateString(stored), "2026-10-23",
+                TaskDay.string(from: stored), "2026-10-23",
                 "зона устройства \(identifier): выбранный день потерялся"
             )
         }
@@ -47,7 +47,7 @@ final class TaskDueDateTests: XCTestCase {
             let device = TimeZone(identifier: identifier)!
             let stored = TaskDay.date(from: "2026-10-22")
             XCTAssertNotNil(stored)
-            let shown = TaskFormViewModel.pickerDateForDisplay(stored!, deviceTimeZone: device)
+            let shown = TaskDay.pickerDate(forTaskDay: stored!, deviceTimeZone: device)
             XCTAssertEqual(
                 TaskDay.string(from: shown, timeZone: device), "2026-10-22",
                 "зона устройства \(identifier): пикер показал другой день"
@@ -61,8 +61,8 @@ final class TaskDueDateTests: XCTestCase {
         for identifier in Self.deviceZoneIdentifiers {
             let device = TimeZone(identifier: identifier)!
             let loaded = TaskDay.date(from: "2026-10-22")!
-            let shown = TaskFormViewModel.pickerDateForDisplay(loaded, deviceTimeZone: device)
-            let saved = TaskFormViewModel.dueDateString(TaskFormViewModel.dueDateFromPicker(shown, deviceTimeZone: device))
+            let shown = TaskDay.pickerDate(forTaskDay: loaded, deviceTimeZone: device)
+            let saved = TaskDay.string(from: TaskDay.instant(forPickerDay: shown, deviceTimeZone: device))
             XCTAssertEqual(saved, "2026-10-22", "зона устройства \(identifier): дата сдвинулась по кругу")
         }
     }
@@ -95,8 +95,8 @@ final class TaskDueDateTests: XCTestCase {
         XCTAssertEqual(legacy, "2026-10-22", "прежний путь обязан был терять сутки")
 
         // Действующий путь: день, который показал пикер, доезжает тем же.
-        let stored = TaskFormViewModel.dueDateFromPicker(picked, deviceTimeZone: device)
-        XCTAssertEqual(TaskFormViewModel.dueDateString(stored), "2026-10-23")
+        let stored = TaskDay.instant(forPickerDay: picked, deviceTimeZone: device)
+        XCTAssertEqual(TaskDay.string(from: stored), "2026-10-23")
     }
 
     // MARK: Вспомогательное

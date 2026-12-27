@@ -317,9 +317,7 @@ LIST_ROW_CHEVRON_ALLOWED = {
     "Features/Roles/RoleActionGroup.swift",       # раскрывающая пара
     "Features/Roles/RoleLiveTurnView.swift",      # указатель внутри карточки чата
     "Features/ServiceNotifications/NotificationTicketCard.swift",  # указатель в шапке карточки
-    "Features/Tasks/TaskCardContent.swift",       # указатели и раскрывающая пара внутри карточки
     "Features/Tasks/Detail/TaskCodeChangesViews.swift",  # указатель внутри карточки
-    "Features/Tasks/Detail/TaskOutcomeSection.swift",    # указатель в карточке вердикта
 }
 # F19: «капс»-заголовок, собранный руками из верхнего регистра.
 # Два написания ловим оба: `Text(title.uppercased())` (как было в
