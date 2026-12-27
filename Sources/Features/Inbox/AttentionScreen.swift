@@ -15,7 +15,8 @@ private struct InboxInfoSheet: Identifiable {
 /// (владелец 15.11.2026).
 struct AttentionScreen: View {
     @Environment(AttentionInboxStore.self) private var inbox
-    @State private var openedMail: PlannotatorMailRoute?
+    @Environment(\.openURL) private var openURL
+    @State private var plannotatorOpenError = false
     @State private var answeringTicket: ApiAttentionTicket?
     @State private var answeringT3: T3PendingApproval?
     @Environment(\.openRoute) private var openRoute
@@ -100,8 +101,21 @@ struct AttentionScreen: View {
         }
         // Ушёл со «Входящих» — всё показанное прочитано, красное число гаснет.
         .onDisappear { inbox.markAllSeen() }
-        .navigationDestination(item: $openedMail) { route in
-            PlannotatorMailScreen(route: route) { await inbox.load() }
+        .toolbar {
+            if session.currentUser?.role == .owner {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { openPlannotator(inbox.data?.plannotatorURL) } label: {
+                        Image(systemName: "arrow.up.right.square")
+                    }
+                    .accessibilityLabel("Открыть в Plannotator")
+                }
+            }
+        }
+        .alert("Не удалось открыть Plannotator", isPresented: $plannotatorOpenError) {
+            Button("Обновить входящие") { Task { await inbox.load() } }
+            Button("Закрыть", role: .cancel) {}
+        } message: {
+            Text("Проверьте подключение и доступность Plannotator.")
         }
         .tfSheet(item: $answeringTicket, onDismiss: { Task { await inbox.load() } }) { ticket in
             if let question = ticket.question {
@@ -230,8 +244,7 @@ struct AttentionScreen: View {
                 .simultaneousGesture(TapGesture().onEnded { inbox.markSeen(ticket.id) })
         case .plannotator(let route):
             Button {
-                inbox.markSeen(ticket.seenKey)
-                openedMail = route
+                openPlannotator(route.originalURL, seenKey: ticket.seenKey)
             } label: { ticketCard(ticket) }
                 .buttonStyle(TFTapRowStyle())
         case .link(let url):
@@ -242,6 +255,21 @@ struct AttentionScreen: View {
                 .buttonStyle(TFTapRowStyle())
         case nil:
             ticketCard(ticket)
+        }
+    }
+
+    /// Native Inbox retains the list and unread state; Plannotator owns its UI.
+    private func openPlannotator(_ url: URL?, seenKey: String? = nil) {
+        guard let url else {
+            plannotatorOpenError = true
+            return
+        }
+        openURL(url) { accepted in
+            if accepted {
+                if let seenKey { inbox.markSeen(seenKey) }
+            } else {
+                plannotatorOpenError = true
+            }
         }
     }
 

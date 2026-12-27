@@ -607,8 +607,9 @@
 **Правила ответа** (`AttentionScreen.swift:126`) — нижний лист с текстом,
 показанным по кнопке «i» у вопроса.
 
-**Письмо** (`Sources/Features/Inbox/PlannotatorMailScreen.swift:4`) — отдельный
-экран внутри письма (`PlannotatorMailRoute`).
+**Plannotator** — иконка справа в шапке открывает оригинальный Inbox, даже без
+ожидающих писем. Строка письма открывает исходный тред по его полной ссылке;
+промежуточный экран и дублирующий редактор удалены (`AttentionScreen.openPlannotator`).
 
 **Пусто** — `TFEmptyState(icon: "tray", text: "Нет обращений")` (`AttentionScreen.swift:32`).
 
@@ -620,7 +621,7 @@
 | Секции тикетов | `Sources/Features/Inbox/AttentionScreen.swift:38` |
 | Ответ агенту | `Sources/Features/Inbox/AttentionScreen.swift:74` |
 | Правила ответа | `Sources/Features/Inbox/AttentionScreen.swift:126` |
-| Письмо | `Sources/Features/Inbox/PlannotatorMailScreen.swift:4` |
+| Plannotator | `Sources/Features/Inbox/AttentionScreen.swift` (`openPlannotator`) |
 | Общий стор | `Sources/Features/Inbox/AttentionInboxStore.swift` |
 
 ### Данные и API
