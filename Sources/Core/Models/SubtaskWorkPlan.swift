@@ -14,13 +14,16 @@ struct SubtaskWorkPlan: Decodable, Sendable, Equatable {
         let result: String?
         /// Почему пункт заблокирован: причина от сервера (`block_reason`).
         let blockReason: String?
+        /// Отмена пункта, не завершение и не остановка всего плана.
+        let cancelled: Bool?
 
-        init(id: String, title: String, state: State, result: String? = nil, blockReason: String? = nil) {
+        init(id: String, title: String, state: State, result: String? = nil, blockReason: String? = nil, cancelled: Bool? = nil) {
             self.id = id
             self.title = title
             self.state = state
             self.result = result
             self.blockReason = blockReason
+            self.cancelled = cancelled
         }
 
         enum State: String, Decodable, Sendable, Equatable {
@@ -52,13 +55,17 @@ struct SubtaskWorkPlan: Decodable, Sendable, Equatable {
         }
 
         enum CodingKeys: String, CodingKey {
-            case id, title, state, result
+            case id, title, state, result, cancelled
             case blockReason = "block_reason"
         }
 
         /// Подпись под пунктом: то, что сервер говорит о пункте помимо названия.
+        var displayStateLabel: String { cancelled == true ? "Отменено" : state.label }
+        var displaySymbol: String { cancelled == true ? "xmark.square" : state.symbol }
+
         var statusNote: String? {
-            switch state {
+            if cancelled == true { return blockReason.map { "Отменено: \($0)" } ?? "Отменено" }
+            return switch state {
             case .inProgress: "Сейчас"
             case .blocked: blockReason.map { "Ждёт: \($0)" } ?? "Заблокировано"
             case .stopped: "Остановлено"
