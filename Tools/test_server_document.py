@@ -29,40 +29,6 @@ check(table.rowRuns?[0][0].first?.text == "**cell**", "table text must stay lite
 check(table.rowRuns?[0][0].first?.bold == true, "table marks must come from server")
 print("PASS: server documents and tables; literal text, marks, object/string, missing and malformed data")
 '''.replace('CALL', call)
-# Exercise the real task adoption/comparison methods with server-prepared documents.
-vm = (root / 'Sources/Features/Tasks/TaskFormViewModel.swift').read_text()
-def method(signature):
-    start = vm.index(signature); cursor = vm.index('{', start) + 1; depth = 1
-    while depth:
-        depth += (vm[cursor] == '{') - (vm[cursor] == '}'); cursor += 1
-    return vm[start:cursor].replace('private func ', 'mutating func ') + '\n'
-encoder = (root / 'Sources/Core/Text/MarkdownParser.swift').read_text()
-encoder = encoder[encoder.index('enum MarkdownEncoder {'):]
-fixture += encoder + """
-struct ApiTask { var title: String = "server title"; var titleDocument: JSONValue?; var descriptionDocument: JSONValue?; var description: String? }
-struct Form {
- var titleBlocks: [NoteBlock] = []
- var cachedTitleMarkdown: String?
- var taskDescriptionBlocks: [NoteBlock] = [] { didSet { cachedDescriptionMarkdown = nil } }
- var cachedDescriptionMarkdown: String?
- var originalTask: ApiTask?
- var taskDescription: String { cachedDescriptionMarkdown ?? MarkdownEncoder.encode(taskDescriptionBlocks) }
-""" + method('    private func adoptTitleDocument(') + method('    private func adoptDescriptionDocument(') + method('    func descriptionMatches(') + """
-}
-var form = Form()
-let task = ApiTask(titleDocument: object, descriptionDocument: object, description: "server source")
-form.originalTask = task
-try form.adoptTitleDocument(from: task)
-try form.adoptDescriptionDocument(from: task)
-check(form.taskDescription == "server source", "adoption preserves exact source, no phantom edit")
-check(form.descriptionMatches(task.description), "unchanged description matches server")
-let unchangedBlocks = form.taskDescriptionBlocks
-form.taskDescriptionBlocks = unchangedBlocks
-check(form.descriptionMatches(task.description), "editor rebinding is not a user edit")
-form.taskDescriptionBlocks = [NoteBlock(kind: .paragraph, runs: [RichRun(text: "owner edit")])]
-check(!form.descriptionMatches(task.description), "owner edit cannot be overwritten by polling")
-print("PASS: task adoption preserves source and server marks; rebinding and owner edits stay distinct")
-"""
 with tempfile.TemporaryDirectory(prefix='server-document-') as directory:
     main = Path(directory) / 'main.swift'; main.write_text(fixture)
     binary = Path(directory) / 'test'

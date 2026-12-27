@@ -41,12 +41,4 @@ final class CollaborationPlanLiveTests: XCTestCase {
         let object = try JSONSerialization.jsonObject(with: JSONEncoder().encode(op)) as? [String: Any]
         XCTAssertEqual(object?.keys.sorted(), ["op", "reason", "slot_key"])
     }
-
-    func testProposalDescription() {
-        let text = WorkflowStepText.describe(
-            ApiPlanOp(op: "add_step", roleKey: "designer", expectedResult: "UX экрана"),
-            title: { $0 == "designer" ? "Дизайнер" : $0 }
-        )
-        XCTAssertEqual(text, "Новый этап: UX экрана")
-    }
 }

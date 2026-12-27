@@ -59,8 +59,6 @@ SHEET_OK = {
     "Features/Roles/TeamAppearanceSheet.swift": "шторка внешнего вида команды, фон задаёт материал",
     "Features/Knowledge/FolderPickerSheet.swift": "шторка выбора папки, фон задаёт материал",
     "Features/Settings/EscalationStepEditor.swift": "окно правки шага напоминания, фон задаёт материал",
-    "Features/Tasks/Detail/PlanStepSheets.swift": "шторки шага плана, фон задаёт материал",
-    "Features/Tasks/TaskFormScreen.swift": "шторка выбора связанной задачи, фон задаёт материал",
     "App/Navigation/RootShellView.swift": "отладочные превью-роуты, фон задаёт контейнер превью",
     "DesignSystem/Components/AvatarCropEditor.swift": "подложка вырезки аватара: намеренно чёрная под маской",
     "DesignSystem/Components/TFRolePortrait.swift": "слой видеоплеера под маской портрета",
