@@ -11,6 +11,7 @@ import SwiftUI
 struct SettingsScreen: View {
     @Environment(\.colorScheme) private var colorScheme
     @AppStorage(AppAppearance.storageKey) private var appearanceRaw = AppAppearance.dark.rawValue
+    @AppStorage(ChatV1ActionIndicatorStyle.storageKey) private var actionIndicatorStyle = ChatV1ActionIndicatorStyle.defaultStyle
     @State private var appIconSheetOpen = false
     @State private var appIcon: AppIconOption = .current
     @Environment(SessionStore.self) private var session
@@ -126,6 +127,8 @@ struct SettingsScreen: View {
                 CardToneSettingsSection()
                 TFDivider(inset: rowDividerInset)
             }
+            actionIndicatorSettingsRow
+            TFDivider(inset: rowDividerInset)
             navRow(icon: "textformat", title: "Шрифт", route: .fontSettings)
                 .accessibilityIdentifier("settings-font")
             TFDivider(inset: rowDividerInset)
@@ -150,6 +153,38 @@ struct SettingsScreen: View {
                     .accessibilityIdentifier("settings-escalation")
             }
         }
+    }
+
+    /// Меняется только вид живого индикатора «Действия» в чате v1.
+    private var actionIndicatorSettingsRow: some View {
+        Menu {
+            Picker("Анимация действий", selection: $actionIndicatorStyle) {
+                ForEach(ChatV1ActionIndicatorStyle.allCases) { style in
+                    Text(style.title).tag(style)
+                }
+            }
+        } label: {
+            TFListRow(
+                leading: AnyView(
+                    ChatV1DotsGlyph(isAnimating: false, size: 22)
+                        .frame(width: 40, height: 40)
+                ),
+                title: "Анимация действий",
+                subtitle: actionIndicatorStyle.title,
+                trailing: AnyView(
+                    Image(systemName: "chevron.up.chevron.down")
+                        .tfTypeFont(size: TFIconSize.xs, weight: .semibold)
+                        .foregroundStyle(Color.tfDim)
+                ),
+                titleStyle: .body,
+                verticalPadding: TFSpacing.xs
+            )
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Анимация действий")
+        .accessibilityValue(actionIndicatorStyle.title)
+        .accessibilityIdentifier("settings.action-indicator-style")
+        .hintAnchor(HintAnchorID.chatActionIndicator)
     }
 
     @ViewBuilder
