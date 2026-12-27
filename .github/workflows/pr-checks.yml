@@ -12,11 +12,11 @@ concurrency:
   group: ios-pr-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  checks:
-    name: iOS / regression checks
+  fast-checks:
+    name: iOS / fast checks
     # OpenUI 1.3.0 requires Swift 6.4; Xcode 26 runners cannot resolve it.
     runs-on: xcode-27
-    timeout-minutes: 35
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
@@ -42,6 +42,19 @@ jobs:
           with open(os.environ["GITHUB_ENV"],"a") as out:
               print("DYLD_FRAMEWORK_PATH="+":".join(str(p) for p in dict.fromkeys(frameworks)),file=out)
           PY2
+      - name: Identify Swift toolchain
+        id: swift-toolchain
+        run: |
+          set -euo pipefail
+          digest="$( { xcodebuild -version; xcrun swift --version; xcrun --sdk macosx --show-sdk-version; } | shasum -a 256 | cut -d ' ' -f1)"
+          echo "id=$digest" >> "$GITHUB_OUTPUT"
+      - name: Cache NewChatCore test build
+        uses: actions/cache@v4
+        with:
+          path: Packages/NewChatCore/.build
+          key: newchatcore-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.swift-toolchain.outputs.id }}-${{ hashFiles('Packages/NewChatCore/Package.swift', 'Packages/NewChatCore/Package.resolved') }}-${{ github.sha }}
+          restore-keys: |
+            newchatcore-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.swift-toolchain.outputs.id }}-${{ hashFiles('Packages/NewChatCore/Package.swift', 'Packages/NewChatCore/Package.resolved') }}-
       - name: Critical chat and native component regressions
         run: |
           set -e
@@ -68,6 +81,16 @@ jobs:
                   subprocess.run(["python3",name],check=True)
           PY
 
+  compile:
+    name: iOS / full Release compile
+    runs-on: xcode-27
+    # A cold run must have enough time to resolve packages and upload caches.
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          persist-credentials: false
       - name: Approve only the pinned OpenUI macro revision
         run: |
           set -euo pipefail
@@ -80,14 +103,87 @@ jobs:
           if [[ ! "$HOME/Library/org.swift.swiftpm/security/macros.json" -ef "$HOME/.swiftpm/security/macros.json" ]]; then
             cp "$HOME/Library/org.swift.swiftpm/security/macros.json" "$HOME/.swiftpm/security/macros.json"
           fi
+      - name: Identify build toolchain and generate project
+        id: build-toolchain
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+        run: |
+          set -euo pipefail
+          command -v xcodegen >/dev/null || brew install xcodegen
+          digest="$( { xcodebuild -version; xcrun swift --version; xcrun --sdk iphoneos --show-sdk-version; xcrun --sdk iphoneos --show-sdk-build-version; xcodegen --version; } | shasum -a 256 | cut -d ' ' -f1)"
+          echo "id=$digest" >> "$GITHUB_OUTPUT"
+          xcodegen generate
+      - name: Restore SwiftPM SourcePackages
+        id: packages-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/SourcePackages
+          key: ios-spm-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.build-toolchain.outputs.id }}-${{ hashFiles('project.yml', 'Packages/**/Package.swift', 'Packages/**/Package.resolved') }}
+      - name: Resolve current Swift package versions
+        id: dependencies
+        run: |
+          set -euo pipefail
+          xcodebuild -project TaskFlow.xcodeproj -scheme TaskFlow -resolvePackageDependencies \
+            -clonedSourcePackagesDirPath "$RUNNER_TEMP/SourcePackages" -quiet
+          lock="TaskFlow.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved"
+          test -s "$lock"
+          echo "id=$(shasum -a 256 "$lock" | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
+      - name: Restore compatible incremental build
+        id: derived-cache
+        uses: actions/cache/restore@v4
+        with:
+          # Only unsigned build outputs and compiler caches; no logs or signing data.
+          path: |
+            ${{ runner.temp }}/TaskFlowBuild/Build
+            ${{ runner.temp }}/TaskFlowBuild/ModuleCache.noindex
+            ${{ runner.temp }}/TaskFlowBuild/SDKStatCaches.noindex
+          key: ios-derived-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.build-toolchain.outputs.id }}-Release-${{ hashFiles('project.yml', 'Packages/**/Package.swift') }}-${{ steps.dependencies.outputs.id }}-${{ github.sha }}
+          restore-keys: |
+            ios-derived-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.build-toolchain.outputs.id }}-Release-${{ hashFiles('project.yml', 'Packages/**/Package.swift') }}-${{ steps.dependencies.outputs.id }}-
       - name: Compile the real iOS application without signing
         env:
           HOMEBREW_NO_AUTO_UPDATE: "1"
         run: |
-          set -e
-          command -v xcodegen >/dev/null || brew install xcodegen
-          xcodegen generate
-          set -o pipefail
+          set -euo pipefail
+          # Never skip the actual compile, even on an exact cache hit.
           xcodebuild -project TaskFlow.xcodeproj -scheme TaskFlow -configuration Release \
-            -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/TaskFlowBuild" \
-            -jobs 4 CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build -quiet
+            -destination 'generic/platform=iOS' \
+            -clonedSourcePackagesDirPath "$RUNNER_TEMP/SourcePackages" \
+            -derivedDataPath "$RUNNER_TEMP/TaskFlowBuild" \
+            -disableAutomaticPackageResolution \
+            -jobs "$(sysctl -n hw.ncpu)" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build -quiet
+      - name: Save SwiftPM SourcePackages
+        if: success() && steps.packages-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/SourcePackages
+          key: ${{ steps.packages-cache.outputs.cache-primary-key }}
+      - name: Save compatible incremental build
+        if: success() && steps.derived-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ${{ runner.temp }}/TaskFlowBuild/Build
+            ${{ runner.temp }}/TaskFlowBuild/ModuleCache.noindex
+            ${{ runner.temp }}/TaskFlowBuild/SDKStatCaches.noindex
+          key: ${{ steps.derived-cache.outputs.cache-primary-key }}
+
+  checks:
+    # Preserve the existing required status on main. always() means a failed,
+    # cancelled or skipped dependency cannot accidentally produce success.
+    name: iOS / regression checks
+    runs-on: ubuntu-latest
+    needs: [fast-checks, compile]
+    if: ${{ always() }}
+    timeout-minutes: 5
+    steps:
+      - name: Require both checks to succeed
+        env:
+          FAST_RESULT: ${{ needs.fast-checks.result }}
+          COMPILE_RESULT: ${{ needs.compile.result }}
+        run: |
+          set -euo pipefail
+          echo "Fast checks: $FAST_RESULT; Release compile: $COMPILE_RESULT"
+          test "$FAST_RESULT" = success
+          test "$COMPILE_RESULT" = success
