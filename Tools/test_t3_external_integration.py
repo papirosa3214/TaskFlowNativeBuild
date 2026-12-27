@@ -25,6 +25,26 @@ let groups = T3Catalog.groups([T3HostCatalog(host:hostA,providers:[providerA],sh
 precondition(groups.count == 1 && groups[0].driver == "pi")
 precondition(groups[0].threads.count == 2 && Set(groups[0].threads.map(\.key)).count == 2)
 precondition(groups[0].threads.first?.key.hostID == "b" && groups[0].working)
+precondition(T3Catalog.sameDriver("pi-acp", "pi"))
+precondition(T3Catalog.sameDriver("claude_code", "claudeAgent"))
+precondition(T3Catalog.driverIconAsset("Claude-Code") == "T3DriverClaude")
+precondition(T3Catalog.driverIconAsset("Pi") == "T3DriverPi")
+precondition(T3Catalog.driverIconAsset("opencode") == "T3DriverOpenCode")
+precondition(T3Catalog.driverIconAsset("codex") == "T3DriverCodex")
+precondition(T3Catalog.driverIconAsset("antigravity") == "T3DriverAntigravity")
+precondition(T3Catalog.driverIconAsset("unresolved:pi") == nil)
+precondition(T3Catalog.driverIconAsset("unknown-driver") == nil)
+let aliasProvider = decode(T3Provider.self, #"{"instanceId":"pi-custom","driver":"pi-acp","displayName":"Pi VM","enabled":true,"installed":true,"models":[{"slug":"local-model","name":"Local model"}]}"#)
+let aliasGroups = T3Catalog.groups([T3HostCatalog(host:hostA,providers:[providerA],shell:shellA), T3HostCatalog(host:hostB,providers:[aliasProvider],shell:shellB)])
+precondition(aliasGroups.count == 1 && aliasGroups[0].threads.count == 2)
+let unresolvedGroups = T3Catalog.groups([T3HostCatalog(host:hostA,providers:[],shell:shellA)])
+precondition(unresolvedGroups.first?.driver == "unresolved:pi")
+precondition(T3Catalog.hostStatus(T3HostCatalog(host:hostA,providers:[providerA],shell:shellA),driver:"pi") == .ready)
+precondition(T3Catalog.hostStatus(T3HostCatalog(host:hostA,providers:[providerA],shell:shellA,error:"offline"),driver:"pi") == .offline)
+precondition(T3Catalog.hostStatus(T3HostCatalog(host:hostA,providers:[providerA],shell:nil),driver:"pi") == .loading)
+precondition(T3Catalog.hostStatus(T3HostCatalog(host:hostA,providers:[unavailable],shell:shellA),driver:"pi") == .unavailable)
+precondition(T3Catalog.launchProviders(T3HostCatalog(host:hostB,providers:[aliasProvider],shell:shellB),driver:"pi").count == 1)
+
 let snapshot = decode(T3ThreadSnapshot.self, #"{"snapshotSequence":10,"approvalFingerprints":{"req":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},"historyCursor":"opaque","hasMoreHistory":true,"projection":{"thread":{"id":"same","title":"Thread","providerInstanceId":"pi","worktreePath":"/repo"},"runs":[{"id":"run","status":"waiting","ordinal":1}],"runtimeRequests":[{"id":"req","kind":"command","status":"pending","responseCapability":{"type":"live"},"createdAt":"2026-12-27T09:00:00Z"}],"messages":[{"id":"m","role":"assistant","text":"old","streaming":true,"updatedAt":"2026-12-27T09:00:00Z"}],"turnItems":[{"id":"i","threadId":"same","type":"assistant_message","messageId":"m","text":"old","streaming":true,"ordinal":1}],"visibleTurnItems":[{"position":1,"visibility":"local","sourceThreadId":"same","sourceItemId":"i","item":{"id":"i","threadId":"same","type":"assistant_message","messageId":"m","text":"old","streaming":true,"ordinal":1}},{"position":2,"visibility":"local","sourceThreadId":"same","sourceItemId":"approval","item":{"id":"approval","threadId":"same","type":"approval_request","requestId":"req","prompt":"cat file","reason":"read","options":[{"decision":"accept","label":"Allow"},{"decision":"acceptAlways","label":"Always"},{"decision":"decline","label":"Deny"}]}}]}}"#)
 var state = T3ThreadState(key:T3ThreadKey(hostID:"a",threadID:"same"))
 precondition(state.replace(snapshot))
@@ -77,3 +97,30 @@ with tempfile.TemporaryDirectory(prefix="taskflow-t3-ios-test-") as directory:
     (path/"main.swift").write_text(swift)
     subprocess.run(["swiftc",str(source),str(path/"main.swift"),"-o",str(path/"checks")],check=True)
     subprocess.run([str(path/"checks")],check=True)
+
+# Every known brand asset is real and self-contained, no remote URL or guessed icon.
+import json
+import xml.etree.ElementTree as ET
+asset_root = root / "Resources/Assets.xcassets"
+for name in ("Codex", "Claude", "Pi", "OpenCode", "Antigravity", "Cursor", "Fx", "ACP", "Kiro", "Muse"):
+    asset = asset_root / ("T3Driver" + name + ".imageset")
+    contents = json.loads((asset / "Contents.json").read_text())
+    for item in contents["images"]:
+        path = asset / item["filename"]
+        assert path.is_file()
+        if path.suffix == ".svg":
+            doc = ET.parse(path).getroot()
+            assert doc.tag.endswith("svg") and doc.attrib.get("viewBox")
+            assert len(doc.findall(".//{http://www.w3.org/2000/svg}path")) > 0
+        else:
+            assert path.read_bytes().startswith(bytes([137, 80, 78, 71]))
+starter = (root / "Sources/Features/ChatV1/T3ExternalAgentScreen.swift").read_text()
+assert "t3.newThread.project" in starter and "t3.newThread.machine" in starter
+assert ".navigationDestination(isPresented: $showsMachines)" in starter
+assert "T3Catalog.launchProviders(host, driver: driver)" in starter
+assert "host?.shell?.projects" in starter
+assert "providerInstanceId: provider.id, model: model.id" in starter
+assert "requestId: UUID().uuidString" in starter and "if let pending, let pendingHost" in starter
+assert "projectID = nil" in starter.split("private func selectHost",1)[1].split("private func launch",1)[0]
+assert "modelID = nil" in starter.split("private func selectHost",1)[1].split("private func launch",1)[0]
+print("T3 launch UI, host status, canonical provider assets and unknown driver fallback passed")

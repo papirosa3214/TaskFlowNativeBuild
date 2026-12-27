@@ -162,7 +162,9 @@ struct ChatStoryAvatar: View {
 
     @ViewBuilder private var portrait: some View {
         let role = story.member.roleKey ?? RoleAvatarAsset.role(forUserID: story.id)
-        if let motion = RoleAvatarAsset.externalMotion(for: role) {
+        if let driver = story.t3Driver, T3Catalog.driverIconAsset(driver) != nil {
+            T3DriverIcon(driver: driver, side: ChatStoriesLayout.avatar.rawValue, avatar: true)
+        } else if let motion = RoleAvatarAsset.externalMotion(for: role) {
             TFRolePortrait(
                 role: role, imageAsset: motion.imageAsset,
                 loopName: motion.loopName, side: ChatStoriesLayout.avatar.rawValue,
