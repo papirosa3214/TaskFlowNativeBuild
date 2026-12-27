@@ -12,11 +12,12 @@ concurrency:
   group: ios-pr-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  fast-checks:
-    name: iOS / fast checks
+  checks:
+    name: iOS / regression checks
+    # One runner avoids waiting for two scarce macOS machines.
     # OpenUI 1.3.0 requires Swift 6.4; Xcode 26 runners cannot resolve it.
     runs-on: xcode-27
-    timeout-minutes: 15
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
         with:
@@ -81,16 +82,6 @@ jobs:
                   subprocess.run(["python3",name],check=True)
           PY
 
-  compile:
-    name: iOS / full Release compile
-    runs-on: xcode-27
-    # A cold run must have enough time to resolve packages and upload caches.
-    timeout-minutes: 50
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 1
-          persist-credentials: false
       - name: Approve only the pinned OpenUI macro revision
         run: |
           set -euo pipefail
@@ -168,22 +159,3 @@ jobs:
             ${{ runner.temp }}/TaskFlowBuild/ModuleCache.noindex
             ${{ runner.temp }}/TaskFlowBuild/SDKStatCaches.noindex
           key: ${{ steps.derived-cache.outputs.cache-primary-key }}
-
-  checks:
-    # Preserve the existing required status on main. always() means a failed,
-    # cancelled or skipped dependency cannot accidentally produce success.
-    name: iOS / regression checks
-    runs-on: ubuntu-latest
-    needs: [fast-checks, compile]
-    if: ${{ always() }}
-    timeout-minutes: 5
-    steps:
-      - name: Require both checks to succeed
-        env:
-          FAST_RESULT: ${{ needs.fast-checks.result }}
-          COMPILE_RESULT: ${{ needs.compile.result }}
-        run: |
-          set -euo pipefail
-          echo "Fast checks: $FAST_RESULT; Release compile: $COMPILE_RESULT"
-          test "$FAST_RESULT" = success
-          test "$COMPILE_RESULT" = success
