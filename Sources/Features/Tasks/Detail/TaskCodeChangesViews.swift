@@ -1,37 +1,5 @@
 import SwiftUI
 
-/// «Итог» → «Изменения кода»: что роль поменяла в своей ветке
-/// (владелец 27.10.2026: «точно буду знать, что трогали, что не трогали»).
-/// Только просмотр и замечания; вливание идёт через очередь слияний с
-/// тестами, кнопки «Принять» здесь нет намеренно.
-struct TaskCodeChangesRow: View {
-    let taskID: String
-    let changes: TaskCodeChanges
-    var onToast: (String) -> Void = { _ in }
-
-    @State private var isPresented = false
-
-    var body: some View {
-        CodeChangesSummaryButton(totals: changes.totals, summary: changes.summary,
-                                 identifier: "outcome-code-changes") { isPresented = true }
-            .tfSheet(isPresented: $isPresented) {
-                NavigationStack {
-                    CodeChangesScreen(
-                        files: changes.files,
-                        footer: changes.state == .merged ? "Уже влито в основную ветку." : "Ветка \(changes.branch), ещё не влита.",
-                        sendTitle: "Отправить роли",
-                        onToast: onToast
-                    ) { text in
-                        // Все замечания — одним комментарием карточки: роль
-                        // прочтёт их при следующем запуске.
-                        _ = try await APIClient().createComment(taskId: taskID, text: text)
-                        onToast("Замечания отправлены роли")
-                    }
-                }
-            }
-    }
-}
-
 /// Ход роли в чате → под строкой токенов «Изменения кода» хода (владелец
 /// 27.10.2026: «то же самое по окончании хода в чате, там, где токены»).
 /// Замечания вставляются в поле ввода чата — владелец отправляет их сам.
@@ -145,72 +113,7 @@ private struct CodeFileRow: View {
     }
 }
 
-/// «Координация» → изменения кода: раскрываются прямо на экране, файл открывается
-/// шторкой с диффом, замечания уходят роли одним комментарием (владелец 05.11.2026).
-struct TaskCodeChangesDisclosure: View {
-    let changes: TaskCodeChanges
-    var title: String? = nil
-
-    @State private var isExpanded = false
-    @State private var comments: [CodeReviewComment] = []
-    @State private var sheetFile: CodeFile?
-    @State private var isSending = false
-    @State private var sendError: String?
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: TFSpacing.sm) {
-            Button { isExpanded.toggle() } label: {
-                HStack(spacing: TFSpacing.sm) {
-                    Text(title ?? "Ветка карточки").tfText(.body).foregroundStyle(Color.tfText).lineLimit(1)
-                    Spacer(minLength: 0)
-                    CodeCountsText(files: changes.totals.files, additions: changes.totals.additions, deletions: changes.totals.deletions)
-                    Image(systemName: "chevron.right")
-                        .tfTypeFont(size: 13)
-                        .foregroundStyle(Color.tfDim)
-                        .rotationEffect(.degrees(isExpanded ? 90 : 0))
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Изменения кода, \(changes.summary)")
-            .accessibilityIdentifier("coord.code-changes")
-            if isExpanded {
-                Text(changes.state == .merged ? "Уже влито в основную ветку." : "Ветка \(changes.branch), ещё не влита.")
-                    .tfText(.action)
-                    .foregroundStyle(Color.tfSub)
-                ForEach(changes.files) { file in
-                    Button { sheetFile = file } label: { CodeFileRow(file: file).foregroundStyle(Color.tfText) }
-                        .buttonStyle(TFTapRowStyle())
-                }
-                if !comments.isEmpty {
-                    TFActionRow(title: "Отправить замечания роли: \(comments.count)", icon: "paperplane", isEnabled: !isSending) {
-                        Task { await send() }
-                    }
-                }
-                if let sendError { TFErrorBanner(sendError, variant: .block) }
-            }
-        }
-        .tfSheet(item: $sheetFile) { file in
-            NavigationStack { TaskCodeFileScreen(file: file, comments: $comments) }
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.hidden)
-        }
-    }
-
-    private func send() async {
-        isSending = true
-        defer { isSending = false }
-        do {
-            _ = try await APIClient().createComment(taskId: changes.taskID, text: CodeReviewComment.message(comments))
-            comments = []
-            sendError = nil
-        } catch {
-            sendError = error.localizedDescription
-        }
-    }
-}
-
-/// Список файлов и отправка замечаний — общая шторка карточки и чата.
+/// Список файлов и отправка замечаний — шторка чата.
 struct CodeChangesScreen: View {
     let files: [CodeFile]
     let footer: String

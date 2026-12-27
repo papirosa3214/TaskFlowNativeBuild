@@ -30,13 +30,9 @@ Sources/Features/Roles/MemoryScreen.swift	implicit-system-blue	ToolbarItem(place
 Sources/Features/Roles/MemoryScreen.swift	implicit-system-blue	Button("Сохранить") { Task { await save() } }
 Sources/Chat/Output/PanelCommandBridge.swift	implicit-system-blue	Button("Выполнить на .110") { bridge.confirm() }
 Sources/Chat/Output/PanelCommandBridge.swift	implicit-system-blue	.toolbar { ToolbarItem(placement: .cancellationAction) { Button("Отмена") { bridge.cancel() } } }
-Sources/Chat/Shared/ProviderQuotaSheet.swift	implicit-system-blue	Button { Task { await load() } } label: {
-Sources/Features/Roles/RoleBehaviorTemplatesView.swift	implicit-system-blue	if changed { ToolbarItem(placement: .cancellationAction) { Button("Назад") { showDiscard = true } } }
-Sources/Features/Roles/RoleChatsScreen.swift	red-button	Button(action: onToggle) {
 Sources/Features/Roles/RoleChatCreateScreen.swift	implicit-system-blue	Button {
 Sources/Features/Roles/RoleChatCreateScreen.swift	implicit-system-blue	Button { dismiss() } label: { Image(systemName: "xmark") }
 Sources/Features/Roles/RoleChatCreateScreen.swift	implicit-system-blue	Button { Task { await create() } } label: {
-Sources/Features/Roles/RoleChatsScreen.swift	implicit-system-blue	Menu {
 Sources/Features/Roles/RoleCoordinationCard.swift	implicit-system-blue	Button(stopping ? "Останавливаю…" : "Остановить обращение") {
 Sources/Features/Roles/RoleInstructionEditor.swift	implicit-system-blue	Picker("Область правки", selection: Binding(get: { team }, set: { value in
 Sources/Features/Roles/RoleInstructionEditor.swift	implicit-system-blue	ToolbarItem(placement: .cancellationAction) { Button("Назад") { showDiscard = true } }
@@ -51,13 +47,6 @@ Sources/Features/Activity/ActivityChart.swift	red-button	Button { handleTap(idx)
 Sources/Features/Activity/ActivityScreen.swift	implicit-system-blue	Button(action: set) {
 Sources/Features/Overview/CompletionHeatmap.swift	implicit-system-blue	Button("История недоступна · Повторить") { Task { await loadArchive() } }.font(.caption)
 Sources/Features/ServiceNotifications/NotificationsScreen.swift	implicit-system-blue	Menu {
-Sources/Features/Projects/ProjectTasksScreen.swift	implicit-system-blue	Menu {
-Sources/Features/Projects/ProjectsScreen.swift	implicit-system-blue	Button("Отменить обновление") {
-Sources/Features/Projects/ProjectsScreen.swift	implicit-system-blue	.toolbar { ToolbarItem(placement: .confirmationAction) { Button("Готово") { searchPresented = false } } }
-Sources/Features/Projects/ProjectsScreen.swift	implicit-system-blue	Menu {
-Sources/Features/Projects/ProjectsScreen.swift	implicit-system-blue	Button {
-Sources/Features/Projects/KnowledgeDatasetPicker.swift	red-button	Button(isCreating ? "…" : "Создать") {
-Sources/Features/ServiceNotifications/NotificationTicketDetailSheet.swift	red-button	Button {
 Sources/Features/Tasks/TaskArchiveScreen.swift	implicit-system-blue	Button("Восстановить", systemImage: "arrow.uturn.backward") {
 Sources/Features/Tasks/TaskArchiveScreen.swift	implicit-system-blue	Button("Удалить окончательно", systemImage: "trash", role: .destructive) {
 Sources/Features/Tasks/TaskArchiveScreen.swift	red-button	Button("Удалить окончательно", systemImage: "trash", role: .destructive) {
@@ -107,59 +96,6 @@ Sources/Features/Settings/WebhooksScreen.swift	implicit-system-blue	Button { add
 Sources/Features/Settings/WebhooksScreen.swift	implicit-system-blue	Picker("Проект", selection: $projectID) {
 Sources/Features/Settings/WebhooksScreen.swift	implicit-system-blue	ToolbarItem(placement: .cancellationAction) { Button("Отмена") { dismiss() } }
 Sources/Features/Settings/WebhooksScreen.swift	implicit-system-blue	Button(saving ? "Сохранение…" : "Сохранить") { Task { await save() } }
-Sources/Features/Tasks/Detail/AgentTraceView.swift	implicit-system-blue	Picker("Запуск / события", selection: Binding(get: { selectedID ?? run.id }, set: {
-Sources/Features/Tasks/Detail/CollaborationPlanView.swift	implicit-system-blue	Button("Отклонить", role: .destructive) { Task { await decide(proposal, approve: false, in: plan) } }
-Sources/Features/Tasks/Detail/CollaborationPlanView.swift	red-button	Button("Отклонить", role: .destructive) { Task { await decide(proposal, approve: false, in: plan) } }
-Sources/Features/Tasks/Detail/OutcomeMergeRow.swift	implicit-system-blue	Button(isRollingBack ? "Откатываю…" : "Откатить") {
-Sources/Features/Tasks/Detail/PlanStepSheets.swift	red-button	Button(role: .destructive) { isRemoveConfirmOpen = true } label: {
-Sources/Features/Tasks/Detail/SubtaskFeedView.swift	red-button	TFButton("Принять", icon: "checkmark", variant: .primary) { onAccept(subtask) }
-Sources/Features/Tasks/Detail/SubtaskFeedView.swift	red-button	TFButton("Отправить", variant: .primary, isEnabled: !replyText.trimmingCharacters(in: .whitespaces).isEmpty) {
-Sources/Features/Tasks/Detail/TaskOutcomeSection.swift	implicit-system-blue	Button("Готово") { dismiss() }
-Sources/Features/Tasks/Detail/TaskPreparationView.swift	implicit-system-blue	Button {
-Sources/Features/Tasks/Detail/TaskPreparationView.swift	implicit-system-blue	Button {
-Sources/Features/Tasks/Detail/TaskPreparationView.swift	implicit-system-blue	Button("Создать дочерние задачи") {
-Sources/Features/Tasks/Detail/TaskPreparationView.swift	implicit-system-blue	Button("Подготовить план") { Task { await apply { try await api.retryTaskPreparation(taskId: taskID) } } }
-Sources/Features/Tasks/Detail/TaskPreparationView.swift	implicit-system-blue	Button("Вернуться к задаче") { dismiss() }.buttonStyle(.borderedProminent)
-Sources/Features/Tasks/QuickAddTaskView.swift	implicit-system-blue	Picker("Продолжительность", selection: $viewModel.durationMin) {
-Sources/Features/Tasks/QuickAddTaskView.swift	implicit-system-blue	Button(role: .destructive) {
-Sources/Features/Tasks/QuickAddTaskView.swift	red-button	Button(role: .destructive) {
-Sources/Features/Tasks/QuickAddTaskView.swift	implicit-system-blue	Button { isAttachmentImporterPresented = true } label: {
-Sources/Features/Tasks/QuickAddTaskView.swift	implicit-system-blue	Button(role: .destructive, action: remove) {
-Sources/Features/Tasks/QuickAddTaskView.swift	red-button	Button(role: .destructive, action: remove) {
-Sources/Features/Tasks/TaskFormScreen.swift	red-button	Button {
-Sources/Features/Tasks/TaskFormScreen.swift	implicit-system-blue	Button {
-Sources/Features/Tasks/TaskFormScreen.swift	implicit-system-blue	Button("Принять") { Task { await viewModel.acceptSubtask(subtask) } }
-Sources/Features/Tasks/TaskFormScreen.swift	implicit-system-blue	Button("Вернуть на доработку") { replyingSubtask = subtask }
-Sources/Features/Tasks/TaskFormScreen.swift	implicit-system-blue	Button("Ответить") { replyingSubtask = subtask }
-Sources/Features/Tasks/TaskFormScreen.swift	implicit-system-blue	NavigationLink(value: AppRoute.roleChat(id: chatID)) {
-Sources/Features/Tasks/TaskFormScreen.swift	implicit-system-blue	Menu {
-Sources/Features/Tasks/TaskFormScreen.swift	implicit-system-blue	Button {
-Sources/Features/Tasks/TaskFormScreen.swift	implicit-system-blue	Button {
-Sources/Features/Tasks/TaskFormScreen.swift	implicit-system-blue	Button {
-Sources/Features/Tasks/TaskFormScreen.swift	implicit-system-blue	Button {
-Sources/Features/Tasks/TaskFormScreen.swift	implicit-system-blue	Menu {
-Sources/Features/Tasks/TaskFormScreen.swift	implicit-system-blue	Button {
-Sources/Features/Tasks/TaskFormScreen.swift	implicit-system-blue	Button {
-Sources/Features/Tasks/TaskFormScreen.swift	implicit-system-blue	Button {
-Sources/Features/Tasks/TaskFormScreen.swift	implicit-system-blue	Button {
-Sources/Features/Tasks/TaskFormScreen.swift	implicit-system-blue	Button {
-Sources/Features/Tasks/TaskFormScreen.swift	implicit-system-blue	Button {
-Sources/Features/Tasks/TaskFormScreen.swift	implicit-system-blue	Button {
-Sources/Features/Tasks/TaskFormScreen.swift	implicit-system-blue	Menu {
-Sources/Features/Tasks/TaskFormScreen.swift	implicit-system-blue	Button { removeFromDynamicIsland() } label: {
-Sources/Features/Tasks/TaskFormScreen.swift	implicit-system-blue	Button { outputDynamicIsland() } label: {
-Sources/Features/Tasks/TaskFormScreen.swift	implicit-system-blue	Button { isPreparationPresented = true } label: {
-Sources/Features/Tasks/TaskFormScreen.swift	implicit-system-blue	Button { saveAsTemplate() } label: {
-Sources/Features/Tasks/TaskFormScreen.swift	implicit-system-blue	Button { linkedPickerMode = .child; isExistingTaskPickerPresented = true } label: {
-Sources/Features/Tasks/TaskFormScreen.swift	implicit-system-blue	Button("В архив", systemImage: "archivebox") {
-Sources/Features/Tasks/TaskFormScreen.swift	implicit-system-blue	Button { Task { await viewModel.performOwnerAction(.acceptReview, comment: nil, taskStore: taskStore) } } label: {
-Sources/Features/Tasks/TaskFormScreen.swift	implicit-system-blue	Button { pendingAction = .returnToWorkFromReview } label: {
-Sources/Features/Tasks/TaskFormScreen.swift	implicit-system-blue	Button { pendingAction = .replyAndReturnFromBlocked } label: {
-Sources/Features/Tasks/TaskFormScreen.swift	implicit-system-blue	Button { Task { await viewModel.performOwnerAction(.acceptAndClose, comment: nil, taskStore: taskStore) } } label: {
-Sources/Features/Tasks/TaskFormScreen.swift	implicit-system-blue	Button { Task { await viewModel.performOwnerAction(.returnToWorkFromInProgress, comment: nil, taskStore: taskStore) } } label: {
-Sources/Features/Tasks/TaskFormScreen.swift	implicit-system-blue	Button { Task { await viewModel.performOwnerAction(.acceptAndClose, comment: nil, taskStore: taskStore) } } label: {
-Sources/Features/Tasks/TaskFormScreen.swift	implicit-system-blue	Button { Task { await viewModel.performOwnerAction(.acceptAndClose, comment: nil, taskStore: taskStore) } } label: {
-Sources/Features/Tasks/TaskFormScreen.swift	implicit-system-blue	Button("Отмена") { dismiss() }
 Sources/Features/Planner/PlannerScreen.swift	implicit-system-blue	Button { self.openDay = nil } label: {
 Sources/Features/Planner/PlannerScreen.swift	implicit-system-blue	Button { self.openDay = nil } label: {
 Sources/Features/Planner/PlannerScreen.swift	implicit-system-blue	Button(action: action) {
