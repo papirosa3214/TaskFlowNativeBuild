@@ -601,7 +601,11 @@ struct ChatVoiceComposer: View {
         let words = DictationWordReveal.words(in: value)
         guard !words.isEmpty else { return }
         guard words != glyphInserted else { return }
-        if DictationEngine.shared.preservesLivePrefix, !words.starts(with: glyphInserted) { return }
+        // Preserve the published character prefix, not whole word equality:
+        // extending the final word updates its existing animation slot.
+        if DictationEngine.shared.preservesLivePrefix,
+           !StableDictationText.canExtend(accepted: glyphInserted.joined(separator: " "),
+                                          candidate: words.joined(separator: " ")) { return }
         glyphPacer.update(with: words)
         glyphInserted = words
         glyphAllWords = glyphAllWords.prefix(glyphPacer.releasedCount).enumerated().map { index, old in
@@ -783,7 +787,8 @@ struct ChatVoiceComposer: View {
             guard !Task.isCancelled else { return }
             let final = transcript?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             let tail = DictationEngine.shared.preservesLivePrefix
-                ? StableDictationText.finalText(accepted: glyphInserted, candidate: final)
+                ? StableDictationText.finalText(accepted: glyphInserted.joined(separator: " "),
+                                                candidate: DictationWordReveal.words(in: final).joined(separator: " "))
                 : (final.isEmpty ? glyphInserted.joined(separator: " ") : final)
             text = ChatDictationDraft.appending(tail, to: glyphBaseText)
             glyphError = DictationEngine.shared.lastFinalizationError

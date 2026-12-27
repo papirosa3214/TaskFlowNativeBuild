@@ -496,9 +496,8 @@ public final class DictationEngine {
             recordingState = .transcribing
             defer { recordingState = .idle }
             let final = await withTaskCancellationHandler { await localStream.value } onCancel: { localStream.cancel() }
-            let prefix = DictationWordReveal.words(in: accepted)
-            if final == nil || !DictationWordReveal.words(in: final ?? "").starts(with: prefix) { lastFinalizationError = "Локальная расшифровка не подтвердила продолжение; сохранён прежний текст" }
-            let result = StableDictationText.finalText(accepted: prefix, candidate: final)
+            if final == nil || !StableDictationText.canExtend(accepted: accepted, candidate: final ?? "") { lastFinalizationError = "Локальная расшифровка не подтвердила продолжение; сохранён прежний текст" }
+            let result = StableDictationText.finalText(accepted: accepted, candidate: final)
             if !result.isEmpty { DictationLog.addEntry(engine: "nemotron-unified", raw: result, normalized: result) }
             return result
         }
@@ -518,10 +517,8 @@ public final class DictationEngine {
                     lastFinalizationError = "Сервер не подтвердил финал; сохранён распознанный текст"
                     return accepted.isEmpty ? nil : accepted
                 }
-                let candidate = DictationWordReveal.words(in: text ?? "")
-                let prefix = DictationWordReveal.words(in: accepted)
-                if !candidate.starts(with: prefix) { lastFinalizationError = "Сервер изменил уже показанный текст; сохранён прежний префикс" }
-                let result = StableDictationText.finalText(accepted: prefix, candidate: text)
+                if !StableDictationText.canExtend(accepted: accepted, candidate: text ?? "") { lastFinalizationError = "Сервер изменил уже показанный текст; сохранён прежний префикс" }
+                let result = StableDictationText.finalText(accepted: accepted, candidate: text)
                 DictationLog.addEntry(engine: "server", raw: result, normalized: result)
                 return result
             }
@@ -660,9 +657,9 @@ public final class DictationEngine {
                         try await manager.appendAudio(chunk)
                         try await manager.processBufferedAudio()
                         let text = await manager.getPartialTranscript()
-                        // Hold the unfinished last word (or punctuation) until a following word exists.
-                        let stable = DictationWordReveal.words(in: text).dropLast().joined(separator: " ")
-                        if self?.usesLiveText == true { self?.applyServerPreview(generation: generation, text: stable) }
+                        // Unified's greedy RNNT commits native token pieces to its
+                        // transcript cache. Do not buffer until the next word.
+                        if self?.usesLiveText == true { self?.applyServerPreview(generation: generation, text: text) }
                     }
                     try Task.checkCancellation()
                     return try await manager.finish()
@@ -703,7 +700,7 @@ public final class DictationEngine {
         }
     }
 
-    /// Серверное E2E-превью и подтверждённые слова Nemotron приходят
+    /// Серверное E2E-превью и подтверждённые части токенов Nemotron приходят
     /// кумулятивно: принимаем только продолжение неизменяемого префикса.
     private func applyServerPreview(generation: Int, text: String) {
         guard previewGeneration == generation, recordingState == .recording else { return }
