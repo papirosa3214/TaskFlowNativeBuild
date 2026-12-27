@@ -45,23 +45,36 @@ public enum DictationWordReveal {
     }
 }
 
-/// The server publishes a cumulative, immutable word prefix. Reject conflicting
-/// or shorter updates rather than replacing what is already visible or queued.
+/// Streaming GigaAM and Nemotron publish a cumulative character prefix,
+/// including committed subword pieces and punctuation. Never require the next
+/// space to publish a word or overwrite an already accepted prefix.
 struct StableDictationText {
-    private(set) var words: [String] = []
-    var text: String { words.joined(separator: " ") }
+    private(set) var text = ""
+
+    private static func display(_ value: String) -> String {
+        value.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// The decoder appends exact scalar/UTF-8 suffixes. A combining mark can
+    /// extend the final grapheme, so compare UTF-8 rather than whole words or
+    /// grapheme clusters. Only invisible edge whitespace is trimmed.
+    static func canExtend(accepted: String, candidate: String) -> Bool {
+        display(candidate).utf8.starts(with: display(accepted).utf8)
+    }
 
     @discardableResult
     mutating func accept(_ cumulative: String) -> Bool {
-        let next = DictationWordReveal.words(in: cumulative)
-        guard next.count > words.count, next.starts(with: words) else { return false }
-        words = next
+        let next = Self.display(cumulative)
+        guard next.utf8.count > text.utf8.count,
+              Self.canExtend(accepted: text, candidate: next) else { return false }
+        text = next
         return true
     }
 
-    static func finalText(accepted: [String], candidate: String?) -> String {
-        let next = DictationWordReveal.words(in: candidate ?? "")
-        let tail = next.starts(with: accepted) ? next.dropFirst(accepted.count) : []
-        return (accepted + tail).joined(separator: " ")
+    static func finalText(accepted: String, candidate: String?) -> String {
+        guard let candidate, canExtend(accepted: accepted, candidate: candidate) else {
+            return display(accepted)
+        }
+        return display(candidate)
     }
 }
