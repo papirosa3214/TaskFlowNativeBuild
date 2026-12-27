@@ -31,6 +31,13 @@ struct ChatV1ActivityBlockView: View {
                     ),
                     showsDetail: true
                 )
+                if let link = row.t3Link {
+                    NavigationLink(value: AppRoute.t3Thread(hostID: link.hostId, threadID: link.threadId)) {
+                        Label("Открыть тред T3 Code", systemImage: "arrow.up.right.square")
+                            .tfText(.body).foregroundStyle(Color.tfText)
+                    }
+                    .buttonStyle(.plain)
+                }
                 if !answer.isEmpty {
                     // Ответ инструмента открывается здесь же: раньше в ленте v1
                     // его не было вовсе — только ссылка на артефакт, и то не

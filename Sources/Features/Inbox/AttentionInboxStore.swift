@@ -11,6 +11,14 @@ final class AttentionInboxStore {
     private(set) var data: ApiAttention?
     private(set) var isLoading = false
     private(set) var errorMessage: String?
+    private(set) var t3Approvals: [T3PendingApproval] = []
+    private(set) var t3UnavailableHosts: [String] = []
+    private(set) var t3Error: String?
+    private(set) var t3Sending: T3PendingApproval.Identity?
+    private var t3Loading = false
+    private var t3RefreshPending = false
+    private var t3Submitted: Set<T3PendingApproval.Identity> = []
+    private var t3Generation = 0
 
     /// Нажатые обращения. Пока владелец не нажал — обращение считается новым:
     /// жирный текст и точка, как непрочитанное письмо.
@@ -40,7 +48,68 @@ final class AttentionInboxStore {
         }
     }
 
-    var unreadCount: Int { AttentionInboxPolicy.unreadCount(tickets, seen: seen) }
+    var unreadCount: Int {
+        AttentionInboxPolicy.unreadCount(tickets, seen: seen)
+            + t3Approvals.filter { !seen.contains("t3:" + $0.id.string) }.count
+    }
+
+    func loadT3Approvals() async {
+        if t3Loading { t3RefreshPending = true; return }
+        let generation = t3Generation
+        t3Loading = true
+        defer { if generation == t3Generation { t3Loading = false } }
+        repeat {
+            t3RefreshPending = false
+            do {
+                let response = try await api.t3Approvals()
+                guard generation == t3Generation, !Task.isCancelled else { return }
+                let pending = Set(response.approvals.map(\.id))
+                t3Submitted.formIntersection(pending)
+                t3Approvals = response.approvals.filter { !t3Submitted.contains($0.id) }
+                t3UnavailableHosts = response.unavailableHosts
+                t3Error = nil
+            } catch is CancellationError { return }
+            catch APIError.routeMissing { clearT3(); return }
+            catch APIError.forbidden { clearT3(); return }
+            catch {
+                guard generation == t3Generation, !Task.isCancelled else { return }
+                // Connection loss must never turn a stale approval into an enabled card.
+                t3Approvals = []
+                t3Error = error.localizedDescription
+            }
+        } while t3RefreshPending && !Task.isCancelled && generation == t3Generation
+    }
+
+    func clearT3() {
+        t3Generation += 1
+        t3Approvals = []
+        t3UnavailableHosts = []
+        t3Error = nil
+        t3Loading = false
+        t3RefreshPending = false
+        t3Submitted = []
+        t3Sending = nil
+    }
+
+    func respondT3(_ target: T3PendingApproval, decision: String) async throws {
+        guard t3Sending == nil, t3Approvals.contains(target) else {
+            throw APIError.conflict(message: "Запрос T3 уже изменился или закрыт")
+        }
+        t3Sending = target.id
+        defer { t3Sending = nil }
+        do {
+            try await api.t3Respond(target, decision: decision)
+            t3Submitted.insert(target.id)
+            t3Approvals.removeAll { $0.id == target.id }
+            await loadT3Approvals()
+        } catch APIError.conflict {
+            await loadT3Approvals()
+            throw APIError.conflict(message: "Запрос T3 уже изменился или закрыт")
+        }
+    }
+
+    func markT3Seen(_ target: T3PendingApproval) { markSeen("t3:" + target.id.string) }
+
 
     func tickets(in section: [ApiAttentionTicket]) -> [ApiAttentionTicket] {
         let alive = Set(tickets.map(\.id))
@@ -83,7 +152,9 @@ final class AttentionInboxStore {
     /// Владелец открыл «Входящие» и ушёл с экрана: показанное перестаёт быть
     /// новым, красное число на вкладке гаснет (владелец 20.11.2026).
     func markAllSeen() {
-        let updated = AttentionInboxPolicy.seenAfterViewing(tickets, seen: seen, limit: Self.seenLimit)
+        var updated = AttentionInboxPolicy.seenAfterViewing(tickets, seen: seen, limit: Self.seenLimit)
+        updated.formUnion(t3Approvals.map { "t3:" + $0.id.string })
+        if updated.count > Self.seenLimit { updated = Set(Array(updated).suffix(Self.seenLimit)) }
         guard updated != seen else { return }
         seen = updated
         defaults.set(Array(seen), forKey: Self.seenKey)

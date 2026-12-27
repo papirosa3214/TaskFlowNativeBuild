@@ -71,9 +71,11 @@ public final class APIClient: Sendable {
         timeout: TimeInterval? = nil,
         acceptedErrorStatuses: Set<Int> = [],
         headers: [String: String] = [:],
-        caching: Bool = true
+        caching: Bool = true,
+        encodedPath: Bool = false
     ) async throws -> Response {
-        let request = try buildRequest(method: method, path: path, query: query, body: body, timeout: timeout, headers: headers)
+        let request = try buildRequest(method: method, path: path, query: query, body: body, timeout: timeout, headers: headers,
+                                       encodedPath: encodedPath)
         let (data, http) = try await send(request)
         if !acceptedErrorStatuses.contains(http.statusCode) {
             try Self.throwIfError(status: http.statusCode, data: data, request: request)
@@ -148,12 +150,17 @@ public final class APIClient: Sendable {
         query: [URLQueryItem],
         body: (any Encodable)?,
         timeout: TimeInterval? = nil,
-        headers: [String: String] = [:]
+        headers: [String: String] = [:],
+        encodedPath: Bool = false
     ) throws -> URLRequest {
         guard var components = URLComponents(
-            url: APIEndpoint.url(path, base: Self.baseURL),
+            url: encodedPath ? Self.baseURL : APIEndpoint.url(path, base: Self.baseURL),
             resolvingAgainstBaseURL: false
         ) else { throw APIError.invalidResponse }
+        // T3 IDs are opaque and explicitly segment-encoded by its adapter.
+        // appendingPathComponent would encode '%' again or treat '/', '..'
+        // as path syntax. Other API paths keep the existing behavior.
+        if encodedPath { components.percentEncodedPath = "/api" + path }
         if !query.isEmpty { components.queryItems = query }
         guard let url = components.url else { throw APIError.invalidResponse }
 
@@ -186,6 +193,31 @@ public final class APIClient: Sendable {
         // маскируется как `Bearer ***`, чтобы токен не утекал в логи).
         logger.debug("→ \(method.rawValue, privacy: .public) \(url.absoluteString, privacy: .public) headers=\(Self.sanitizedHeaders(from: request), privacy: .public)")
         return request
+    }
+
+    /// Read T3's existing NDJSON transport with TaskFlow authentication.
+    /// No response cache or separate runtime; the owning view cancels this
+    /// task on disappearance. Backpressure is provided by awaiting consumption.
+    func t3NDJSON<Record: Decodable & Sendable>(
+        _ path: String, query: [URLQueryItem] = [],
+        consume: @escaping @Sendable (Record) async throws -> Void
+    ) async throws {
+        let request = try buildRequest(method: .get, path: path, query: query, body: nil,
+                                       timeout: 65, headers: ["Accept": "application/x-ndjson"],
+                                       encodedPath: true)
+        let (bytes, response) = try await session.bytes(for: request)
+        guard let http = response as? HTTPURLResponse else { throw APIError.invalidResponse }
+        try Self.throwIfError(status: http.statusCode, data: Data(), request: request)
+        guard http.value(forHTTPHeaderField: "Content-Type")?.contains("application/x-ndjson") == true else {
+            throw APIError.invalidResponse
+        }
+        let decoder = JSONDecoder()
+        for try await line in bytes.lines {
+            try Task.checkCancellation()
+            guard !line.isEmpty else { continue }
+            let record = try decoder.decode(Record.self, from: Data(line.utf8))
+            try await consume(record)
+        }
     }
 
     // MARK: - Сырые байты (вложения/аватарки/аудио — spec §1, §5.10, §5.12)

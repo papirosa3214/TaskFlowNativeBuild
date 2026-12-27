@@ -51,6 +51,7 @@ enum ChatV1ActionSegment: Equatable {
             // Ответ шага (MAK-160) нужен шторке: по нему она показывает
             // «Ответ» и открывает «Полный вывод» по ссылке на артефакт.
             step.output = output
+            step.t3Link = row.t3Link
             return .step(step)
         case let .thinking(content, _):
             return .thinking(RoleChatThinking(

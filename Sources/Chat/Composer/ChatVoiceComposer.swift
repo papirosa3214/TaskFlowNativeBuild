@@ -40,6 +40,8 @@ struct ChatVoiceComposer: View {
     /// Доступное место над клавиатурой, за вычетом остальных строк композера.
     var availableHeight: CGFloat? = nil
     var focus: FocusState<Bool>.Binding? = nil
+    /// External transports that do not yet accept attachments must not offer them.
+    var allowsAttachments = true
 
     /// Диктовка нового композера: `DictationEngine` даёт частичный текст, из
     /// которого в поле печатаются слова, пока идёт речь.
@@ -278,6 +280,7 @@ struct ChatVoiceComposer: View {
                 glyphStopButton
             } else {
                 // Три простых действия — штатное Menu iOS, не отдельная шторка.
+                if allowsAttachments {
                 Menu {
                     Button("Фото", systemImage: "photo.on.rectangle") { onAttachmentSource(.photo) }
                     Button("Файл", systemImage: "doc") { onAttachmentSource(.file) }
@@ -292,6 +295,7 @@ struct ChatVoiceComposer: View {
                 .buttonStyle(.plain).accessibilityLabel("Вложения")
                 .accessibilityIdentifier("chat.attachments")
                 .hintAnchor(HintAnchorID.chatComposerActions)
+                }
                 if let v1Controls, let onOpenContext = v1Controls.onOpenContext {
                     Button(action: onOpenContext) {
                         ChatComposerContextDisc(fraction: v1Controls.fraction)

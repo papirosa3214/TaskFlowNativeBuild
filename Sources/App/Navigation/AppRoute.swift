@@ -89,6 +89,10 @@ public enum AppRoute: Hashable {
     /// состояния: панель вкладок прячется, возврат — системный свайп,
     /// «шаг назад», как во всём приложении (владелец 08.11.2026).
     case chatRole(id: String)
+    /// External T3 environment identity, independent of TaskFlow threads.
+    case t3Agent(driver: String, legacyRoleIDs: [String])
+    case t3NewThread(driver: String)
+    case t3Thread(hostID: String, threadID: String)
     /// Экран «Диагностика приложения» — отдельный маршрут, чтобы его можно
     /// было открыть без рук (отладочный маршрут `TASKFLOW_DEBUG_ROUTE=diagnostics`).
     case diagnostics
@@ -102,7 +106,7 @@ public enum AppRoute: Hashable {
     /// открывалась бы поверх «Обзора», и выход вёл бы назад в обзор, а не в чат.
     public var belongsToChatRoot: Bool {
         switch self {
-        case .chat, .roleChat, .chatRole, .chatArchive, .agentProfile:
+        case .chat, .roleChat, .chatRole, .chatArchive, .agentProfile, .t3Agent, .t3NewThread, .t3Thread:
             return true
         default:
             return false
