@@ -28,8 +28,8 @@ struct T3ExternalApprovalCard: View {
                         // Explicit operation is never discarded, but not expanded by default.
                         ApprovalCommandDisclosure(details: prompt).id(approval.id)
                     }
-                    if approval.matchingItem == nil || (approval.matchingItem?.reason ?? "").isEmpty && (approval.matchingItem?.prompt ?? "").isEmpty {
-                        Text("T3 не передал описание операции. Разрешение недоступно; подробности можно посмотреть в T3 Code.")
+                    if (approval.matchingItem?.prompt ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        Text("T3 не передал точную операцию. Разрешить её можно только в T3 Code после проверки деталей.")
                             .tfText(.body).foregroundStyle(Color.tfSub)
                     }
                     if approval.fingerprint == nil {

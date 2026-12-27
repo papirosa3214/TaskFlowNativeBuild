@@ -19,9 +19,16 @@ struct T3Provider: Decodable, Identifiable, Equatable, Sendable {
     let displayName: String
     let enabled: Bool?
     let installed: Bool?
+    let status: String?
+    let availability: String?
     let models: [Model]
     var id: String { instanceId }
-    var acceptsLaunch: Bool { enabled == true && installed == true && !models.isEmpty }
+    var acceptsLaunch: Bool {
+        guard enabled == true, installed == true, !models.isEmpty,
+              availability != "unavailable" else { return false }
+        // Historical threads still render for unavailable providers.
+        return !["error", "disabled", "missing"].contains(status ?? "")
+    }
 }
 
 struct T3Project: Decodable, Identifiable, Equatable, Sendable {
@@ -438,6 +445,7 @@ struct T3PendingApproval: Decodable, Identifiable, Equatable, Sendable {
     let request: T3RuntimeRequest
     let item: T3TurnItem?
     let fingerprint: String?
+    let decisions: [String]?
     var key: T3ThreadKey { T3ThreadKey(hostID: hostId, threadID: threadId) }
     var id: Identity { Identity(thread: key, request: requestId) }
     var matchingItem: T3TurnItem? {
@@ -450,14 +458,16 @@ struct T3PendingApproval: Decodable, Identifiable, Equatable, Sendable {
             (48...57).contains($0.value) || (97...102).contains($0.value)
         }), request.id == requestId, request.isActionable else { return [] }
         let supported = Set(["accept", "decline", "cancel"])
-        let details = [matchingItem?.prompt, matchingItem?.reason].contains { value in
-            !(value ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        }
+        let details = !(matchingItem?.prompt ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         // Never allow an unseen command, or manufacture a provider decision.
         var seen = Set<String>()
         return (matchingItem?.options ?? T3ApprovalOption.nativeDefaults)
-            .filter { supported.contains($0.decision) && ($0.decision != "accept" || details)
-                && seen.insert($0.decision).inserted }
+            .filter { option in
+                supported.contains(option.decision)
+                    && (decisions?.contains(option.decision) ?? true)
+                    && (option.decision != "accept" || details)
+                    && seen.insert(option.decision).inserted
+            }
     }
 }
 
@@ -488,7 +498,7 @@ struct T3ThreadState: Sendable {
         requests.values.filter(\.isActionable).sorted { $0.createdAt < $1.createdAt }.map { request in
             T3PendingApproval(hostId: key.hostID, hostLabel: nil, threadId: key.threadID,
                               threadTitle: thread?.title, requestId: request.id, request: request, item: requestItems[request.id],
-                              fingerprint: approvalFingerprints[request.id])
+                              fingerprint: approvalFingerprints[request.id], decisions: nil)
         }
     }
 
