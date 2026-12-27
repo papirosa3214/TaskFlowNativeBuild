@@ -1,11 +1,15 @@
 ---
 name: gortex-core-networking-11-dirs
-description: "Work in the Core/Networking +11 dirs area — 634 symbols across 85 files (80% cohesion)"
+description: "Work in the Core/Networking +11 dirs area — 634 symbols across 81 files (80% cohesion)"
 ---
 
 # Core/Networking +11 dirs
 
-634 symbols | 85 files | 80% cohesion
+634 symbols | 81 files | 80% cohesion
+
+> Состав файлов обновлён 27.12.2026 (MAK-331): из списка убраны файлы,
+> удалённые ранее (MAK-449). Полные числа символов и связей пересчитает
+> `gortex init --skills` при следующей генерации скиллов.
 
 ## When to Use
 
@@ -86,14 +90,10 @@ Use this skill when working on files in:
 - `Sources/Core/Networking/APIClient.swift`
 - `Sources/Core/Networking/APIEndpoint.swift`
 - `Sources/Core/Networking/ResponseCache.swift`
-- `Sources/Features/Projects/ProjectNotesSection.swift`
-- `Sources/Features/Roles/RoleChatRoomScreen.swift`
 - `Sources/Features/Roles/RoleInstructionEditor.swift`
 - `Sources/Features/Settings/LinearImportScreen.swift`
-- `Sources/Features/Tasks/TaskFormViewModel.swift`
 - `Tests/AttentionApiPathTests.swift`
 - `Tests/ComposioScreenCacheTests.swift`
-- `Tests/RoutinesLoadingTests.swift`
 - `Tests/ServerSettingsTests.swift`
 
 ## Key Files
@@ -176,14 +176,10 @@ Use this skill when working on files in:
 | `Sources/Core/Networking/APIClient.swift` | get, uploadRaw, requestVoid, notFoundMessage, request, ... |
 | `Sources/Core/Networking/APIEndpoint.swift` | APIEndpoint, url |
 | `Sources/Core/Networking/ResponseCache.swift` | data, removeAll, fileURL, store, key |
-| `Sources/Features/Projects/ProjectNotesSection.swift` | detach, attach, load, createAndAttach, addNote |
-| `Sources/Features/Roles/RoleChatRoomScreen.swift` | workPlanEvent, discussionStatus |
 | `Sources/Features/Roles/RoleInstructionEditor.swift` | mutate |
 | `Sources/Features/Settings/LinearImportScreen.swift` | LinearImportClientError, errorDescription, workspaceChanged, preparation |
-| `Sources/Features/Tasks/TaskFormViewModel.swift` | saveEdit |
 | `Tests/AttentionApiPathTests.swift` | testEndpointPathHasNoApiPrefix, testUrlGetsExactlyOneApiPrefix, url, testPathWithApiPrefixWouldDoubleIt, AttentionApiPathTests, ... |
 | `Tests/ComposioScreenCacheTests.swift` | composioLinkAccount |
-| `Tests/RoutinesLoadingTests.swift` | patchSchedule |
 | `Tests/ServerSettingsTests.swift` | testUpdateBodyKeepsBooleanAndNumberTypes |
 
 ## Connected Communities

@@ -340,13 +340,13 @@ CAPS_HEADING_ALLOWED = {
 # случаи), снаружи — нет: подложка обязана браться из `TFCard`.
 RAW_CARD = re.compile(r"\.background\(\s*Color\.tfCard2?\s*\)")
 # Подложки, которые законны вне `TFCard`:
-#   - `TFTabBar.swift` — запасной вариант таббара (решение владельца 31.10.2026);
 #   - `TFBadge.swift` — нейтральная пилюля (`TFPill` с фоном `card`);
 #   - `TFTaskRow.swift` — подложка строки задачи;
 #   - `TFAvatar.swift`, `TFTextField.swift` — собственные подложки компонентов.
 # Внутри DesignSystem правило вообще не проверяется (см. `rel.startswith("DesignSystem/")`).
 RAW_CARD_ALLOWED = {
-    "DesignSystem/Navigation/TFTabBar.swift",
+    # `DesignSystem/Navigation/TFTabBar.swift` удалён 27.12.2026 (MAK-449) —
+    # исключение из allow-list убрано вместе с файлом.
 }
 # F21: фон экрана, собранный руками. Признак — `.background(Color.tfBackground)`
 # на корне экрана: канон — модификатор `.tfScreenBackground()`, который гасит

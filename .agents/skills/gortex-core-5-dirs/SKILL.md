@@ -1,11 +1,15 @@
 ---
 name: gortex-core-5-dirs
-description: "Work in the Core +5 dirs area — 170 symbols across 8 files (86% cohesion)"
+description: "Work in the Core +5 dirs area — 170 symbols across 7 files (86% cohesion)"
 ---
 
 # Core +5 dirs
 
-170 symbols | 8 files | 86% cohesion
+170 symbols | 7 files | 86% cohesion
+
+> Состав файлов обновлён 27.12.2026 (MAK-331): из списка убраны файлы,
+> удалённые ранее (MAK-449). Полные числа символов и связей пересчитает
+> `gortex init --skills` при следующей генерации скиллов.
 
 ## When to Use
 
@@ -16,7 +20,6 @@ Use this skill when working on files in:
 - `Sources/Core/Models/TaskMergeQueue.swift`
 - `Sources/DesignSystem/Theme/Metrics.swift`
 - `Sources/Features/Settings/AppDiagnosticsScreen.swift`
-- `Sources/Features/Tasks/Detail/OutcomeMergeRow.swift`
 - `Tests/DiagnosticsReportTests.swift`
 
 ## Key Files
@@ -29,7 +32,6 @@ Use this skill when working on files in:
 | `Sources/Core/Models/TaskMergeQueue.swift` | taskID, id, rows, mode, shortSHA, ... |
 | `Sources/DesignSystem/Theme/Metrics.swift` | TFShadow, y, x, color, dropdown, ... |
 | `Sources/Features/Settings/AppDiagnosticsScreen.swift` | showsReset, AppDiagnosticsScreen, canRecordBattery, lastDeviceRead, markIcon, ... |
-| `Sources/Features/Tasks/Detail/OutcomeMergeRow.swift` | row, api, isRollingBack, symbolTint, onToast, ... |
 | `Tests/DiagnosticsReportTests.swift` | testDeviceMarksFollowRealThresholds, testLocationEventsAreNeverNormalWhenGrowing, testMarkBandsFollowTheLimit, testBackgroundWorkIsFineOnlyWhenIdle |
 
 ## How to Explore

@@ -1,11 +1,15 @@
 ---
 name: gortex-tests-4-dirs-rolelivetextpacer
-description: "Work in the Tests +4 dirs · RoleLiveTextPacer area — 204 symbols across 13 files (88% cohesion)"
+description: "Work in the Tests +4 dirs · RoleLiveTextPacer area — 204 symbols across 12 files (88% cohesion)"
 ---
 
 # Tests +4 dirs · RoleLiveTextPacer
 
-204 symbols | 13 files | 88% cohesion
+204 symbols | 12 files | 88% cohesion
+
+> Состав файлов обновлён 27.12.2026 (MAK-331): из списка убраны файлы,
+> удалённые ранее (MAK-449). Полные числа символов и связей пересчитает
+> `gortex init --skills` при следующей генерации скиллов.
 
 ## When to Use
 
@@ -17,7 +21,6 @@ Use this skill when working on files in:
 - `Sources/Features/ChatV1/ChatV1ActivityBlockView.swift`
 - `Sources/Features/ChatV1/ChatV1StepPresentation.swift`
 - `Sources/Features/Roles/RoleLiveTurnView.swift`
-- `Tests/ChatEventCoalescerTests.swift`
 - `Tests/ChatMessageV1RenderBridgeTests.swift`
 - `Tests/ChatServerBlockTests.swift`
 - `Tests/RoleChatComposerTests.swift`
@@ -35,7 +38,6 @@ Use this skill when working on files in:
 | `Sources/Features/ChatV1/ChatV1ActivityBlockView.swift` | hasText, artifact, body, thinkingExpanded, stepFullOutput, ... |
 | `Sources/Features/ChatV1/ChatV1StepPresentation.swift` | ChatV1StepPresentation, resolve, running |
 | `Sources/Features/Roles/RoleLiveTurnView.swift` | RoleThinkingLiveRow.<init>, hasText, thinking, body, maxHeight, ... |
-| `Tests/ChatEventCoalescerTests.swift` | ChatEventCoalescerTests, testOneFlushPerWindowKeepsOrder, batch, testWindowIsShortEnoughToFeelInstant |
 | `Tests/ChatMessageV1RenderBridgeTests.swift` | testClosedStepNeverFallsBackToRunning |
 | `Tests/ChatServerBlockTests.swift` | testPacerSplitsByServerBlocksWithoutSearchingFences |
 | `Tests/RoleChatComposerTests.swift` | testFinalSnapshotDoesNotSkipUnrevealedText |

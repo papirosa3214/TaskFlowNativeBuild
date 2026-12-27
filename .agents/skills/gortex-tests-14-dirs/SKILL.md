@@ -1,11 +1,15 @@
 ---
 name: gortex-tests-14-dirs
-description: "Work in the Tests +14 dirs area — 639 symbols across 98 files (80% cohesion)"
+description: "Work in the Tests +14 dirs area — 639 symbols across 87 files (80% cohesion)"
 ---
 
 # Tests +14 dirs
 
-639 symbols | 98 files | 80% cohesion
+639 symbols | 87 files | 80% cohesion
+
+> Состав файлов обновлён 27.12.2026 (MAK-331): из списка убраны файлы,
+> удалённые ранее (MAK-449). Полные числа символов и связей пересчитает
+> `gortex init --skills` при следующей генерации скиллов.
 
 ## When to Use
 
@@ -29,10 +33,7 @@ Use this skill when working on files in:
 - `Sources/Features/ChatV1/ChatV1MessageAttachmentMetadata.swift`
 - `Sources/Features/Knowledge/KnowledgeDatasetScreen.swift`
 - `Sources/Features/Roles/MemoryScreen.swift`
-- `Sources/Features/Roles/RoleChatRoomScreen.swift`
 - `Sources/Features/Settings/SystemControlSection.swift`
-- `Sources/Features/Tasks/Fields/AttachmentsFieldView.swift`
-- `Sources/Features/Tasks/Support/TaskAttachmentUpload.swift`
 - `Tests/AIUsageTests.swift`
 - `Tests/AgentComponentTests.swift`
 - `Tests/AgentTraceTests.swift`
@@ -54,7 +55,6 @@ Use this skill when working on files in:
 - `Tests/ClawhubSkillTests.swift`
 - `Tests/ClosedTasksFeedTests.swift`
 - `Tests/CollaborationPlanLiveTests.swift`
-- `Tests/CollaborationPlanStateTests.swift`
 - `Tests/ComposioConnectionsTests.swift`
 - `Tests/ComposioConnectorTests.swift`
 - `Tests/ContextObservabilityTests.swift`
@@ -93,8 +93,6 @@ Use this skill when working on files in:
 - `Tests/TaskArchiveTests.swift`
 - `Tests/TaskCreatedStampTests.swift`
 - `Tests/TaskExecutionStateTests.swift`
-- `Tests/TaskFamilyNavigationTests.swift`
-- `Tests/TaskJournalVisibilityTests.swift`
 - `Tests/TaskLiveStreamTests.swift`
 - `Tests/TaskMergeStateTests.swift`
 - `Tests/TaskOutcomeTests.swift`
@@ -103,11 +101,6 @@ Use this skill when working on files in:
 - `Tests/ToolResultArtifactTests.swift`
 - `Tests/WidgetTableTests.swift`
 - `Tools/chatv1_feed_window_stand.swift`
-- `VoiceMessageLab/App/VoiceMessageLabApp.swift`
-- `VoiceMessageLab/Domain/LocalVoiceMessageStore.swift`
-- `VoiceMessageLabTests/LocalVoiceMessageStoreTests.swift`
-- `VoiceMessageLabTests/VoiceMessageLabModelTests.swift`
-- `VoiceMessageLabTests/VoiceRecorderStateTests.swift`
 
 ## Key Files
 
@@ -132,10 +125,7 @@ Use this skill when working on files in:
 | `Sources/Features/ChatV1/ChatV1MessageAttachmentMetadata.swift` | attachments, ChatV1MessageAttachmentMetadata, envelope, ChatV1MessageAttachmentMetadata.<init>, isEmpty, ... |
 | `Sources/Features/Knowledge/KnowledgeDatasetScreen.swift` | handleFile |
 | `Sources/Features/Roles/MemoryScreen.swift` | importFile |
-| `Sources/Features/Roles/RoleChatRoomScreen.swift` | sendVoicePreview, handleFileImport, sendVoice, pendingVoiceExecutionModes, uploadPickedPhoto |
 | `Sources/Features/Settings/SystemControlSection.swift` | state, kbTriage, isSystemOn, setReviewerDefault, log, ... |
-| `Sources/Features/Tasks/Fields/AttachmentsFieldView.swift` | add |
-| `Sources/Features/Tasks/Support/TaskAttachmentUpload.swift` | allowed, icon, codeMimeTypes, sizeText, maxSize, ... |
 | `Tests/AIUsageTests.swift` | testDayBreakdownDecodesFromServerPayload, testDecodeServerContractWithUnknownCost |
 | `Tests/AgentComponentTests.swift` | testDecodesComponent |
 | `Tests/AgentTraceTests.swift` | testLiveConversionKeepsServerTimingAndDoesNotInventMissingDates |
@@ -157,7 +147,6 @@ Use this skill when working on files in:
 | `Tests/ClawhubSkillTests.swift` | installed, testSkillCardKeepsMarkdownAndCanonicalUrl, catalog, testCatalogDecodesFromServerResponse, ClawhubSkillTests, ... |
 | `Tests/ClosedTasksFeedTests.swift` | testDecodesServerShape |
 | `Tests/CollaborationPlanLiveTests.swift` | testDecodesLivePlanWithProposals, testOldServerPlanStillDecodes |
-| `Tests/CollaborationPlanStateTests.swift` | startLoading |
 | `Tests/ComposioConnectionsTests.swift` | ComposioConnectionsTests, model, data, testDuplicatesAreCollapsedAndSorted, testResolvedStatusWinsAndUnknownOrDisconnectedAreHidden, ... |
 | `Tests/ComposioConnectorTests.swift` | testAccountsAreDecodedFromServerAnswer, testAccountWithoutAddressIsDecoded |
 | `Tests/ContextObservabilityTests.swift` | ContextObservabilityTests, testFallbackAndAppliedHaveDifferentMeaning, testMissingUsageIsVisibleInsteadOfFreeUsage, json, testSourceFailureAndTruncationAreExplicit, ... |
@@ -196,8 +185,6 @@ Use this skill when working on files in:
 | `Tests/TaskArchiveTests.swift` | refused, active, testProjectPurgeIsAvailableOnlyAfterLoadingArchive, requests, testRealtimeArchiveAndRestoreMoveLists, ... |
 | `Tests/TaskCreatedStampTests.swift` | testApiTaskCarriesCreatedAtForStamp |
 | `Tests/TaskExecutionStateTests.swift` | testQueueResponseLocksConflictingActions, TaskExecutionStateTests, testFailurePreservesReasonAndRetry, json, state |
-| `Tests/TaskFamilyNavigationTests.swift` | canInit, cards, patches, model, buffer, ... |
-| `Tests/TaskJournalVisibilityTests.swift` | testJournalKeepsCommentsEvenWhenTextMentionsServiceEvents |
 | `Tests/TaskLiveStreamTests.swift` | testRealtimeStreamKeepsTaskSlotAndRunIdentity, TaskLiveStreamTests, testCompletedStreamKeepsTextInsteadOfDisappearing, live, json |
 | `Tests/TaskMergeStateTests.swift` | testРазбираетФормуОтветаСервера |
 | `Tests/TaskOutcomeTests.swift` | testStandaloneOutcomeContentRemainsVisible, testSubtaskResultsAloneDoNotShowOutcomeSection, testEmptyOutcomeHidesSection |
@@ -206,11 +193,6 @@ Use this skill when working on files in:
 | `Tests/ToolResultArtifactTests.swift` | testChunkDecodesSnakeCase, testChunkDecodesLastPageAndMissingTool |
 | `Tests/WidgetTableTests.swift` | testFallbackSummaryNamesColumnsAndRows, testFallbackSummaryIsEmptyWithoutAnyData |
 | `Tools/chatv1_feed_window_stand.swift` | testUnreadableBodyIsNotAnEmptyPage, testReallyEmptyBodyIsAnEmptyPage |
-| `VoiceMessageLab/App/VoiceMessageLabApp.swift` | VoiceMessageLabApp.<init> |
-| `VoiceMessageLab/Domain/LocalVoiceMessageStore.swift` | LocalVoiceMessageStore.<init>, LocalVoiceMessageStore, data, indexURL |
-| `VoiceMessageLabTests/LocalVoiceMessageStoreTests.swift` | temporaryDirectory, message, LocalVoiceMessageStoreTests, test_saveThenLoad_restoresMessageAndTranscript, tearDownWithError, ... |
-| `VoiceMessageLabTests/VoiceMessageLabModelTests.swift` | directory, started, model, transcriber, test_finishRecording_addsAudioBeforeTranscriptCompletes, ... |
-| `VoiceMessageLabTests/VoiceRecorderStateTests.swift` | audioURL, directory, VoiceRecorderStateTests, test_cancelRemovesPendingAudioFile |
 
 ## Connected Communities
 

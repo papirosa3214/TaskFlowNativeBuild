@@ -1,5 +1,11 @@
 # Чаты с ролями: голос, сборка задачи и привязка
 
+> Примечание (27.12.2026, MAK-449): документ описывает состояние на момент
+> плана. Упомянутые здесь `RoleChatVoiceController`, `VoiceRecorder` и
+> `ParakeetVoiceTranscriber` удалены из дерева; голосовой путь сегодня —
+> `Sources/Chat/Composer/ChatVoiceComposer.swift` +
+> `Sources/Core/Speech/DictationEngine.swift`. Документ сохранён как история.
+
 ## Клиент
 
 - После замечания владельца оба чата используют один `ChatVoiceComposer`, который повторяет `idleComposer` / `recordingComposer` / `previewComposer` из `VoiceMessageLabScreen`: слева круглая кнопка вложений, справа капсула с `waveform`; удержание иконки 0,18 с начинает запись. Во время записи капсула морфится через `matchedGeometryEffect(id: "voiceComposerPill")` и показывает красную волну, таймер и стоп. После остановки появляется превью с отменой, воспроизведением, длительностью и отдельной кнопкой отправки. Анимация — `spring(duration: 0.32, bounce: 0)`, при Reduce Motion — короткая линейная.

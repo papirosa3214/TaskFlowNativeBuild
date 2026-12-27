@@ -1,11 +1,15 @@
 ---
 name: gortex-tools-2-dirs
-description: "Work in the Tools +2 dirs area — 274 symbols across 34 files (96% cohesion)"
+description: "Work in the Tools +2 dirs area — 274 symbols across 30 files (96% cohesion)"
 ---
 
 # Tools +2 dirs
 
-274 symbols | 34 files | 96% cohesion
+274 symbols | 30 files | 96% cohesion
+
+> Состав файлов обновлён 27.12.2026 (MAK-331): из списка убраны файлы,
+> удалённые ранее (MAK-449). Полные числа символов и связей пересчитает
+> `gortex init --skills` при следующей генерации скиллов.
 
 ## When to Use
 
@@ -13,18 +17,14 @@ Use this skill when working on files in:
 - ``
 - `.codex/hooks/guard_no_remote_sync.py`
 - `Tools/chat-thin-client-guard.py`
-- `Tools/chat_screen_sources.py`
 - `Tools/control-color-guard.py`
 - `Tools/design-system-guard.py`
 - `Tools/scopes_digest.py`
 - `Tools/scopes_split.py`
 - `Tools/screen-heading-guard.py`
-- `Tools/test_chat_252_integration.py`
 - `Tools/test_chat_interrupt_order.py`
 - `Tools/test_chat_live_turn_growth.py`
 - `Tools/test_chat_message_v1_render_bridge.py`
-- `Tools/test_chat_native_scrolling.py`
-- `Tools/test_chat_tab_bar.py`
 - `Tools/test_chat_thin_client_guard.py`
 - `Tools/test_chat_v1_history_loading.py`
 - `Tools/test_chat_v1_live_store.py`
@@ -52,18 +52,14 @@ Use this skill when working on files in:
 | `` | replace, sort, intersection, rstrip, rfind, ... |
 | `.codex/hooks/guard_no_remote_sync.py` | deny, main, message |
 | `Tools/chat-thin-client-guard.py` | scan_text, text, _call_arguments, open_index, text, ... |
-| `Tools/chat_screen_sources.py` | read_chat_screen, root |
 | `Tools/control-color-guard.py` | label_source, source, closures, i, expression, ... |
 | `Tools/design-system-guard.py` | scan_file, icon_names_in, walk_sources, path, path, ... |
 | `Tools/scopes_digest.py` | age_days, line, cell, looks_like_files, one_line, ... |
 | `Tools/scopes_split.py` | row_month, main, read_rows, ym, month_title, ... |
 | `Tools/screen-heading-guard.py` | overrides, text, selector, scopes, root, ... |
-| `Tools/test_chat_252_integration.py` | name, read |
 | `Tools/test_chat_interrupt_order.py` | condition, check, name |
 | `Tools/test_chat_live_turn_growth.py` | condition, name, check |
 | `Tools/test_chat_message_v1_render_bridge.py` | run, command, dev_frameworks, main, filters, ... |
-| `Tools/test_chat_native_scrolling.py` | setUpClass |
-| `Tools/test_chat_tab_bar.py` | texts, path, check, main, ref, ... |
 | `Tools/test_chat_thin_client_guard.py` | name, check, path, found, condition, ... |
 | `Tools/test_chat_v1_history_loading.py` | command, main, run, what, dev_frameworks |
 | `Tools/test_chat_v1_live_store.py` | command, dev_frameworks, main, run, what |

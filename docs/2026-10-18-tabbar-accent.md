@@ -1,6 +1,6 @@
 # Системный таббар: акцентный выбранный раздел и красный круг «+»
 
-Дата: 18.10.2026 · Файл: `Sources/DesignSystem/Navigation/TFPillTabBar.swift` · Реестр: `LOCK-TABBAR-ACCENT-20261018`
+Дата: 18.10.2026 · Файл: `Sources/DesignSystem/Navigation/TFPillTabBar.swift` (файл удалён 27.12.2026, MAK-449) · Реестр: `LOCK-TABBAR-ACCENT-20261018`
 
 ## Результат
 
