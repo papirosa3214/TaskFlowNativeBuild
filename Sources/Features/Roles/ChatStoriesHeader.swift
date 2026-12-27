@@ -31,17 +31,21 @@ struct ChatStory: Identifiable, Equatable {
     /// Роль прямо сейчас работает — вокруг кружка цветное кольцо.
     let working: Bool
     var communicationLinks: [ChatRoomsSnapshot.CommunicationLink] = []
+    var t3Driver: String? = nil
+    var t3LegacyRoleIDs: [String] = []
 
     static func == (lhs: ChatStory, rhs: ChatStory) -> Bool {
         lhs.id == rhs.id && lhs.name == rhs.name && lhs.working == rhs.working
             && lhs.member.avatarURL == rhs.member.avatarURL
+            && lhs.t3Driver == rhs.t3Driver && lhs.t3LegacyRoleIDs == rhs.t3LegacyRoleIDs
     }
 }
 
 extension ChatStory {
     /// Тап в «Чатах» открывает разговоры роли даже без активного главного треда.
     var destination: AppRoute {
-        .chatRole(id: id)
+        if let t3Driver { return .t3Agent(driver: t3Driver, legacyRoleIDs: t3LegacyRoleIDs) }
+        return .chatRole(id: id)
     }
 }
 

@@ -37,6 +37,7 @@ struct RoleChatsScreen: View {
     /// их лички. Раньше личный чат с Помощником стоял отдельным блоком над
     /// списком — теперь он в панели вместе с остальными ролями.
     @State private var rooms: ChatRoomsSnapshot?
+    @Environment(T3ExternalCatalogStore.self) private var t3Catalog: T3ExternalCatalogStore?
     /// Что выбрано на панели: роль или групповые чаты (владелец 05.11.2026).
     /// По умолчанию — Помощник, с которым идёт основная работа.
     @State private var selectedScopeRaw = ChatHomeScopeKey
@@ -649,15 +650,36 @@ struct RoleChatsScreen: View {
         let others = roles.filter { $0.id != Self.assistantID }
         let internalRoles = others.filter { !RoleAvatarAsset.isExternalChatRole(roleKey: $0.roleKey, userID: $0.id) }
         let externalRoles = others.filter { RoleAvatarAsset.isExternalChatRole(roleKey: $0.roleKey, userID: $0.id) }
-        let arranged = (secretary + internalRoles + externalRoles)
-        let working = Set(arranged.filter { $0.working || $0.personalTurn?.running == true }.map(\.id))
-        let ordered = ChatStoriesOrder.resolved(arranged.map(\.id), working: working, stored: storyOrder)
-            .compactMap { id in arranged.first { $0.id == id } }
-        return ordered.map {
+        let groups = t3Catalog?.groups ?? []
+        // When an already-connected external role names the same provider,
+        // keep its portrait and existing chat entry accessible inside the group.
+        // T3 groups contain only T3-native threads; legacy rooms stay native.
+        var represented = Set<String>()
+        var externalStories: [ChatStory] = []
+        for group in groups {
+            let matching = externalRoles.filter {
+                T3Catalog.sameDriver($0.roleKey ?? RoleAvatarAsset.role(forUserID: $0.id) ?? "", group.driver)
+            }
+            represented.formUnion(matching.map(\.id))
+            let existing = matching.first
+            let id = existing?.id ?? ("t3:" + group.driver)
+            let member = existing?.member ?? RoleChatMember(
+                id: id, name: group.title, avatarColor: nil, avatarURL: nil,
+                initials: String(group.title.prefix(2)).uppercased(), roleKey: nil)
+            externalStories.append(ChatStory(id: id, name: group.title, member: member,
+                                             working: group.working || matching.contains { $0.working || $0.personalTurn?.running == true },
+                                             t3Driver: group.driver,
+                                             t3LegacyRoleIDs: matching.map(\.id)))
+        }
+        let ordinary = (secretary + internalRoles + externalRoles.filter { !represented.contains($0.id) }).map {
             ChatStory(id: $0.id, name: $0.name, member: $0.member,
                       working: $0.working || $0.personalTurn?.running == true,
                       communicationLinks: $0.communicationLinks ?? [])
         }
+        let arranged = ordinary + externalStories
+        let working = Set(arranged.filter(\.working).map(\.id))
+        return ChatStoriesOrder.resolved(arranged.map(\.id), working: working, stored: storyOrder)
+            .compactMap { id in arranged.first { $0.id == id } }
     }
 
     /// Кадр прокрутки → полёт кружков. Новая лента получает сохранённый

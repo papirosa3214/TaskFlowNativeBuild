@@ -92,6 +92,7 @@ public extension MessageBlockV1 {
             object["title"] = .string(step.title)
             object["state"] = .string(step.state)
             if let detail = step.detail { object["detail"] = .string(detail) }
+            if let link = step.t3Link { object["t3_link"] = link.jsonValue }
 
         case let .thinking(thinking):
             object["content"] = .string(thinking.content)

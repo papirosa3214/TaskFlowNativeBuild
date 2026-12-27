@@ -1,4 +1,5 @@
 import Foundation
+import NewChatCore
 
 extension ApiChatAttachment {
     /// Пока серверный валидатор не принимает audio/mp4, .m4a приходит как octet-stream.
@@ -1103,6 +1104,7 @@ public struct RoleChatLiveStep: Decodable, Sendable, Equatable {
     /// владелец разбирает сбой шага сам. У старых снимков — nil.
     /// Адрес дочерней сессии из результата вызова; у обычных шагов nil.
     public var childSessionID: String? = nil
+    public var t3Link: T3StepLink? = nil
     public var args: String? = nil
     public var output: String? = nil
     /// В лёгкой проекции истории (29.10.2026) тела шага не присылаются, но
@@ -1141,6 +1143,7 @@ public struct RoleChatLiveStep: Decodable, Sendable, Equatable {
     private enum CodingKeys: String, CodingKey {
         case id, tool, detail, status, args, output
         case childSessionID = "child_session_id"
+        case t3Link = "t3_link"
         case startedAt = "started_at"
         case endedAt = "ended_at"
         case hasArgs = "has_args"
@@ -1167,6 +1170,7 @@ public struct RoleChatLiveStep: Decodable, Sendable, Equatable {
         args = try container.decodeIfPresent(String.self, forKey: .args)
         output = try container.decodeIfPresent(String.self, forKey: .output)
         childSessionID = try container.decodeIfPresent(String.self, forKey: .childSessionID)
+        t3Link = try? container.decodeIfPresent(T3StepLink.self, forKey: .t3Link)
         hasArgs = try container.decodeIfPresent(Bool.self, forKey: .hasArgs) ?? false
         hasOutput = try container.decodeIfPresent(Bool.self, forKey: .hasOutput) ?? false
     }

@@ -33,6 +33,18 @@ final class HintCenterTests: XCTestCase {
     }
 
     @MainActor
+    func testT3ExternalThreadHintCompletes() {
+        let name = "t3-thread-hint-" + UUID().uuidString
+        let defaults = UserDefaults(suiteName: name)!
+        defer { defaults.removePersistentDomain(forName: name) }
+        let center = HintCenter(defaults: defaults)
+        center.start(HintScenarios.t3ExternalThread.id)
+        XCTAssertEqual(center.currentStep?.anchor, HintAnchorID.t3ExternalThread)
+        center.next()
+        XCTAssertNil(center.currentStep)
+    }
+
+    @MainActor
     func testChatSectionsHintCompletes() {
         let name = "chat-sections-hint-" + UUID().uuidString
         let defaults = UserDefaults(suiteName: name)!

@@ -5,6 +5,7 @@ import Foundation
 /// шаги здесь. Идентификаторы якорей — `HintAnchorID`.
 enum HintAnchorID {
     static let chatLiveActivity = "chat.live-activity"
+    static let t3ExternalThread = "chat.t3-new-thread"
     static let voiceModes = "voice.modes"
     static let inboxTickets = "inbox.tickets"
     static let projectsAllTasks = "projects.all-tasks"
@@ -90,6 +91,13 @@ enum HintAnchorID {
 }
 
 enum HintScenarios {
+    static let t3ExternalThread = HintScenario(
+        id: "t3-external-thread", title: "Внешний агент T3 Code", start: "create",
+        steps: ["create": HintStep(anchor: HintAnchorID.t3ExternalThread,
+                                   title: "Начните разговор на нужной машине",
+                                   text: "У одного агента собраны треды всех подключённых машин. Выберите машину, рабочую папку проекта и модель, затем отправьте сообщение. Тред и история остаются в T3 Code. Запросы разрешений видны в пилюле разговора и во «Входящих».")]
+    )
+
     static let chatLiveActivity = HintScenario(
         id: "chat-live-activity", title: "Работа чата на экране блокировки", start: "background",
         steps: ["background": HintStep(anchor: HintAnchorID.chatLiveActivity,
@@ -189,7 +197,7 @@ enum HintScenarios {
                                  text: "Если приложение просит войти, а пароль набирать не хочется: на сервере выполните npx tsx scripts/pairing-code.ts в папке server — он напечатает QR-код. Нажмите здесь и наведите камеру. Код одноразовый и живёт 5 минут; после привязки телефон входит своим ключом. Внутри приложения та же кнопка есть в «Настройках → Сервер».", next: nil)]
     )
 
-    static let all: [HintScenario] = [serverInterventions,chatLiveActivity,chatSections,sessionChildCall,voiceModes,inboxTickets,allTasks,voiceScreenShare,assistantSession,routineEditing, chatDiscussionDelivery, chatComposerControls, agentPromptSettings, planWindow, chatItemBudget, chatOwnMessageCopy, unifiedPlanner, taskNumberCopy, aiUsage, roleLoadRows, voiceConversation, externalApps, changedetection, webhooks, taskPlan, taskLinks, chatMembers, chatWorkPlan, chatDeliveryBadge, roleActions, chatDictation, jev, memoryObserver, systemSummary, chatCoordination, contextObservability, jevUsage, noteMarkdownEditing, chatQuestion, chatRoleStart, roleSession, tasksWorkCards, taskflowMemory, devicePairing, externalAgentAvatar]
+    static let all: [HintScenario] = [t3ExternalThread,serverInterventions,chatLiveActivity,chatSections,sessionChildCall,voiceModes,inboxTickets,allTasks,voiceScreenShare,assistantSession,routineEditing, chatDiscussionDelivery, chatComposerControls, agentPromptSettings, planWindow, chatItemBudget, chatOwnMessageCopy, unifiedPlanner, taskNumberCopy, aiUsage, roleLoadRows, voiceConversation, externalApps, changedetection, webhooks, taskPlan, taskLinks, chatMembers, chatWorkPlan, chatDeliveryBadge, roleActions, chatDictation, jev, memoryObserver, systemSummary, chatCoordination, contextObservability, jevUsage, noteMarkdownEditing, chatQuestion, chatRoleStart, roleSession, tasksWorkCards, taskflowMemory, devicePairing, externalAgentAvatar]
 
     static let allTasks = HintScenario(
         id: "projects-all-tasks", title: "Задачи и статусы", start: "entry",

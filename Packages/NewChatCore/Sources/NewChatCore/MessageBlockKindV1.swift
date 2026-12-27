@@ -93,6 +93,70 @@ public struct MessageAttachmentV1: Equatable, Sendable {
     }
 }
 
+/// A trusted, typed server-issued pointer to a delegated T3 task.
+/// It is never inferred from tool output or Markdown.
+public struct T3StepLink: Codable, Equatable, Sendable {
+    public let hostId: String
+    public let threadId: String
+    public let runId: String?
+    public let providerInstanceId: String
+    public let model: String
+    public let status: String
+    public let delegationId: String
+
+    private init?(hostId: String?, threadId: String?, runId: String?, providerInstanceId: String?,
+                  model: String?, status: String?, delegationId: String?) {
+        guard let hostId, let threadId, let providerInstanceId, let model, let status, let delegationId,
+              [hostId, threadId, providerInstanceId, model, status, delegationId].allSatisfy({
+                  !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+              }), ![".", ".."].contains(hostId), ![".", ".."].contains(threadId) else { return nil }
+        self.hostId = hostId
+        self.threadId = threadId
+        self.runId = runId
+        self.providerInstanceId = providerInstanceId
+        self.model = model
+        self.status = status
+        self.delegationId = delegationId
+    }
+
+    init?(json: JSONValue) {
+        guard case let .object(value) = json else { return nil }
+        self.init(hostId: value["hostId"]?.stringValue, threadId: value["threadId"]?.stringValue,
+                  runId: value["runId"]?.stringValue, providerInstanceId: value["providerInstanceId"]?.stringValue,
+                  model: value["model"]?.stringValue, status: value["status"]?.stringValue,
+                  delegationId: value["delegationId"]?.stringValue)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case hostId, threadId, runId, providerInstanceId, model, status, delegationId
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        guard let link = Self(hostId: try c.decodeIfPresent(String.self, forKey: .hostId),
+                              threadId: try c.decodeIfPresent(String.self, forKey: .threadId),
+                              runId: try c.decodeIfPresent(String.self, forKey: .runId),
+                              providerInstanceId: try c.decodeIfPresent(String.self, forKey: .providerInstanceId),
+                              model: try c.decodeIfPresent(String.self, forKey: .model),
+                              status: try c.decodeIfPresent(String.self, forKey: .status),
+                              delegationId: try c.decodeIfPresent(String.self, forKey: .delegationId))
+        else {
+            throw DecodingError.dataCorrupted(.init(codingPath: c.codingPath, debugDescription: "Invalid T3 step link"))
+        }
+        self = link
+    }
+
+    var jsonValue: JSONValue {
+        var value: [String: JSONValue] = [
+            "hostId": .string(hostId), "threadId": .string(threadId),
+            "providerInstanceId": .string(providerInstanceId), "model": .string(model),
+            "status": .string(status), "delegationId": .string(delegationId)
+        ]
+        if let runId { value["runId"] = .string(runId) }
+        return .object(value)
+    }
+}
+
 /// Строка хода инструмента: `title`, `state`, `detail`, `output`.
 public struct MessageStepV1: Equatable, Sendable {
     public let title: String
@@ -101,12 +165,14 @@ public struct MessageStepV1: Equatable, Sendable {
     /// Ответ инструмента, когда шаг завершён (сервер отдаёт первые символы
     /// вывода). У идущего шага и у старых сохранённых сообщений поля нет.
     public let output: String?
+    public let t3Link: T3StepLink?
 
-    public init(title: String, state: String, detail: String? = nil, output: String? = nil) {
+    public init(title: String, state: String, detail: String? = nil, output: String? = nil, t3Link: T3StepLink? = nil) {
         self.title = title
         self.state = state
         self.detail = detail
         self.output = output
+        self.t3Link = t3Link
     }
 }
 
@@ -216,7 +282,8 @@ extension MessageBlockKindV1 {
             // строкой (`null`, число) — это «вывода нет», а не повод выбросить
             // шаг из ленты целиком: сам шаг от него не зависит.
             self = .step(MessageStepV1(title: title, state: stepState, detail: detail,
-                                       output: object["output"]?.stringValue))
+                                       output: object["output"]?.stringValue,
+                                       t3Link: object["t3_link"].flatMap(T3StepLink.init(json:))))
 
         case "thinking":
             guard let content = object["content"]?.stringValue,

@@ -901,6 +901,8 @@ struct RoleLiveDetailSheet: View {
     @State private var fetchFailed = false
     @State private var retry = 0
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.openRoute) private var openRoute
+    @Environment(\.t3ExternalTimeline) private var t3ExternalTimeline
     /// Полный вывод из сводки шага (MAK-160): открывается отдельной шторкой,
     /// чтобы текст вывода не растягивал окно шага.
     @State private var artifact: ToolResultArtifactRequest?
@@ -994,6 +996,15 @@ struct RoleLiveDetailSheet: View {
                 // ответа» — показываем оба, чтобы разбирать сбой самому.
                 // Живой v1-шаг может иметь только готовое описание
                 // вызова; в сохранённом шаге берём точные аргументы, если есть.
+                if let link = step.t3Link ?? initial.t3Link {
+                    Text(link.providerInstanceId + " · " + link.model + " · " + T3Presentation.status(link.status))
+                        .tfChatText(.meta).foregroundStyle(Color.tfSub)
+                    TFButton("Открыть тред T3 Code", icon: "arrow.up.right.square", variant: .secondary) {
+                        dismiss()
+                        openRoute?(.t3Thread(hostID: link.hostId, threadID: link.threadId))
+                    }
+                    .accessibilityIdentifier("role.step.t3Thread")
+                }
                 if let call = [step.args, step.detail, initial.detail].compactMap({ $0 }).first(where: {
                     !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 }) {
@@ -1022,7 +1033,7 @@ struct RoleLiveDetailSheet: View {
                 // ленту сводку, а полный текст держит артефактом. Действие
                 // есть только когда ссылка на артефакт правда в тексте шага:
                 // без неё шторка шага не меняется вовсе.
-                if let artifactID = ToolResultArtifact.id(output: output, detail: step.detail) {
+                if !t3ExternalTimeline, let artifactID = ToolResultArtifact.id(output: output, detail: step.detail) {
                     TFButton("Полный вывод", icon: "doc.text.magnifyingglass", variant: .secondary) {
                         artifact = ToolResultArtifactRequest(id: artifactID)
                     }
