@@ -112,29 +112,81 @@ struct T3DriverGroup: Identifiable, Equatable, Sendable {
     var working: Bool { threads.contains { $0.thread.archivedAt == nil && $0.thread.running } }
 }
 
+enum T3HostAvailability: Equatable {
+    case ready, unavailable, offline, loading
+    var description: String {
+        switch self {
+        case .ready: "На связи"
+        case .unavailable: "Агент или модели недоступны"
+        case .offline: "T3 Code не отвечает"
+        case .loading: "Проверка соединения"
+        }
+    }
+}
+
 enum T3Catalog {
-    // Names are presentation labels for driver kinds from T3, not instance IDs.
+    // T3 driver identity, never an instance ID or a display-name guess.
+    static func canonicalDriver(_ driver: String) -> String {
+        switch driver.lowercased().filter({ $0.isLetter || $0.isNumber }) {
+        case "claudeagent", "claudecode", "claude": return "claudeAgent"
+        case "picode", "piacp", "pi": return "pi"
+        case "codex": return "codex"
+        case "opencode": return "opencode"
+        case "antigravity": return "antigravity"
+        case "cursor": return "cursor"
+        case "fx": return "fx"
+        case "acpregistry": return "acpRegistry"
+        case "gemini": return "gemini"
+        case "kiro": return "kiro"
+        case "grok", "grokbuild": return "grok"
+        case "muse": return "muse"
+        default: return driver
+        }
+    }
+
     static func driverName(_ driver: String, fallback: String) -> String {
-        switch driver.lowercased() {
+        switch canonicalDriver(driver) {
         case "pi": return "Pi"
-        case "claudeagent", "claude-code", "claude": return "Claude Code"
+        case "claudeAgent": return "Claude Code"
         case "codex": return "Codex"
         case "opencode": return "OpenCode"
         case "gemini": return "Gemini"
+        case "antigravity": return "Antigravity"
         case "kiro": return "Kiro"
         default: return fallback
         }
     }
 
-    static func sameDriver(_ lhs: String, _ rhs: String) -> Bool {
-        func canonical(_ value: String) -> String {
-            switch value.lowercased().filter({ $0.isLetter || $0.isNumber }) {
-            case "claudeagent", "claudecode", "claude": return "claude"
-            case "picode", "pi": return "pi"
-            case let name: return name
-            }
+    // Brand assets are the light/dark artwork from installed T3 Code 0.1.16's
+    // ProviderIcon/driver registry. Unknown driver kinds never borrow another logo.
+    static func driverIconAsset(_ driver: String) -> String? {
+        switch canonicalDriver(driver) {
+        case "codex": return "T3DriverCodex"
+        case "claudeAgent": return "T3DriverClaude"
+        case "pi": return "T3DriverPi"
+        case "opencode": return "T3DriverOpenCode"
+        case "antigravity": return "T3DriverAntigravity"
+        case "cursor", "grok": return "T3DriverCursor"
+        case "fx": return "T3DriverFx"
+        case "acpRegistry": return "T3DriverACP"
+        case "kiro": return "T3DriverKiro"
+        case "muse": return "T3DriverMuse"
+        default: return nil
         }
-        return !lhs.isEmpty && !rhs.isEmpty && canonical(lhs) == canonical(rhs)
+    }
+
+    static func sameDriver(_ lhs: String, _ rhs: String) -> Bool {
+        !lhs.isEmpty && !rhs.isEmpty && canonicalDriver(lhs) == canonicalDriver(rhs)
+    }
+
+    static func launchProviders(_ host: T3HostCatalog?, driver: String) -> [T3Provider] {
+        host?.providers.filter { sameDriver($0.driver, driver) && $0.acceptsLaunch } ?? []
+    }
+
+    static func hostStatus(_ host: T3HostCatalog, driver: String) -> T3HostAvailability {
+        if host.error != nil { return .offline }
+        if host.shell == nil { return .loading }
+        return launchProviders(host, driver: driver).isEmpty ? .unavailable : .ready
     }
 
     static func groups(_ hosts: [T3HostCatalog]) -> [T3DriverGroup] {
@@ -143,7 +195,8 @@ enum T3Catalog {
         for host in hosts {
             // A disabled provider with existing threads is still readable.
             for provider in host.providers where provider.enabled == true && provider.installed == true {
-                names[provider.driver] = driverName(provider.driver, fallback: provider.displayName)
+                let driver = canonicalDriver(provider.driver)
+                names[driver] = driverName(driver, fallback: provider.displayName)
             }
             guard let shell = host.shell else { continue }
             var seen = Set<String>()
@@ -152,7 +205,7 @@ enum T3Catalog {
                 let provider = host.providers.first { $0.instanceId == thread.providerInstanceId }
                 // Provider catalog can be unavailable independently of the shell;
                 // do not guess a driver from an instance ID. Keep the known thread accessible.
-                let driver = provider?.driver ?? thread.providerInstanceId
+                let driver = provider.map { canonicalDriver($0.driver) } ?? ("unresolved:" + thread.providerInstanceId)
                 let name = provider?.displayName ?? thread.providerInstanceId
                 names[driver] = driverName(driver, fallback: name)
                 grouped[driver, default: []].append(T3ListedThread(host: host.host, thread: thread, providerName: name, driver: driver))
