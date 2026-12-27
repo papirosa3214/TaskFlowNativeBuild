@@ -41,4 +41,20 @@ final class ChatWorkPlanEventTests: XCTestCase {
         let stale = try XCTUnwrap(ChatWorkPlan.applyingEvent(payload(event(role: "r1", revision: 1, title: "старое")), chatID: "c1", to: [plan("r1", revision: 5, title: "свежее")]))
         XCTAssertEqual(stale[0].items.first?.title, "свежее")
     }
+    func testCancelledIsNotDoneOrWholePlanStopped() throws {
+        let wire = #"""
+        {"chat_id":"c1","plan":{"chat_id":"c1","role_id":"u-secretary","revision":4,
+        "status":"active","current_item_id":"research","updated_at":"x","items":[
+        {"id":"p1","title":"Старая задача","state":"stopped","cancelled":true,"block_reason":"Владелец отменил"},
+        {"id":"research","title":"Исследование","state":"in_progress"}]}}
+        """#
+        let result=try XCTUnwrap(ChatWorkPlan.applyingEvent(payload(wire),chatID:"c1",to:[]))
+        let plan=try XCTUnwrap(result.first)
+        XCTAssertEqual(plan.doneCount,0)
+        XCTAssertEqual(plan.cancelledCount,1)
+        XCTAssertEqual(plan.current?.id,"research")
+        XCTAssertEqual(plan.items[0].displayStateLabel,"Отменено")
+        XCTAssertEqual(plan.items[0].statusNote,"Отменено: Владелец отменил")
+        XCTAssertEqual(plan.summary(roleName:"Помощник"),"План · Помощник · 0 из 1 · отменено 1 · сейчас: Исследование")
+    }
 }
