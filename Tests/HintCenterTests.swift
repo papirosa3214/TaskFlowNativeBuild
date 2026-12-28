@@ -634,4 +634,13 @@ final class HintCenterTests: XCTestCase {
         center.next()
         XCTAssertTrue(center.completed.contains("chat-members"))
     }
+    func testChatEssenceScenarioCompletes() {
+        let center = HintCenter(defaults: defaults, scenarios: [HintScenarios.chatEssence])
+        center.isEnabled = true
+        center.report(anchor: HintAnchorID.chatEssenceMenu, frame: frame)
+        XCTAssertEqual(center.active?.step, "journal")
+        center.next()
+        XCTAssertTrue(center.completed.contains("chat-essence"))
+    }
+
 }

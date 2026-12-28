@@ -51,6 +51,7 @@ enum HintAnchorID {
     static let roleActions = "role.live-actions"
     static let chatActionIndicator = "settings.chat-action-indicator"
     static let chatMembersMenu = "chat.members-menu"
+    static let chatEssenceMenu = "chat.essence-menu"
     /// Полоса чек-листа роли над полем ввода: серверные состояния пункта.
     static let chatWorkPlan = "chat.work-plan"
     /// Признак доставки под своим сообщением в чате с ролями.
@@ -198,7 +199,7 @@ enum HintScenarios {
                                  text: "Если приложение просит войти, а пароль набирать не хочется: на сервере выполните npx tsx scripts/pairing-code.ts в папке server — он напечатает QR-код. Нажмите здесь и наведите камеру. Код одноразовый и живёт 5 минут; после привязки телефон входит своим ключом. Внутри приложения та же кнопка есть в «Настройках → Сервер».", next: nil)]
     )
 
-    static let all: [HintScenario] = [t3ExternalThread,serverInterventions,chatLiveActivity,chatSections,sessionChildCall,voiceModes,inboxTickets,allTasks,voiceScreenShare,assistantSession,routineEditing, chatDiscussionDelivery, chatComposerControls, agentPromptSettings, planWindow, chatItemBudget, chatOwnMessageCopy, unifiedPlanner, taskNumberCopy, aiUsage, roleLoadRows, voiceConversation, externalApps, changedetection, webhooks, taskPlan, taskLinks, chatMembers, chatWorkPlan, chatDeliveryBadge, roleActions, chatDictation, jev, memoryObserver, systemSummary, chatCoordination, contextObservability, jevUsage, noteMarkdownEditing, chatQuestion, chatRoleStart, roleSession, tasksWorkCards, taskflowMemory, devicePairing, externalAgentAvatar, chatActionIndicator]
+    static let all: [HintScenario] = [chatEssence,t3ExternalThread,serverInterventions,chatLiveActivity,chatSections,sessionChildCall,voiceModes,inboxTickets,allTasks,voiceScreenShare,assistantSession,routineEditing, chatDiscussionDelivery, chatComposerControls, agentPromptSettings, planWindow, chatItemBudget, chatOwnMessageCopy, unifiedPlanner, taskNumberCopy, aiUsage, roleLoadRows, voiceConversation, externalApps, changedetection, webhooks, taskPlan, taskLinks, chatMembers, chatWorkPlan, chatDeliveryBadge, roleActions, chatDictation, jev, memoryObserver, systemSummary, chatCoordination, contextObservability, jevUsage, noteMarkdownEditing, chatQuestion, chatRoleStart, roleSession, tasksWorkCards, taskflowMemory, devicePairing, externalAgentAvatar, chatActionIndicator]
 
     static let allTasks = HintScenario(
         id: "projects-all-tasks", title: "Задачи и статусы", start: "entry",
@@ -482,6 +483,20 @@ enum HintScenarios {
                 anchor: HintAnchorID.taskflowMemoryEntry,
                 title: "Что помнит команда",
                 text: "Память одна на всё приложение: в неё пишут роли, из неё читают. Здесь видно, кто обращался и сколько записей держит. Вверху экрана — поле поиска: напишите слово, и покажется всё, что лежит в памяти по этой теме, с названием банка.",
+                next: nil
+            ),
+        ]
+    )
+
+    static let chatEssence = HintScenario(
+        id: "chat-essence",
+        title: "Журнал смыслов чата",
+        start: "journal",
+        steps: [
+            "journal": HintStep(
+                anchor: HintAnchorID.chatEssenceMenu,
+                title: "Тезисы в контексте",
+                text: "В меню «•••» выберите «Журнал смыслов»: последняя реальная попытка, модель, новые сообщения, выгрузка в AgentMemory и блок тезисов для следующего хода. Это не копия прошлого запроса.",
                 next: nil
             ),
         ]
