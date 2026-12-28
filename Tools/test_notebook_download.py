@@ -20,6 +20,17 @@ func allows(_ candidate: String, _ origin: URL = base, _ method: String = "GET")
 let valid = "http://192.168.1.110:3000/research/api/artifacts/be7e0b0c-cbd1/download"
 precondition(allows(valid))
 precondition(!allows(valid, base, "POST"))
+let original = "http://192.168.1.110:3000/research/api/library/materials/aabbcc123/original"
+precondition(allows(original))
+precondition(!allows(original,base,"POST"))
+precondition(!allows(original+"?redirect=1"))
+precondition(!allows("http://192.168.1.110:3000/research/api/library/materials/a%2F..%2Fb/original"))
+precondition(!allows("http://attacker.example:3000/research/api/library/materials/aabbcc123/original"))
+precondition(NotebookDownloadPolicy.validContentType("application/octet-stream",for:URL(string:original)!))
+precondition(!NotebookDownloadPolicy.validContentType("text/html",for:URL(string:original)!))
+precondition(NotebookDownloadPolicy.filename("../../Договор.pdf",for:URL(string:original)!) == "Договор.pdf")
+precondition(NotebookDownloadPolicy.filename("payload.exe",for:URL(string:original)!) == "payload.bin")
+
 precondition(allows("https://notebook.example:443/research/api/artifacts/3/download", plain))
 for invalid in [
     "https://192.168.1.110:3000/research/api/artifacts/3/download",
