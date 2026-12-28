@@ -25,13 +25,21 @@ struct ChatV1DotsGlyph: View {
     var size: CGFloat = 18
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AppStorage(ChatV1ActionIndicatorStyle.storageKey) private var style = ChatV1ActionIndicatorStyle.defaultStyle
 
     var body: some View {
         let still = reduceMotion || !isAnimating
-        TimelineView(.animation(paused: still)) { context in
-            let t = still ? Glyph3D.stillTime : context.date.timeIntervalSinceReferenceDate
-            Canvas { canvas, area in
-                Self.draw(canvas, area, t)
+        Group {
+            switch style {
+            case .geometry:
+                TimelineView(.animation(paused: still)) { context in
+                    let t = still ? Glyph3D.stillTime : context.date.timeIntervalSinceReferenceDate
+                    Canvas { canvas, area in
+                        Self.draw(canvas, area, t)
+                    }
+                }
+            case .terminal:
+                ChatV1TerminalGlyph(isAnimating: !still)
             }
         }
         .frame(width: size, height: size)
@@ -215,6 +223,52 @@ struct ChatV1DotsGlyph: View {
         let depth: Double
         /// Насколько грань развёрнута к зрителю: 0 — в профиль, 1 — в лоб.
         let facing: Double
+    }
+}
+
+/// Второй внешний вид того же индикатора. Периодическое обновление Canvas
+/// ровно раз в 300 мс: без смещения, морфинга, fade и отдельного таймера.
+private struct ChatV1TerminalGlyph: View {
+    let isAnimating: Bool
+    @State private var startedAt = Date()
+
+    var body: some View {
+        if isAnimating {
+            TimelineView(.periodic(from: startedAt, by: ChatV1TerminalFrame.interval)) { context in
+                glyph(ChatV1TerminalFrame.at(elapsed: context.date.timeIntervalSince(startedAt)))
+            }
+        } else {
+            // При Reduce Motion и в статичном образце не запускаем TimelineView.
+            glyph(.prompt)
+        }
+    }
+
+    private func glyph(_ frame: ChatV1TerminalFrame) -> some View {
+        Canvas { canvas, area in
+            let scale = min(area.width, area.height) / 48
+            let origin = CGPoint(x: (area.width - 48 * scale) / 2, y: (area.height - 48 * scale) / 2)
+            func point(_ p: CGPoint) -> CGPoint {
+                CGPoint(x: origin.x + p.x * scale, y: origin.y + p.y * scale)
+            }
+
+            let style = StrokeStyle(lineWidth: 2.8 * scale, lineCap: .round, lineJoin: .round)
+            let border = Path(
+                roundedRect: CGRect(origin: point(CGPoint(x: 4, y: 4)),
+                                    size: CGSize(width: 40 * scale, height: 40 * scale)),
+                cornerRadius: 7 * scale
+            )
+            canvas.stroke(border, with: .color(.tfSub), style: style)
+
+            var content = Path()
+            for stroke in frame.strokes {
+                guard let first = stroke.first else { continue }
+                content.move(to: point(first))
+                for p in stroke.dropFirst() {
+                    content.addLine(to: point(p))
+                }
+            }
+            canvas.stroke(content, with: .color(.tfSub), style: style)
+        }
     }
 }
 

@@ -21,6 +21,19 @@ final class HintCenterTests: XCTestCase {
         XCTAssertNil(center.currentStep)
     }
 
+    func testChatActionIndicatorHintCompletes() throws {
+        let scenario = try XCTUnwrap(HintScenarios.all.first { $0.id == "chat-action-indicator" })
+        let name = "chat-action-indicator-" + UUID().uuidString
+        let defaults = UserDefaults(suiteName: name)!
+        defer { defaults.removePersistentDomain(forName: name) }
+        let center = HintCenter(defaults: defaults, scenarios: [scenario])
+        center.start(scenario.id)
+        XCTAssertEqual(center.currentStep?.anchor, HintAnchorID.chatActionIndicator)
+        center.next()
+        XCTAssertTrue(center.completed.contains(scenario.id))
+        XCTAssertNil(center.currentStep)
+    }
+
     func testServerInterventionsHintCompletes() {
         let name = "server-interventions-hint-" + UUID().uuidString
         let defaults = UserDefaults(suiteName: name)!
