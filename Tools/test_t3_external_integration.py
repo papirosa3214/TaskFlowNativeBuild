@@ -25,6 +25,30 @@ let groups = T3Catalog.groups([T3HostCatalog(host:hostA,providers:[providerA],sh
 precondition(groups.count == 1 && groups[0].driver == "pi")
 precondition(groups[0].threads.count == 2 && Set(groups[0].threads.map(\.key)).count == 2)
 precondition(groups[0].threads.first?.key.hostID == "b" && groups[0].working)
+// A list refresh recovers a created thread even without a stream delivery;
+// an older response must not erase the new row.
+let createdShell = decode(T3Shell.self, #"{"snapshotSequence":9,"threads":[{"id":"created","projectId":"p","title":"New chat","providerInstanceId":"pi","status":"running","updatedAt":"2026-12-28T12:00:00Z"}],"projects":[],"archivedThreads":[]}"#)
+var refreshed = T3HostCatalog(host:hostA,providers:[providerA],shell:shellA)
+refreshed.replaceShellIfCurrent(createdShell)
+precondition(T3Catalog.groups([refreshed])[0].threads.map(\.key.threadID) == ["created"])
+refreshed.replaceShellIfCurrent(shellA)
+precondition(refreshed.cursor == 9 && T3Catalog.groups([refreshed])[0].threads.map(\.key.threadID) == ["created"])
+// Native T3 sends repository-identity enrichment as a partial snapshot with empty thread arrays.
+// This must neither delete rows nor skip pending thread deltas during replay.
+var resumeCatalog = T3HostCatalog(host:hostA,providers:[providerA],shell:shellA)
+let enrichment = decode(T3ShellStreamRecord.self, #"{"kind":"snapshot","resolvedRepositoryIdentityRoots":["/repo"],"snapshot":{"snapshotSequence":10,"threads":[],"archivedThreads":[],"projects":[{"id":"p","title":"Project","workspaceRoot":"/repo"}]}}"#)
+precondition(resumeCatalog.apply(enrichment), "T3 enrichment is recognized")
+precondition(resumeCatalog.cursor == 7 && resumeCatalog.shell?.threads.map(\.id) == ["same"], "enrichment must not erase threads or advance cursor")
+let createdDelta = decode(T3ShellStreamRecord.self, #"{"kind":"thread.updated","sequence":8,"location":"active","thread":{"id":"created","projectId":"p","title":"New chat","providerInstanceId":"pi","status":"running","updatedAt":"2026-12-28T12:00:00Z"}}"#)
+precondition(resumeCatalog.apply(createdDelta))
+precondition(resumeCatalog.cursor == 8 && Set(resumeCatalog.shell!.threads.map(\.id)) == ["same", "created"], "replay after enrichment must preserve new and existing threads")
+let emptyEnrichment = decode(T3ShellStreamRecord.self, #"{"kind":"snapshot","resolvedRepositoryIdentityRoots":[],"snapshot":{"snapshotSequence":11,"threads":[],"archivedThreads":[],"projects":[]}}"#)
+precondition(resumeCatalog.apply(emptyEnrichment) && resumeCatalog.cursor == 8 && resumeCatalog.shell!.threads.count == 2)
+let fullEmpty = decode(T3ShellStreamRecord.self, #"{"kind":"snapshot","snapshot":{"snapshotSequence":12,"threads":[],"archivedThreads":[],"projects":[]}}"#)
+precondition(resumeCatalog.apply(fullEmpty) && resumeCatalog.cursor == 12 && resumeCatalog.shell!.threads.isEmpty, "authoritative empty snapshot still removes rows")
+
+
+
 precondition(T3Catalog.sameDriver("pi-acp", "pi"))
 precondition(T3Catalog.sameDriver("claude_code", "claudeAgent"))
 precondition(T3Catalog.driverIconAsset("Claude-Code") == "T3DriverClaude")
@@ -148,5 +172,15 @@ assert "T3ExternalThreadScreen(key: launched.key, seed: launched.projection)" in
 # Согласованный вид стартового экрана не тронут: те же элементы, что и у
 # нативного стартера.
 assert "Выбрать рабочую папку" in starter and "Выбрать машину" in starter
+# Каталог восполняет пропущенные события снимком T3 при открытии списка и запуске.
+assert ".task { await catalog.refreshShells() }" in starter, "T3 list never refreshes on return"
+assert "await catalog.refreshShells(hostID: selectedHost.id)" in new_thread, "launch does not refresh catalog"
+client = (root / "Sources/Core/Networking/T3ExternalClient.swift").read_text()
+assert "func refreshShells(hostID: String? = nil) async" in client
+assert "hosts[index].replaceShellIfCurrent" in client
+# Стартовый экран должен использовать ту же общую геометрию ввода, что и открытый тред.
+assert "ChatV1ComposerChrome(focused: composerFocused" in new_thread, "T3 starter bypasses shared composer chrome"
+assert "focus: $composerFocused" in new_thread
+assert ".padding(.bottom, TFSpacing.xs)" in new_thread
 assert "Что будем создавать" in starter
 print("T3 launch UI, in-place first turn, host status, canonical provider assets and unknown driver fallback passed")

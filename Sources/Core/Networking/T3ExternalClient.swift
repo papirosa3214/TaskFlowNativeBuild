@@ -97,13 +97,37 @@ final class T3ExternalCatalogStore {
         }
     }
 
+    /// Список должен восстанавливаться из актуального T3 shell даже при пропуске события.
+    /// Не создаём локальные треды и не перезапускаем подписку.
+    func refreshShells(hostID: String? = nil) async {
+        let cycle = generation
+        let configured = hosts.filter { hostID == nil || $0.host.id == hostID }.map(\.host)
+        await withTaskGroup(of: Void.self) { group in
+            for host in configured {
+                group.addTask { await self.refreshShell(host, cycle: cycle) }
+            }
+        }
+    }
+
+    private func refreshShell(_ host: T3Host, cycle: Int) async {
+        guard let fresh = try? await api.t3Shell(host), cycle == generation, !Task.isCancelled,
+              let index = hosts.firstIndex(where: { $0.host.id == host.id }) else { return }
+        hosts[index].replaceShellIfCurrent(fresh)
+    }
+
     private func load(_ host: T3Host, cycle: Int) async {
+        let requestedCursor = hosts.first(where: { $0.host.id == host.id })?.cursor
         async let providers: [T3Provider]? = try? api.t3Providers(host)
         async let shell: T3Shell? = try? api.t3Shell(host)
         let (p, s) = await (providers, shell)
         guard cycle == generation, !Task.isCancelled, let index = hosts.firstIndex(where: { $0.host.id == host.id }) else { return }
         if let p { hosts[index].providers = p }
-        if let s { hosts[index].shell = s }
+        if let s {
+            // При явно запрошенной переподписке допускаем сброс курсора T3,
+            // но не стираем снимок/событие, полученные за время запроса.
+            if hosts[index].cursor == requestedCursor { hosts[index].shell = s }
+            else { hosts[index].replaceShellIfCurrent(s) }
+        }
         hosts[index].error = p == nil || s == nil ? "Данные T3 Code на машине недоступны" : nil
     }
 
