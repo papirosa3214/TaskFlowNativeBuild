@@ -22,6 +22,7 @@ private struct ChatV1ThreadMenuModifier: ViewModifier {
     @State private var actions = ChatV1ThreadActions()
     @State private var resourceSection: ChatV1ThreadResourceSection?
     @State private var showsModel = false
+    @State private var showsEssence = false
     @State private var showsWorkspace = false
     @State private var showsRename = false
     @State private var confirmedTitle: String?
@@ -51,6 +52,7 @@ private struct ChatV1ThreadMenuModifier: ViewModifier {
                 ToolbarItem(placement: .topBarTrailing) { menu }
             }
             .tfSheet(isPresented: $showsModel) { ChatModelPickerSheet(choice: composerSession.modelChoice) }
+            .tfSheet(isPresented: $showsEssence) { ChatV1EssenceSheet(chatID: chat.id) }
             .tfSheet(isPresented: $showsWorkspace) {
                 ChatV1ThreadResourcesSheet(chatID: chat.id, section: .files, workspaceChoice: composerSession.workspaceChoice) { _ in }
             }
@@ -128,6 +130,11 @@ private struct ChatV1ThreadMenuModifier: ViewModifier {
             }
             if isOwner {
                 Section {
+                    Button { showsEssence = true } label: {
+                        Label("Журнал смыслов", systemImage: "text.book.closed")
+                    }.accessibilityIdentifier("chat.thread.essence")
+                }
+                Section {
                     if !chat.isArchived && (canEdit || chat.roomKind == "personal") { archiveButton }
                     deleteButton
                 }
@@ -138,6 +145,7 @@ private struct ChatV1ThreadMenuModifier: ViewModifier {
         .menuOrder(.fixed)
         .disabled(actions.pending != nil)
         .accessibilityLabel("Меню треда").accessibilityIdentifier("chat.threadMenu")
+        .hintAnchor(HintAnchorID.chatEssenceMenu)
     }
 
     private var archiveButton: some View {

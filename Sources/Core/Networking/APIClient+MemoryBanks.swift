@@ -161,6 +161,11 @@ public extension APIClient {
         try await request(.get, "/memory/essence", query: [URLQueryItem(name: "limit", value: String(limit))])
     }
 
+    /// Точный контекст чувствителен: не сохраняем его в дисковый кэш.
+    func chatEssence(chatId: String) async throws -> ChatEssencePanel {
+        try await request(.get, "/threads/\(chatId)/essence", caching: false)
+    }
+
     /// Выгрузить смыслы чата в память роли. Повторный вызов ничего не дублирует:
     /// сервер ставит метку выгрузки на каждую запись журнала.
     func exportEssence(chatId: String) async throws -> MemoryEssenceExportResult {
