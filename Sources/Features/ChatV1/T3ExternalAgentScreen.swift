@@ -48,6 +48,7 @@ struct T3ExternalAgentScreen: View {
                 }
             }
         }
+        .task { await catalog.refreshShells() }
         .tfNativeHeader(title)
         .tfScreenBackground()
         .toolbar {
@@ -94,6 +95,7 @@ struct T3ExternalNewThreadScreen: View {
     @State private var providerID: String?
     @State private var modelID: String?
     @State private var draft = ""
+    @FocusState private var composerFocused: Bool
     @State private var launchError: String?
     @State private var pending: T3LaunchInput?
     @State private var pendingHost: T3Host?
@@ -245,20 +247,29 @@ struct T3ExternalNewThreadScreen: View {
             }
         }
         .chatComposerBar {
-            VStack(spacing: TFSpacing.sm) {
-                if pending != nil {
-                    Text("Ответ на запуск не получен. Повтор с тем же идентификатором не создаёт второй тред.")
-                        .tfText(.caption).foregroundStyle(Color.tfSub)
-                    TFErrorBanner(launchError)
-                    TFButton("Повторить запуск", variant: .glass, isEnabled: !sending) { Task { await launch() } }
-                } else {
-                    if project != nil { worktreeControl }
-                    ChatVoiceComposer(text: $draft, placeholder: "Спросите что угодно", canSendText: canLaunch,
-                                      onAttachmentSource: { _ in }, onSendText: { Task { await launch() } },
-                                      allowsAttachments: false, externalToolbarControl: AnyView(modelMenu))
-                        .disabled(sending)
-                }
-            }
+            ChatV1ComposerChrome(focused: composerFocused,
+                onAccessoriesHeight: { _ in },
+                accessories: {
+                    if pending == nil, project != nil { worktreeControl }
+                },
+                input: {
+                    VStack(spacing: TFSpacing.sm) {
+                        if pending != nil {
+                            Text("Ответ на запуск не получен. Повтор с тем же идентификатором не создаёт второй тред.")
+                                .tfText(.caption).foregroundStyle(Color.tfSub)
+                            TFErrorBanner(launchError)
+                            TFButton("Повторить запуск", variant: .glass, isEnabled: !sending) { Task { await launch() } }
+                        } else {
+                            ChatVoiceComposer(text: $draft, placeholder: "Спросите что угодно", canSendText: canLaunch,
+                                              onAttachmentSource: { _ in }, onSendText: { Task { await launch() } },
+                                              focus: $composerFocused, allowsAttachments: false,
+                                              externalToolbarControl: AnyView(modelMenu))
+                                .disabled(sending)
+                        }
+                    }
+                    .padding(.top, TFSpacing.sm)
+                    .padding(.bottom, TFSpacing.xs)
+                })
         }
     }
 
@@ -373,6 +384,8 @@ struct T3ExternalNewThreadScreen: View {
             // Тред открывается на месте этого экрана: первое сообщение видно
             // здесь же, из проекции, которую вернул запуск.
             launched = result
+            // Список перечитывает авторитетный снимок T3, даже если событие создания пропущено.
+            await catalog.refreshShells(hostID: selectedHost.id)
         } catch {
             launchError = error.localizedDescription
             if T3Presentation.definitiveRejection(error) { pending = nil; pendingHost = nil }

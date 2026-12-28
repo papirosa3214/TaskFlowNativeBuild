@@ -226,6 +226,8 @@ struct T3ShellStreamRecord: Decodable, Sendable {
     let kind: String
     let sequence: Int?
     let snapshot: T3Shell?
+    // T3 marks partial project repository-identity snapshots with this field.
+    let resolvedRepositoryIdentityRoots: [String]?
     let thread: T3ThreadSummary?
     let location: String?
     let threadId: String?
@@ -235,12 +237,21 @@ struct T3ShellStreamRecord: Decodable, Sendable {
 }
 
 extension T3HostCatalog {
+    /// Явное чтение может завершиться после более свежего события потока.
+    mutating func replaceShellIfCurrent(_ fresh: T3Shell) {
+        if fresh.snapshotSequence >= cursor { shell = fresh }
+    }
+
     // Returns false when T3 tells the consumer to get the full shell or an
     // unaccepted patch appears. Never fabricate fields missing from the wire.
     mutating func apply(_ record: T3ShellStreamRecord) -> Bool {
         if record.kind == "snapshot-required" || record.kind == "disconnected" { return false }
         if record.kind == "snapshot", let fresh = record.snapshot {
-            if fresh.snapshotSequence >= cursor { shell = fresh }
+            // Enrichment contains only project repository identities, not the
+            // thread collection. It may precede older replay events. Our project
+            // model does not use repositoryIdentity; preserve shell and cursor.
+            if record.resolvedRepositoryIdentityRoots != nil { return true }
+            replaceShellIfCurrent(fresh)
             return true
         }
         guard let sequence = record.sequence, var current = shell else { return false }
