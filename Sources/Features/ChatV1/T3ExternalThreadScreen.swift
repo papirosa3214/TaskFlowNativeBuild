@@ -17,9 +17,9 @@ struct T3ExternalThreadScreen: View {
     @State private var nearBottom = true
     @State private var scrollDown = 0
 
-    init(key: T3ThreadKey) {
+    init(key: T3ThreadKey, seed: T3LaunchProjection? = nil) {
         self.key = key
-        _store = State(initialValue: T3ExternalThreadStore(key: key))
+        _store = State(initialValue: T3ExternalThreadStore(key: key, seed: seed))
     }
 
     private var title: String { store.projection.thread?.title ?? "T3 Code" }

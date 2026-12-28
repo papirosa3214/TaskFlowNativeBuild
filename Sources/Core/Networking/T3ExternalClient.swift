@@ -168,9 +168,13 @@ final class T3ExternalThreadStore {
     private let api: APIClient
     @ObservationIgnored private var followEpoch = 0
 
-    init(key: T3ThreadKey, api: APIClient = APIClient()) {
+    /// `seed` — проекция из ответа запуска: первый ход виден сразу,
+    /// курсор остаётся пустым, поэтому живой поток всё равно заберёт
+    /// authoritative снимок.
+    init(key: T3ThreadKey, seed: T3LaunchProjection? = nil, api: APIClient = APIClient()) {
         projection = T3ThreadState(key: key)
         self.api = api
+        if let seed { projection.seed(seed) }
     }
 
     var key: T3ThreadKey { projection.key }
