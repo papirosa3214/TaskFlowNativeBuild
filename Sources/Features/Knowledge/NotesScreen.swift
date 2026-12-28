@@ -18,6 +18,7 @@ public struct NotesScreen: View {
     private let startsNewNote: Bool
     @State private var hasStartedNewNote = false
     @State private var pendingNoteID: String?
+    @State private var isCreatingNote = false
 
     public init(startsNewNote: Bool = false) { self.startsNewNote = startsNewNote }
 
@@ -26,17 +27,15 @@ public struct NotesScreen: View {
             TFScreenFill()
             ScrollView {
                 VStack(alignment: .leading, spacing: TFSpacing.sm) {
-                    TFSectionHeader("Хранилище", style: .inbox, trailing: { AnyView(TFInfoHint("Исследования — завершённые проверенные отчёты. Документы и источники — единая библиотека оригиналов, тематических папок и доказательств, которые можно выбирать для блокнота. Заметки — самостоятельные короткие записи. Память агентов хранится отдельно.")) })
+                    TFSectionHeader("Хранилище", style: .inbox, trailing: { AnyView(TFInfoHint("Заметки и отчёты — записи, дайджесты, выжимки и рабочие отчёты. NotebookLM — блокноты, исследования, документация и единая библиотека оригиналов. Память агентов хранится отдельно.")) })
                     TFCard(padding: 0, surface: .grouped) {
-                        TFListRow(icon: "doc.text.magnifyingglass", iconStyle: .plain, title: "Исследования", subtitle: "Готовые отчёты", subtitleStyle: .caption) { notebookPage = .reports }
-                            .hintAnchor(HintAnchorID.knowledgeAsk)
-                            .accessibilityIdentifier("knowledge.openResearch")
-                        TFDivider(inset: TFSpacing.lg)
-                        TFListRow(icon: "books.vertical", iconStyle: .plain, title: "Документы и источники", subtitle: "Единая библиотека и оригиналы", subtitleStyle: .caption) { notebookPage = .materials }
+                        TFListRow(icon: "note.text", iconStyle: .plain, title: "Заметки и отчёты", subtitle: "Дайджесты, выжимки и записи", subtitleStyle: .caption) { opensNotes = true }
                             .hintAnchor(HintAnchorID.knowledgeShelves)
-                            .accessibilityIdentifier("knowledge.materialLibrary")
+                            .accessibilityIdentifier("knowledge.openNotes")
                         TFDivider(inset: TFSpacing.lg)
-                        TFListRow(icon: "note.text", iconStyle: .plain, title: "Заметки", subtitle: "Личные записи и папки", subtitleStyle: .caption) { opensNotes = true }
+                        TFListRow(icon: "books.vertical", iconStyle: .plain, title: "NotebookLM", subtitle: "Исследования, документы и источники", subtitleStyle: .caption) { notebookPage = .home }
+                            .hintAnchor(HintAnchorID.knowledgeAsk)
+                            .accessibilityIdentifier("knowledge.openNotebook")
                     }
                 }
                 .padding(.horizontal, TFSpacing.screenHorizontal)
@@ -61,7 +60,7 @@ public struct NotesScreen: View {
             }
         }
         .navigationDestination(isPresented: $opensNotes) {
-            NotesDirectoryPage(viewModel: viewModel, materials: false, reload: reload, createNoteAndNavigate: createNoteAndNavigate)
+            NotesDirectoryPage(viewModel: viewModel, materials: false, reload: reload)
         }
         .navigationDestination(item: $pendingNoteID) { id in routeDestination(.noteEditor(noteID: id)) }
         .fullScreenCover(item: $notebookPage) { page in NotebookResearchScreen(page: page) }
@@ -76,12 +75,16 @@ public struct NotesScreen: View {
     }
 
     private func reload() async { await viewModel.load() }
-    private func createNoteAndNavigate() async { if let id = await viewModel.createNote() { pendingNoteID = id } }
+    private func createNoteAndNavigate() async {
+        guard !isCreatingNote, pendingNoteID == nil else { return }
+        isCreatingNote = true
+        defer { isCreatingNote = false }
+        if let id = await viewModel.createNote() { pendingNoteID = id }
+    }
 }
 
 private enum KnowledgeWebPage: String, Identifiable {
-    case reports = "/research/reports"
-    case materials = "/research/library"
+    case home = "/research/"
     var id: String { rawValue }
 }
 
@@ -92,7 +95,8 @@ private struct NotesDirectoryPage: View {
     @Bindable var viewModel: NotesViewModel
     let materials: Bool
     let reload: @MainActor () async -> Void
-    let createNoteAndNavigate: @MainActor () async -> Void
+    @State private var openedNoteID: String?
+    @State private var isCreatingNote = false
 
     @State private var showRenameSheet = false
     @State private var renameText = ""
@@ -103,11 +107,30 @@ private struct NotesDirectoryPage: View {
     var body: some View {
         let groups = NotesTreeRow.groupRootFolders(viewModel.rows)
         let expanded = viewModel.expandedFolderIDs
-        if materials {
-            materialsPage(rows: groups.artifacts, expanded: expanded)
-        } else {
-            notesPage(rows: groups.regular, expanded: expanded)
+        Group {
+            if materials {
+                materialsPage(rows: groups.artifacts, expanded: expanded)
+            } else {
+                notesPage(rows: groups.regular, expanded: expanded)
+            }
         }
+        // Вложенный список владеет своим редактором. Переход через корневой
+        // NavigationPath или состояние родителя открывал экран под списком.
+        .navigationDestination(item: $openedNoteID) { id in
+            NoteEditorScreen(noteID: id)
+        }
+    }
+
+    private func openNote(_ id: String) {
+        guard openedNoteID == nil else { return }
+        openedNoteID = id
+    }
+
+    private func createNoteAndNavigate() async {
+        guard !isCreatingNote, openedNoteID == nil else { return }
+        isCreatingNote = true
+        defer { isCreatingNote = false }
+        if let id = await viewModel.createNote() { openNote(id) }
     }
 
     private func knowledgePage<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
@@ -132,9 +155,9 @@ private struct NotesDirectoryPage: View {
                 } else if rows.isEmpty && !viewModel.isCreatingFolder {
                     TFEmptyState(
                         icon: "doc.text",
-                        text: "Заметок и папок пока нет",
-                        description: "Создайте документ или папку, чтобы начать собирать материалы.",
-                        actionTitle: "Создать документ"
+                        text: "Заметок и отчётов пока нет",
+                        description: "Создайте заметку или папку для записей и отчётов.",
+                        actionTitle: "Создать заметку"
                     ) { Task { await createNoteAndNavigate() } }
                     .padding(.horizontal, TFSpacing.screenHorizontal)
                 } else if !rows.isEmpty {
@@ -143,7 +166,7 @@ private struct NotesDirectoryPage: View {
                 }
             }
         }
-        .tfNativeHeader("Заметки и папки")
+        .tfNativeHeader("Заметки и отчёты")
         .toolbar {
             if viewModel.isSelecting {
                 ToolbarItem(placement: .topBarLeading) {
@@ -212,7 +235,7 @@ private struct NotesDirectoryPage: View {
         @Bindable var notes = viewModel
         return Menu {
             Button { Task { await createNoteAndNavigate() } } label: {
-                Label("Новый документ", systemImage: "doc.text")
+                Label("Новая заметка", systemImage: "doc.text")
             }
             Button { viewModel.isCreatingFolder = true } label: {
                 Label("Создать папку", systemImage: "folder")
@@ -384,7 +407,7 @@ private struct NotesDirectoryPage: View {
                     // кнопка строки, а не скрытый от VoiceOver чекбокс.
                     .accessibilityAddTraits(viewModel.isSelected(row) ? .isSelected : [])
             } else {
-                NavigationLink(value: AppRoute.noteEditor(noteID: note.id)) {
+                Button { openNote(note.id) } label: {
                     noteRowContent(row, note: note)
                 }
                 .buttonStyle(TFTapRowStyle())
