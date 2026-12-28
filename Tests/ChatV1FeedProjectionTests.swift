@@ -601,4 +601,41 @@ final class ChatV1FeedProjectionTests: XCTestCase {
         XCTAssertNil(feed.quickReplies(for: "q-1", ownerID: "owner-1"))
         XCTAssertNil(feed.quickReplies(for: "q-2", ownerID: "owner-1"))
     }
+    func testT3ExternalProjectionHasStableRowsAndSourceScopedIDs() throws {
+        func snapshot(_ answer: String) throws -> T3LaunchProjection {
+            let json = #"""
+            {"thread":{"id":"root","title":"T3","providerInstanceId":"pi"},"runs":[],"runtimeRequests":[],"messages":[],
+             "turnItems":[],"visibleTurnItems":[
+             {"position":0,"visibility":"local","sourceThreadId":"root","sourceItemId":"same","item":{"id":"same","threadId":"root","type":"user_message","text":"question","createdBy":"user","streaming":false,"ordinal":1}},
+             {"position":1,"visibility":"child","sourceThreadId":"child","sourceItemId":"same","item":{"id":"same","threadId":"child","type":"assistant_message","text":"ANSWER","streaming":false,"ordinal":2}},
+             {"position":2,"visibility":"local","sourceThreadId":"root","sourceItemId":"cmd-1","item":{"id":"cmd-1","threadId":"root","type":"command_execution","status":"running","ordinal":3}},
+             {"position":3,"visibility":"local","sourceThreadId":"root","sourceItemId":"cmd-2","item":{"id":"cmd-2","threadId":"root","type":"file_change","status":"completed","ordinal":4}}]}
+            """#.replacingOccurrences(of: "ANSWER", with: answer)
+            return try JSONDecoder().decode(T3LaunchProjection.self, from: Data(json.utf8))
+        }
+        var state = T3ThreadState(key: T3ThreadKey(hostID: "host", threadID: "root"))
+        state.seed(try snapshot("first"))
+        let feed = ChatV1FeedProjection()
+        feed.applyExternal(T3ChatPresentation.project(state, providers: [], ownerName: "Owner"))
+        XCTAssertEqual(feed.rows.count, 3)
+        XCTAssertNotEqual(feed.rows[0].messageID, feed.rows[1].messageID)
+        XCTAssertTrue(feed.rows[0].author?.isOwn(currentUserID: T3ChatPresentation.ownerID) == true)
+        XCTAssertNil(feed.rows[0].saved)
+        XCTAssertEqual(feed.rows[1].composerMessage?.text, "first")
+        XCTAssertEqual(feed.rows[2].message.blocks.count, 2)
+        XCTAssertTrue(feed.isWorking)
+        let own = feed.rows[0], reply = feed.rows[1], actions = feed.rows[2]
+        let probe = Probe()
+        withObservationTracking { _ = feed.rows } onChange: { probe.parent = true }
+        withObservationTracking { _ = own.message } onChange: { probe.neighbor = true }
+        state.seed(try snapshot("second"))
+        feed.applyExternal(T3ChatPresentation.project(state, providers: [], ownerName: "Owner"))
+        XCTAssertTrue(feed.rows[0] === own)
+        XCTAssertTrue(feed.rows[1] === reply)
+        XCTAssertTrue(feed.rows[2] === actions)
+        XCTAssertFalse(probe.parent)
+        XCTAssertFalse(probe.neighbor)
+        XCTAssertEqual(reply.composerMessage?.text, "second")
+    }
+
 }

@@ -11,48 +11,19 @@ import os
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-src = (ROOT / "Sources/Features/ChatV1/ChatV1ChatScreen.swift").read_text()
-start = src.index("    private func scrollableFeed(")
-end = src.index("    private var feedEndMarker", start)
-section = src[start:end]
-a = section.index("                ForEach(feedProjection.rows)")
-b = section.index("                    .background {", a)
-section = section[:a] + """                ForEach(rows) { row in
-                    Text(row.messageID)
-                        .frame(height: row.messageID.hasPrefix("history") ? CGFloat(30 + (Int(row.messageID.split(separator: "-").last ?? "0") ?? 0) % 4 * 19) : 44)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background {
-                            if row.messageID == "saved" {
-                                Color.clear.onGeometryChange(for: CGFloat.self) {
-                                    $0.frame(in: .scrollView(axis: .vertical)).minY.rounded()
-                                } action: { actualTop = $0 }
-                            }
-                        }
-""" + section[b:]
-a = section.index("                if feedReadFailed")
-b = section.index("                VStack(spacing: 0)", a)
-section = section[:a] + section[b:]
-a = section.index("        .environment(")
-b = section.index("        .defaultScrollAnchor", a)
-section = section[:a] + section[b:]
-# Exercise a real distant lazy row, then the production down action.
+src = (ROOT / "Sources/Features/ChatV1/ChatV1FeedViewport.swift").read_text()
+section = src.replace("    @State private var followScrollTick", "    let testTopTick: Int\n    @State private var followScrollTick", 1)
 section = section.replace("        .task(id: scrollDownTick)", """        .task(id: testTopTick) {
             guard testTopTick > 0 else { return }
             turnAnchor.detachForUserScroll()
             scrollFollower.userScrollBegan()
             reader.scrollTo("history-0", anchor: .top)
         }
-        .task(id: scrollDownTick)""")
-# These display helpers have no network dependency other than pagination,
-# which the stand stubs. Keep the actual follower and marker implementation.
-# Include marker, isNearBottom, followSample, keepFeedTailOnPanelChange,
-# and moveToFeedBookmark; stop at next declaration after the latter.
-last = src.index("    private func moveToFeedBookmark(", end)
-close = src.index("\n    }", last) + len("\n    }")
-helpers = src[end:close]
+        .task(id: scrollDownTick)""", 1)
 harness = r"""
 import SwiftUI
 import AppKit
+extension View { func hideComposerScrollEdgeEffect() -> some View { self } }
 private enum TFSpacing { static let lg: CGFloat = 16; static let screenHorizontal: CGFloat = 12 }
 struct Harness: View {
     struct Row: Identifiable { let messageID: String; var id: String { messageID } }
@@ -63,17 +34,29 @@ struct Harness: View {
     @State private var scrollFollower = ChatV1ScrollFollower()
     @State private var scrollDownTick = 0
     @State private var testTopTick = 0
-    @State private var followScrollTick = 0
     @State private var endMarkerVisible = false
     @State private var isNearBottomByGeometry = true
     @State private var composerAccessoriesHeight: CGFloat = 0
-    @State private var lastAccessoriesHeight: CGFloat = 0
-    @Environment(\.accessibilityReduceMotion) var reduceMotion
-    private static let feedContentSpace = "chat-v1-feed-content"
-    private static let feedEndID = "chat-v1-feed-end"
-    func loadOlderPage() async {}
+    private var isNearBottom: Bool {
+        !scrollFollower.showsDownButton(estimatedNearEnd: isNearBottomByGeometry, endMarkerVisible: endMarkerVisible)
+    }
     var body: some View {
-        ScrollViewReader(content: scrollableFeed)
+        ChatV1FeedViewport(rows: rows, turnAnchor: $turnAnchor, scrollFollower: scrollFollower,
+          isNearBottomByGeometry: $isNearBottomByGeometry, endMarkerVisible: $endMarkerVisible,
+          scrollDownTick: scrollDownTick, composerAccessoriesHeight: composerAccessoriesHeight,
+          loadOlderPage: {}, header: { EmptyView() },
+          rowContent: { row in
+            Text(row.messageID)
+                .frame(height: row.messageID.hasPrefix("history") ? CGFloat(30 + (Int(row.messageID.split(separator: "-").last ?? "0") ?? 0) % 4 * 19) : 44)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background {
+                    if row.messageID == "saved" {
+                        Color.clear.onGeometryChange(for: CGFloat.self) {
+                            $0.frame(in: .scrollView(axis: .vertical)).minY.rounded()
+                        } action: { actualTop = $0 }
+                    }
+                }
+          }, footer: { EmptyView() }, testTopTick: testTopTick)
             .safeAreaBar(edge: .bottom, spacing: 0) { Color.gray.frame(height: composerHeight) }
             .safeAreaBar(edge: .top, spacing: 0) { Color.gray.frame(height: 50) }
             .task {
@@ -130,7 +113,7 @@ app = r"""
 """
 with tempfile.TemporaryDirectory(prefix="v1-native-anchor-") as tmp:
     path = Path(tmp) / "Stand.swift"
-    path.write_text(harness + section + helpers + app)
+    path.write_text(section + harness + app)
     binary = path.parent / "stand"
     env = dict(os.environ)
     env.pop("SDKROOT", None)  # /usr/bin/python3 may select the CLT SDK.

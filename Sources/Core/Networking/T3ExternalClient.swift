@@ -154,6 +154,8 @@ final class T3ExternalCatalogStore {
 @Observable
 final class T3ExternalThreadStore {
     private(set) var projection: T3ThreadState
+    // One invalidation signal for the native presentation, including replays at the same cursor.
+    private(set) var presentationRevision = 0
     private(set) var hostLabel: String?
     private(set) var providers: [T3Provider] = []
     private(set) var projects: [T3Project] = []
@@ -199,7 +201,7 @@ final class T3ExternalThreadStore {
         async let shell: T3Shell? = try? api.t3Shell(host)
         let (p, s) = await (providers, shell)
         guard !Task.isCancelled else { return }
-        if let p { self.providers = p }
+        if let p, p != self.providers { self.providers = p; presentationRevision &+= 1 }
         if let s { projects = s.projects }
     }
 
@@ -240,9 +242,11 @@ final class T3ExternalThreadStore {
         defer { isLoading = false }
         let snapshot = try await api.t3Snapshot(key)
         try Task.checkCancellation()
-        guard projection.replace(snapshot) || projection.cursor.map({ $0 > snapshot.snapshotSequence }) == true else {
+        let replaced = projection.replace(snapshot)
+        guard replaced || projection.cursor.map({ $0 > snapshot.snapshotSequence }) == true else {
             throw APIError.invalidResponse
         }
+        if replaced { presentationRevision &+= 1 }
         updateSubmitted()
     }
 
@@ -255,9 +259,15 @@ final class T3ExternalThreadStore {
         }
         if let snapshot = event.snapshot {
             guard projection.replace(snapshot) else { throw T3Unavailable() }
+            presentationRevision &+= 1
             streamError = nil
         } else {
+            let previous = projection.cursor
             projection.apply(event)
+            if projection.cursor != previous, let change = event.event,
+               change.message != nil || change.item != nil || change.run != nil || change.thread != nil {
+                presentationRevision &+= 1
+            }
         }
         // A live request or item update invalidates its snapshot-bound fingerprint.
         // Never attach a fresh fingerprint to an old prompt. Reload one bounded
@@ -290,6 +300,7 @@ final class T3ExternalThreadStore {
             let page = try await api.t3History(key, cursor: cursor)
             try Task.checkCancellation()
             projection.prepend(page, requestedCursor: cursor)
+            presentationRevision &+= 1
         } catch is CancellationError {} catch {
             historyError = error.localizedDescription
         }

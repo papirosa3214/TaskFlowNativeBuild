@@ -1,8 +1,7 @@
 import SwiftUI
-import NewChatCore
 
 /// The external timeline reuses the native message renderer and action groups.
-/// The source is T3's visible projected turn items, not TaskFlow's LocalStore.
+/// T3 remains the authoritative source; no native database record is created.
 struct T3ExternalThreadScreen: View {
     let key: T3ThreadKey
     @State private var store: T3ExternalThreadStore
@@ -14,54 +13,76 @@ struct T3ExternalThreadScreen: View {
     @State private var retryID: String?
     @State private var sending = false
     @State private var operationError: String?
-    @State private var nearBottom = true
-    @State private var scrollDown = 0
+    @Environment(SessionStore.self) private var session
+    @FocusState private var composerFocused: Bool
+    @State private var feedProjection = ChatV1FeedProjection()
+    @State private var scrollFollower = ChatV1ScrollFollower()
+    @State private var turnAnchor = ChatV1TurnAnchor()
+    @State private var isNearBottomByGeometry = true
+    @State private var endMarkerVisible = false
+    @State private var scrollDownTick = 0
+    @State private var composerAccessoriesHeight: CGFloat = 0
+    @State private var chatAvailableHeight: CGFloat = 0
+    @State private var showsThreadInfo = false
+    @State private var pendingAnchor: PendingAnchor?
+
+    private struct PendingAnchor {
+        let text: String
+        let existing: Set<String>
+    }
 
     init(key: T3ThreadKey, seed: T3LaunchProjection? = nil) {
         self.key = key
-        _store = State(initialValue: T3ExternalThreadStore(key: key, seed: seed))
+        let source = T3ExternalThreadStore(key: key, seed: seed)
+        _store = State(initialValue: source)
+        let feed = ChatV1FeedProjection()
+        feed.applyExternal(T3ChatPresentation.project(source.projection, providers: [], ownerName: nil))
+        _feedProjection = State(initialValue: feed)
+        if seed != nil, let own = feed.rows.first(where: { $0.author?.userID == T3ChatPresentation.ownerID }) {
+            var anchor = ChatV1TurnAnchor()
+            anchor.begin(own.messageID)
+            anchor.requestPositionIfPresent(true)
+            _turnAnchor = State(initialValue: anchor)
+        }
     }
 
     private var title: String { store.projection.thread?.title ?? "T3 Code" }
-    private var groups: [T3TimelineRow] { T3TimelineRow.group(store.projection.rows) }
+    private var isNearBottom: Bool {
+        !scrollFollower.showsDownButton(estimatedNearEnd: isNearBottomByGeometry,
+                                        endMarkerVisible: endMarkerVisible)
+    }
+
     private var canSend: Bool {
         store.canSend && !sending && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     var body: some View {
-        ScrollViewReader { reader in
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: TFSpacing.md) {
-                    statusHeader
-                    if store.projection.historyCursor != nil {
-                        TFButton("Загрузить предыдущие сообщения", variant: .secondary,
-                                 isEnabled: !store.isLoadingHistory) { Task { await store.loadEarlier() } }
+        ChatV1ConversationSurface(
+            keyboardActive: composerFocused,
+            dismissKeyboard: { composerFocused = false },
+            onHeight: { chatAvailableHeight = $0 },
+            feed: { feed },
+            composer: { composer }
+        )
+        .navigationTitle(title)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    Button { showsThreadInfo = true } label: {
+                        Label("Тред T3 Code", systemImage: "info.circle")
                     }
-                    TFErrorBanner(store.historyError)
-                    if store.isLoading && store.projection.thread == nil { TFLoading(.block) }
-                    ForEach(groups) { row in
-                        timelineRow(row)
-                    }
-                    Color.clear.frame(height: 1).id("t3-thread-bottom")
-                }
-                .padding(.horizontal, TFSpacing.screenHorizontal)
-                .padding(.vertical, TFSpacing.md)
+                } label: { Image(systemName: "ellipsis") }
+                .accessibilityLabel("Меню треда")
             }
-            .scrollDismissesKeyboard(.interactively)
-            .onScrollGeometryChange(for: Bool.self) { geometry in
-                geometry.contentSize.height - geometry.contentOffset.y - geometry.containerSize.height
-                    + geometry.contentInsets.bottom < 80
-            } action: { _, value in nearBottom = value }
-            .onChange(of: store.projection.cursor) { _, _ in
-                if nearBottom { reader.scrollTo("t3-thread-bottom", anchor: .bottom) }
-            }
-            .onChange(of: scrollDown) { _, _ in
-                reader.scrollTo("t3-thread-bottom", anchor: .bottom)
-            }
-            .chatComposerBar { composer }
         }
-        .tfNativeHeader(title)
-        .tfScreenBackground()
+        .tfSheet(isPresented: $showsThreadInfo) {
+            NavigationStack {
+                ScrollView { statusHeader.padding(TFSpacing.screenHorizontal) }
+                    .navigationTitle("Сведения о треде")
+                    .navigationBarTitleDisplayMode(.inline)
+            }
+        }
         .environment(\.chatV1FeedExpansion, expansion)
         .environment(\.t3ExternalTimeline, true)
         .environment(\.chatV1ActionDetailLoader, { _, itemID in
@@ -72,8 +93,59 @@ struct T3ExternalThreadScreen: View {
             await store.follow()
         }
         .task { await store.loadMetadata() }
+        .onAppear { updatePresentation() }
+        .onChange(of: store.presentationRevision) { _, _ in updatePresentation() }
         .onChange(of: store.approvals.map(\.id)) { _, _ in
             Task { await inbox.loadT3Approvals() }
+        }
+    }
+
+    private var feed: some View {
+        ChatV1FeedViewport(
+            rows: feedProjection.rows,
+            turnAnchor: $turnAnchor, scrollFollower: scrollFollower,
+            isNearBottomByGeometry: $isNearBottomByGeometry, endMarkerVisible: $endMarkerVisible,
+            scrollDownTick: scrollDownTick, composerAccessoriesHeight: composerAccessoriesHeight,
+            loadOlderPage: { await store.loadEarlier() },
+            header: {
+                if store.isLoading && store.projection.thread == nil { TFLoading(.block) }
+                if let error = store.historyError {
+                    TFErrorBanner(error)
+                    TFButton("Повторить загрузку истории", variant: .secondary,
+                             isEnabled: !store.isLoadingHistory) { Task { await store.loadEarlier() } }
+                }
+            },
+            rowContent: { row in
+                ChatV1ProjectedMessageRow(row: row, currentUserID: T3ChatPresentation.ownerID,
+                    feed: feedProjection, isReadOnly: true, isSending: sending,
+                    onReply: { _ in }, onRetry: { _ in },
+                    stepDetailLoader: { stepID in await loadStepDetail(stepID) })
+            },
+            footer: {
+                TFErrorBanner(store.streamError)
+                if store.projection.thread?.archivedAt != nil {
+                    Text("Тред в архиве T3 Code · только чтение").tfText(.caption).foregroundStyle(Color.tfSub)
+                }
+            }
+        )
+    }
+
+    private func updatePresentation() {
+        let incoming = T3ChatPresentation.project(store.projection, providers: store.providers,
+                                                  ownerName: session.currentUser?.name)
+        feedProjection.applyExternal(incoming)
+        // The native anchor starts only after T3 has confirmed the actual
+        // new owner row. No optimistic or fabricated server message.
+        if let pendingAnchor, let own = incoming.first(where: {
+            !pendingAnchor.existing.contains($0.message.messageID) &&
+            $0.author?.userID == T3ChatPresentation.ownerID && $0.text == pendingAnchor.text
+        }) {
+            scrollFollower.resume()
+            turnAnchor.begin(own.message.messageID)
+            turnAnchor.requestPositionIfPresent(true)
+            self.pendingAnchor = nil
+        } else if let id = turnAnchor.rowID {
+            turnAnchor.requestPositionIfPresent(feedProjection.rows.contains { $0.messageID == id })
         }
     }
 
@@ -98,28 +170,48 @@ struct T3ExternalThreadScreen: View {
     }
 
     private var composer: some View {
-        VStack(spacing: TFSpacing.sm) {
-            ChatComposerPill(
-                plans: [], members: [], status: .empty,
-                onDeletePlan: nil, onOpenChat: { _ in },
-                onSendNow: { _ in }, onRemove: { _ in },
-                onStop: store.isConnected && store.stoppingRun == nil && store.projection.activeRun != nil
-                    ? { Task { await stop() } } : nil,
-                showsScrollDown: !nearBottom, onScrollDown: { scrollDown += 1 },
-                isWorking: store.projection.activeRun != nil, questionContent: questionContent)
-            TFErrorBanner(operationError)
-            if retryText != nil {
-                Text("Повторная отправка использует тот же запрос T3.").tfText(.caption).foregroundStyle(Color.tfSub)
-                TFButton("Повторить отправку", variant: .glass, isEnabled: store.canSend && !sending) {
-                    Task { await send() }
+        ChatV1ComposerChrome(focused: composerFocused,
+            onAccessoriesHeight: { composerAccessoriesHeight = $0 },
+            accessories: {
+                VStack(spacing: 0) {
+                    ChatComposerPill(
+                        plans: [], members: [], status: .empty,
+                        onDeletePlan: nil, onOpenChat: { _ in }, onSendNow: { _ in }, onRemove: { _ in },
+                        onStop: store.isConnected && store.stoppingRun == nil && store.projection.activeRun != nil
+                            ? { Task { await stop() } } : nil,
+                        showsScrollDown: !isNearBottom, onScrollDown: { scrollDownTick += 1 },
+                        isWorking: store.projection.activeRun != nil,
+                        bottomGap: (TFSpacing.xs - 1) / 2,
+                        showsPlanTrailingDivider: false,
+                        showsWorkingSegment: false,
+                        questionContent: questionContent)
+                        .padding(.top, TFSpacing.xs)
+                    TFErrorBanner(operationError)
                 }
-            } else {
-                ChatVoiceComposer(text: $draft, placeholder: "Сообщение", canSendText: canSend,
-                                  onAttachmentSource: { _ in }, onSendText: { Task { await send() } },
-                                  allowsAttachments: false)
-                    .disabled(sending || store.projection.thread?.archivedAt != nil)
-            }
-        }
+            },
+            input: {
+                Group {
+                    if retryText != nil {
+                        Text("Повторная отправка использует тот же запрос T3.").tfText(.caption).foregroundStyle(Color.tfSub)
+                        TFButton("Повторить отправку", variant: .glass, isEnabled: store.canSend && !sending) {
+                            Task { await send() }
+                        }
+                    } else if store.projection.thread?.archivedAt != nil {
+                        Text("Тред только для чтения")
+                            .tfText(.action).foregroundStyle(Color.tfDim)
+                            .frame(maxWidth: .infinity).padding(.vertical, TFSpacing.md)
+                    } else {
+                        ChatVoiceComposer(text: $draft, placeholder: "Сообщение", canSendText: canSend,
+                            onAttachmentSource: { _ in }, onSendText: { Task { await send() } },
+                            availableHeight: max(0, chatAvailableHeight - composerAccessoriesHeight
+                                - TFSpacing.sm - TFSpacing.xs - (composerFocused ? TFSpacing.xs : 0)),
+                            focus: $composerFocused, allowsAttachments: false)
+                            .disabled(sending)
+                    }
+                }
+                .padding(.top, TFSpacing.sm)
+                .padding(.bottom, TFSpacing.xs)
+            })
     }
 
     private var questionContent: AnyView? {
@@ -131,70 +223,14 @@ struct T3ExternalThreadScreen: View {
         })
     }
 
-    @ViewBuilder private func timelineRow(_ row: T3TimelineRow) -> some View {
-        if let first = row.items.first {
-            let item = first.item
-            if row.actions {
-                ChatV1MessageRow(message: actionMessage(row))
-            } else if item.isMessage {
-                let latest = item.messageId.flatMap { store.projection.messages[$0] }
-                let owner = item.type == "user_message" && (latest?.createdBy ?? item.createdBy) == "user"
-                let role: MessageRoleV1 = item.type == "user_message" ? .user : item.type == "system_message" ? .system : .assistant
-                let streaming = latest?.streaming ?? item.streaming ?? false
-                let text = store.projection.text(for: item)
-                let message = ChatMessageV1(conversationID: key.threadID, messageID: item.messageId ?? item.id,
-                                            revision: 1, eventSeq: store.projection.cursor ?? 0,
-                                            role: role, status: streaming ? .streaming : .complete,
-                                            origin: MessageOriginV1(kind: owner ? .owner : role == .system ? .internal : .legacy,
-                                                                    runID: item.runId, inputMessageID: nil),
-                                            blocks: [MessageBlockV1(blockID: item.id, revision: 1,
-                                                                    status: streaming ? .streaming : .complete, text: text)])
-                VStack(alignment: .leading, spacing: TFSpacing.xs) {
-                    if !owner && role != .system {
-                        Text(store.providerName(for: item)).tfText(.caption).foregroundStyle(Color.tfSub)
-                    }
-                    ChatV1MessageRow(message: message, isOwnMessage: owner)
-                }
-            } else if item.type == "proposed_plan", let markdown = item.markdown {
-                ChatV1MessageRow(message: textMessage(item: item, text: markdown))
-            } else if item.type == "system_notice", let message = item.message {
-                Text(message).tfText(.caption).foregroundStyle(Color.tfSub)
-            }
-        }
-    }
-
-    private func textMessage(item: T3TurnItem, text: String) -> ChatMessageV1 {
-        ChatMessageV1(conversationID: key.threadID, messageID: item.id, revision: 1,
-                      eventSeq: store.projection.cursor ?? 0, role: .assistant,
-                      status: item.streaming == true ? .streaming : .complete,
-                      origin: MessageOriginV1(kind: .legacy, runID: item.runId, inputMessageID: nil),
-                      blocks: [MessageBlockV1(blockID: item.id, revision: 1,
-                                              status: item.streaming == true ? .streaming : .complete, text: text)])
-    }
-
-    private func actionMessage(_ row: T3TimelineRow) -> ChatMessageV1 {
-        let blocks = row.items.map { projected in
-            let item = projected.item
-            let state = T3TimelineRow.stepState(item)
-            return MessageBlockV1(blockID: item.id, type: "step", revision: 1,
-                                  status: state == "running" ? .streaming : .complete,
-                                  kind: .step(MessageStepV1(title: T3TimelineRow.stepTitle(item),
-                                                            state: state, detail: item.input ?? item.fileName ?? item.prompt,
-                                                            output: item.output ?? item.message ?? item.failure?.message)))
-        }
-        let live = blocks.contains { $0.status == .streaming }
-        return ChatMessageV1(conversationID: key.threadID, messageID: row.items.first?.item.id ?? "",
-                             revision: 1, eventSeq: store.projection.cursor ?? 0, role: .assistant,
-                             status: live ? .streaming : .complete,
-                             origin: MessageOriginV1(kind: .legacy, runID: row.items.first?.item.runId, inputMessageID: nil),
-                             blocks: blocks)
-    }
-
     private func send() async {
         guard store.canSend, !sending else { return }
         let text = retryText ?? draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, text.utf16.count <= 120_000 else { operationError = "Сообщение слишком длинное"; return }
         let id = retryID ?? UUID().uuidString
+        if pendingAnchor == nil && store.projection.activeRun == nil {
+            pendingAnchor = PendingAnchor(text: text, existing: Set(feedProjection.rows.map(\.messageID)))
+        }
         retryText = text; retryID = id
         sending = true; operationError = nil
         defer { sending = false }
@@ -203,7 +239,7 @@ struct T3ExternalThreadScreen: View {
             retryText = nil; retryID = nil; draft = ""
         } catch {
             operationError = error.localizedDescription
-            if T3Presentation.definitiveRejection(error) { retryText = nil; retryID = nil }
+            if T3Presentation.definitiveRejection(error) { retryText = nil; retryID = nil; pendingAnchor = nil }
         }
     }
 
@@ -224,60 +260,6 @@ struct T3ExternalThreadScreen: View {
             step.output = output
         }
         return step
-    }
-}
-
-/// Visual grouping follows T3's already ordered projection. No new persisted
-/// messages, no extra task step lifecycle or execution.
-private struct T3TimelineRow: Identifiable {
-    let items: [T3ProjectedItem]
-    let actions: Bool
-    var id: T3ProjectedItem.Key { items[0].id }
-
-    static func group(_ items: [T3ProjectedItem]) -> [Self] {
-        var result: [Self] = []
-        var run: [T3ProjectedItem] = []
-        func flush() {
-            if !run.isEmpty { result.append(Self(items: run, actions: true)); run = [] }
-        }
-        for item in items {
-            if actionTypes.contains(item.item.type) { run.append(item) }
-            else {
-                flush()
-                if item.item.isMessage || ["proposed_plan", "system_notice"].contains(item.item.type) {
-                    result.append(Self(items: [item], actions: false))
-                }
-            }
-        }
-        flush()
-        return result
-    }
-
-    private static let actionTypes: Set<String> = [
-        "command_execution", "file_change", "file_search", "web_search", "dynamic_tool", "subagent", "error", "checkpoint"
-    ]
-
-    static func stepTitle(_ item: T3TurnItem) -> String {
-        if let title = item.title, !title.isEmpty { return title }
-        if let name = item.toolName, !name.isEmpty { return name }
-        switch item.type {
-        case "command_execution": return "Команда"
-        case "file_change": return item.fileName ?? "Изменение файла"
-        case "file_search": return "Поиск файлов"
-        case "web_search": return "Поиск в интернете"
-        case "subagent": return "Вызов агента"
-        case "error": return "Ошибка"
-        case "checkpoint": return "Контрольная точка"
-        default: return item.type
-        }
-    }
-
-    static func stepState(_ item: T3TurnItem) -> String {
-        switch item.status {
-        case "running", "pending", "queued", "starting", "waiting": return "running"
-        case "failed", "error", "cancelled": return "error"
-        default: return "done"
-        }
     }
 }
 

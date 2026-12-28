@@ -49,7 +49,7 @@ struct ChatV1ProjectedMessageRow: View {
         rowContent
             .chatV1MessageTextActions(
                 text: savedText, reply: savedReply,
-                messageID: row.saved == nil || row.outgoing != nil ? nil : row.messageID,
+                messageID: row.outgoing == nil && (row.saved != nil || row.composerMessage != nil && row.externalFooter != nil) ? row.messageID : nil,
                 onReply: onReply)
     }
 
@@ -133,6 +133,18 @@ struct ChatV1ProjectedMessageRow: View {
             }
             if showFooter, let saved {
                 savedReplyDetails(saved, items: footerItems)
+            }
+            if !isOwn, row.message.status != .streaming, let footer = row.externalFooter {
+                HStack(spacing: TFSpacing.xs) {
+                    if let driver = footer.driver {
+                        T3DriverIcon(driver: driver, side: 20, avatar: true)
+                    }
+                    Text(footer.name).tfText(.caption)
+                    if let at = footer.at, let time = ChatMessageTime.label(raw: at) {
+                        Text("· \(time)").tfText(.caption).opacity(0.7)
+                    }
+                }
+                .lineLimit(1)
             }
         }
     }

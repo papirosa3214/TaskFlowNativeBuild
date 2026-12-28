@@ -26,6 +26,7 @@ final class ChatV1FeedRowState: Identifiable {
     /// подпись автора (`ChatV1MessageSavedDetails`). `nil` у черновика и у
     /// строки, где таких полей нет.
     var saved: ChatV1MessageSavedDetails?
+    var externalFooter: ChatV1ExternalFooter?
 
     nonisolated var id: String { messageID }
 
@@ -34,6 +35,20 @@ final class ChatV1FeedRowState: Identifiable {
         self.message = message
         self.author = author
     }
+}
+
+/// Presentation metadata from a remote conversation, never a TaskFlow row.
+struct ChatV1ExternalFooter: Equatable {
+    let name: String
+    let driver: String?
+    let at: String?
+}
+
+struct ChatV1ExternalRow {
+    let message: ChatMessageV1
+    let author: ChatV1MessageAuthor?
+    let text: String?
+    let footer: ChatV1ExternalFooter?
 }
 
 /// Разбор одной строки снимка: существующие `ChatV1Feed` /
@@ -265,4 +280,32 @@ final class ChatV1FeedProjection {
         snapshotGeneration &+= 1
         // END APPLY
     }
+    /// Apply an authoritative external presentation. Reuses the same stable row
+    /// objects and display metadata; no native database record is manufactured.
+    func applyExternal(_ incoming: [ChatV1ExternalRow]) {
+        var next: [ChatV1FeedRowState] = []
+        var seen = Set<String>()
+        for item in incoming {
+            let id = item.message.messageID
+            guard seen.insert(id).inserted else { continue }
+            let object = lookup[id] ?? ChatV1FeedRowState(messageID: id, message: item.message, author: item.author)
+            lookup[id] = object
+            if object.message != item.message { object.message = item.message }
+            if object.author != item.author { object.author = item.author }
+            if object.externalFooter != item.footer { object.externalFooter = item.footer }
+            // Only confirmed, non-streaming message text participates in the
+            // common copy/select/speak interface. No native reply id is invented.
+            let metadata = item.text.flatMap { text in
+                item.message.status == .streaming ? nil :
+                    ChatV1ComposerMessage(id: id, fromUserID: item.author?.userID, text: text,
+                                          quickReplies: nil, isSessionMarker: nil)
+            }
+            if object.composerMessage != metadata { object.composerMessage = metadata }
+            next.append(object)
+        }
+        for id in Array(lookup.keys) where !seen.contains(id) { lookup[id] = nil }
+        if rows.map(\.messageID) != next.map(\.messageID) { rows = next }
+        refreshWorking(from: next)
+    }
+
 }
