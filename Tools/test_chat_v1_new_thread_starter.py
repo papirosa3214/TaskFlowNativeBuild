@@ -28,10 +28,12 @@ class NewThreadStarterTests(unittest.TestCase):
 
     def test_preserves_scroll_view_and_composer(self):
         screen = SCREEN.read_text()
-        self.assertIn("ScrollViewReader(content: scrollableFeed)\n                .overlay", screen)
+        self.assertIn("scrollableFeed\n                .overlay", screen)
+        self.assertIn("ChatV1FeedViewport(", screen)
         self.assertIn("if showsNewThreadStarter", screen)
         self.assertIn("ChatV1NewThreadStarter(workspace: composerSession.workspaceChoice)", screen)
-        self.assertIn(".chatComposerBar { composerChrome }", screen)
+        self.assertIn("ChatV1ConversationSurface(", screen)
+        self.assertIn("composer: { composerChrome }", screen)
 
     def test_real_workspace_and_machine_status_only(self):
         source = STARTER.read_text()

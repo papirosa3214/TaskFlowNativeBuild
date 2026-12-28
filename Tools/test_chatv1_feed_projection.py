@@ -92,6 +92,7 @@ SAVED_DETAILS_SOURCES = [
     SAVED_DETAILS,
 ]
 SOURCES += SAVED_DETAILS_SOURCES
+SOURCES += ['Sources/Core/Models/T3ExternalModels.swift', 'Sources/Features/ChatV1/T3ChatPresentation.swift']
 
 NAIVE_APPLY = '''
         let decoded = decoding.messages(snapshot, chatID, roleMemberIDs)
@@ -213,10 +214,12 @@ def static_checks(source_root: Path) -> list[str]:
     check('@State private var messages:' not in screen,
           'родительского массива messages рядом нет')
     check('messageAuthors' not in screen, 'словаря авторов на экране больше нет')
-    check('ForEach(feedProjection.rows)' in screen, 'ForEach по стабильным объектам')
+    viewport = read('Sources/Features/ChatV1/ChatV1FeedViewport.swift')
+    check('rows: feedProjection.rows' in screen and 'ForEach(rows)' in viewport,
+          'shared viewport iterates stable rows')
     check('ChatV1ProjectedMessageRow' in screen and 'ChatV1ProjectedMessageRow' in row,
-          'обёртка строки читает message/author внутри себя')
-    feed_body = screen.split('ForEach(feedProjection.rows)')[-1].split('private var composer')[0] if 'ForEach(feedProjection.rows)' in screen else ''
+          'row reads message/author internally')
+    feed_body = screen.split('rowContent: { row in', 1)[-1].split('footer: {', 1)[0] + viewport
     check(not re.search(r'row\.message(?!ID)', feed_body),
           'родительский ForEach не читает row.message')
     check('feedProjection.isWorking' in screen, 'isWorking берётся из проекции')
@@ -259,7 +262,8 @@ def main_source(test_filter: str | None) -> str:
             'exit(suites.allSatisfy { $0.testRun?.hasSucceeded == true } ? 0 : 1)\n'
         )
     names = ', '.join(f'"{name.strip()}"' for name in test_filter.split(',') if name.strip())
-    return header + f'''let wanted = [{names}]
+    return header + f'''{suites}
+let wanted = [{names}]
 var matched = 0
 var failed = false
 for all in suites {{
