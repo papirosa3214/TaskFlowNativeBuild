@@ -16,6 +16,7 @@ struct RootShellView: View {
     }
 
     @Environment(AttentionInboxStore.self) private var inboxStore
+    @State private var t3Catalog = T3ExternalCatalogStore()
     @Environment(RealtimeClient.self) private var inboxRealtime
     @State private var inboxObserver: UUID?
     @Environment(SessionStore.self) private var session
@@ -25,6 +26,9 @@ struct RootShellView: View {
     @State private var selectedTab: Tab = .overview
     @State private var paths: [Tab: NavigationPath] = [:]
     @Environment(\.scenePhase) private var scenePhase
+    private var t3OwnerID: String? {
+        session.currentUser?.role == .owner && scenePhase == .active ? session.currentUser?.id : nil
+    }
 
     /// Корень приложения — «Обзор», как обычный экран `NavigationStack`
     /// (владелец 07.12.2026: «обычное поведение, как нажал по менюшке и
@@ -62,6 +66,20 @@ struct RootShellView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .environment(voiceSession)
+        .environment(t3Catalog)
+        .task(id: t3OwnerID) {
+            guard let t3OwnerID else {
+                if session.currentUser?.role != .owner { t3Catalog.clear() }
+                return
+            }
+            await t3Catalog.follow(accountID: t3OwnerID)
+        }
+        // T3's shell summary signals pending requests. Only then read the
+        // server-owned exact request projection; no periodic approval polling.
+        .onChange(of: t3Catalog.approvalHints, initial: true) { _, _ in
+            guard session.currentUser?.role == .owner, scenePhase == .active else { return }
+            Task { await inboxStore.loadT3Approvals() }
+        }
         .overlay(alignment: .bottomTrailing) {
             if voiceSession.presentation.isActive && !voiceSession.presentation.isExpanded {
                 SecretaryVoiceFloatingControl(viewModel: voiceSession, onOpenChat: openVoiceChat)
@@ -103,6 +121,7 @@ struct RootShellView: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
                 Task { await inboxStore.load() }
+                if session.currentUser?.role == .owner { Task { await inboxStore.loadT3Approvals() } }
             }
         }
         .task { ChatLiveActivityService.restore() }
@@ -120,6 +139,7 @@ struct RootShellView: View {
             }
         }
         .onChange(of: session.currentUser?.id) { _, _ in
+            inboxStore.clearT3()
             Task { await voiceSession.stop() }
         }
         // Назад из чатов — обычный возврат к корню «Обзора» (владелец

@@ -62,6 +62,30 @@ struct ApiAttention: Decodable {
     let groups: [ApiAttentionGroup]
     /// nil means the server still exposes the old task-status feed.
     let tickets: [ApiAttentionTicket]?
+    /// Independent of pending letters; the server supplies its configured browser URL.
+    let plannotator_url: String?
+
+    var plannotatorURL: URL? {
+        // The legacy feed only had links on individual letters.
+        let original: URL? = if let plannotator_url {
+            Self.safeWebURL(plannotator_url)
+        } else {
+            tickets?.compactMap { ticket -> URL? in
+                guard case .plannotator(let route) = ticket.action else { return nil }
+                return route.originalURL
+            }.first
+        }
+        guard let original, var components = URLComponents(url: original, resolvingAgainstBaseURL: false) else { return nil }
+        components.fragment = nil
+        return components.url
+    }
+
+    static func safeWebURL(_ value: String) -> URL? {
+        guard let url = URL(string: value.trimmingCharacters(in: .whitespacesAndNewlines)),
+              ["https", "http"].contains(url.scheme?.lowercased() ?? ""),
+              url.host != nil, url.user == nil, url.password == nil else { return nil }
+        return url
+    }
 }
 
 enum AttentionTicketAction: Equatable {
@@ -75,47 +99,6 @@ enum AttentionTicketAction: Equatable {
 struct PlannotatorMailRoute: Hashable {
     let id: String
     let originalURL: URL?
-
-    var endpoint: String { "/attention/plannotator/" + id }
-}
-
-struct PlannotatorMail: Decodable {
-    let id: String
-    let title: String
-    let project: String?
-    var messages: [PlannotatorMailMessage]
-    let reply_to: String?
-}
-
-struct PlannotatorMailMessage: Decodable, Identifiable {
-    let id: String
-    let body: String
-    let author: String
-    let from_owner: Bool
-    let created_at: String?
-
-    var date: Date? {
-        guard let created_at else { return nil }
-        return try? Date(created_at, strategy: .iso8601)
-    }
-}
-
-struct PlannotatorMailReply: Encodable, Equatable {
-    let message_id: String
-    let body: String
-    let request_id: String
-
-    static func make(body: String, target: String?, retry: Self?) -> Self? {
-        let cleaned = body.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !cleaned.isEmpty, cleaned.utf16.count <= 12_000 else { return nil }
-        if let retry, retry.body == cleaned { return retry }
-        guard let target else { return nil }
-        return Self(message_id: target, body: cleaned, request_id: UUID().uuidString.lowercased())
-    }
-}
-
-struct PlannotatorMailReceipt: Decodable {
-    let message: PlannotatorMailMessage
 }
 
 struct ApiAttentionTicket: Decodable, Identifiable {
@@ -184,11 +167,7 @@ struct ApiAttentionTicket: Decodable, Identifiable {
         if kind == "thread", id.hasPrefix("plannotator:") {
             let thread = String(id.dropFirst("plannotator:".count))
             guard thread.range(of: #"^[A-Za-z0-9_]{1,120}$"#, options: .regularExpression) != nil else { return nil }
-            let original = nonempty(link).flatMap(URL.init(string:)).flatMap { url -> URL? in
-                guard ["https", "http"].contains(url.scheme?.lowercased() ?? ""),
-                      url.host != nil, url.user == nil, url.password == nil else { return nil }
-                return url
-            }
+            let original = nonempty(link).flatMap(ApiAttention.safeWebURL)
             return .plannotator(.init(id: thread, originalURL: original))
         }
         if kind == "thread", let linkStr = nonempty(link), let url = URL(string: linkStr) { return .link(url) }
@@ -287,7 +266,7 @@ struct ApiAttentionTicket: Decodable, Identifiable {
                 last == 1 ? "вопрос" : (2...4).contains(last) ? "вопроса" : "вопросов"
             return count == 1 ? "Ответить" : "Ответить на \(count) \(word)"
         case .chat: return "Открыть чат"
-        case .plannotator: return "Открыть письмо"
+        case .plannotator: return "Открыть в Plannotator"
         case .link: return "Открыть тред"
         case .task:
             return kind == "approval" ? "Рассмотреть план" :

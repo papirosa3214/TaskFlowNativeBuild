@@ -5,6 +5,7 @@ import Foundation
 /// шаги здесь. Идентификаторы якорей — `HintAnchorID`.
 enum HintAnchorID {
     static let chatLiveActivity = "chat.live-activity"
+    static let t3ExternalThread = "chat.t3-new-thread"
     static let voiceModes = "voice.modes"
     static let inboxTickets = "inbox.tickets"
     static let projectsAllTasks = "projects.all-tasks"
@@ -91,6 +92,13 @@ enum HintAnchorID {
 }
 
 enum HintScenarios {
+    static let t3ExternalThread = HintScenario(
+        id: "t3-external-thread", title: "Внешний агент T3 Code", start: "create",
+        steps: ["create": HintStep(anchor: HintAnchorID.t3ExternalThread,
+                                   title: "Начните разговор на нужной машине",
+                                   text: "У одного агента собраны треды всех подключённых машин. Выберите машину, рабочую папку проекта и модель, затем отправьте сообщение. Тред и история остаются в T3 Code. Запросы разрешений видны в пилюле разговора и во «Входящих».")]
+    )
+
     static let chatLiveActivity = HintScenario(
         id: "chat-live-activity", title: "Работа чата на экране блокировки", start: "background",
         steps: ["background": HintStep(anchor: HintAnchorID.chatLiveActivity,
@@ -190,7 +198,7 @@ enum HintScenarios {
                                  text: "Если приложение просит войти, а пароль набирать не хочется: на сервере выполните npx tsx scripts/pairing-code.ts в папке server — он напечатает QR-код. Нажмите здесь и наведите камеру. Код одноразовый и живёт 5 минут; после привязки телефон входит своим ключом. Внутри приложения та же кнопка есть в «Настройках → Сервер».", next: nil)]
     )
 
-    static let all: [HintScenario] = [serverInterventions,chatLiveActivity,chatSections,sessionChildCall,voiceModes,inboxTickets,allTasks,voiceScreenShare,assistantSession,routineEditing, chatDiscussionDelivery, chatComposerControls, agentPromptSettings, planWindow, chatItemBudget, chatOwnMessageCopy, unifiedPlanner, taskNumberCopy, aiUsage, roleLoadRows, voiceConversation, externalApps, changedetection, webhooks, taskPlan, taskLinks, chatMembers, chatWorkPlan, chatDeliveryBadge, roleActions, chatDictation, jev, memoryObserver, systemSummary, chatCoordination, contextObservability, jevUsage, noteMarkdownEditing, chatQuestion, chatRoleStart, roleSession, tasksWorkCards, taskflowMemory, devicePairing, externalAgentAvatar, chatActionIndicator]
+    static let all: [HintScenario] = [t3ExternalThread,serverInterventions,chatLiveActivity,chatSections,sessionChildCall,voiceModes,inboxTickets,allTasks,voiceScreenShare,assistantSession,routineEditing, chatDiscussionDelivery, chatComposerControls, agentPromptSettings, planWindow, chatItemBudget, chatOwnMessageCopy, unifiedPlanner, taskNumberCopy, aiUsage, roleLoadRows, voiceConversation, externalApps, changedetection, webhooks, taskPlan, taskLinks, chatMembers, chatWorkPlan, chatDeliveryBadge, roleActions, chatDictation, jev, memoryObserver, systemSummary, chatCoordination, contextObservability, jevUsage, noteMarkdownEditing, chatQuestion, chatRoleStart, roleSession, tasksWorkCards, taskflowMemory, devicePairing, externalAgentAvatar, chatActionIndicator]
 
     static let allTasks = HintScenario(
         id: "projects-all-tasks", title: "Задачи и статусы", start: "entry",
@@ -561,27 +569,26 @@ enum HintScenarios {
         ]
     )
 
-    /// «База знаний» как шлюз к AgentMemory (09.11.2026): владелец просил видеть
-    /// датасеты, раскладывать их по разделам и спрашивать базу.
+    /// База знаний: единая библиотека и отдельно работа в NotebookLM.
     static let knowledgeBase = HintScenario(
         id: "knowledge-base", title: "База знаний", start: "create",
         steps: [
             "create": HintStep(
                 anchor: HintAnchorID.knowledgeCreate,
                 title: "Добавить в базу знаний",
-                text: "Плюс в шапке сразу открывает новый документ. Папки и заметки находятся в разделе «Заметки и папки», а новые наборы AgentMemory добавляются в меню «Коллекций документов».",
+                text: "Плюс в шапке создаёт заметку. Папки и заметки находятся в разделе «Заметки».",
                 next: "shelves"
             ),
             "shelves": HintStep(
                 anchor: HintAnchorID.knowledgeShelves,
-                title: "Коллекции документов",
-                text: "Здесь хранятся наборы AgentMemory. Поиск по смыслу ищет по включённым коллекциям. Открой коллекцию, чтобы увидеть её документы, или зажми строку коллекции, чтобы настроить доступы ролям и выбрать раздел.",
+                title: "Документы и источники",
+                text: "Единая библиотека материалов: тематические папки, оригиналы файлов, поиск и добавление нужных материалов в блокнот.",
                 next: "ask"
             ),
             "ask": HintStep(
                 anchor: HintAnchorID.knowledgeAsk,
-                title: "Спросить базу",
-                text: "«Спросить базу» открывается с главного экрана и отвечает по выбранным коллекциям с указанием источников. Если ищешь конкретный документ, открой «Коллекции документов» и воспользуйся поиском.",
+                title: "Исследования",
+                text: "Здесь готовые проверенные отчёты. Для нового исследования или вопросов по выбранным материалам открой NotebookLM. Помощник также может запускать исследования напрямую.",
                 next: nil
             ),
         ]

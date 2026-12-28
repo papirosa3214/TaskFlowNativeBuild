@@ -3,7 +3,29 @@ import XCTest
 /// Правила «Входящих»: потолок вопроса, новые/нажатые и подпись времени.
 /// Чистая логика — проверяется на хосте (`Tools/test_attention_inbox.py`).
 final class AttentionInboxTests: XCTestCase {
-    func testPlannotatorLetterIsNativeOnlyForItsOwnValidIDs() throws {
+    func testPlannotatorInboxLinkDoesNotDependOnPendingLetters() throws {
+        func feed(_ url: String?) throws -> ApiAttention {
+            var json: [String: Any] = ["ok": true, "groups": [], "tickets": []]
+            if let url { json["plannotator_url"] = url }
+            return try JSONDecoder().decode(ApiAttention.self, from: JSONSerialization.data(withJSONObject: json))
+        }
+        let base = "https://review.private.example:45703/editor/"
+        XCTAssertEqual(try feed(base + "#thread=old").plannotatorURL, URL(string: base))
+        XCTAssertNil(try feed(nil).plannotatorURL)
+        XCTAssertNil(try feed("javascript:alert(1)").plannotatorURL)
+        XCTAssertNil(try feed("https://user:pass@review.private.example/").plannotatorURL)
+    }
+
+    func testPlannotatorOldServerUsesOriginalLetterBase() throws {
+        let json: [String: Any] = ["ok": true, "groups": [], "tickets": [
+            ["id": "plannotator:msg_example", "kind": "thread",
+             "link": "https://review.private.example/editor/#project=p&thread=msg_example"]
+        ]]
+        let feed = try JSONDecoder().decode(ApiAttention.self, from: JSONSerialization.data(withJSONObject: json))
+        XCTAssertEqual(feed.plannotatorURL, URL(string: "https://review.private.example/editor/"))
+    }
+
+    func testPlannotatorLetterRetainsExactOriginalURLOnlyForValidIDs() throws {
         func action(id: String, kind: String = "thread", link: String = "https://review.private.example/#thread=msg_example") throws -> AttentionTicketAction? {
             let bytes = try JSONSerialization.data(withJSONObject: ["id": id, "kind": kind, "link": link])
             return try JSONDecoder().decode(ApiAttentionTicket.self, from: bytes).action
@@ -28,17 +50,6 @@ final class AttentionInboxTests: XCTestCase {
         XCTAssertEqual(first.action, second.action)
         XCTAssertEqual(AttentionInboxPolicy.unreadCount([first], seen: seen), 0)
         XCTAssertEqual(AttentionInboxPolicy.unreadCount([second], seen: seen), 1)
-    }
-
-    func testPlannotatorReplyRetainsItsIdentityUntilEditedAfterFailure() {
-        let first = PlannotatorMailReply.make(body: "  Текст  ", target: "msg_one", retry: nil)
-        let retry = PlannotatorMailReply.make(body: "Текст", target: "msg_two", retry: first)
-        XCTAssertEqual(first, retry)
-        XCTAssertEqual(retry?.message_id, "msg_one")
-        let edited = PlannotatorMailReply.make(body: "Исправлено", target: "msg_two", retry: first)
-        XCTAssertNotEqual(first?.request_id, edited?.request_id)
-        XCTAssertEqual(edited?.message_id, "msg_two")
-        XCTAssertNil(PlannotatorMailReply.make(body: "  ", target: "msg_one", retry: nil))
     }
 
     private var calendar: Calendar = {

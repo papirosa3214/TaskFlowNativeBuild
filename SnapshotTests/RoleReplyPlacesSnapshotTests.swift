@@ -3,27 +3,7 @@ import SnapshotTesting
 import SwiftUI
 @testable import TaskFlow
 
-/// Кадры одного и того же ответа роли в местах приложения —
-/// карточка 19f57bc9, критерий приёмки 2 («один и тот же ответ с таблицей и
-/// графиком в чате, ленте роли, комментарии, результате шага и итоге задачи —
-/// выглядит одинаково»).
-///
-/// Почему снимки, а не UI-тест: владелец 20.10.2026 в 02:21 остановил прогоны
-/// UI-теста по этой карточке, а кадр из прогона получался не тот — тест
-/// открывал соседнюю карточку или обрывал ленту раньше таблицы и графика.
-/// Снимок компонента рисуется целиком, без навигации по живым данным, и стоит
-/// одного прогона.
-///
-/// Что в кадре настоящее:
-/// - комментарий карточки — сам `TaskDescriptionRichPreview` (он и рисует
-///   тело комментария) с шапкой «кто написал · когда», как в ленте;
-/// - итог задачи — сама шторка `OutcomeTextSheet` (единственная правка в
-///   продуктовом коде: убрано слово `private`, чтобы её можно было снять);
-/// - переписка и результат шага — тело, которое рисует сам экран
-///   (`RoleReplyMarkdown`), в обрамлении тех же строк («Вопрос»/«Ответ»,
-///   «Результат» + кнопка копирования). Прямой снимок `List` внутри
-///   `NavigationStack` пустой — это известное свойство офлайн-рендера,
-///   поэтому для этих двух мест снято содержимое секции, а не окно.
+/// Снимки общих компонентов ответа роли, сохранившихся после удаления UI карточек.
 final class RoleReplyPlacesSnapshotTests: XCTestCase {
 
     /// Эталоны записаны (20.10.2026) и лежат в `__Snapshots__/`; дальше тест
@@ -86,34 +66,6 @@ final class RoleReplyPlacesSnapshotTests: XCTestCase {
                        named: name, record: record)
     }
 
-    /// Кадр по всей высоте содержимого: в кадре по размеру устройства длинный
-    /// ответ обрезался бы, и графика внизу не было бы видно.
-    private func snapFits(_ name: String, @ViewBuilder content: () -> some View) {
-        assertSnapshot(of: content(), as: .image(layout: .sizeThatFits), named: name, record: record)
-    }
-
-    // MARK: - Места ответа роли
-
-    /// 1. Кадр чата снят с удалённым legacy-чатом: живой чат рисует ответ
-    ///    `RoleReplyMarkdown` внутри ленты ролей (`RoleChatsScreen`), отдельного
-    ///    пузыря `ChatBubble` в приложении больше нет.
-
-    /// 2. Комментарий карточки — конверт блоков, как его разбирает сервер.
-    func test02TaskComment() {
-        snap("02-Комментарий карточки") {
-            place("2. Комментарий карточки — ответ роли") {
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack {
-                        Text("Архитектор").tfText(.body).fontWeight(.medium)
-                        Spacer()
-                        Text("5 мин").tfText(.meta).foregroundStyle(Color.tfSub)
-                    }
-                    TaskDescriptionRichPreview(text: Self.envelopeReply)
-                }
-            }
-        }
-    }
-
     /// 3. Переписка ролей — тело `RoleCoordinationCard` (свёрнутая группа на
     ///    экране раскрывается тапом, состояние снимку не подставить).
     func test03RoleCorrespondence() {
@@ -125,35 +77,6 @@ final class RoleReplyPlacesSnapshotTests: XCTestCase {
                     Text("Ответ").tfText(.meta)
                     RoleReplyMarkdown(text: Self.textReply)
                 }
-            }
-        }
-    }
-
-    /// 4. Результат шага — секция «Результат» шторки шага плана.
-    func test04StepResult() {
-        snap("04-Результат шага") {
-            place("4. Результат шага плана") {
-                VStack(alignment: .leading, spacing: TFSpacing.sm) {
-                    HStack {
-                        Text("Результат").tfText(.meta).foregroundStyle(Color.tfSub)
-                        Spacer()
-                        Image(systemName: "doc.on.doc")
-                    }
-                    RoleReplyMarkdown(text: Self.textReply)
-                }
-            }
-        }
-    }
-
-    /// 5. Итог задачи — сама шторка с полным текстом итога роли.
-    func test05TaskOutcomeSheet() {
-        snapFits("05-Итог задачи") {
-            place("5. Итог задачи — шторка «Итог роли»") {
-                // Шторка длиннее экрана, а её `ScrollView` по размеру устройства
-                // отдаёт только видимый кусок — график внизу обрезался бы.
-                // Фиксированная высота делает снимок всей шторки целиком.
-                OutcomeTextSheet(title: "Архитектор — Итог роли", markdown: Self.textReply)
-                    .frame(width: 402, height: 1200)
             }
         }
     }

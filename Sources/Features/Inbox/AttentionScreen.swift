@@ -15,8 +15,12 @@ private struct InboxInfoSheet: Identifiable {
 /// (владелец 15.11.2026).
 struct AttentionScreen: View {
     @Environment(AttentionInboxStore.self) private var inbox
-    @State private var openedMail: PlannotatorMailRoute?
+    @Environment(\.openURL) private var openURL
+    @State private var plannotatorOpenError = false
     @State private var answeringTicket: ApiAttentionTicket?
+    @State private var answeringT3: T3PendingApproval?
+    @Environment(\.openRoute) private var openRoute
+    @Environment(SessionStore.self) private var session
     @State private var infoSheet: InboxInfoSheet?
 
     var body: some View {
@@ -28,7 +32,7 @@ struct AttentionScreen: View {
                 }
                 if inbox.data != nil {
                     let tickets = inbox.tickets
-                    if tickets.isEmpty && inbox.errorMessage == nil {
+                    if tickets.isEmpty && inbox.t3Approvals.isEmpty && inbox.errorMessage == nil && inbox.t3Error == nil && inbox.t3UnavailableHosts.isEmpty {
                         TFEmptyState(
                             icon: "tray",
                             text: "Нет обращений",
@@ -56,6 +60,29 @@ struct AttentionScreen: View {
                 } else if inbox.isLoading {
                     TFLoading(.block)
                 }
+                if session.currentUser?.role == .owner {
+                    TFErrorBanner(inbox.t3Error)
+                    if !inbox.t3UnavailableHosts.isEmpty {
+                        TFErrorBanner("Не удалось проверить разрешения T3 на некоторых машинах.")
+                    }
+                    if !inbox.t3Approvals.isEmpty {
+                        Section {
+                            ForEach(inbox.t3Approvals) { approval in
+                                Button {
+                                    inbox.markT3Seen(approval)
+                                    answeringT3 = approval
+                                } label: { t3TicketCard(approval) }
+                                    .buttonStyle(TFTapRowStyle())
+                                    .padding(.vertical, TFSpacing.sm)
+                                if approval.id != inbox.t3Approvals.last?.id { Divider() }
+                            }
+                        } header: {
+                            TFSectionHeader("Разрешения T3 Code", style: .inbox, leading: AnyView(
+                                Image(systemName: "checkmark.shield").imageScale(.large)
+                                    .foregroundStyle(Color.tfTeal).accessibilityHidden(true)))
+                        }
+                    }
+                }
             }
             .padding(.horizontal, TFSpacing.screenHorizontal)
             .padding(.vertical, TFSpacing.md)
@@ -64,12 +91,31 @@ struct AttentionScreen: View {
         .tfScreenBackground()
         .tint(Color.tfText)
         .hintAnchor(HintAnchorID.inboxTickets)
-        .refreshable { await inbox.load() }
-        .onAppear { Task { await inbox.load() } }
+        .refreshable {
+            await inbox.load()
+            if session.currentUser?.role == .owner { await inbox.loadT3Approvals() }
+        }
+        .onAppear {
+            Task { await inbox.load() }
+            if session.currentUser?.role == .owner { Task { await inbox.loadT3Approvals() } }
+        }
         // Ушёл со «Входящих» — всё показанное прочитано, красное число гаснет.
         .onDisappear { inbox.markAllSeen() }
-        .navigationDestination(item: $openedMail) { route in
-            PlannotatorMailScreen(route: route) { await inbox.load() }
+        .toolbar {
+            if session.currentUser?.role == .owner {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { openPlannotator(inbox.data?.plannotatorURL) } label: {
+                        Image(systemName: "arrow.up.right.square")
+                    }
+                    .accessibilityLabel("Открыть в Plannotator")
+                }
+            }
+        }
+        .alert("Не удалось открыть Plannotator", isPresented: $plannotatorOpenError) {
+            Button("Обновить входящие") { Task { await inbox.load() } }
+            Button("Закрыть", role: .cancel) {}
+        } message: {
+            Text("Проверьте подключение и доступность Plannotator.")
         }
         .tfSheet(item: $answeringTicket, onDismiss: { Task { await inbox.load() } }) { ticket in
             if let question = ticket.question {
@@ -113,6 +159,32 @@ struct AttentionScreen: View {
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.hidden)
             }
+        }
+        .tfSheet(item: $answeringT3, onDismiss: { Task { await inbox.loadT3Approvals() } }) { approval in
+            NavigationStack {
+                ScrollView {
+                    T3ExternalApprovalCard(approval: approval,
+                                           canRespond: inbox.t3Sending == nil && inbox.t3Approvals.contains(approval),
+                                           maxHeight: 320) { decision in
+                        try await inbox.respondT3(approval, decision: decision)
+                        answeringT3 = nil
+                    }
+                    TFButton("Открыть тред", variant: .secondary) {
+                        answeringT3 = nil
+                        openRoute?(.t3Thread(hostID: approval.hostId, threadID: approval.threadId))
+                    }
+                }
+                .padding(TFSpacing.screenHorizontal)
+                .navigationTitle("Разрешение T3 Code")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Закрыть") { answeringT3 = nil }
+                    }
+                }
+            }
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.hidden)
         }
         .tfSheet(item: $infoSheet) { item in
             NavigationStack {
@@ -172,8 +244,7 @@ struct AttentionScreen: View {
                 .simultaneousGesture(TapGesture().onEnded { inbox.markSeen(ticket.id) })
         case .plannotator(let route):
             Button {
-                inbox.markSeen(ticket.seenKey)
-                openedMail = route
+                openPlannotator(route.originalURL, seenKey: ticket.seenKey)
             } label: { ticketCard(ticket) }
                 .buttonStyle(TFTapRowStyle())
         case .link(let url):
@@ -184,6 +255,21 @@ struct AttentionScreen: View {
                 .buttonStyle(TFTapRowStyle())
         case nil:
             ticketCard(ticket)
+        }
+    }
+
+    /// Native Inbox retains the list and unread state; Plannotator owns its UI.
+    private func openPlannotator(_ url: URL?, seenKey: String? = nil) {
+        guard let url else {
+            plannotatorOpenError = true
+            return
+        }
+        openURL(url) { accepted in
+            if accepted {
+                if let seenKey { inbox.markSeen(seenKey) }
+            } else {
+                plannotatorOpenError = true
+            }
         }
     }
 
@@ -233,6 +319,32 @@ struct AttentionScreen: View {
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("inbox.ticket." + ticket.id)
+    }
+
+    private func t3TicketCard(_ approval: T3PendingApproval) -> some View {
+        let isNew = !inbox.seen.contains("t3:" + approval.id.string)
+        return VStack(alignment: .leading, spacing: TFSpacing.xs) {
+            HStack(alignment: .firstTextBaseline, spacing: TFSpacing.sm) {
+                Circle().fill(Color.tfTeal).frame(width: 7, height: 7)
+                    .opacity(isNew ? 1 : 0).accessibilityHidden(true)
+                Text(approval.hostLabel ?? approval.hostId)
+                    .tfText(.meta).foregroundStyle(Color.tfDim).lineLimit(1)
+                Spacer(minLength: TFSpacing.sm)
+                if let created = try? Date(approval.request.createdAt, strategy: .iso8601) {
+                    Text(AttentionInboxPolicy.dateLine(createdAt: created, now: Date()))
+                        .tfText(.meta).foregroundStyle(Color.tfDim).lineLimit(1)
+                }
+            }
+            Text(approval.matchingItem?.reason ?? approval.matchingItem?.title ?? "Требуется разрешение")
+                .tfText(.body).foregroundStyle(Color.tfText)
+                .fontWeight(isNew ? .semibold : .regular).lineLimit(3)
+            Text(approval.threadTitle ?? "T3 Code")
+                .tfText(.meta).foregroundStyle(Color.tfDim).lineLimit(1)
+        }
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("inbox.t3." + approval.id.string)
     }
 
     private func ticketAccent(_ ticket: ApiAttentionTicket) -> Color {

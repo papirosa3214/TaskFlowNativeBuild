@@ -98,6 +98,12 @@ func routeDestination(_ route: AppRoute) -> some View {
         ChatArchiveScreen()
     case .chatRole(let id):
         RoleChatsScreen(openedScope: .role(id)).tfChatTypography()
+    case .t3Agent(let driver, let legacyRoleIDs):
+        T3ExternalAgentScreen(driver: driver, legacyRoleIDs: legacyRoleIDs).tfChatTypography()
+    case .t3NewThread(let driver):
+        T3ExternalNewThreadScreen(driver: driver).tfChatTypography()
+    case .t3Thread(let hostID, let threadID):
+        T3ExternalThreadScreen(key: T3ThreadKey(hostID: hostID, threadID: threadID)).tfChatTypography()
     case .roleChat(let id):
         // Комната грузится по идентификатору: маршрут несёт только id, а
         // состав и последнее сообщение берутся запросом (LOCK-195).

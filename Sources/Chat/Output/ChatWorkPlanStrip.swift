@@ -158,7 +158,7 @@ struct ChatWorkPlanRows: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("План: \(name(plan.roleID)), выполнено \(plan.doneCount) из \(plan.items.count)")
+        .accessibilityLabel("План: \(name(plan.roleID)), выполнено \(plan.doneCount) из \(plan.requiredCount), отменено \(plan.cancelledCount)")
         .accessibilityValue(isOpen ? "Раскрыто" : "Свёрнуто")
         .accessibilityIdentifier("chat.workPlan.\(plan.roleID)")
         .contextMenu {
@@ -186,7 +186,7 @@ struct ChatWorkPlanRows: View {
         VStack(alignment: .leading, spacing: 10) {
             ForEach(plan.items) { item in
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Image(systemName: item.state.symbol)
+                    Image(systemName: item.displaySymbol)
                         .foregroundStyle(tint(item.state))
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
@@ -201,7 +201,7 @@ struct ChatWorkPlanRows: View {
                 }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(item.title)
-                .accessibilityValue([item.state.label, item.statusNote].compactMap { $0 }.joined(separator: ", "))
+                .accessibilityValue([item.displayStateLabel, item.statusNote].compactMap { $0 }.joined(separator: ", "))
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

@@ -14,7 +14,7 @@
 | 2 | [Обзор](#2-обзор) | стартовый корень: сетка выполненных и девять строк переходов | `Sources/Features/Overview/OverviewScreen.swift` |
 | 3 | [Чаты](#3-чаты) | второй корень: домашние страницы, разделы чатов, роли, поиск | `Sources/Features/ChatV1/RoleChatsScreen.swift` |
 | 4 | [Комната чата](#4-комната-чата) | лента, живой ход, блоки ответа, композер | `Sources/Features/ChatV1/ChatV1ChatScreen.swift` |
-| 5 | [Карточка задачи](#5-карточка-задачи) | восемь секций карточки, форма, подготовка | `Sources/Features/Tasks/TaskCardContent.swift` |
+| 5 | [Исторические задачи](#5-карточка-задачи) | архив и совместимость ссылок, старые формы упразднены | `Sources/App/Navigation/RouteDestinationView.swift` |
 | 6 | [База знаний и заметки](#6-база-знаний-и-заметки) | коллекции, дневник, материалы задач, редактор | `Sources/Features/Knowledge/NotesScreen.swift` |
 | 7 | [Рутины и календарь](#7-рутины-и-календарь) | рутины Гермеса, календарь недели и месяца | `Sources/Features/Routines/RoutinesScreen.swift` |
 | 8 | [Входящие](#8-входящие) | обращения агентов, ответ агенту, письмо | `Sources/Features/Inbox/AttentionScreen.swift` |
@@ -369,89 +369,18 @@
 
 ## 5. Карточка задачи
 
-### Назначение
+Старые карточки, формы создания/редактирования задач и экран совместного
+плана упразднены. Исторический маршрут `.taskDetail` в
+`Sources/App/Navigation/RouteDestinationView.swift` показывает
+«Карточки задач выведены из работы» и предлагает раздел «Фабрики».
+`TaskCardLink` отображает содержание строки без перехода на упразднённый экран.
 
-Карточка — «закинул и забыл»: здесь видно состояние задачи, план работы ролей,
-итог и лента событий. Связи с чатом у карточки нет — вся переписка по ней
-только в ленте комментариев карточки.
-
-### Разделы экрана
-
-**Шапка** (`headerSection`, `Sources/Features/Tasks/TaskCardContent.swift:676`) —
-название, статус, агент, дата, повторение (`routineToggle`, `TaskCardContent.swift:908`).
-
-**«Контекст»** (`collapsibleSection(.description, title: "Контекст")`, `Sources/Features/Tasks/TaskCardContent.swift::952`) —
-описание задачи. Тот же редактор и тот же рендер, что в заметках: правка идёт
-через редактор блоков, чтение — рендером чата, чтобы таблицы и виджеты
-выглядели одинаково везде.
-
-**«Рабочий процесс»** (`TaskCardContent.swift:1004`) — граф плана: фабричный полотно узлов
-(`Sources/Features/Coordination/WorkflowCanvas.swift`) с ролями и шагами.
-Дочерняя ветка показывает свой граф, со ссылкой на родителя (`Sources/Features/Coordination/WorkflowCanvas.swift::1000`).
-
-**«Итог»** (`outcomeSection`, `TaskCardContent.swift:1022`) — вердикт, что сдала каждая роль:
-документы, код. Секция есть и без отчёта, если есть строка автослияния.
-
-**«Связанные задачи»** (`Sources/Features/Coordination/WorkflowCanvas.swift::1058`) — привязки в обе стороны; быстрое создание
-связанной задачи прямо из секции (`linkedTaskQuickAddPresented`, `TaskCardContent.swift:1397`).
-
-**«Лента активности»** (`TaskCardContent.swift:1073`) — комментарии и события по задаче, с полем
-ввода.
-
-**«Вложения»** (`TaskCardContent.swift:1079`) — файлы задачи; загрузка
-(`Sources/Features/Tasks/Support/TaskAttachmentUpload.swift`).
-
-**«Отчёты»** (`Sources/Features/Tasks/Support/TaskAttachmentUpload.swift::1122`) — «зеркало» документов из папки проекта: название,
-автор, время; тап открывает сам файл.
-
-**Подготовка** (`Sources/Features/Tasks/Support/TaskAttachmentUpload.swift::527`) — нижний лист «Подготовка».
-
-**«Почему карточка заблокирована»** (`Sources/Features/Tasks/Support/TaskAttachmentUpload.swift::535`) — нижний лист с причиной
-блокировки.
-
-**Отправка в архив** (`TaskCardContent.swift:468`) — подтверждение «Отправить задачу в архив?».
-
-**Форма задачи** (`fullFormBody`, `TaskCardContent.swift:319`) — тот же экран в режиме правки:
-название, описание, срок, шаги, вложения, метки. Отдельная обёртка формы
-(`formNavigationBody`, `TaskCardContent.swift:352`) и вариант показа в шторке (`formPresentationBody`,
-`TaskCardContent.swift:395`.
-
-### Где в коде
-
-| Что | Где |
-| --- | --- |
-| Экран карточки | `Sources/Features/Tasks/TaskCardContent.swift` |
-| Шапка | `Sources/Features/Tasks/TaskCardContent.swift:676` (`headerSection`) |
-| Верхние секции | `Sources/Features/Tasks/TaskCardContent.swift:937` (`cardTopSections`) |
-| Нижние секции | `Sources/Features/Tasks/TaskCardContent.swift:1054` (`cardBottomSections`) |
-| Форма | `Sources/Features/Tasks/TaskFormScreen.swift:5` |
-| Модель формы | `Sources/Features/Tasks/TaskFormViewModel.swift` |
-| Поля формы | `Sources/Features/Tasks/Fields/`, `Sources/Features/Tasks/Support/` |
-| Лента событий | `Sources/Features/Tasks/Detail/TaskActivityFeed.swift` |
-| Подготовка | `Sources/Features/Tasks/Detail/TaskPreparationView.swift` |
-| Живой ход роли в карточке | `Sources/Features/Tasks/Detail/TaskLiveActivityView.swift` |
-| Изменения кода | `Sources/Features/Tasks/Detail/TaskCodeChangesViews.swift:214` (`CodeChangesScreen`) |
-
-### Данные и API
-
-Карточка — `APIClient.task(id:)` (`APIClient+Tasks.swift:134`), список —
-`tasks(includeChildren:archived:)` (`APIClient+Tasks.swift::52`), изменения — `taskChanges(since:)`
-(`APIClient+Tasks.swift::95`). Правка — `patchTask` (`APIClient+Tasks.swift::236`), архив — `archiveTask` (`APIClient+Tasks.swift::241`), запуск —
-`runTask(id:mode:)` (`APIClient+Tasks.swift::269`). Комментарии — `APIClient+Comment`/`+TaskOutcome`.
-Живой ход приходит событиями реалтайма и хранится локально.
-
-### Состояния
-
-- Загрузка — `TFLoading`; ошибка — баннер с «Повторить».
-- Нет данных — пустое состояние.
-- Блокировка — лист с причиной.
-- Карточка в архиве — восстановление (`restoreTask`, `APIClient+Tasks.swift:246`).
-
-### Связанные экраны
-
-`TaskFormScreen` (форма), `ChatFileScreen` (файл из ответа),
-`Sources/Features/Coordination/PlanWindow.swift:570` (рабочий процесс),
-`Sources/Features/Coordination/ExecutorWindow.swift` (окно исполнителя).
+Исторический архив `TaskArchiveScreen` и `ClosedTaskSheet` сохранены.
+Модели задач, `TaskStore` и сетевой контракт остаются для архивных данных,
+статистики, ролей, уведомлений, синхронизации Apple Reminders и Linear.
+Новые рабочие процессы — фабрики (раздел 11); старые маршруты `.projectTasks`
+и `.allTasks` ведут туда. Полноэкранный граф находится в
+`Sources/Features/Coordination/TaskWorkflowFullScreen.swift`.
 
 ---
 
@@ -607,8 +536,9 @@
 **Правила ответа** (`AttentionScreen.swift:126`) — нижний лист с текстом,
 показанным по кнопке «i» у вопроса.
 
-**Письмо** (`Sources/Features/Inbox/PlannotatorMailScreen.swift:4`) — отдельный
-экран внутри письма (`PlannotatorMailRoute`).
+**Plannotator** — иконка справа в шапке открывает оригинальный Inbox, даже без
+ожидающих писем. Строка письма открывает исходный тред по его полной ссылке;
+промежуточный экран и дублирующий редактор удалены (`AttentionScreen.openPlannotator`).
 
 **Пусто** — `TFEmptyState(icon: "tray", text: "Нет обращений")` (`AttentionScreen.swift:32`).
 
@@ -620,7 +550,7 @@
 | Секции тикетов | `Sources/Features/Inbox/AttentionScreen.swift:38` |
 | Ответ агенту | `Sources/Features/Inbox/AttentionScreen.swift:74` |
 | Правила ответа | `Sources/Features/Inbox/AttentionScreen.swift:126` |
-| Письмо | `Sources/Features/Inbox/PlannotatorMailScreen.swift:4` |
+| Plannotator | `Sources/Features/Inbox/AttentionScreen.swift` (`openPlannotator`) |
 | Общий стор | `Sources/Features/Inbox/AttentionInboxStore.swift` |
 
 ### Данные и API
@@ -770,13 +700,12 @@
 **Шаблоны графов** (`Sources/Features/Coordination/FactoryWorkflowView.swift:556`)
 — готовые шаблоны.
 
-**Рабочий процесс** (`Sources/Features/Coordination/PlanWindow.swift:570`) — план
-по задаче: граф, отбор шага (`Sources/Features/Coordination/PlanWindow.swift::607` — секция «Шаблон»), кнопки «Одобрить» и
-«Отклонить» (`Sources/Features/Coordination/PlanWindow.swift::481`, `Sources/Features/Coordination/PlanWindow.swift::486`).
+**Рабочий процесс** — актуальный редактор графа открывается из списка фабрик
+(`Sources/Features/Coordination/TaskWorkflowFullScreen.swift`); модель графа и
+фон холста сохранены в `PlanWindow.swift`.
 
-**Окно исполнителя** (`Sources/Features/Coordination/ExecutorWindow.swift`) — по
-тапу по узлу: «Этап» (`Sources/Features/Coordination/ExecutorWindow.swift::168`), «Исполнитель» (`Sources/Features/Coordination/ExecutorWindow.swift::190`), «Ждёт вашего ответа»
-(`Sources/Features/Coordination/ExecutorWindow.swift::209`), «Переписка по этапу» (`Sources/Features/Coordination/ExecutorWindow.swift::267`), «Написать исполнителю» (`Sources/Features/Coordination/ExecutorWindow.swift::281`).
+**Окно узла/исполнителя** — открывается из редактора графа через `nodeSheet(key:)`
+и `FactoryNodeSheet`; прежние окна карточек задач сняты.
 
 **Доска координации** (`Sources/Features/Coordination/CoordinationBoard.swift`) —
 сводка по работающим задачам.
@@ -789,8 +718,8 @@
 | Полотно графа | `Sources/Features/Coordination/WorkflowCanvas.swift` |
 | Поля узла | `Sources/Features/Coordination/WorkflowConfigInput.swift` |
 | Геометрия портов | `Sources/Features/Coordination/WorkflowPortGeometry.swift` |
-| Рабочий процесс | `Sources/Features/Coordination/PlanWindow.swift:570` |
-| Окно исполнителя | `Sources/Features/Coordination/ExecutorWindow.swift` |
+| Рабочий процесс | `Sources/Features/Coordination/TaskWorkflowFullScreen.swift` |
+| Окно узла | `Sources/Features/Coordination/TaskWorkflowFullScreen.swift` (`nodeSheet`) |
 | Доска | `Sources/Features/Coordination/CoordinationBoard.swift` |
 | Состояние | `Sources/Features/Coordination/CoordinationState.swift` |
 | Причины | `Sources/Features/Coordination/CoordinationCause.swift` |
@@ -968,9 +897,6 @@ ClawHub» (`Sources/Features/Roles/SkillCatalogScreen.swift::105`), «Уже у 
 голосовой разговор» (`SecretaryVoiceScreen.swift:325`, идентификатор
 `voice.minimize`).
 
-**Черновик** (`Sources/Features/Secretary/SecretaryDraftCard.swift`) — то, что
-надиктовано и ещё не отправлено.
-
 **Состояние разговора** (`SecretaryVoicePresentation`,
 `Sources/Core/Models/SecretaryVoicePresentation.swift`) — `isActive`,
 `isExpanded`, `chatID`; управляется `SecretaryVoiceViewModel`
@@ -987,7 +913,6 @@ ClawHub» (`Sources/Features/Roles/SkillCatalogScreen.swift::105`), «Уже у 
 | --- | --- |
 | Полный экран | `Sources/Features/Secretary/SecretaryVoiceScreen.swift:317` |
 | Вью-модель | `Sources/Features/Secretary/SecretaryVoiceScreen.swift:23` |
-| Черновик | `Sources/Features/Secretary/SecretaryDraftCard.swift` |
 | Состояние | `Sources/Core/Models/SecretaryVoicePresentation.swift` |
 | Мини-плеер | `Sources/DesignSystem/Components/SecretaryVoiceMiniPlayer.swift` |
 | Диктовка | `Sources/Core/Speech/DictationEngine.swift` |
@@ -1144,9 +1069,10 @@ Wealthfolio (`Sources/Features/Settings/IntegrationsScreen.swift::355`), Changed
 
 ### Лаборатория голосовых сообщений
 
-`VoiceMessageLab/` и `VoiceMessageLabTests/` — отдельная песочница
-(`AGENTS.md`: «отдельная песочница по голосовым сообщениям»), к клиенту не
-подключена.
+Отдельное демонстрационное приложение VoiceMessageLab и его схема удалены.
+Семь общих файлов записи, воспроизведения, модели и пузыря голосового
+сообщения остаются в `VoiceMessageLab/` и перечислены в `project.yml`
+в составе TaskFlow. Их общие тесты перенесены в `Tests/`.
 
 ### Ядро сообщений чата
 
@@ -1162,8 +1088,8 @@ Wealthfolio (`Sources/Features/Settings/IntegrationsScreen.swift::355`), Changed
 
 ### Архив
 
-`Archive/` — вынесенный из сборки прошлый код (например, `Archive/design-system-2026-09-11`,
-`Archive/UIComponents/LegacyTasks/`). Живой код приложения его не использует.
+Старые снимки UI-компонентов, демонстрационные макеты и эскизы удалены из
+рабочего дерева. Их исходники доступны в истории Git (до MAK-449).
 
 ### Спеки веб-версии
 

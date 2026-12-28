@@ -45,7 +45,7 @@ print("PASS: valid blank creation, legacy empty notes, existing text and strict 
 # The destination must observe the actual model in its own SwiftUI body,
 # not read it only from the deferred navigationDestination builder.
 screen = (root/'Sources/Features/Knowledge/NotesScreen.swift').read_text()
-assert 'case .notes:\n                NotesDirectoryPage(viewModel: viewModel' in screen
+assert '.navigationDestination(isPresented: $opensNotes) {\n            NotesDirectoryPage(viewModel: viewModel' in screen
 body = screen.split('private struct NotesDirectoryPage: View {', 1)[1].split('private func knowledgePage', 1)[0]
 assert 'let groups = NotesTreeRow.groupRootFolders(viewModel.rows)' in body
 assert 'let expanded = viewModel.expandedFolderIDs' in body

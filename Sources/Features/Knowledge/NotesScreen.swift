@@ -12,76 +12,37 @@ import WebKit
 // подставляется стеком навигации сама — свою больше не рисуем.
 public struct NotesScreen: View {
     @State private var viewModel = NotesViewModel()
-    @State private var library = KnowledgeBaseViewModel()
-    @State private var libraryRevision = 0
-    @State private var openedDocument: KnowledgeDocumentRef?
-    @State private var isAskOpen = false
-    @State private var isNotebookOpen = false
-    @State private var isDatasetCreationOpen = false
-    @State private var newDatasetName = ""
-    @State private var sectionEditor: SectionEditorState?
     @Environment(RealtimeClient.self) private var realtime
-    @State private var knowledgeQuery = ""
-    @State private var area: KnowledgeArea?
-    @State private var questionSeed = ""
-
-    private enum KnowledgeArea: Hashable {
-        case notes, materials, collections
-    }
-    private var knowledgeChunks: [ApiKnowledgeChunk] { library.results(for: trimmedKnowledgeQuery) }
-    private var isSearchingKnowledge: Bool { library.isSearching }
-    private var knowledgeSearchError: String? { library.errorMessage }
-
-    /// Сценарий центрального «+»: не просто открыть базу, а сразу завести
-    /// документ и перейти в его редактор.
+    @State private var opensNotes = false
+    @State private var notebookPage: KnowledgeWebPage?
     private let startsNewNote: Bool
     @State private var hasStartedNewNote = false
-
     @State private var pendingNoteID: String?
 
-    private var trimmedKnowledgeQuery: String {
-        knowledgeQuery.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    private var isKnowledgeSearchActive: Bool { !trimmedKnowledgeQuery.isEmpty }
-
-    public init(startsNewNote: Bool = false) {
-        self.startsNewNote = startsNewNote
-    }
+    public init(startsNewNote: Bool = false) { self.startsNewNote = startsNewNote }
 
     public var body: some View {
-        knowledgePage {
-            TFCard(padding: 0, surface: .grouped) {
-                TFListRow(icon: "text.magnifyingglass", iconStyle: .plain,
-                          title: "Спросить базу", subtitle: "Ответ с источниками",
-                          subtitleStyle: .caption) { askBase(question: "") }
-                    .hintAnchor(HintAnchorID.knowledgeAsk)
-            }
-            .padding(.horizontal, TFSpacing.screenHorizontal)
-
-            directoryGroup("Мои материалы", icon: "folder", hint: """
-                Заметки и папки — ваши записи, отчёты и документы, которые сохраняете вы или агенты. Плюс создаёт документ, меню «…» в списке позволяет создать документ или папку.
-
-                Материалы задач — сохранённые результаты прежних задач из связанных с ними папок. Новые личные материалы создавайте в «Заметках и папках».
-                """) {
-                TFListRow(icon: "folder", iconStyle: .plain, title: "Заметки и папки") { area = .notes }
-                TFDivider(inset: TFSpacing.lg)
-                TFListRow(icon: "tray.full", iconStyle: .plain, title: "Материалы задач") { area = .materials }
-                    .accessibilityIdentifier("knowledge.taskMaterials")
-            }
-            directoryGroup("Работа с источниками", icon: "books.vertical", hint: """
-                Коллекции документов — общая библиотека для поиска по смыслу. Создайте коллекцию через «…» и загрузите файл внутри неё. Доступные коллекции могут использовать агенты.
-
-                Блокноты исследований — отдельное пространство для изучения выбранных источников. Создайте блокнот, добавьте PDF, статьи, ссылки или видео и задавайте вопросы по материалам со ссылками на оригиналы.
-                """) {
-                TFListRow(icon: "books.vertical", iconStyle: .plain, title: "Коллекции документов") { area = .collections }
-                    .hintAnchor(HintAnchorID.knowledgeShelves)
-                TFDivider(inset: TFSpacing.lg)
-                TFListRow(icon: "book.closed", iconStyle: .plain, title: "Блокноты исследований") {
-                    isNotebookOpen = true
+        ZStack {
+            TFScreenFill()
+            ScrollView {
+                VStack(alignment: .leading, spacing: TFSpacing.sm) {
+                    TFSectionHeader("Хранилище", style: .inbox, trailing: { AnyView(TFInfoHint("Исследования — завершённые проверенные отчёты. Документы и источники — единая библиотека оригиналов, тематических папок и доказательств, которые можно выбирать для блокнота. Заметки — самостоятельные короткие записи. Память агентов хранится отдельно.")) })
+                    TFCard(padding: 0, surface: .grouped) {
+                        TFListRow(icon: "doc.text.magnifyingglass", iconStyle: .plain, title: "Исследования", subtitle: "Готовые отчёты", subtitleStyle: .caption) { notebookPage = .reports }
+                            .hintAnchor(HintAnchorID.knowledgeAsk)
+                            .accessibilityIdentifier("knowledge.openResearch")
+                        TFDivider(inset: TFSpacing.lg)
+                        TFListRow(icon: "books.vertical", iconStyle: .plain, title: "Документы и источники", subtitle: "Единая библиотека и оригиналы", subtitleStyle: .caption) { notebookPage = .materials }
+                            .hintAnchor(HintAnchorID.knowledgeShelves)
+                            .accessibilityIdentifier("knowledge.materialLibrary")
+                        TFDivider(inset: TFSpacing.lg)
+                        TFListRow(icon: "note.text", iconStyle: .plain, title: "Заметки", subtitle: "Личные записи и папки", subtitleStyle: .caption) { opensNotes = true }
+                    }
                 }
-                .accessibilityIdentifier("knowledge.openResearch")
+                .padding(.horizontal, TFSpacing.screenHorizontal)
+                .padding(.vertical, TFSpacing.sm)
             }
+            .refreshable { await reload() }
         }
         .task {
             await reload()
@@ -93,260 +54,35 @@ public struct NotesScreen: View {
         .tfNativeHeader("База знаний", caps: true)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    Task { await createNoteAndNavigate() }
-                } label: {
-                    Label("Новый документ", systemImage: "plus")
+                Button { Task { await createNoteAndNavigate() } } label: {
+                    Label("Новая заметка", systemImage: "plus")
                 }
                 .hintAnchor(HintAnchorID.knowledgeCreate)
             }
         }
-        .navigationDestination(item: $area) { area in
-            switch area {
-            case .notes:
-                NotesDirectoryPage(viewModel: viewModel, materials: false, reload: reload, createNoteAndNavigate: createNoteAndNavigate)
-            case .materials:
-                NotesDirectoryPage(viewModel: viewModel, materials: true, reload: reload, createNoteAndNavigate: createNoteAndNavigate)
-            case .collections: collectionsPage
-            }
+        .navigationDestination(isPresented: $opensNotes) {
+            NotesDirectoryPage(viewModel: viewModel, materials: false, reload: reload, createNoteAndNavigate: createNoteAndNavigate)
         }
-        .navigationDestination(item: $pendingNoteID) { id in
-            routeDestination(.noteEditor(noteID: id))
-        }
-        .fullScreenCover(isPresented: $isNotebookOpen) { NotebookResearchScreen() }
-        .onChange(of: area) { _, current in
-            if current != .collections { knowledgeQuery = "" }
-            if current != .notes {
+        .navigationDestination(item: $pendingNoteID) { id in routeDestination(.noteEditor(noteID: id)) }
+        .fullScreenCover(item: $notebookPage) { page in NotebookResearchScreen(page: page) }
+        .onChange(of: opensNotes) { _, isOpen in
+            if !isOpen {
                 viewModel.exitSelecting()
                 viewModel.isCreatingFolder = false
                 viewModel.newFolderName = ""
             }
         }
-        .onChange(of: realtime.entityRevision) { _, _ in
-            Task { await reload() }
-        }
-        .tfSheet(isPresented: $isAskOpen) {
-            KnowledgeAskSheet(datasets: library.datasets.filter(\.isEnabled), preselecting: nil,
-                              initialQuestion: questionSeed)
-        }
+        .onChange(of: realtime.entityRevision) { _, _ in Task { await reload() } }
     }
 
-    private func askBase(question: String) {
-        questionSeed = question
-        isAskOpen = true
-    }
+    private func reload() async { await viewModel.load() }
+    private func createNoteAndNavigate() async { if let id = await viewModel.createNote() { pendingNoteID = id } }
+}
 
-    private func knowledgePage<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
-        ZStack {
-            TFScreenFill()
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: TFSpacing.lg, content: content)
-                    .padding(.vertical, TFSpacing.sm)
-            }
-            .refreshable { await reload() }
-        }
-    }
-
-    private func directoryGroup<Content: View>(
-        _ title: String, icon: String, hint: String, @ViewBuilder _ content: () -> Content
-    ) -> some View {
-        VStack(alignment: .leading, spacing: TFSpacing.sm) {
-            knowledgeSectionTitle(title, icon: icon, hint: hint)
-            TFCard(padding: 0, surface: .grouped) { VStack(spacing: 0, content: content) }
-                .padding(.horizontal, TFSpacing.screenHorizontal)
-        }
-    }
-
-    private var collectionsPage: some View {
-        knowledgePage {
-            if isKnowledgeSearchActive {
-                knowledgeSearchContent
-            } else {
-                KnowledgeLibraryBranches(viewModel: library, revision: libraryRevision, open: open)
-                    .padding(.top, TFSpacing.sm)
-            }
-        }
-        .tfNativeHeader("Коллекции документов")
-        .searchable(
-            text: $knowledgeQuery,
-            placement: .navigationBarDrawer(displayMode: .always),
-            prompt: "Поиск по коллекциям"
-        )
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                if isKnowledgeSearchActive {
-                    Button("Спросить базу", systemImage: "text.magnifyingglass") {
-                        askBase(question: trimmedKnowledgeQuery)
-                    }
-                } else {
-                    collectionsMenu
-                }
-            }
-        }
-        .tfSheet(item: $openedDocument, onDismiss: {
-            Task {
-                await reload()
-                if isKnowledgeSearchActive { await library.search(trimmedKnowledgeQuery) }
-            }
-        }) { KnowledgeDocumentReader(ref: $0) }
-        .alert("Новая коллекция", isPresented: $isDatasetCreationOpen) {
-            TextField("Название", text: $newDatasetName)
-            Button("Создать") { Task { await library.createDataset(newDatasetName) } }
-            Button("Отмена", role: .cancel) {}
-        }
-        .tfSheet(item: $sectionEditor) { state in
-            KnowledgeSectionEditorSheet(state: state) { title in
-                if let title { await library.createSection(title) }
-            }
-        }
-        // Поиск использует серверный индекс; результат открывает исходник.
-        // Дебаунс бережёт серверный retrieval.
-        .task(id: trimmedKnowledgeQuery) {
-            if trimmedKnowledgeQuery.count >= 2 {
-                try? await Task.sleep(for: .milliseconds(350))
-                guard !Task.isCancelled else { return }
-            }
-            await library.search(trimmedKnowledgeQuery)
-        }
-    }
-
-    private func knowledgeSectionTitle(_ title: String, icon: String, hint: String) -> some View {
-        TFSectionHeader(title, style: .inbox, leading: AnyView(
-            Image(systemName: icon)
-                .imageScale(.large)
-                .foregroundStyle(Color.tfTeal)
-                .accessibilityHidden(true)
-        ), trailing: { AnyView(TFInfoHint(hint)) })
-        .padding(.horizontal, TFSpacing.screenHorizontal)
-    }
-
-    // MARK: - Меню «…» (нативные, см. комментарий в начале файла)
-
-    private var collectionsMenu: some View {
-        Menu {
-            Button("Новая коллекция", systemImage: "square.stack.badge.plus") {
-                newDatasetName = ""
-                isDatasetCreationOpen = true
-            }
-            .disabled(library.isSaving)
-            Button("Новый раздел", systemImage: "folder.badge.plus") {
-                sectionEditor = SectionEditorState(section: nil, title: "")
-            }
-            .disabled(library.isSaving)
-        } label: {
-            Image(systemName: "ellipsis")
-        }
-        .accessibilityLabel("Действия с коллекциями")
-    }
-
-    private func open(_ destination: KnowledgeDocumentDestination) {
-        switch destination {
-        case .note(let id): pendingNoteID = id
-        case .indexed(let id, let datasetId):
-            openedDocument = KnowledgeDocumentRef(id: id, title: "Документ базы знаний", datasetId: datasetId)
-        }
-    }
-
-    private func reload() async {
-        async let notes: Void = viewModel.load()
-        async let datasets: Void = library.load()
-        _ = await (notes, datasets)
-        libraryRevision += 1
-    }
-
-    private func createNoteAndNavigate() async {
-        if let id = await viewModel.createNote() {
-            pendingNoteID = id
-        }
-    }
-
-    // MARK: - Смысловой поиск в той же базе
-
-    @ViewBuilder
-    private var knowledgeSearchContent: some View {
-        VStack(alignment: .leading, spacing: TFSpacing.sm) {
-            if trimmedKnowledgeQuery.count < 2 {
-                TFEmptyState(
-                    icon: "magnifyingglass",
-                    text: "Введите минимум два символа для поиска по содержимому документов"
-                )
-            } else if isSearchingKnowledge && knowledgeChunks.isEmpty {
-                TFLoading(.block)
-            } else if knowledgeChunks.isEmpty && knowledgeSearchError == nil {
-                TFEmptyState(
-                    icon: "magnifyingglass",
-                    text: "В коллекциях не найдено похожих фрагментов"
-                )
-            } else {
-                ForEach(knowledgeChunks) { chunk in
-                    knowledgeChunkCard(chunk)
-                }
-            }
-
-            TFErrorBanner(knowledgeSearchError, variant: .block)
-        }
-        .padding(.horizontal, TFSpacing.screenHorizontal)
-        .padding(.top, TFSpacing.sm)
-    }
-
-    private func knowledgeChunkCard(_ chunk: ApiKnowledgeChunk) -> some View {
-        Button {
-            if let destination = KnowledgeDocumentDestination.resolve(
-                noteId: chunk.docId, documentId: chunk.ragflowId, datasetId: chunk.datasetId
-            ) { open(destination) }
-        } label: {
-            TFCard {
-                VStack(alignment: .leading, spacing: TFSpacing.sm) {
-                    HStack(spacing: TFSpacing.sm) {
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(chunk.title?.isEmpty == false ? chunk.title! : "Документ")
-                                .tfText(.caption)
-                                .foregroundStyle(Color.tfText)
-                                .lineLimit(1)
-                            Text(chunk.docId != nil ? "Дневник" : (library.datasets.first { $0.id == chunk.datasetId }?.name ?? "AgentMemory"))
-                                .tfText(.caption)
-                                .foregroundStyle(Color.tfSub)
-                            if let project = chunk.project, !project.isEmpty {
-                                Text(project)
-                                    .tfText(.caption)
-                                    .foregroundStyle(Color.tfSub)
-                                    .lineLimit(1)
-                            }
-                        }
-                        Spacer(minLength: 0)
-                        if let score = chunk.score {
-                            Text(String(format: "%.0f%%", score * 100))
-                                .tfText(.caption)
-                                .foregroundStyle(Color.tfDim)
-                                .monospacedDigit()
-                        }
-                    }
-                    Text(Self.cleanedKnowledgeSnippet(chunk.text))
-                        .tfText(.body)
-                        .foregroundStyle(Color.tfText)
-                        .lineLimit(6)
-                        .multilineTextAlignment(.leading)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-        }
-        .buttonStyle(TFTapRowStyle())
-        .disabled(KnowledgeDocumentDestination.resolve(
-            noteId: chunk.docId, documentId: chunk.ragflowId, datasetId: chunk.datasetId
-        ) == nil)
-    }
-
-    private static func cleanedKnowledgeSnippet(_ text: String) -> String {
-        var body = text
-        if body.hasPrefix("---") {
-            let parts = body.components(separatedBy: "\n---")
-            if parts.count > 1 {
-                body = parts.dropFirst().joined(separator: "\n---")
-            }
-        }
-        return body.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
+private enum KnowledgeWebPage: String, Identifiable {
+    case reports = "/research/reports"
+    case materials = "/research/library"
+    var id: String { rawValue }
 }
 
 /// Отдельный View назначения: состояние дерева читается в его body, а не
@@ -759,6 +495,7 @@ private func presentShareSheet(urls: [URL], completion: (() -> Void)? = nil) {
 
 
 private struct NotebookResearchScreen: View {
+    let page: KnowledgeWebPage
     @Environment(\.dismiss) private var dismiss
     @State private var showsExportError = false
     @StateObject private var navigation = NotebookResearchNavigation()
@@ -773,16 +510,16 @@ private struct NotebookResearchScreen: View {
     }
 
     var body: some View {
-        NotebookResearchView(navigation: navigation, onExportFailure: { showsExportError = true })
+        NotebookResearchView(navigation: navigation, entryPath: page.rawValue, onExportFailure: { showsExportError = true })
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background { Color(uiColor: Self.canvas).ignoresSafeArea() }
             .overlay(alignment: .topLeading) {
                 TFIconButton("chevron.left", label: "Назад") {
-                    if !navigation.returnToLibrary() { dismiss() }
+                    if !navigation.returnToLibrary(entryPath: page.rawValue) { dismiss() }
                 }
                 .padding(.leading, TFSpacing.xs)
             }
-            .alert("Не удалось сохранить Markdown", isPresented: $showsExportError) {
+            .alert("Не удалось сохранить файл", isPresented: $showsExportError) {
                 Button("Закрыть", role: .cancel) {}
             } message: {
                 Text("Проверьте соединение и попробуйте ещё раз.")
@@ -797,15 +534,16 @@ private final class NotebookResearchNavigation: ObservableObject {
 
     // An inner screen always returns to the library, even on a deep link.
     // The browser history may contain another section or an external page.
-    func returnToLibrary() -> Bool {
+    func returnToLibrary(entryPath: String) -> Bool {
         guard let webView, let current = webView.url else { return false }
         let origin = APIClient.baseURL
         guard NotebookDownloadPolicy.sameOrigin(current, as: origin),
               current.path.hasPrefix("/research/"),
-              current.path != "/research/",
-              let library = URL(string: "/research/", relativeTo: origin)?.absoluteURL
+              current.path != entryPath,
+              let library = URL(string: entryPath, relativeTo: origin)?.absoluteURL
         else { return false }
         if returning { return true }
+        if entryPath != "/research/" { webView.load(URLRequest(url: library)); return true }
         returning = true
         webView.evaluateJavaScript(
             "!window.dispatchEvent(new Event('taskflow:notebook-home', { cancelable: true }))"
@@ -822,6 +560,7 @@ private final class NotebookResearchNavigation: ObservableObject {
 
 private struct NotebookResearchView: UIViewRepresentable {
     let navigation: NotebookResearchNavigation
+    let entryPath: String
     let onExportFailure: () -> Void
 
     func makeCoordinator() -> Coordinator {
@@ -841,7 +580,7 @@ private struct NotebookResearchView: UIViewRepresentable {
         view.backgroundColor = .clear
         guard let token = KeychainService.shared.token,
               let host = APIClient.baseURL.host,
-              let url = URL(string: "/research/", relativeTo: APIClient.baseURL)?.absoluteURL,
+              let url = URL(string: entryPath, relativeTo: APIClient.baseURL)?.absoluteURL,
               let cookie = HTTPCookie(properties: [
                 .domain: host, .path: "/research/", .name: "tf_notebook",
                 .value: token, .expires: Date().addingTimeInterval(3600),
@@ -902,8 +641,8 @@ private struct NotebookResearchView: UIViewRepresentable {
             let id = ObjectIdentifier(download)
             guard downloads[id] != nil,
                   let http = response as? HTTPURLResponse, http.statusCode == 200,
-                  http.mimeType?.lowercased() == "text/markdown",
-                  let url = response.url, NotebookDownloadPolicy.allows(url, method: "GET", origin: origin)
+                  let url = response.url, NotebookDownloadPolicy.allows(url, method: "GET", origin: origin),
+                  NotebookDownloadPolicy.validContentType(http.mimeType, for: url)
             else {
                 downloads.removeValue(forKey: id)
                 completionHandler(nil)
@@ -915,7 +654,7 @@ private struct NotebookResearchView: UIViewRepresentable {
                 .appendingPathComponent("TaskFlow-Notebook-\(UUID().uuidString)", isDirectory: true)
             do {
                 try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
-                let file = directory.appendingPathComponent(NotebookDownloadPolicy.markdownFilename(suggestedFilename))
+                let file = directory.appendingPathComponent(NotebookDownloadPolicy.filename(suggestedFilename, for: url))
                 destinations[id] = file
                 completionHandler(file)
             } catch {

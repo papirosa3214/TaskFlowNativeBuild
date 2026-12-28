@@ -9,6 +9,7 @@ root = Path(__file__).resolve().parents[1]
 source = root / "Sources/Features/ChatV1/ChatV1ActionIndicatorStyle.swift"
 fixture = r'''
 import Foundation
+import CoreGraphics
 
 typealias Frame = ChatV1TerminalFrame
 assert(ChatV1ActionIndicatorStyle.defaultStyle == .geometry)

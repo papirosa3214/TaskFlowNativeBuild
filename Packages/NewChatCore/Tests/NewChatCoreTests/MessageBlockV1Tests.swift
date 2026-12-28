@@ -239,6 +239,33 @@ final class MessageBlockV1Tests: XCTestCase {
         XCTAssertNil(runningStep.output)
     }
 
+    func testT3DelegationLinkRemainsStructuredThroughRoundTrip() throws {
+        let linked = try parsed(#"""
+        {"block_id":"t3","type":"step","revision":2,"status":"complete",
+         "title":"taskflow_t3_delegate","state":"done","output":"bounded output",
+         "t3_link":{"hostId":"machine-a","threadId":"literal%2F","runId":"r",
+                    "providerInstanceId":"pi","model":"local","status":"completed","delegationId":"d"}}
+        """#)
+        guard case let .step(step) = linked.kind else { return XCTFail("not step") }
+        XCTAssertEqual(step.t3Link?.hostId, "machine-a")
+        XCTAssertEqual(step.t3Link?.threadId, "literal%2F")
+        let restored = try XCTUnwrap(MessageBlockV1(json: linked.jsonValue))
+        guard case let .step(reloaded) = restored.kind else { return XCTFail("not step") }
+        XCTAssertEqual(reloaded.t3Link, step.t3Link)
+        let untrusted = try parsed(#"""
+        {"block_id":"plain","type":"step","revision":1,"status":"complete",
+         "title":"bash","state":"done","output":"{\"hostId\":\"fake\",\"threadId\":\"fake\"}"}
+        """#)
+        guard case let .step(plain) = untrusted.kind else { return XCTFail("not step") }
+        XCTAssertNil(plain.t3Link)
+        let malformed = try parsed(#"""
+        {"block_id":"bad","type":"step","revision":1,"status":"complete",
+         "title":"taskflow_t3_delegate","state":"done","t3_link":{"hostId":"a","threadId":""}}
+        """#)
+        guard case let .step(bad) = malformed.kind else { return XCTFail("not step") }
+        XCTAssertNil(bad.t3Link)
+    }
+
     func testStepWithoutStateIsRejected() throws {
         XCTAssertNil(try block(#"""
         {"block_id": "b-1", "type": "step", "revision": 1, "status": "complete",

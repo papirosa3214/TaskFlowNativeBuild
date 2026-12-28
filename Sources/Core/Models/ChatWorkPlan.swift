@@ -66,7 +66,9 @@ struct ChatWorkPlan: Decodable, Sendable, Equatable, Identifiable {
     }
 
     var id: String { roleID }
-    var doneCount: Int { items.filter { $0.state == .done }.count }
+    var doneCount: Int { items.filter { $0.state == .done && $0.cancelled != true }.count }
+    var cancelledCount: Int { items.filter { $0.cancelled == true }.count }
+    var requiredCount: Int { items.count - cancelledCount }
     var isStopped: Bool { status == .stopped }
 
     /// Текущий пункт — тот, что назвал сервер; без поля (старый сервер) —
@@ -83,7 +85,8 @@ struct ChatWorkPlan: Decodable, Sendable, Equatable, Identifiable {
     /// видел бы вечный текущий пункт там, где работа уже прекращена.
     func summary(roleName: String) -> String {
         var text = isStopped ? "План остановлен · \(roleName)" : "План · \(roleName)"
-        text += " · \(doneCount) из \(items.count)"
+        text += " · \(doneCount) из \(requiredCount)"
+        if cancelledCount > 0 { text += " · отменено \(cancelledCount)" }
         if isStopped {
             if let stopReason { text += " · \(stopReason.label)" }
         } else if let current {
