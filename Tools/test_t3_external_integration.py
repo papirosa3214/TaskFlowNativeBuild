@@ -90,6 +90,22 @@ var out = T3CommandOutput()
 precondition(!out.apply(decode(T3CommandOutputFrame.self, #"{"kind":"replace","text":"one","truncated":false,"running":true}"#)))
 precondition(out.apply(decode(T3CommandOutputFrame.self, #"{"kind":"append","text":" two","truncated":true,"running":false}"#)))
 precondition(out.text == "one two" && out.truncated)
+// Ответ запуска несёт проекцию с первым сообщением — первый ход виден сразу.
+let launchJSON = #"{"hostId":"a","threadId":"same","projection":{"thread":{"id":"same","title":"Thread","providerInstanceId":"pi"},"runs":[],"runtimeRequests":[],"messages":[{"id":"m1","role":"user","text":"привет","streaming":false,"createdBy":"user","updatedAt":"2026-12-28T09:00:00Z"}],"turnItems":[{"id":"i1","threadId":"same","type":"user_message","messageId":"m1","text":"привет","streaming":false,"createdBy":"user","ordinal":0}],"visibleTurnItems":[{"position":0,"visibility":"local","sourceThreadId":"same","sourceItemId":"i1","item":{"id":"i1","threadId":"same","type":"user_message","messageId":"m1","text":"привет","streaming":false,"createdBy":"user","ordinal":0}}]}}"#
+let receipt = decode(T3LaunchReceipt.self, launchJSON)
+precondition(receipt.hostId == "a" && receipt.threadId == "same")
+var seeded = T3ThreadState(key: T3ThreadKey(hostID:"a", threadID:"same"))
+seeded.seed(receipt.projection!)
+precondition(seeded.rows.count == 1 && seeded.text(for: seeded.rows[0].item) == "привет")
+// Курсор остаётся пустым: живой поток всё равно заберёт authoritative снимок.
+precondition(seeded.cursor == nil)
+let foreignReceipt = decode(T3LaunchReceipt.self, #"{"hostId":"a","threadId":"other","projection":{"thread":{"id":"other","title":"Other","providerInstanceId":"pi"},"runs":[],"runtimeRequests":[],"messages":[],"turnItems":[],"visibleTurnItems":[]}}"#)
+var foreignSeed = T3ThreadState(key: T3ThreadKey(hostID:"a", threadID:"same"))
+foreignSeed.seed(foreignReceipt.projection!)
+precondition(foreignSeed.rows.isEmpty && foreignSeed.thread == nil)
+// Ответ без проекции — запуск не должен ломаться.
+let bare = decode(T3LaunchReceipt.self, #"{"hostId":"a","threadId":"same"}"#)
+precondition(bare.projection == nil)
 print("T3 wire, driver grouping, exact host/thread identity, replay and approval checks passed")
 '''
 with tempfile.TemporaryDirectory(prefix="taskflow-t3-ios-test-") as directory:
@@ -115,6 +131,7 @@ for name in ("Codex", "Claude", "Pi", "OpenCode", "Antigravity", "Cursor", "Fx",
         else:
             assert path.read_bytes().startswith(bytes([137, 80, 78, 71]))
 starter = (root / "Sources/Features/ChatV1/T3ExternalAgentScreen.swift").read_text()
+new_thread = starter.split("struct T3ExternalNewThreadScreen", 1)[1].split("private struct T3EnvironmentPicker", 1)[0]
 assert "t3.newThread.project" in starter and "t3.newThread.machine" in starter
 assert ".navigationDestination(isPresented: $showsMachines)" in starter
 assert "T3Catalog.launchProviders(host, driver: driver)" in starter
@@ -123,4 +140,13 @@ assert "providerInstanceId: provider.id, model: model.id" in starter
 assert "requestId: UUID().uuidString" in starter and "if let pending, let pendingHost" in starter
 assert "projectID = nil" in starter.split("private func selectHost",1)[1].split("private func launch",1)[0]
 assert "modelID = nil" in starter.split("private func selectHost",1)[1].split("private func launch",1)[0]
-print("T3 launch UI, host status, canonical provider assets and unknown driver fallback passed")
+# Первый ход продолжается в том же окне: маршрут не меняется, тред открывается
+# на месте стартового экрана, а первое сообщение приходит из ответа запуска.
+assert "openRoute" not in new_thread
+assert "launched = result" in new_thread
+assert "T3ExternalThreadScreen(key: launched.key, seed: launched.projection)" in new_thread
+# Согласованный вид стартового экрана не тронут: те же элементы, что и у
+# нативного стартера.
+assert "Выбрать рабочую папку" in starter and "Выбрать машину" in starter
+assert "Что будем создавать" in starter
+print("T3 launch UI, in-place first turn, host status, canonical provider assets and unknown driver fallback passed")

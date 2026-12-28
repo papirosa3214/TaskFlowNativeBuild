@@ -2,7 +2,6 @@ import Foundation
 
 private struct T3HostsEnvelope: Decodable { let hosts: [T3Host] }
 private struct T3ProvidersEnvelope: Decodable { let providers: [T3Provider] }
-private struct T3LaunchReceipt: Decodable { let hostId: String; let threadId: String }
 private struct T3CommandReceipt: Decodable {
     // Successful JSON response is the canonical T3 command receipt.
     init(from decoder: Decoder) throws { _ = try decoder.container(keyedBy: Key.self) }
@@ -53,11 +52,14 @@ extension APIClient {
         try await t3NDJSON(t3ThreadPath(key, tail: ["events"]), query: T3Route.resume(afterSequence), consume: consume)
     }
 
-    func t3Launch(_ host: T3Host, input: T3LaunchInput) async throws -> T3ThreadKey {
+    /// Запуск треда возвращает проекцию с первым сообщением — она нужна,
+    /// чтобы первый ход был виден сразу, а не после следующего снимка.
+    func t3Launch(_ host: T3Host, input: T3LaunchInput) async throws -> T3LaunchResult {
         let receipt: T3LaunchReceipt = try await request(.post, t3Path(["hosts", host.id, "threads"]),
                                                          body: input, caching: false, encodedPath: true)
         guard receipt.hostId == host.id, !receipt.threadId.isEmpty else { throw APIError.invalidResponse }
-        return T3ThreadKey(hostID: receipt.hostId, threadID: receipt.threadId)
+        return T3LaunchResult(key: T3ThreadKey(hostID: receipt.hostId, threadID: receipt.threadId),
+                               projection: receipt.projection)
     }
 
     func t3Send(_ key: T3ThreadKey, requestID: String, text: String) async throws {

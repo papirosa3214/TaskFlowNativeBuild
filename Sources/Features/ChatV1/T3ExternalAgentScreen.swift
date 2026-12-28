@@ -87,7 +87,6 @@ struct T3ExternalAgentScreen: View {
 /// New threads are created only by T3. The layout mirrors the native TaskFlow starter.
 struct T3ExternalNewThreadScreen: View {
     let driver: String
-    @Environment(\.openRoute) private var openRoute
     @Environment(T3ExternalCatalogStore.self) private var catalog
     @State private var hostID: String?
     @State private var projectID: String?
@@ -101,6 +100,8 @@ struct T3ExternalNewThreadScreen: View {
     @State private var sending = false
     @State private var showsProjects = false
     @State private var showsMachines = false
+    /// Тред, созданный из этого окна: первый ход продолжается здесь же.
+    @State private var launched: T3LaunchResult?
     private let api = APIClient()
 
     private var host: T3HostCatalog? { catalog.hosts.first { $0.host.id == hostID } }
@@ -124,6 +125,20 @@ struct T3ExternalNewThreadScreen: View {
     }
 
     var body: some View {
+        Group {
+            if let launched {
+                // Первый ход продолжается в этом же окне: тред открывается на
+                // месте стартового экрана, а не новой страницей в корне чата
+                // (владелец 28.12.2026).
+                T3ExternalThreadScreen(key: launched.key, seed: launched.projection)
+                    .tfChatTypography()
+            } else {
+                starter
+            }
+        }
+    }
+
+    private var starter: some View {
         VStack(spacing: 0) {
             Spacer(minLength: 0)
             VStack(spacing: TFSpacing.xl) {
@@ -182,7 +197,10 @@ struct T3ExternalNewThreadScreen: View {
             if hostID == nil, catalog.hosts.count == 1, let only = catalog.hosts.first {
                 selectHost(only.host.id)
             }
+            applyDefaults()
         }
+        .onChange(of: projects.count) { _, _ in applyDefaults() }
+        .onChange(of: providers.count) { _, _ in applyDefaults() }
         .tfSheet(isPresented: $showsProjects) {
             NavigationStack {
                 List {
@@ -312,6 +330,18 @@ struct T3ExternalNewThreadScreen: View {
         providerID = nil
         modelID = nil
         launchError = nil
+        applyDefaults()
+    }
+
+    /// Выбор по умолчанию — только там, где вариант однозначен: одна папка на
+    /// машине, провайдер T3 и его модель по умолчанию. Несколько папок —
+    /// выбор остаётся за владельцем.
+    private func applyDefaults() {
+        if projectID == nil, projects.count == 1 { projectID = projects[0].id }
+        if providerID == nil { providerID = providers.first?.id }
+        if modelID == nil, let entry = providers.first(where: { $0.id == providerID }) ?? providers.first {
+            modelID = (entry.models.first(where: { $0.isDefault == true }) ?? entry.models.first)?.id
+        }
     }
 
     private func launch() async {
@@ -336,11 +366,13 @@ struct T3ExternalNewThreadScreen: View {
         launchError = nil
         defer { sending = false }
         do {
-            let key = try await api.t3Launch(selectedHost, input: input)
+            let result = try await api.t3Launch(selectedHost, input: input)
             pending = nil
             pendingHost = nil
             draft = ""
-            openRoute?(.t3Thread(hostID: key.hostID, threadID: key.threadID))
+            // Тред открывается на месте этого экрана: первое сообщение видно
+            // здесь же, из проекции, которую вернул запуск.
+            launched = result
         } catch {
             launchError = error.localizedDescription
             if T3Presentation.definitiveRejection(error) { pending = nil; pendingHost = nil }

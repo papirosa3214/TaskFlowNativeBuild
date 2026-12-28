@@ -432,6 +432,55 @@ struct T3ThreadSnapshot: Decodable, Sendable {
     let approvalFingerprints: [String: String]?
 }
 
+/// Проекция из ответа запуска треда: сервер отдаёт её сразу после создания
+/// треда, поэтому первое сообщение видно без ожидания следующего снимка.
+/// Поля необязательны — неполный ответ T3 не должен ломать запуск.
+struct T3LaunchProjection: Decodable, Sendable {
+    let thread: T3ThreadDetail?
+    let runs: [T3Run]
+    let runtimeRequests: [T3RuntimeRequest]
+    let messages: [T3Message]
+    let turnItems: [T3TurnItem]
+    let visibleTurnItems: [T3ProjectedItem]
+
+    private enum CodingKeys: String, CodingKey {
+        case thread, runs, runtimeRequests, messages, turnItems, visibleTurnItems
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        thread = try? c.decodeIfPresent(T3ThreadDetail.self, forKey: .thread)
+        runs = (try? c.decodeIfPresent([T3Run].self, forKey: .runs)) ?? []
+        runtimeRequests = (try? c.decodeIfPresent([T3RuntimeRequest].self, forKey: .runtimeRequests)) ?? []
+        messages = (try? c.decodeIfPresent([T3Message].self, forKey: .messages)) ?? []
+        turnItems = (try? c.decodeIfPresent([T3TurnItem].self, forKey: .turnItems)) ?? []
+        visibleTurnItems = (try? c.decodeIfPresent([T3ProjectedItem].self, forKey: .visibleTurnItems)) ?? []
+    }
+}
+
+/// Ответ запуска треда. `projection` может отсутствовать — тогда первый экран
+/// ждёт authoritative снимок, как раньше.
+struct T3LaunchReceipt: Decodable, Sendable {
+    let hostId: String
+    let threadId: String
+    let projection: T3LaunchProjection?
+
+    private enum CodingKeys: String, CodingKey { case hostId, threadId, projection }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        hostId = try c.decode(String.self, forKey: .hostId)
+        threadId = try c.decode(String.self, forKey: .threadId)
+        projection = try? c.decodeIfPresent(T3LaunchProjection.self, forKey: .projection)
+    }
+}
+
+/// Результат запуска: тред и проекция, с которой он уже создан.
+struct T3LaunchResult: Sendable {
+    let key: T3ThreadKey
+    let projection: T3LaunchProjection?
+}
+
 struct T3HistoryPage: Decodable, Sendable {
     let snapshotSequence: Int
     let items: [T3ProjectedItem]
@@ -575,6 +624,22 @@ struct T3ThreadState: Sendable {
         approvalFingerprints = snapshot.approvalFingerprints ?? [:]
         historyCursor = snapshot.hasMoreHistory == true ? snapshot.historyCursor : nil
         return true
+    }
+
+    /// Показать первый ход сразу после запуска, не дожидаясь следующего
+    /// снимка. Курсор остаётся пустым: живой поток всё равно заберёт
+    /// authoritative снимок и подтвердит содержимое.
+    mutating func seed(_ projection: T3LaunchProjection) {
+        guard let thread = projection.thread, thread.id == key.threadID else { return }
+        self.thread = thread
+        rows = unique(projection.visibleTurnItems)
+        messages = Dictionary(projection.messages.map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })
+        runs = Dictionary(projection.runs.map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })
+        requests = Dictionary(projection.runtimeRequests.map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })
+        requestItems = Dictionary((projection.turnItems + projection.visibleTurnItems.map(\.item)).compactMap { item in
+            guard item.type == "approval_request", item.threadId == key.threadID, let id = item.requestId else { return nil }
+            return (id, item)
+        }, uniquingKeysWith: { _, latest in latest })
     }
 
     mutating func prepend(_ page: T3HistoryPage, requestedCursor: String) {
