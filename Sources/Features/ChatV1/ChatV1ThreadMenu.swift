@@ -145,7 +145,7 @@ private struct ChatV1ThreadMenuModifier: ViewModifier {
         .menuOrder(.fixed)
         .disabled(actions.pending != nil)
         .accessibilityLabel("Меню треда").accessibilityIdentifier("chat.threadMenu")
-        .hintAnchor(HintAnchorID.chatEssenceMenu)
+        .hintAnchor(isOwner ? HintAnchorID.chatEssenceMenu : "")
     }
 
     private var archiveButton: some View {
