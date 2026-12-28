@@ -18,6 +18,7 @@ public struct NotesScreen: View {
     private let startsNewNote: Bool
     @State private var hasStartedNewNote = false
     @State private var pendingNoteID: String?
+    @State private var isCreatingNote = false
 
     public init(startsNewNote: Bool = false) { self.startsNewNote = startsNewNote }
 
@@ -61,7 +62,7 @@ public struct NotesScreen: View {
             }
         }
         .navigationDestination(isPresented: $opensNotes) {
-            NotesDirectoryPage(viewModel: viewModel, materials: false, reload: reload, createNoteAndNavigate: createNoteAndNavigate)
+            NotesDirectoryPage(viewModel: viewModel, materials: false, reload: reload)
         }
         .navigationDestination(item: $pendingNoteID) { id in routeDestination(.noteEditor(noteID: id)) }
         .fullScreenCover(item: $notebookPage) { page in NotebookResearchScreen(page: page) }
@@ -76,7 +77,12 @@ public struct NotesScreen: View {
     }
 
     private func reload() async { await viewModel.load() }
-    private func createNoteAndNavigate() async { if let id = await viewModel.createNote() { pendingNoteID = id } }
+    private func createNoteAndNavigate() async {
+        guard !isCreatingNote, pendingNoteID == nil else { return }
+        isCreatingNote = true
+        defer { isCreatingNote = false }
+        if let id = await viewModel.createNote() { pendingNoteID = id }
+    }
 }
 
 private enum KnowledgeWebPage: String, Identifiable {
@@ -92,7 +98,8 @@ private struct NotesDirectoryPage: View {
     @Bindable var viewModel: NotesViewModel
     let materials: Bool
     let reload: @MainActor () async -> Void
-    let createNoteAndNavigate: @MainActor () async -> Void
+    @State private var openedNoteID: String?
+    @State private var isCreatingNote = false
 
     @State private var showRenameSheet = false
     @State private var renameText = ""
@@ -103,11 +110,30 @@ private struct NotesDirectoryPage: View {
     var body: some View {
         let groups = NotesTreeRow.groupRootFolders(viewModel.rows)
         let expanded = viewModel.expandedFolderIDs
-        if materials {
-            materialsPage(rows: groups.artifacts, expanded: expanded)
-        } else {
-            notesPage(rows: groups.regular, expanded: expanded)
+        Group {
+            if materials {
+                materialsPage(rows: groups.artifacts, expanded: expanded)
+            } else {
+                notesPage(rows: groups.regular, expanded: expanded)
+            }
         }
+        // Вложенный список владеет своим редактором. Переход через корневой
+        // NavigationPath или состояние родителя открывал экран под списком.
+        .navigationDestination(item: $openedNoteID) { id in
+            NoteEditorScreen(noteID: id)
+        }
+    }
+
+    private func openNote(_ id: String) {
+        guard openedNoteID == nil else { return }
+        openedNoteID = id
+    }
+
+    private func createNoteAndNavigate() async {
+        guard !isCreatingNote, openedNoteID == nil else { return }
+        isCreatingNote = true
+        defer { isCreatingNote = false }
+        if let id = await viewModel.createNote() { openNote(id) }
     }
 
     private func knowledgePage<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
@@ -384,7 +410,7 @@ private struct NotesDirectoryPage: View {
                     // кнопка строки, а не скрытый от VoiceOver чекбокс.
                     .accessibilityAddTraits(viewModel.isSelected(row) ? .isSelected : [])
             } else {
-                NavigationLink(value: AppRoute.noteEditor(noteID: note.id)) {
+                Button { openNote(note.id) } label: {
                     noteRowContent(row, note: note)
                 }
                 .buttonStyle(TFTapRowStyle())
