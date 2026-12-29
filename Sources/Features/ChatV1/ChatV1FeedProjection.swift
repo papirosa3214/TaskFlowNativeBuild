@@ -89,6 +89,8 @@ final class ChatV1FeedProjection {
     /// Есть ли в окне живой ход. Не каждый текстовый chunk: только смена
     /// членства streaming или переход streaming→terminal.
     private(set) var isWorking = false
+    /// Меняется только при изменении серверной связи, не при каждом символе.
+    private(set) var activeT3Delegations: [T3StepLink] = []
 
     /// Только изменения открытых вопросов будят нижнюю панель.
     private(set) var openQuestions: [ChatV1ComposerQuestion] = []
@@ -133,7 +135,10 @@ final class ChatV1FeedProjection {
     }
 
     private func refreshWorking(from rows: [ChatV1FeedRowState]) {
-        let next = Set(rows.filter { $0.message.status == .streaming }.map(\.messageID))
+        let streaming = rows.filter { $0.message.status == .streaming }
+        let links = T3DelegationPresentation.activeLinks(in: streaming.map(\.message))
+        if activeT3Delegations != links { activeT3Delegations = links }
+        let next = Set(streaming.map(\.messageID))
         guard next != streamingIDs else { return }
         streamingIDs = next
         let working = !next.isEmpty
