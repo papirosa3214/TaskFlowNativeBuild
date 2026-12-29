@@ -65,3 +65,14 @@ public extension APIClient {
         let _: SecretaryVisionAck = try await request(.post, "/secretary/vision/stop", body: ["chat_id": chatID, "room": room], timeout: 8, caching: false)
     }
 }
+
+private struct SecretaryPoseUpload: Encodable {
+    let chat_id: String
+    let room: String
+    let pose: SecretaryPoseFrame
+}
+extension APIClient {
+    func putSecretaryPose(chatID: String, room: String, pose: SecretaryPoseFrame) async throws {
+        let _: SecretaryVisionAck = try await request(.post, "/secretary/vision/pose", body: SecretaryPoseUpload(chat_id: chatID, room: room, pose: pose), timeout: 5, caching: false)
+    }
+}

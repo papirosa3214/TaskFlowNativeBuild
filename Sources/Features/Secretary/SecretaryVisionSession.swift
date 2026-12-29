@@ -10,6 +10,9 @@ final class SecretaryVisionSession {
     private(set) var isStarting = false
     private(set) var error: String?
     private(set) var frames = SecretaryVisionFrameState()
+    private(set) var pose: SecretaryPoseFrame?
+    @ObservationIgnored private var poseRenderer: SecretaryPoseRenderer?
+    @ObservationIgnored private var poseUpload: Task<Void, Never>?
     var isActive: Bool { generation != nil }
     @ObservationIgnored private var room: Room?
     private var generation: UUID?
@@ -49,6 +52,11 @@ final class SecretaryVisionSession {
                 await privateRoom.disconnect(); return
             }
             guard let video = publication?.track as? LocalVideoTrack else { throw VisionFailure.noCamera }
+            let renderer = SecretaryPoseRenderer { [weak self] frame in
+                Task { @MainActor in self?.acceptPose(frame, attempt: attempt) }
+            }
+            poseRenderer = renderer
+            video.add(videoRenderer: renderer)
             track = video; isStarting = false
             heartbeat = Task { [weak self] in
                 while !Task.isCancelled {
@@ -68,9 +76,24 @@ final class SecretaryVisionSession {
         }
     }
 
+    private func acceptPose(_ frame: SecretaryPoseFrame, attempt: UUID) {
+        guard generation == attempt, let binding else { return }
+        pose = frame
+        // The metadata path is bounded independently of capture and inference.
+        guard poseUpload == nil else { return }
+        poseUpload = Task { [weak self] in
+            guard let self else { return }
+            defer { if self.generation == attempt { self.poseUpload = nil } }
+            try? await self.api.putSecretaryPose(chatID: binding.chat, room: binding.token.room, pose: frame)
+        }
+    }
+
     /// Clear visible state synchronously before network cleanup; reconnect never restarts capture.
     func stop() async {
-        generation = nil; isStarting = false; track = nil; frames = SecretaryVisionFrameState()
+        generation = nil; isStarting = false; frames = SecretaryVisionFrameState(); pose = nil
+        if let renderer = poseRenderer { renderer.stop(); track?.remove(videoRenderer: renderer) }
+        poseRenderer = nil; track = nil
+        poseUpload?.cancel(); poseUpload = nil
         heartbeat?.cancel(); heartbeat = nil
         let previous = room; room = nil
         let ended = binding; binding = nil
