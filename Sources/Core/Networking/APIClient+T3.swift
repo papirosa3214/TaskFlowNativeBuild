@@ -67,6 +67,13 @@ extension APIClient {
                                                     body: ["requestId": requestID, "text": text], caching: false, encodedPath: true)
     }
 
+    func t3Configure(_ key: T3ThreadKey, input: T3ConfigureInput) async throws -> T3ConfigureReceipt {
+        let receipt: T3ConfigureReceipt = try await request(.post, t3ThreadPath(key, tail: ["configure"]),
+                                                           body: input, caching: false, encodedPath: true)
+        guard receipt.matches(key: key, input: input) else { throw APIError.invalidResponse }
+        return receipt
+    }
+
     func t3Stop(_ key: T3ThreadKey, runID: String) async throws {
         let _: T3CommandReceipt = try await request(.post, t3ThreadPath(key, tail: ["stop"]),
                                                     body: ["runId": runID], caching: false, encodedPath: true)

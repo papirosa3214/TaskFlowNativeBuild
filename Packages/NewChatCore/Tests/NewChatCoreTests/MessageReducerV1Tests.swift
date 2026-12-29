@@ -204,6 +204,40 @@ final class MessageReducerV1Tests: XCTestCase {
 
     // MARK: - Обычный жизненный цикл
 
+    func testLiveT3StepUpdateKeepsIdentityThroughReplayAndReconnect() throws {
+        let stepID = "t3-fixture"
+        let opened = MessageBlockV1(blockID: stepID, type: "step", revision: 1,
+            status: .streaming, kind: .step(MessageStepV1(title: "taskflow_t3_delegate", state: "running")))
+        let link = try XCTUnwrap(T3StepLink(json: .object([
+            "hostId": .string("vm"), "threadId": .string("thread"), "runId": .string("run"),
+            "providerInstanceId": .string("pi"), "model": .string("fixture"),
+            "status": .string("running"), "delegationId": .string("delegation")
+        ])))
+        let updated = MessageBlockV1(blockID: stepID, type: "step", revision: 2,
+            status: .streaming, kind: .step(MessageStepV1(title: "taskflow_t3_delegate", state: "running", t3Link: link)))
+        let update = try XCTUnwrap(MessageEventV1(json: JSONValue.parse("""
+        {"schema_version":1,"event_id":"evt-4","conversation_id":"conv-1","message_id":"msg-1",
+         "seq":4,"message_revision":4,"type":"block.update","payload":{"block":{
+         "block_id":"t3-fixture","type":"step","revision":2,"status":"streaming",
+         "title":"taskflow_t3_delegate","state":"running","t3_link":{"hostId":"vm","threadId":"thread",
+         "runId":"run","providerInstanceId":"pi","model":"fixture","status":"running","delegationId":"delegation"}}}}
+        """)))
+        XCTAssertEqual(update.payload, .blockUpdate(updated))
+        var state = makeState()
+        let visibleText = textBlock(content: "До вызова")
+        XCTAssertEqual(reduce(&state, [startEvent(), blockStartEvent(seq: 2, revision: 2, block: visibleText),
+            blockStartEvent(seq: 3, revision: 3, block: opened), update]), [])
+        XCTAssertEqual(state.message?.blocks, [visibleText, updated])
+        XCTAssertEqual(reduce(&state, [update]), [])
+        XCTAssertEqual(state.message?.blocks, [visibleText, updated])
+        var resumed = MessageStateV1(snapshot: try XCTUnwrap(state.message))
+        XCTAssertEqual(reduce(&resumed, [update]), [])
+        let closed = MessageBlockV1(blockID: stepID, type: "step", revision: 3,
+            status: .complete, kind: .step(MessageStepV1(title: "taskflow_t3_delegate", state: "done", t3Link: link)))
+        XCTAssertEqual(reduce(&resumed, [blockCompleteEvent(seq: 5, revision: 5, block: closed)]), [])
+        XCTAssertEqual(resumed.message?.blocks, [visibleText, closed])
+    }
+
     func testOrdinaryLifecycleStreamsThenReplacesWithCompleteSnapshot() {
         var state = makeState()
         XCTAssertEqual(state.lastSequence, 0)

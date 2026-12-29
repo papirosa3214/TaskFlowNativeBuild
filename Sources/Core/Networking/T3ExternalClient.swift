@@ -191,6 +191,8 @@ final class T3ExternalThreadStore {
     private(set) var submittedApprovals: Set<T3PendingApproval.Identity> = []
     private(set) var sendingApproval: T3PendingApproval.Identity?
     private(set) var stoppingRun: String?
+    private(set) var configuringSelection = false
+    private(set) var configurationUncertain = false
     private let api: APIClient
     @ObservationIgnored private var followEpoch = 0
 
@@ -209,7 +211,36 @@ final class T3ExternalThreadStore {
     }
 
     var canSend: Bool {
-        isConnected && projection.thread != nil && projection.thread?.deletedAt == nil && projection.thread?.archivedAt == nil
+        isConnected && !configuringSelection && !configurationUncertain && projection.thread != nil && projection.thread?.deletedAt == nil && projection.thread?.archivedAt == nil
+    }
+
+    var canConfigureSelection: Bool {
+        isConnected && !configuringSelection && !configurationUncertain && projection.canConfigureSelection
+    }
+
+    /// No local reparenting or fake selection. The T3 stream or one fresh
+    /// bounded snapshot confirms the same host/thread's actual model.
+    func configure(_ input: T3ConfigureInput) async throws {
+        guard canConfigureSelection,
+              projection.configureInput(providerInstanceId: input.providerInstanceId, model: input.model,
+                                        requestId: input.requestId) == input,
+              providers.contains(where: { $0.instanceId == input.providerInstanceId && $0.acceptsLaunch && $0.models.contains(where: { $0.slug == input.model }) })
+        else { throw APIError.conflict(message: "Тред или модель T3 изменились. Обновите состояние.") }
+        configuringSelection = true
+        defer { configuringSelection = false }
+        do {
+            let receipt = try await api.t3Configure(key, input: input)
+            if projection.thread?.modelSelection != receipt.modelSelection { try await refresh() }
+            guard projection.thread?.modelSelection == receipt.modelSelection else {
+                throw APIError.conflict(message: "T3 Code изменил выбор. Проверьте текущую модель.")
+            }
+        } catch {
+            // A lost response must not allow sending to an unknown provider.
+            // Never resend an ambiguous switch automatically.
+            do { try await refresh() }
+            catch { configurationUncertain = true }
+            throw error
+        }
     }
 
     var directory: String? {
@@ -271,6 +302,7 @@ final class T3ExternalThreadStore {
             throw APIError.invalidResponse
         }
         if replaced { presentationRevision &+= 1 }
+        configurationUncertain = false
         updateSubmitted()
     }
 
@@ -284,6 +316,7 @@ final class T3ExternalThreadStore {
         if let snapshot = event.snapshot {
             guard projection.replace(snapshot) else { throw T3Unavailable() }
             presentationRevision &+= 1
+            configurationUncertain = false
             streamError = nil
         } else {
             let previous = projection.cursor
@@ -291,6 +324,7 @@ final class T3ExternalThreadStore {
             if projection.cursor != previous, let change = event.event,
                change.message != nil || change.item != nil || change.run != nil || change.thread != nil {
                 presentationRevision &+= 1
+                if change.thread != nil { configurationUncertain = false }
             }
         }
         // A live request or item update invalidates its snapshot-bound fingerprint.
