@@ -118,23 +118,27 @@ struct StructuredDocumentBlockView: View {
             }
             .fixedSize(horizontal: false, vertical: true)
         case .code(let text, let language):
-            VStack(alignment: .leading, spacing: TFSpacing.xs) {
-                if let language, !language.isEmpty {
-                    Text(language.uppercased())
-                        .tfText(.meta)
-                        .foregroundStyle(Color.tfDim)
+            if MermaidRenderPolicy.disposition(language: language, source: text, streaming: false) != .code {
+                MermaidDiagramView(source: text)
+            } else {
+                VStack(alignment: .leading, spacing: TFSpacing.xs) {
+                    if let language, !language.isEmpty {
+                        Text(language.uppercased())
+                            .tfText(.meta)
+                            .foregroundStyle(Color.tfDim)
+                    }
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        Text(text)
+                            .font(chatGroup.map { Font.tfChat($0) } ?? (typeSettingsEnabled ? .system(.callout, design: .monospaced) : .tfChat(.mono)))
+                            .foregroundStyle(Color.tfText)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
                 }
-                ScrollView(.horizontal, showsIndicators: false) {
-                    Text(text)
-                        .font(chatGroup.map { Font.tfChat($0) } ?? (typeSettingsEnabled ? .system(.callout, design: .monospaced) : .tfChat(.mono)))
-                        .foregroundStyle(Color.tfText)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
+                .padding(TFSpacing.md)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.tfCard, in: RoundedRectangle(cornerRadius: TFRadius.md))
             }
-            .padding(TFSpacing.md)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.tfCard, in: RoundedRectangle(cornerRadius: TFRadius.md))
         case .table(let rows):
             // Таблица в чате (владелец 19.11.2026) — тем же `ChatTableView`,
             // что и виджет-таблица: тёмная подложка карточки, линии
