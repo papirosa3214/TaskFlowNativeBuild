@@ -1,4 +1,5 @@
 import Foundation
+import CoreGraphics
 
 struct SecretaryPoseJoint: Codable, Sendable {
     let name: String
@@ -69,5 +70,59 @@ enum SecretaryPoseMath {
         if shape>0.025{return "pose_changed"}
         if hypot(ca.0-cb.0,ca.1-cb.1)>0.025{return "position_changed"}
         return "steady_in_frame"
+    }
+}
+
+/// Local UI diagnostics, intentionally excluded from the metadata wire contract.
+struct SecretaryPoseRequestStatus: Sendable {
+    enum State: Equatable { case empty, insufficient, detected, failed }
+    let observations: Int
+    let joints: Int
+    let rendered: Int
+    let failed: Bool
+
+    init(observations: Int, joints: Int, rendered: Int, failed: Bool = false) {
+        self.observations = observations; self.joints = joints; self.rendered = rendered; self.failed = failed
+    }
+
+    var state: State {
+        if failed { return .failed }
+        if rendered > 0 { return .detected }
+        return observations == 0 ? .empty : .insufficient
+    }
+}
+
+struct SecretaryPoseSample: Sendable {
+    let frame: SecretaryPoseFrame?
+    let capturedAt: TimeInterval // monotonic uptime, not wall-clock or personal data
+    let hands: SecretaryPoseRequestStatus
+    let people: SecretaryPoseRequestStatus
+    let animals: SecretaryPoseRequestStatus
+
+    func isFresh(at uptime: TimeInterval) -> Bool {
+        let age = uptime - capturedAt
+        return age >= 0 && age <= 2
+    }
+}
+
+enum SecretaryPoseGeometry {
+    static func orientedSize(width: Int, height: Int, quarterTurns: Int) -> CGSize {
+        quarterTurns.isMultiple(of: 2)
+            ? CGSize(width: CGFloat(width), height: CGFloat(height)) : CGSize(width: CGFloat(height), height: CGFloat(width))
+    }
+
+    static func diagnosticsHeight(availableHeight: CGFloat, expanded: Bool) -> CGFloat {
+        expanded ? 0 : min(150, max(0, availableHeight * 0.28))
+    }
+
+    static func aspectFit(image: CGSize, canvas: CGSize) -> CGRect? {
+        guard [image.width, image.height, canvas.width, canvas.height].allSatisfy({ $0.isFinite && $0 > 0 }) else { return nil }
+        let scale = min(canvas.width / image.width, canvas.height / image.height)
+        let w = image.width * scale, h = image.height * scale
+        return CGRect(x: (canvas.width - w) / 2, y: (canvas.height - h) / 2, width: w, height: h)
+    }
+
+    static func point(x: Double, y: Double, in rect: CGRect) -> CGPoint {
+        CGPoint(x: rect.minX + CGFloat(x) * rect.width, y: rect.minY + CGFloat(y) * rect.height)
     }
 }

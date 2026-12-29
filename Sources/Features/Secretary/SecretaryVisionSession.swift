@@ -10,7 +10,7 @@ final class SecretaryVisionSession {
     private(set) var isStarting = false
     private(set) var error: String?
     private(set) var frames = SecretaryVisionFrameState()
-    private(set) var pose: SecretaryPoseFrame?
+    private(set) var pose: SecretaryPoseSample?
     @ObservationIgnored private var poseRenderer: SecretaryPoseRenderer?
     @ObservationIgnored private var poseUpload: Task<Void, Never>?
     var isActive: Bool { generation != nil }
@@ -76,9 +76,10 @@ final class SecretaryVisionSession {
         }
     }
 
-    private func acceptPose(_ frame: SecretaryPoseFrame, attempt: UUID) {
+    private func acceptPose(_ sample: SecretaryPoseSample, attempt: UUID) {
         guard generation == attempt, let binding else { return }
-        pose = frame
+        pose = sample
+        guard let frame = sample.frame else { return }
         // The metadata path is bounded independently of capture and inference.
         guard poseUpload == nil else { return }
         poseUpload = Task { [weak self] in

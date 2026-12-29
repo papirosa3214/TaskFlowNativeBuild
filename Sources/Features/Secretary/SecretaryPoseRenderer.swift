@@ -11,9 +11,9 @@ final class SecretaryPoseRenderer: NSObject, VideoRenderer, @unchecked Sendable 
     private var busy = false
     private var lastStart: UInt64 = 0
     private let processor = SecretaryPoseProcessor()
-    private let deliver: @Sendable (SecretaryPoseFrame) -> Void
+    private let deliver: @Sendable (SecretaryPoseSample) -> Void
 
-    init(deliver: @escaping @Sendable (SecretaryPoseFrame) -> Void) { self.deliver = deliver }
+    init(deliver: @escaping @Sendable (SecretaryPoseSample) -> Void) { self.deliver = deliver }
     @MainActor var isAdaptiveStreamEnabled: Bool { false }
     @MainActor var adaptiveStreamSize: CGSize { .zero }
     func stop() { lock.withLock { active = false } }
@@ -25,11 +25,18 @@ final class SecretaryPoseRenderer: NSObject, VideoRenderer, @unchecked Sendable 
             busy = true; lastStart = now; return true
         }
         guard accepted else { return }
+        let capturedAt = ProcessInfo.processInfo.systemUptime
         queue.async { [self] in
             defer { lock.withLock { busy = false } }
             guard lock.withLock({ active }) else { return }
             let buffer = (frame.buffer as? CVPixelVideoBuffer)?.pixelBuffer ?? (frame.buffer as? I420VideoBuffer)?.toPixelBuffer()
-            guard let buffer else { return }
+            guard let buffer else {
+                let unavailable = SecretaryPoseRequestStatus(observations: 0, joints: 0, rendered: 0)
+                if lock.withLock({ active }) {
+                    deliver(.init(frame: nil, capturedAt: capturedAt, hands: unavailable, people: unavailable, animals: unavailable))
+                }
+                return
+            }
             let orientation: CGImagePropertyOrientation
             switch frame.rotation {
             case ._0: orientation = .up
@@ -37,7 +44,7 @@ final class SecretaryPoseRenderer: NSObject, VideoRenderer, @unchecked Sendable 
             case ._180: orientation = .down
             case ._270: orientation = .left
             }
-            let result = processor.process(buffer, orientation: orientation)
+            let result = processor.process(buffer, orientation: orientation, capturedAt: capturedAt)
             if lock.withLock({ active }) { deliver(result) }
         }
     }
