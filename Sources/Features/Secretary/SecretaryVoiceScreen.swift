@@ -5,19 +5,6 @@ import Combine
 import ActivityKit
 import UIKit
 
-/// Голосовой разговор с Помощником владельца через LiveKit (Задача 5 плана Супер
-/// Помощник владельца). Состояния `.speaking`/`.listening` запитаны событиями комнаты
-/// через `RoomDelegate` (Задача 6). `.thinking` не используется отдельно —
-/// Gemini Live отвечает почти без паузы, различимой паузы «думает» на живой
-/// проверке не искали отдельного сигнала под неё (см. журнал плана).
-enum SecretaryVoiceState: Equatable {
-    case connecting
-    case listening
-    case thinking
-    case speaking
-    case failed(String)
-}
-
 @MainActor
 @Observable
 final class SecretaryVoiceViewModel {
@@ -101,7 +88,12 @@ final class SecretaryVoiceViewModel {
     @ObservationIgnored private lazy var agentMeter = AudioLevelMeter { [weak self] in self?.agentLevel = $0 }
 
     func start(chatID: String) async {
-        guard !isEndingConnection, presentation.begin(chatID: chatID) else { return }
+        guard !isEndingConnection else { return }
+        if presentation.isActive {
+            expand()
+            return
+        }
+        guard presentation.begin(chatID: chatID) else { return }
         mode = .selected
         state = .connecting
         callStartedAt = Date()
@@ -203,10 +195,14 @@ final class SecretaryVoiceViewModel {
     }
 
     func minimize() {
-        presentation.minimize()
+        guard presentation.minimize() else { return }
+        ClientLog.shared.add("voice:minimize")
         Task { await vision.stop() }
     }
-    func expand() { presentation.expand() }
+    func expand() {
+        guard presentation.expand() else { return }
+        ClientLog.shared.add("voice:expand")
+    }
 
     func stop() async {
         presentation.end()
@@ -282,7 +278,7 @@ extension SecretaryVoiceViewModel: RoomDelegate {
     nonisolated func room(_ room: Room, didStartReconnectWithMode reconnectMode: ReconnectMode) {
         Task { @MainActor in
             guard self.room === room, self.microphoneReady else { return }
-            self.state = .connecting
+            self.state = .reconnecting
             ClientLog.shared.add("voice:room-reconnecting")
         }
     }
@@ -309,19 +305,10 @@ struct SecretaryVoiceFloatingControl: View {
     let viewModel: SecretaryVoiceViewModel
     let onOpenChat: () -> Void
 
-    private var status: String {
-        switch viewModel.state {
-        case .connecting: "Подключение"
-        case .listening, .thinking: "Слушает"
-        case .speaking: "Говорит"
-        case .failed: "Соединение прервано"
-        }
-    }
-
     var body: some View {
         SecretaryVoiceMiniPlayer(
-            level: viewModel.state == .speaking ? viewModel.agentLevel : viewModel.micLevel,
-            status: status,
+            level: viewModel.state.isConnecting ? 0 : (viewModel.state == .speaking ? viewModel.agentLevel : viewModel.micLevel),
+            status: viewModel.state.statusLabel,
             isFailed: { if case .failed = viewModel.state { return true }; return false }(),
             onExpand: { viewModel.expand() },
             onOpenChat: onOpenChat,
@@ -467,7 +454,7 @@ struct SecretaryVoiceScreen: View {
                 }
             }
             .buttonStyle(.plain).tfText(.action)
-            .disabled(viewModel.state == .connecting || isFailed || viewModel.isScreenSharing)
+            .disabled(viewModel.state.isConnecting || isFailed || viewModel.isScreenSharing)
             .accessibilityIdentifier("voice.private-vision")
             if let error = viewModel.vision.error { Text(error).tfText(.body).foregroundStyle(Color.tfRed) }
             Button(viewModel.isScreenSharing ? "Остановить трансляцию экрана" : "Показать экран Помощнику",
@@ -476,7 +463,7 @@ struct SecretaryVoiceScreen: View {
             }
             .buttonStyle(.plain)
             .tfText(.action)
-            .disabled(viewModel.state == .connecting || isFailed || !viewModel.mode.supportsScreen || viewModel.vision.isActive)
+            .disabled(viewModel.state.isConnecting || isFailed || !viewModel.mode.supportsScreen || viewModel.vision.isActive)
             .hintAnchor(HintAnchorID.voiceScreenShare)
             if viewModel.mode != .standard {
                 Text(viewModel.mode.title).tfText(.action).foregroundStyle(Color.tfSub)
@@ -504,7 +491,7 @@ struct SecretaryVoiceScreen: View {
         switch viewModel.state {
         case .speaking: viewModel.agentLevel
         case .listening, .thinking: viewModel.micLevel
-        case .connecting, .failed: 0
+        case .connecting, .reconnecting, .failed: 0
         }
     }
 
@@ -518,6 +505,8 @@ struct SecretaryVoiceScreen: View {
         switch viewModel.state {
         case .connecting:
             Text("Подключаюсь…").tfText(.body).foregroundStyle(Color.tfSub)
+        case .reconnecting:
+            Text("Переподключаюсь…").tfText(.body).foregroundStyle(Color.tfSub)
         case .failed(let message):
             Text("Не получилось: \(message)").tfText(.body).foregroundStyle(Color.tfRed)
                 .multilineTextAlignment(.center)
@@ -529,6 +518,7 @@ struct SecretaryVoiceScreen: View {
     private var accessibilityText: String {
         switch viewModel.state {
         case .connecting: "Подключаюсь"
+        case .reconnecting: "Переподключаюсь"
         case .listening, .thinking: "Помощник владельца слушает"
         case .speaking: "Помощник владельца говорит"
         case .failed(let message): "Не получилось: \(message)"

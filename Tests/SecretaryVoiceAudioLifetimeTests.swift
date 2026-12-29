@@ -28,6 +28,29 @@ final class SecretaryVoiceAudioLifetimeTests: XCTestCase {
         XCTAssertFalse(audio.isOwned)
     }
 
+    func testActualPresentationTransitionsAreIdempotent() {
+        var presentation = SecretaryVoicePresentation()
+        XCTAssertFalse(presentation.minimize())
+        XCTAssertFalse(presentation.expand())
+        XCTAssertTrue(presentation.begin(chatID: "conversation"))
+        XCTAssertFalse(presentation.expand())
+        XCTAssertTrue(presentation.minimize())
+        XCTAssertFalse(presentation.minimize())
+        XCTAssertTrue(presentation.expand())
+        XCTAssertFalse(presentation.expand())
+        XCTAssertEqual(presentation.chatID, "conversation")
+    }
+
+    func testVisibleStatusDistinguishesConnectionAndRecovery() {
+        XCTAssertEqual(SecretaryVoiceState.connecting.statusLabel, "Подключение")
+        XCTAssertEqual(SecretaryVoiceState.reconnecting.statusLabel, "Переподключение")
+        XCTAssertEqual(SecretaryVoiceState.listening.statusLabel, "Слушает")
+        XCTAssertEqual(SecretaryVoiceState.speaking.statusLabel, "Говорит")
+        XCTAssertEqual(SecretaryVoiceState.failed("private detail").statusLabel, "Соединение прервано")
+        XCTAssertTrue(SecretaryVoiceState.reconnecting.isConnecting)
+        XCTAssertFalse(SecretaryVoiceState.listening.isConnecting)
+    }
+
     func testOtherCallCannotOvertakeCurrentLeaseOrReleaseIt() throws {
         let audio = SecretaryVoiceAudioLifetime()
         let current = UUID(), other = UUID()
