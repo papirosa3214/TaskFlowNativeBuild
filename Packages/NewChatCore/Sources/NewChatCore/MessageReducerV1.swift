@@ -122,6 +122,28 @@ public enum MessageReducerV1 {
             state.recordProcessed(eventID: event.eventID, sequence: event.seq)
             return []
 
+        case let (.blockUpdate, .blockUpdate(block)):
+            guard let current = state.message,
+                  current.status == .streaming,
+                  block.status == .streaming,
+                  case let .step(step) = block.kind,
+                  step.state == "running", step.t3Link != nil, step.output == nil,
+                  let index = current.blocks.firstIndex(where: { $0.blockID == block.blockID }),
+                  current.blocks[index].status == .streaming,
+                  case let .step(previous) = current.blocks[index].kind,
+                  previous.state == "running",
+                  previous.title == step.title,
+                  block.revision == current.blocks[index].revision + 1
+            else { return enterSnapshotRecovery(&state) }
+            // Полный типизированный блок: заменяем только эту позицию;
+            // ни текст, ни соседние действия не пересобираем.
+            var blocks = current.blocks
+            blocks[index] = block
+            state.message = updated(current, blocks: blocks, event: event)
+            state.lastSequence = event.seq
+            state.recordProcessed(eventID: event.eventID, sequence: event.seq)
+            return []
+
         case let (.blockDelta, .blockDelta(delta)):
             guard let current = state.message,
                   current.status == .streaming,
@@ -305,7 +327,7 @@ public enum MessageReducerV1 {
         switch payload {
         case .messageStart, .messageComplete, .messageError:
             return true
-        case .blockStart, .blockDelta, .blockComplete:
+        case .blockStart, .blockUpdate, .blockDelta, .blockComplete:
             return false
         }
     }

@@ -52,6 +52,9 @@ final class ChatV1FirstResponseTiming {
             guard let entry = entries[key], entry.firstText == nil || !entry.firstOutput else { return }
             remember(block.blockID, type: block.type, key: key)
             noteContent(block.content, kind: block.type, key: key, source: "ws", wireAt: wireAt)
+        case .blockUpdate:
+            // Метаданные действия не являются первым текстом или выводом.
+            return
         case .blockDelta(let delta):
             guard let entry = entries[key], entry.firstText == nil || !entry.firstOutput else { return }
             // Old envelopes can identify the kind with an earlier block.start.

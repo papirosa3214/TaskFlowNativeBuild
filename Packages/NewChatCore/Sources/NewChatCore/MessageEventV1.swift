@@ -5,6 +5,7 @@ import Foundation
 public enum MessageEventTypeV1: String, Equatable, Sendable {
     case messageStart = "message.start"
     case blockStart = "block.start"
+    case blockUpdate = "block.update"
     case blockDelta = "block.delta"
     case blockComplete = "block.complete"
     case messageComplete = "message.complete"
@@ -94,6 +95,7 @@ public struct MessageEventV1: Equatable, Sendable, JSONValueDecodable {
              let (.messageError, .messageError(value, _, _)):
             message = value
         case (.blockStart, .blockStart),
+             (.blockUpdate, .blockUpdate),
              (.blockDelta, .blockDelta),
              (.blockComplete, .blockComplete):
             return true

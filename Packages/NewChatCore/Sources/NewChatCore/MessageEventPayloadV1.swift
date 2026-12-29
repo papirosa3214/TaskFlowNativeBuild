@@ -7,6 +7,7 @@ import Foundation
 public enum MessageEventPayloadV1: Equatable, Sendable {
     case messageStart(ChatMessageV1)
     case blockStart(MessageBlockV1)
+    case blockUpdate(MessageBlockV1)
     case blockDelta(MessageBlockDeltaV1)
     case blockComplete(MessageBlockV1)
     case messageComplete(ChatMessageV1)
@@ -25,6 +26,14 @@ public enum MessageEventPayloadV1: Equatable, Sendable {
                   block.status == .streaming
             else { return nil }
             self = .blockStart(block)
+
+        case .blockUpdate:
+            guard let block = Self.block(in: json),
+                  block.status == .streaming,
+                  case let .step(step) = block.kind,
+                  step.state == "running", step.t3Link != nil, step.output == nil
+            else { return nil }
+            self = .blockUpdate(block)
 
         case .blockDelta:
             guard let delta = MessageBlockDeltaV1(json: json) else { return nil }
