@@ -24,7 +24,23 @@ enum ChatV1ActionSegment: Equatable {
             if !run.isEmpty { result.append(.actions(run)) }
             run = []
         }
+        // Обновление статуса отдельным вызовом не создаёт ещё одну карточку.
+        // Место первого блока остаётся прежним, поля берём из последней связи.
+        var latest: [String: T3StepLink] = [:]
         for row in rows {
+            if let link = row.t3Link { latest[link.delegationId] = link }
+        }
+        var shown = Set<String>()
+        for row in rows {
+            // Типизированный внешний вызов — самостоятельная карточка в ленте.
+            if let link = row.t3Link {
+                guard shown.insert(link.delegationId).inserted else { continue }
+                flush()
+                var card = row
+                card.t3Link = latest[link.delegationId]
+                result.append(.row(card))
+                continue
+            }
             switch row.payload {
             case .step, .thinking:
                 run.append(row)
