@@ -418,7 +418,7 @@ struct SecretaryVoiceScreen: View {
     let onOpenChat: () -> Void
 
     var body: some View {
-        VStack(spacing: TFSpacing.xl) {
+        VStack(spacing: viewModel.vision.track == nil ? TFSpacing.xl : TFSpacing.sm) {
             HStack {
                 TFIconButton("chevron.down", label: "Свернуть голосовой разговор") { viewModel.minimize() }
                     .accessibilityIdentifier("voice.minimize")
@@ -429,10 +429,11 @@ struct SecretaryVoiceScreen: View {
                 TFIconButton("text.bubble", label: "Открыть переписку") { onOpenChat() }
                     .accessibilityIdentifier("voice.open-chat")
             }
-            Spacer()
             if viewModel.vision.track != nil {
                 SecretaryVisionPreview(session: viewModel.vision)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
+                Spacer()
                 SecretaryMicRing(level: voiceLevel, isFailed: isFailed)
                     .frame(maxWidth: 340)
                     .aspectRatio(1, contentMode: .fit)
@@ -444,8 +445,9 @@ struct SecretaryVoiceScreen: View {
                     .accessibilityAddTraits(viewModel.state == .speaking ? .isButton : [])
                     .accessibilityHint(viewModel.state == .speaking ? "Перебить Помощника владельца" : "")
             }
-            caption
-                .frame(minHeight: 44, alignment: .top)
+            if viewModel.vision.track == nil || isFailed {
+                caption.frame(minHeight: 44, alignment: .top)
+            }
             if viewModel.vision.isStarting { Text("Подключение камеры…").tfText(.caption) }
             Button(viewModel.vision.isActive ? "Остановить камеру" : "Машинное зрение",
                    systemImage: viewModel.vision.isActive ? "stop.circle" : "camera") {
@@ -455,30 +457,35 @@ struct SecretaryVoiceScreen: View {
                 }
             }
             .buttonStyle(.plain).tfText(.action)
-            .disabled(viewModel.state.isConnecting || isFailed || viewModel.isScreenSharing)
+            .disabled(!viewModel.vision.isActive && (viewModel.state.isConnecting || isFailed || viewModel.isScreenSharing))
             .accessibilityIdentifier("voice.private-vision")
+            .layoutPriority(1)
             if let error = viewModel.vision.error { Text(error).tfText(.body).foregroundStyle(Color.tfRed) }
-            Button(viewModel.isScreenSharing ? "Остановить трансляцию экрана" : "Показать экран Помощнику",
-                   systemImage: viewModel.isScreenSharing ? "stop.circle" : "rectangle.on.rectangle") {
-                viewModel.requestScreenShare()
+            if viewModel.vision.track == nil {
+                Button(viewModel.isScreenSharing ? "Остановить трансляцию экрана" : "Показать экран Помощнику",
+                       systemImage: viewModel.isScreenSharing ? "stop.circle" : "rectangle.on.rectangle") {
+                    viewModel.requestScreenShare()
+                }
+                .buttonStyle(.plain)
+                .tfText(.action)
+                .disabled(viewModel.state.isConnecting || isFailed || !viewModel.mode.supportsScreen || viewModel.vision.isActive)
+                .hintAnchor(HintAnchorID.voiceScreenShare)
+                if viewModel.mode != .standard {
+                    Text(viewModel.mode.title).tfText(.action).foregroundStyle(Color.tfSub)
+                }
+                if let error = viewModel.screenShareError {
+                    Text(error).tfText(.body).foregroundStyle(Color.tfRed)
+                }
+                Spacer()
             }
-            .buttonStyle(.plain)
-            .tfText(.action)
-            .disabled(viewModel.state.isConnecting || isFailed || !viewModel.mode.supportsScreen || viewModel.vision.isActive)
-            .hintAnchor(HintAnchorID.voiceScreenShare)
-            if viewModel.mode != .standard {
-                Text(viewModel.mode.title).tfText(.action).foregroundStyle(Color.tfSub)
-            }
-            if let error = viewModel.screenShareError {
-                Text(error).tfText(.body).foregroundStyle(Color.tfRed)
-            }
-            Spacer()
+
             // Завершить звонок — свайп внизу, под большим пальцем, а не
             // крестик сверху (владелец 26.09.2026).
             HangUpSlider { Task { await viewModel.stop() } }
                 .accessibilityIdentifier("voice.end")
+                .layoutPriority(1)
         }
-        .padding(TFSpacing.xl)
+        .padding(viewModel.vision.track == nil ? TFSpacing.xl : TFSpacing.sm)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color.tfBackground.ignoresSafeArea())
         .navigationBarBackButtonHidden()

@@ -1,4 +1,5 @@
 import Foundation
+import CoreGraphics
 #if !SECRETARY_POSE_STAND
 import XCTest
 @testable import TaskFlow
@@ -22,7 +23,38 @@ private enum PoseChecks {
         precondition(SecretaryPoseMath.motion(current: moved, previous: open) == "position_changed")
         precondition(SecretaryPoseMath.motion(current: fist, previous: open) == "pose_changed")
         precondition(SecretaryPoseMath.motion(current: open, previous: []) == nil)
-        print("Pose geometry checks passed")
+        let landscape = SecretaryPoseGeometry.orientedSize(width: 1280, height: 720, quarterTurns: 0)
+        let portrait = SecretaryPoseGeometry.orientedSize(width: 1280, height: 720, quarterTurns: 1)
+        precondition(landscape == CGSize(width: 1280, height: 720))
+        precondition(portrait == CGSize(width: 720, height: 1280))
+        precondition(SecretaryPoseGeometry.orientedSize(width: 1280, height: 720, quarterTurns: 3) == portrait)
+        precondition(SecretaryPoseGeometry.orientedSize(width: 1280, height: 720, quarterTurns: 2) == landscape)
+        let fit = SecretaryPoseGeometry.aspectFit(image: portrait, canvas: CGSize(width: 320, height: 240))!
+        precondition(fit == CGRect(x: 92.5, y: 0, width: 135, height: 240))
+        precondition(SecretaryPoseGeometry.point(x: 0.5, y: 0.25, in: fit) == CGPoint(x: 160, y: 60))
+        precondition(SecretaryPoseGeometry.aspectFit(image: .zero, canvas: CGSize(width: 320, height: 240)) == nil)
+        precondition(abs(SecretaryPoseGeometry.diagnosticsHeight(availableHeight: 450, expanded: false) - 126) < 0.001)
+        precondition(SecretaryPoseGeometry.diagnosticsHeight(availableHeight: 450, expanded: true) == 0)
+        precondition(SecretaryPoseGeometry.diagnosticsHeight(availableHeight: 160, expanded: false) > 44.7 && SecretaryPoseGeometry.diagnosticsHeight(availableHeight: 160, expanded: false) < 44.9)
+        let missing = SecretaryPoseRequestStatus(observations: 0, joints: 0, rendered: 0)
+        let sparse = SecretaryPoseRequestStatus(observations: 1, joints: 2, rendered: 0)
+        let detected = SecretaryPoseRequestStatus(observations: 1, joints: 13, rendered: 1)
+        let failed = SecretaryPoseRequestStatus(observations: 0, joints: 0, rendered: 0, failed: true)
+        precondition(missing.state == .empty)
+        precondition(sparse.state == .insufficient)
+        precondition(detected.state == .detected)
+        precondition(failed.state == .failed)
+        let sample = SecretaryPoseSample(frame: .init(sequence: 1, width: 720, height: 1280, observations: [.init(kind: "hand", gesture: "open_palm", motion: nil, joints: open)]), capturedAt: 100, hands: detected, people: missing, animals: failed)
+        precondition(sample.isFresh(at: 101))
+        precondition(!sample.isFresh(at: 103))
+        precondition(!sample.isFresh(at: 99))
+        let emptyFrame = SecretaryPoseSample(frame: .init(sequence: 2, width: 720, height: 1280, observations: []), capturedAt: 101, hands: missing, people: missing, animals: missing)
+        precondition(emptyFrame.isFresh(at: 101.5) && emptyFrame.frame?.observations.isEmpty == true)
+        let noBuffer = SecretaryPoseSample(frame: nil, capturedAt: 102, hands: missing, people: missing, animals: missing)
+        precondition(noBuffer.isFresh(at: 102.5) && noBuffer.frame == nil)
+        let wire = try! JSONSerialization.jsonObject(with: JSONEncoder().encode(sample.frame!)) as! [String: Any]
+        precondition(Set(wire.keys) == Set(["sequence", "width", "height", "observations"]))
+        print("Pose geometry and diagnostic checks passed")
     }
 }
 #if SECRETARY_POSE_STAND
