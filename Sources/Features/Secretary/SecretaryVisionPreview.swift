@@ -71,7 +71,12 @@ private struct SecretaryPoseOverlay: View {
     }
     private static func edges(_ kind: String) -> [(String,String)] {
         if kind == "hand" {
-            let fingers = ["index","middle","ring","little"].flatMap { prefix in [("wrist", prefix+"MCP"),(prefix+"MCP",prefix+"PIP"),(prefix+"PIP",prefix+"DIP"),(prefix+"DIP",prefix+"Tip")] }
+            var fingers: [(String, String)] = []
+            for prefix in ["index", "middle", "ring", "little"] {
+                let mcp = prefix + "MCP", pip = prefix + "PIP"
+                let dip = prefix + "DIP", tip = prefix + "Tip"
+                fingers.append(contentsOf: [("wrist", mcp), (mcp, pip), (pip, dip), (dip, tip)])
+            }
             return [("wrist","thumbCMC"),("thumbCMC","thumbMP"),("thumbMP","thumbIP"),("thumbIP","thumbTip")] + fingers
         }
         if kind == "person" { return [("nose","neck"),("neck","leftShoulder"),("neck","rightShoulder"),("leftShoulder","leftElbow"),("rightShoulder","rightElbow"),("leftElbow","leftWrist"),("rightElbow","rightWrist"),("neck","root"),("root","leftHip"),("root","rightHip"),("leftHip","leftKnee"),("rightHip","rightKnee"),("leftKnee","leftAnkle"),("rightKnee","rightAnkle")] }
