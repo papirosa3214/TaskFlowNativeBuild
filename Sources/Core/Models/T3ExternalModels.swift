@@ -49,6 +49,27 @@ struct T3ModelSelection: Decodable, Equatable, Sendable {
     let model: String
 }
 
+/// Owner-selected change to one native T3 thread. No permission-mode input.
+struct T3ConfigureInput: Encodable, Equatable, Sendable {
+    let requestId: String
+    let expectedProviderInstanceId: String
+    let expectedModel: String
+    let providerInstanceId: String
+    let model: String
+    var crossesProvider: Bool { expectedProviderInstanceId != providerInstanceId }
+}
+
+struct T3ConfigureReceipt: Decodable, Sendable {
+    let hostId: String
+    let threadId: String
+    let status: String
+    let modelSelection: T3ModelSelection
+    func matches(key: T3ThreadKey, input: T3ConfigureInput) -> Bool {
+        hostId == key.hostID && threadId == key.threadID && ["confirmed", "unchanged"].contains(status)
+            && modelSelection.instanceId == input.providerInstanceId && modelSelection.model == input.model
+    }
+}
+
 struct T3ThreadKey: Hashable, Sendable {
     let hostID: String
     let threadID: String
@@ -302,6 +323,7 @@ struct T3ThreadDetail: Decodable, Equatable, Sendable {
     let modelSelection: T3ModelSelection?
     let projectId: String?
     let runtimeMode: String?
+    let interactionMode: String?
     let deletedAt: String?
     let archivedAt: String?
 }
@@ -519,7 +541,7 @@ struct T3ThreadStreamRecord: Decodable, Sendable {
             run = ["run.created", "run.updated"].contains(type) ? try c.decode(T3Run.self, forKey: .payload) : nil
             request = type == "runtime-request.updated" ? try c.decode(T3RuntimeRequest.self, forKey: .payload) : nil
             thread = ["thread.created", "thread.archived", "thread.unarchived", "thread.deleted",
-                      "thread.metadata-updated", "thread.runtime-mode-updated", "thread.model-selection-updated",
+                      "thread.metadata-updated", "thread.runtime-mode-updated", "thread.interaction-mode-updated", "thread.model-selection-updated",
                       "thread.provider-switched"].contains(type)
                 ? try c.decode(T3ThreadDetail.self, forKey: .payload) : nil
         }
@@ -605,6 +627,23 @@ struct T3ThreadState: Sendable {
         let active = runs.values.filter { T3Run.isActive($0.status) }
         return active.filter { $0.status != "queued" }.max { $0.ordinal < $1.ordinal }
             ?? active.max { $0.ordinal < $1.ordinal }
+    }
+
+    /// Native projection is the only selection state. The server independently
+    /// validates pending/background work and the expected selection before dispatch.
+    var canConfigureSelection: Bool {
+        guard let thread, thread.id == key.threadID, thread.deletedAt == nil, thread.archivedAt == nil,
+              let selection = thread.modelSelection, selection.instanceId == thread.providerInstanceId,
+              !selection.model.isEmpty else { return false }
+        return activeRun == nil && !requests.values.contains { $0.status == "pending" }
+    }
+
+    func configureInput(providerInstanceId: String, model: String, requestId: String) -> T3ConfigureInput? {
+        guard canConfigureSelection, let current = thread?.modelSelection,
+              !providerInstanceId.isEmpty, !model.isEmpty, !requestId.isEmpty,
+              current.instanceId != providerInstanceId || current.model != model else { return nil }
+        return T3ConfigureInput(requestId: requestId, expectedProviderInstanceId: current.instanceId,
+                                expectedModel: current.model, providerInstanceId: providerInstanceId, model: model)
     }
 
     var approvals: [T3PendingApproval] {
