@@ -4,6 +4,7 @@ from pathlib import Path
 import subprocess, tempfile
 root=Path(__file__).resolve().parents[1]
 source=(root/'Sources/Chat/Shared/ChatMessageSpeaker.swift').read_text()
+audio_lifetime=(root/'Sources/Core/Speech/SecretaryVoiceAudioLifetime.swift').read_text()
 def method(marker):
     start=source.index(marker);opening=source.index('{',start);end=opening+1;depth=1
     while depth:
@@ -15,6 +16,7 @@ delegates += source[source.index('extension ChatMessageSpeaker: AVAudioPlayerDel
 delegates = delegates.replace('extension ChatMessageSpeaker: AVSpeechSynthesizerDelegate', 'extension Speaker').replace('extension ChatMessageSpeaker: AVAudioPlayerDelegate', 'extension Speaker')
 harness=r'''
 import Foundation
+__AUDIO_LIFETIME__
 final class AVSpeechUtterance {}
 typealias AVSpeechSynthesizer = Synth
 final class Synth {
@@ -98,10 +100,24 @@ __DELEGATES__
         check("old audio callback cannot clear new player",callbacks.audioPlayer === nextPlayer && callbacks.speakingID=="next-audio")
         callbacks.errorText="old error";callbacks.stop()
         check("explicit stop clears prior error",callbacks.errorText==nil)
+        let owner=UUID()
+        try! SecretaryVoiceAudioLifetime.shared.begin(owner, prepare: {}, acquire: { {} })
+        let blocked=Speaker();AVAudioSession.session.active=true
+        let priorPlays=AVAudioPlayer.plays
+        blocked.readCloud(id:"during-call",text:"A",provider:"gemini")
+        await settle()
+        blocked.play(data:Data([1]),id:"during-call")
+        check("active call blocks competing playback and preserves AVAudioSession",blocked.api.pending.isEmpty && blocked.errorText != nil && AVAudioPlayer.plays==priorPlays && AVAudioSession.session.active)
+        SecretaryVoiceAudioLifetime.shared.end(owner)
+        AVAudioSession.session.active=false
+        AVAudioPlayer.succeeds=true
+        blocked.play(data:Data([1]),id:"after-call")
+        check("playback is available after the call ends",blocked.speakingID=="after-call" && AVAudioPlayer.plays==priorPlays+1)
+        blocked.stop()
         exit(failed==0 ? 0:1)
     }
 }
-'''.replace('__METHODS__',methods).replace('__DELEGATES__',delegates)
+'''.replace('__AUDIO_LIFETIME__',audio_lifetime).replace('__METHODS__',methods).replace('__DELEGATES__',delegates)
 with tempfile.TemporaryDirectory(prefix='tf-speech-lifecycle-') as tmp:
     tmp=Path(tmp);main=tmp/'main.swift';main.write_text(harness);exe=tmp/'run'
     subprocess.run(['swiftc','-j','1','-parse-as-library',str(main),'-o',str(exe)],check=True,timeout=30)

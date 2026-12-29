@@ -386,7 +386,14 @@ public final class DictationEngine {
     /// Пуш-ту-токовый режим: жмём — пишем, ещё раз жмём (или зовём
     /// `stopRecordingAndTranscribe`) — получаем текст. Дозагружает модель
     /// сама, если она ещё не скачана (первая диктовка в жизни установки).
+    /// Уже открытый захват нельзя прерывать началом голосового звонка.
+    var hasOngoingCapture: Bool { isStartingRecording || recordingState == .recording }
+
     public func startRecording(alwaysShowLiveText: Bool = false) async {
+        guard !SecretaryVoiceAudioLifetime.shared.isOwned else {
+            recordingState = .failed("Завершите голосовой разговор перед диктовкой")
+            return
+        }
         // После ошибки состояние остаётся .failed, а следующая диктовка
         // молча выходила по guard ниже: кнопка «мертва» до перезапуска
         // приложения (владелец 08.12.2026). Новая попытка снимает ошибку.

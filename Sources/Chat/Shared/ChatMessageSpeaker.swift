@@ -89,6 +89,10 @@ final class ChatMessageSpeaker: NSObject, ObservableObject {
     /// Чтение ответа облачным провайдером: текст уходит на 110, обратно — m4a
     /// (`POST /api/speech/tts`); ключи провайдера в телефон не попадают.
     private func readCloud(id: String, text: String, provider: String, voice: String? = nil) {
+        guard !SecretaryVoiceAudioLifetime.shared.isOwned else {
+            errorText = "Завершите голосовой разговор перед озвучкой"
+            return
+        }
         let prepared = ChatSpeechText.prepare(text)
         guard !prepared.isEmpty else { return }
         stop()
@@ -122,6 +126,10 @@ final class ChatMessageSpeaker: NSObject, ObservableObject {
 
     /// Проиграть готовый файл сервера: образец голоса или озвучку ответа.
     func play(data: Data, id: String) {
+        guard !SecretaryVoiceAudioLifetime.shared.isOwned else {
+            errorText = "Завершите голосовой разговор перед озвучкой"
+            return
+        }
         stop()
         errorText = nil
         do {
@@ -145,6 +153,10 @@ final class ChatMessageSpeaker: NSObject, ObservableObject {
     }
 
     func speak(id: String, text: String) {
+        guard !SecretaryVoiceAudioLifetime.shared.isOwned else {
+            errorText = "Завершите голосовой разговор перед озвучкой"
+            return
+        }
         let prepared = ChatSpeechText.prepare(text)
         guard !prepared.isEmpty else { return }
         stop()
