@@ -27,6 +27,7 @@ final class SecretaryVoiceViewModel {
     var micLevel: Double = 0
     var agentLevel: Double = 0
 
+    let vision = SecretaryVisionSession()
     private(set) var isScreenSharing = false
     private(set) var mode: SecretaryVoiceMode = .standard
     var screenShareError: String?
@@ -39,12 +40,14 @@ final class SecretaryVoiceViewModel {
 
     /// Shows Apple's consent UI; capture starts only after the owner's system confirmation.
     func requestScreenShare() {
-        guard mode.supportsScreen, room?.connectionState == .connected else { return }
+        guard !vision.isActive, mode.supportsScreen, room?.connectionState == .connected else { return }
         if isScreenSharing { BroadcastManager.shared.requestStop() }
         else { BroadcastManager.shared.requestActivation() }
     }
 
     private func broadcastChanged(_ started: Bool) async {
+        // Never mirror a local-camera preview into the cloud voice room.
+        if started && vision.isActive { BroadcastManager.shared.requestStop(); return }
         guard let room, room.connectionState == .connected, presentation.isActive else {
             if started { BroadcastManager.shared.requestStop() }
             return
@@ -199,12 +202,18 @@ final class SecretaryVoiceViewModel {
         })
     }
 
-    func minimize() { presentation.minimize() }
+    func minimize() {
+        presentation.minimize()
+        Task { await vision.stop() }
+    }
     func expand() { presentation.expand() }
 
     func stop() async {
         presentation.end()
-        guard let id = connectionID else { return }
+        guard let id = connectionID else {
+            Task { await vision.stop() }
+            return
+        }
         await finishConnection(id)
     }
 
@@ -212,6 +221,8 @@ final class SecretaryVoiceViewModel {
     /// Новый звонок не стартует до локального отключения старого.
     private func finishConnection(_ id: UUID) async {
         guard connectionID == id else { return }
+        // Stop the private camera independently; audio teardown must not wait for HTTP.
+        Task { await vision.stop() }
         isEndingConnection = true
         audioLifecycleObservers.removeAll()
         microphoneReady = false
@@ -414,6 +425,7 @@ private struct HangUpSlider: View {
 }
 
 struct SecretaryVoiceScreen: View {
+    @Environment(\.scenePhase) private var scenePhase
     @Bindable var viewModel: SecretaryVoiceViewModel
     let onOpenChat: () -> Void
 
@@ -430,25 +442,41 @@ struct SecretaryVoiceScreen: View {
                     .accessibilityIdentifier("voice.open-chat")
             }
             Spacer()
-            SecretaryMicRing(level: voiceLevel, isFailed: isFailed)
-                .frame(maxWidth: 340)
-                .aspectRatio(1, contentMode: .fit)
-                .frame(maxWidth: .infinity)
-                .contentShape(Rectangle())
-                .onTapGesture { viewModel.interrupt() }
-                .accessibilityElement()
-                .accessibilityLabel(accessibilityText)
-                .accessibilityAddTraits(viewModel.state == .speaking ? .isButton : [])
-                .accessibilityHint(viewModel.state == .speaking ? "Перебить Помощника владельца" : "")
+            if viewModel.vision.track != nil {
+                SecretaryVisionPreview(session: viewModel.vision)
+            } else {
+                SecretaryMicRing(level: voiceLevel, isFailed: isFailed)
+                    .frame(maxWidth: 340)
+                    .aspectRatio(1, contentMode: .fit)
+                    .frame(maxWidth: .infinity)
+                    .contentShape(Rectangle())
+                    .onTapGesture { viewModel.interrupt() }
+                    .accessibilityElement()
+                    .accessibilityLabel(accessibilityText)
+                    .accessibilityAddTraits(viewModel.state == .speaking ? .isButton : [])
+                    .accessibilityHint(viewModel.state == .speaking ? "Перебить Помощника владельца" : "")
+            }
             caption
                 .frame(minHeight: 44, alignment: .top)
+            if viewModel.vision.isStarting { Text("Подключение камеры…").tfText(.caption) }
+            Button(viewModel.vision.isActive ? "Остановить камеру" : "Машинное зрение",
+                   systemImage: viewModel.vision.isActive ? "stop.circle" : "camera") {
+                Task {
+                    if viewModel.vision.isActive { await viewModel.vision.stop() }
+                    else if !viewModel.isScreenSharing, !BroadcastManager.shared.isBroadcasting, let chat = viewModel.presentation.chatID { await viewModel.vision.start(chatID: chat) }
+                }
+            }
+            .buttonStyle(.plain).tfText(.action)
+            .disabled(viewModel.state == .connecting || isFailed || viewModel.isScreenSharing)
+            .accessibilityIdentifier("voice.private-vision")
+            if let error = viewModel.vision.error { Text(error).tfText(.body).foregroundStyle(Color.tfRed) }
             Button(viewModel.isScreenSharing ? "Остановить трансляцию экрана" : "Показать экран Помощнику",
                    systemImage: viewModel.isScreenSharing ? "stop.circle" : "rectangle.on.rectangle") {
                 viewModel.requestScreenShare()
             }
             .buttonStyle(.plain)
             .tfText(.action)
-            .disabled(viewModel.state == .connecting || isFailed || !viewModel.mode.supportsScreen)
+            .disabled(viewModel.state == .connecting || isFailed || !viewModel.mode.supportsScreen || viewModel.vision.isActive)
             .hintAnchor(HintAnchorID.voiceScreenShare)
             if viewModel.mode != .standard {
                 Text(viewModel.mode.title).tfText(.action).foregroundStyle(Color.tfSub)
@@ -466,6 +494,10 @@ struct SecretaryVoiceScreen: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color.tfBackground.ignoresSafeArea())
         .navigationBarBackButtonHidden()
+        .onDisappear { Task { await viewModel.vision.stop() } }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background { Task { await viewModel.vision.stop() } }
+        }
     }
 
     private var voiceLevel: Double {

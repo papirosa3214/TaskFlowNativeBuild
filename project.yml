@@ -192,7 +192,7 @@ targets:
         NSCalendarsUsageDescription: Нужен для отображения и создания событий в календаре.
         NSCalendarsFullAccessUsageDescription: Нужен для синхронизации событий календаря с вашими задачами.
         # Снимок камерой в чат — пункт «Камера» в меню «+» (владелец 26.09.2026).
-        NSCameraUsageDescription: Нужен, чтобы сделать снимок и прикрепить его к сообщению в чате.
+        NSCameraUsageDescription: Камера нужна для снимков в чате и включаемого вами локального машинного зрения.
         NSRemindersUsageDescription: Нужен для синхронизации задач с Apple Напоминаниями.
         NSRemindersFullAccessUsageDescription: Нужен для создания и управления напоминаниями в Apple Напоминаниях.
         # Вход по Face ID — `SettingsViewModel.swift`, `LAContext`.

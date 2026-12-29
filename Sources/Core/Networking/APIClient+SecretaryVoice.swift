@@ -52,3 +52,16 @@ public extension APIClient {
         try await requestVoid(.post, "/secretary/voice-calls/\(id)/end")
     }
 }
+
+private struct SecretaryVisionAck: Decodable { let ok: Bool }
+public extension APIClient {
+    func startSecretaryVision(chatID: String) async throws -> SecretaryVisionToken {
+        try await request(.post, "/secretary/vision/start", body: ["chat_id": chatID], timeout: 10, caching: false)
+    }
+    func heartbeatSecretaryVision(chatID: String, room: String) async throws {
+        let _: SecretaryVisionAck = try await request(.post, "/secretary/vision/heartbeat", body: ["chat_id": chatID, "room": room], timeout: 8, caching: false)
+    }
+    func stopSecretaryVision(chatID: String, room: String) async throws {
+        let _: SecretaryVisionAck = try await request(.post, "/secretary/vision/stop", body: ["chat_id": chatID, "room": room], timeout: 8, caching: false)
+    }
+}
