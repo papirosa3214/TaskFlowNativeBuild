@@ -251,7 +251,8 @@ public final class RealtimeClient {
         components.host = APIClient.baseURL.host
         components.port = APIClient.baseURL.port
         components.path = "/ws"
-        components.queryItems = [URLQueryItem(name: "token", value: token)]
+        components.queryItems = [URLQueryItem(name: "token", value: token),
+                                 URLQueryItem(name: "chat_v1_step_updates", value: "1")]
         guard let url = components.url else { return }
 
         let newTask = session.webSocketTask(with: url)
