@@ -7,6 +7,7 @@ struct T3ExternalThreadScreen: View {
     @State private var store: T3ExternalThreadStore
     @Environment(\.scenePhase) private var scenePhase
     @Environment(AttentionInboxStore.self) private var inbox
+    @Environment(T3ExternalCatalogStore.self) private var catalog
     @StateObject private var expansion = RoleFeedExpansion()
     @State private var draft = ""
     @State private var retryText: String?
@@ -25,6 +26,9 @@ struct T3ExternalThreadScreen: View {
     @State private var chatAvailableHeight: CGFloat = 0
     @State private var showsThreadInfo = false
     @State private var pendingAnchor: PendingAnchor?
+    @State private var proposedSelection: T3ConfigureInput?
+    @State private var showsSelectionConfirmation = false
+    @State private var retrySelection: T3ConfigureInput?
 
     private struct PendingAnchor {
         let text: String
@@ -82,6 +86,16 @@ struct T3ExternalThreadScreen: View {
                     .navigationTitle("Сведения о треде")
                     .navigationBarTitleDisplayMode(.inline)
             }
+        }
+        .confirmationDialog("Передать тред другому агенту?", isPresented: $showsSelectionConfirmation,
+                            titleVisibility: .visible, presenting: proposedSelection) { input in
+            Button("Переключить агента") {
+                proposedSelection = nil
+                Task { await configure(input) }
+            }
+            Button("Отмена", role: .cancel) { proposedSelection = nil }
+        } message: { _ in
+            Text("Тред и история останутся на этой машине. T3 Code передаст новому агенту ограниченную часть контекста; внутреннее состояние прежнего провайдера может не перенестись.")
         }
         .environment(\.chatV1FeedExpansion, expansion)
         .environment(\.t3ExternalTimeline, true)
@@ -153,8 +167,18 @@ struct T3ExternalThreadScreen: View {
         VStack(alignment: .leading, spacing: TFSpacing.xs) {
             Text(store.hostLabel ?? key.hostID)
                 .tfText(.caption).foregroundStyle(Color.tfSub)
-            if let model = store.projection.thread?.modelSelection?.model {
-                Text(model).tfText(.caption).foregroundStyle(Color.tfSub)
+            if let selection = store.projection.thread?.modelSelection {
+                let provider = store.providers.first { $0.instanceId == selection.instanceId }
+                Text((provider?.displayName ?? selection.instanceId) + " · " + (provider?.models.first { $0.slug == selection.model }?.name ?? selection.model))
+                    .tfText(.caption).foregroundStyle(Color.tfSub)
+            }
+            if let mode = store.projection.thread?.runtimeMode {
+                Text(mode == "approval-required" ? "Разрешения: подтверждение требуется" : "Разрешения T3: " + mode)
+                    .tfText(.caption).foregroundStyle(Color.tfSub)
+            }
+            if let mode = store.projection.thread?.interactionMode {
+                Text(mode == "default" ? "Режим T3: обычный" : "Режим T3: " + mode)
+                    .tfText(.caption).foregroundStyle(Color.tfSub)
             }
             if let directory = store.directory {
                 Text(directory).tfText(.caption).foregroundStyle(Color.tfSub).textSelection(.enabled)
@@ -187,6 +211,15 @@ struct T3ExternalThreadScreen: View {
                         questionContent: questionContent)
                         .padding(.top, TFSpacing.xs)
                     TFErrorBanner(operationError)
+                    if store.configurationUncertain {
+                        TFButton("Обновить состояние T3", variant: .secondary, isEnabled: !store.isLoading) {
+                            Task {
+                                do { try await store.refresh(); operationError = nil }
+                                catch { operationError = error.localizedDescription }
+                                await catalog.refreshShells(hostID: key.hostID)
+                            }
+                        }
+                    }
                 }
             },
             input: {
@@ -205,13 +238,79 @@ struct T3ExternalThreadScreen: View {
                             onAttachmentSource: { _ in }, onSendText: { Task { await send() } },
                             availableHeight: max(0, chatAvailableHeight - composerAccessoriesHeight
                                 - TFSpacing.sm - TFSpacing.xs - (composerFocused ? TFSpacing.xs : 0)),
-                            focus: $composerFocused, allowsAttachments: false)
+                            focus: $composerFocused, allowsAttachments: false, externalToolbarControl: AnyView(modelMenu))
                             .disabled(sending)
                     }
                 }
                 .padding(.top, TFSpacing.sm)
                 .padding(.bottom, TFSpacing.xs)
             })
+    }
+
+    /// Same model-picker visual language as the T3 starter. All choices belong
+    /// to this environment; the machine, thread key, draft and navigation stay put.
+    private var modelMenu: some View {
+        let selection = store.projection.thread?.modelSelection
+        let provider = store.providers.first { $0.instanceId == selection?.instanceId }
+        let available = store.providers.filter(\.acceptsLaunch)
+        return Menu {
+            ForEach(available) { entry in
+                Section(entry.displayName) {
+                    ForEach(entry.models) { model in
+                        Button {
+                            chooseSelection(provider: entry, model: model)
+                        } label: {
+                            if selection?.instanceId == entry.id && selection?.model == model.id {
+                                Label(model.name, systemImage: "checkmark")
+                            } else { Text(model.name) }
+                        }
+                    }
+                }
+            }
+        } label: {
+            HStack(spacing: TFSpacing.xs) {
+                T3DriverIcon(driver: provider?.driver ?? "unresolved", side: TFIconSize.md)
+                Image(systemName: "chevron.down").tfTypeFont(size: TFIconSize.xs, weight: .semibold)
+            }
+            .foregroundStyle(Color.tfText).frame(minWidth: TFHitTarget.min, minHeight: TFHitTarget.min)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!store.canConfigureSelection || available.isEmpty || sending || retryText != nil)
+        .accessibilityLabel("Выбрать агента и модель T3")
+        .accessibilityValue(selection.map { (provider?.displayName ?? $0.instanceId) + " · " + $0.model } ?? "Неизвестно")
+        .accessibilityIdentifier("t3.thread.model")
+    }
+
+    private func chooseSelection(provider: T3Provider, model: T3Provider.Model) {
+        guard store.canConfigureSelection, !sending, retryText == nil,
+              let candidate = store.projection.configureInput(providerInstanceId: provider.id, model: model.id,
+                                                              requestId: UUID().uuidString) else { return }
+        let input: T3ConfigureInput
+        if let retrySelection,
+           store.projection.configureInput(providerInstanceId: provider.id, model: model.id,
+                                           requestId: retrySelection.requestId) == retrySelection {
+            input = retrySelection
+        } else { input = candidate }
+        if input.crossesProvider {
+            composerFocused = false
+            proposedSelection = input
+            showsSelectionConfirmation = true
+        } else { Task { await configure(input) } }
+    }
+
+    private func configure(_ input: T3ConfigureInput) async {
+        guard store.canConfigureSelection, !sending, retryText == nil else { return }
+        retrySelection = input
+        operationError = nil
+        do {
+            try await store.configure(input)
+            retrySelection = nil
+        } catch {
+            operationError = error.localizedDescription
+            if T3Presentation.definitiveRejection(error) { retrySelection = nil }
+        }
+        await catalog.refreshShells(hostID: key.hostID)
     }
 
     private var questionContent: AnyView? {
