@@ -1,3 +1,4 @@
+import NewChatCore
 import SwiftUI
 
 /// Одна компактная пилюля над полем ввода (владелец 11.11.2026, как в T3
@@ -54,6 +55,10 @@ struct ChatComposerPill: View {
     var onCloseSecretInput: () -> Void = {}
     /// Открытый вопрос раскрывает эту же поверхность, не отдельную панель.
     var questionContent: AnyView? = nil
+    /// Серверные связи только текущего живого хода; прочие чаты передают пустой список.
+    var externalDelegations: [T3StepLink] = []
+    @Environment(T3ExternalCatalogStore.self) private var t3Catalog: T3ExternalCatalogStore?
+    @Environment(\.openRoute) private var openRoute
 
     /// Какая часть панели открыта. Каждый сегмент открывает своё (владелец
     /// 20.11.2026): план — планы, «роли» — работающих, «Работает» — всё, как раньше.
@@ -69,10 +74,13 @@ struct ChatComposerPill: View {
     @State private var queuedIndex = 0
 
     private var running: [ChatComposerStatus.Running] { status.activeRunning }
+    private var hasRunning: Bool { !running.isEmpty || !externalDelegations.isEmpty }
+    private var runningCount: Int { running.count + externalDelegations.count }
     private var allRunningAreWorking: Bool { running.allSatisfy { $0.state == .working } }
-    private var runningSectionTitle: String { allRunningAreWorking ? "Работают" : "Вызовы ролей" }
+    private var runningSectionTitle: String { externalDelegations.isEmpty ? (allRunningAreWorking ? "Работают" : "Вызовы ролей") : "Вызовы агентов" }
     private var runningSummary: String {
-        allRunningAreWorking ? Self.runningText(running.count) : "Вызовы ролей: \(running.count)"
+        if !externalDelegations.isEmpty { return "Агенты: \(runningCount)" }
+        return allRunningAreWorking ? Self.runningText(running.count) : "Вызовы ролей: \(running.count)"
     }
     private var planTotal: Int { plans.reduce(0) { $0 + $1.items.count } }
     private var planDone: Int { plans.reduce(0) { $0 + $1.doneCount } }
@@ -82,7 +90,7 @@ struct ChatComposerPill: View {
     private var hasWorkingSegment: Bool { isWorking && showsWorkingSegment }
     private var isEmpty: Bool {
         questionContent == nil && secretInputContent == nil && onOpenSecretInput == nil && goal == nil && !hasWorkingSegment && !(showsSent && !isWorking) && onStop == nil
-            && plans.isEmpty && running.isEmpty && status.queued.isEmpty && status.background.isEmpty
+            && plans.isEmpty && !hasRunning && status.queued.isEmpty && status.background.isEmpty
     }
     /// В панели есть что показать. Без этого раскрытая панель — пустая
     /// плашка с отступами, тонкая полоска на месте пилюли (владелец
@@ -91,7 +99,7 @@ struct ChatComposerPill: View {
     private var showsPlansPart: Bool {
         (openPart == .all || openPart == .plans || openPart == .goal) && !plans.isEmpty
     }
-    private var showsRunningPart: Bool { (openPart == .all || openPart == .running) && !running.isEmpty }
+    private var showsRunningPart: Bool { (openPart == .all || openPart == .running) && hasRunning }
     private var openPartHasContent: Bool { showsGoalPart || showsPlansPart || showsRunningPart }
 
     /// Нажатие на сегмент: открыть его часть панели или закрыть. Части без
@@ -101,9 +109,9 @@ struct ChatComposerPill: View {
             if openPart == part { openPart = nil; return }
             let hasContent: Bool
             switch part {
-            case .all: hasContent = goal != nil || !plans.isEmpty || !running.isEmpty
+            case .all: hasContent = goal != nil || !plans.isEmpty || hasRunning
             case .plans: hasContent = !plans.isEmpty
-            case .running: hasContent = !running.isEmpty
+            case .running: hasContent = hasRunning
             case .goal: hasContent = goal != nil
             }
             openPart = hasContent ? part : nil
@@ -285,7 +293,7 @@ struct ChatComposerPill: View {
 
     /// Состав сегментов: при его смене пилюля плавно меняет ширину.
     private var segmentKey: [Bool] {
-        [showsSent && !isWorking, hasWorkingSegment, !running.isEmpty, onStop != nil, !plans.isEmpty, !status.queued.isEmpty, goal != nil, onOpenSecretInput != nil]
+        [showsSent && !isWorking, hasWorkingSegment, hasRunning, onStop != nil, !plans.isEmpty, !status.queued.isEmpty, goal != nil, onOpenSecretInput != nil]
     }
 
     private func segmentViews(compact: Bool, keepsWorkingText: Bool = false) -> [AnyView] {
@@ -302,9 +310,9 @@ struct ChatComposerPill: View {
                                          label: "Отправлено")))
         }
         if hasWorkingSegment { views.append(AnyView(workingSegment(compact: compact && !keepsWorkingText))) }
-        if !running.isEmpty {
+        if hasRunning {
             views.append(AnyView(segment(symbol: "person.2",
-                                         text: compact ? "\(running.count)" : runningSummary,
+                                         text: compact ? "\(runningCount)" : runningSummary,
                                          id: "running", part: .running, label: runningSummary)))
         }
         if let onStop {
@@ -640,6 +648,22 @@ struct ChatComposerPill: View {
                               verticalPadding: 0, minHeight: TFHitTarget.min,
                               chevron: .shown) { onOpenChat(item.chatID) }
                         .accessibilityIdentifier("chat.composerPill.running.\(item.chatID)")
+                }
+                ForEach(externalDelegations, id: \.delegationId) { link in
+                    let host = t3Catalog?.hosts.first { $0.host.id == link.hostId }
+                    let provider = host?.providers.first { $0.instanceId == link.providerInstanceId }
+                    TFListRow(
+                        leading: AnyView(T3DriverIcon(driver: provider?.driver ?? "", side: 22)),
+                        title: provider?.displayName ?? link.providerInstanceId,
+                        subtitle: (host?.host.label ?? link.hostId) + " · " +
+                            T3Presentation.status(T3DelegationPresentation.statusTitle(link.status)),
+                        titleStyle: .action, verticalPadding: 0,
+                        minHeight: TFHitTarget.min, chevron: .shown
+                    ) {
+                        collapse()
+                        openRoute?(.t3Thread(hostID: link.hostId, threadID: link.threadId))
+                    }
+                    .accessibilityIdentifier("chat.composerPill.t3.\(link.delegationId)")
                 }
             }
         }
