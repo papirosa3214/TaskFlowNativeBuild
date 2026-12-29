@@ -114,6 +114,7 @@ final class SecretaryVoiceViewModel {
             }
             try SecretaryVoiceAudioLifetime.shared.begin(connectionID, prepare: {
                 ChatMessageSpeaker.shared.stop()
+                VoicePlayer.stopActivePlayback()
             }, acquire: {
                 let requirement = try AudioManager.shared.acquireSessionRequirement(.playbackAndRecording)
                 return {
