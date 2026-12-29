@@ -11,10 +11,19 @@ struct SecretaryVoiceMiniPlayer: View {
 
     var body: some View {
         Button(action: onExpand) {
-            SecretaryMicRing(level: level, isFailed: isFailed, micSize: 16)
-                .frame(width: 64, height: 64)
-                .background(Color.tfCard, in: Circle())
-                .contentShape(Circle())
+            VStack(spacing: TFSpacing.xs) {
+                SecretaryMicRing(level: level, isFailed: isFailed, micSize: 16)
+                    .frame(width: 64, height: 64)
+                    .background(Color.tfCard, in: Circle())
+                Text(status)
+                    .tfText(.caption)
+                    .foregroundStyle(isFailed ? Color.tfRed : Color.tfText)
+                    .padding(.horizontal, TFSpacing.sm)
+                    .padding(.vertical, TFSpacing.xs)
+                    .background(Color.tfCard, in: Capsule())
+            }
+            .fixedSize(horizontal: true, vertical: false)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Голосовой разговор")
