@@ -3,40 +3,121 @@ import LiveKit
 
 struct SecretaryVisionPreview: View {
     let session: SecretaryVisionSession
+    @State private var expanded = false
     var body: some View {
         if let track = session.track {
-            VStack(alignment: .leading, spacing: TFSpacing.sm) {
-                ZStack {
-                    SwiftUIVideoView(track, layoutMode: .fit, mirrorMode: .off)
-                    if let pose = session.pose { SecretaryPoseOverlay(frame: pose) }
-                    if let frame = session.frames.latest {
-                        GeometryReader { proxy in
-                            let scale = min(proxy.size.width / CGFloat(frame.width), proxy.size.height / CGFloat(frame.height))
-                            let width = CGFloat(frame.width) * scale, height = CGFloat(frame.height) * scale
-                            let left = (proxy.size.width - width) / 2, top = (proxy.size.height - height) / 2
-                            ForEach(Array(frame.objects.enumerated()), id: \.offset) { _, object in
-                                Rectangle().stroke(Color.tfGreen, lineWidth: 2)
-                                    .overlay(alignment: .topLeading) { Text(object.label).tfText(.caption).foregroundStyle(Color.tfGreen) }
-                                    .frame(width: CGFloat(object.w) * width, height: CGFloat(object.h) * height)
-                                    .position(x: left + CGFloat(object.x + object.w / 2) * width,
-                                              y: top + CGFloat(object.y + object.h / 2) * height)
+            TimelineView(.periodic(from: .now, by: 0.5)) { _ in
+                let sample = session.pose
+                let fresh = sample?.isFresh(at: ProcessInfo.processInfo.systemUptime) == true
+                GeometryReader { proxy in
+                    let detailsHeight = SecretaryPoseGeometry.diagnosticsHeight(availableHeight: proxy.size.height, expanded: expanded)
+                    VStack(alignment: .leading, spacing: TFSpacing.xs) {
+                        ZStack {
+                            SwiftUIVideoView(track, layoutMode: .fit, mirrorMode: .off)
+                            if let frame = session.frames.latest {
+                                GeometryReader { proxy in
+                                    if let fit = SecretaryPoseGeometry.aspectFit(image: CGSize(width: CGFloat(frame.width), height: CGFloat(frame.height)), canvas: proxy.size) {
+                                        ForEach(Array(frame.objects.enumerated()), id: \.offset) { _, object in
+                                            Rectangle().stroke(Color.tfGreen, lineWidth: 2)
+                                                .overlay(alignment: .topLeading) { Text(object.label).tfText(.caption).foregroundStyle(Color.tfGreen) }
+                                                .frame(width: CGFloat(object.w) * fit.width, height: CGFloat(object.h) * fit.height)
+                                                .position(SecretaryPoseGeometry.point(x: object.x + object.w / 2, y: object.y + object.h / 2, in: fit))
+                                        }
+                                    }
+                                }.allowsHitTesting(false)
+                            }
+                            // Above the object boxes so fingers and joints cannot be hidden behind them.
+                            if fresh, let pose = sample?.frame { SecretaryPoseOverlay(frame: pose) }
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .clipped()
+                        .accessibilityLabel("Предпросмотр локальной камеры")
+                        .overlay(alignment: .topTrailing) {
+                            Button {
+                                expanded.toggle()
+                            } label: {
+                                Image(systemName: expanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
+                                    .frame(width: 44, height: 44)
+                                    .foregroundStyle(.white)
+                                    .background(.black.opacity(0.75), in: Circle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(expanded ? "Свернуть предпросмотр камеры" : "Развернуть предпросмотр камеры")
+                            .accessibilityIdentifier("voice.vision.expand")
+                        }
+                        .overlay(alignment: .bottomLeading) {
+                            if expanded {
+                                Text(expandedStatus(sample, fresh: fresh))
+                                    .tfText(.caption)
+                                    .foregroundStyle(.white)
+                                    .padding(TFSpacing.xs)
+                                    .background(.black.opacity(0.75))
+                                    .allowsHitTesting(false)
                             }
                         }
+                        if !expanded {
+                            ScrollView {
+                                VStack(alignment: .leading, spacing: TFSpacing.xs) {
+                                    Text("Рамки — предметы · жёлтым — скелет и пальцы")
+                                        .tfText(.caption).foregroundStyle(Color.tfSub)
+                                    poseStatus(sample, fresh: fresh)
+                                    if fresh, let pose = sample?.frame, !pose.observations.isEmpty {
+                                        Text(pose.observations.map { Self.poseDescription($0) }.joined(separator: ", ")).tfText(.caption).lineLimit(2)
+                                    }
+                                    if let frame = session.frames.latest {
+                                        Text(frame.objects.map(\.label).joined(separator: ", ")).tfText(.caption).lineLimit(2)
+                                    }
+                                }.frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                            .frame(height: detailsHeight)
+                        }
                     }
-                }
-                .frame(maxHeight: 240)
-                .accessibilityLabel("Предпросмотр локальной камеры")
-                Text("Камера включена · локальный анализ").tfText(.caption).foregroundStyle(Color.tfSub)
-                if let pose = session.pose, !pose.observations.isEmpty {
-                    Text(pose.observations.map { Self.poseDescription($0) }.joined(separator: ", ")).tfText(.caption).lineLimit(2)
-                }
-                if let frame = session.frames.latest {
-                    Text(frame.objects.map(\.label).joined(separator: ", ")).tfText(.caption)
-                        .lineLimit(2)
                 }
             }
         }
     }
+
+    private func expandedStatus(_ sample: SecretaryPoseSample?, fresh: Bool) -> String {
+        guard let sample else { return "Vision: ожидание кадра" }
+        guard fresh else { return "Vision: нет свежих кадров" }
+        guard sample.frame != nil else { return "Vision: кадр недоступен" }
+        let statuses = [sample.hands, sample.people, sample.animals]
+        let joints = statuses.reduce(0) { $0 + $1.joints }
+        let count = statuses.reduce(0) { $0 + $1.rendered }
+        let errors = statuses.filter { $0.failed }.count
+        return "Скелеты: \(count) · точек \(joints)" + (errors == 0 ? "" : " · ошибок \(errors)")
+    }
+
+    @ViewBuilder private func poseStatus(_ sample: SecretaryPoseSample?, fresh: Bool) -> some View {
+        if let sample {
+            if !fresh {
+                Text("Скелет: нет свежих кадров Vision").tfText(.caption).foregroundStyle(Color.tfSub)
+            } else if sample.frame == nil {
+                Text("Скелет: кадр камеры недоступен для Vision").tfText(.caption).foregroundStyle(Color.tfSub)
+            } else {
+                VStack(alignment: .leading, spacing: TFSpacing.xs) {
+                    statusRow("Кисти", sample.hands)
+                    statusRow("Люди", sample.people)
+                    statusRow("Кошки и собаки", sample.animals)
+                }
+            }
+        } else {
+            Text("Скелет: ожидание первого кадра Vision").tfText(.caption).foregroundStyle(Color.tfSub)
+        }
+    }
+
+    private func statusRow(_ title: String, _ status: SecretaryPoseRequestStatus) -> some View {
+        let detail: String
+        switch status.state {
+        case .failed: detail = "ошибка Vision"
+        case .empty: detail = "не найдено"
+        case .insufficient: detail = "мало уверенных точек"
+        case .detected: detail = "скелет: \(status.rendered)"
+        }
+        return Text("\(title): \(detail) · набл. \(status.observations) · точек \(status.joints)")
+            .tfText(.caption).foregroundStyle(status.state == .detected ? Color.tfYellow : Color.tfSub)
+    }
+
     private static func poseDescription(_ pose: SecretaryPoseObservation) -> String {
         let kind = ["hand":"Кисть", "person":"Человек", "animal":"Животное"][pose.kind] ?? "Поза"
         let gesture = pose.gesture.flatMap { ["open_palm":"ладонь", "closed_fist":"кулак", "index_extended":"указательный палец", "pinch":"щипок"][$0] }
@@ -51,19 +132,24 @@ private struct SecretaryPoseOverlay: View {
     let frame: SecretaryPoseFrame
     var body: some View {
         Canvas { context, size in
-            guard frame.width > 0, frame.height > 0 else { return }
-            let scale = min(size.width / CGFloat(frame.width), size.height / CGFloat(frame.height))
-            let w = CGFloat(frame.width) * scale, h = CGFloat(frame.height) * scale
-            let left = (size.width - w) / 2, top = (size.height - h) / 2
-            func point(_ joint: SecretaryPoseJoint) -> CGPoint { CGPoint(x:left + CGFloat(joint.x) * w, y:top + CGFloat(joint.y) * h) }
+            guard let fit = SecretaryPoseGeometry.aspectFit(image: CGSize(width: CGFloat(frame.width), height: CGFloat(frame.height)), canvas: size) else { return }
+            func point(_ joint: SecretaryPoseJoint) -> CGPoint {
+                SecretaryPoseGeometry.point(x: joint.x, y: joint.y, in: fit)
+            }
             for pose in frame.observations {
                 let points = Dictionary(pose.joints.map{($0.name,$0)}, uniquingKeysWith: { first,_ in first })
                 var path = Path()
                 for (a,b) in Self.edges(pose.kind) {
                     if let p = points[a], let q = points[b] { path.move(to:point(p));path.addLine(to:point(q)) }
                 }
-                context.stroke(path, with:.color(.tfGreen), lineWidth:2)
-                for joint in pose.joints { let p = point(joint); context.fill(Path(ellipseIn:CGRect(x:p.x-2,y:p.y-2,width:4,height:4)),with:.color(.tfGreen)) }
+                context.stroke(path, with: .color(.black), style: StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round))
+                context.stroke(path, with: .color(.tfYellow), style: StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round))
+                for joint in pose.joints {
+                    let p = point(joint)
+                    let dot = Path(ellipseIn: CGRect(x: p.x - 3.5, y: p.y - 3.5, width: 7, height: 7))
+                    context.fill(dot, with: .color(.tfYellow))
+                    context.stroke(dot, with: .color(.black), lineWidth: 1.5)
+                }
             }
         }
         .allowsHitTesting(false)

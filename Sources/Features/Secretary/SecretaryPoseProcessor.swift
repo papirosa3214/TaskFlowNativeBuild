@@ -13,31 +13,37 @@ final class SecretaryPoseProcessor {
 
     init() { hands.maximumHandCount = 2 }
 
-    func process(_ buffer: CVPixelBuffer, orientation: CGImagePropertyOrientation) -> SecretaryPoseFrame {
+    func process(_ buffer: CVPixelBuffer, orientation: CGImagePropertyOrientation, capturedAt: TimeInterval) -> SecretaryPoseSample {
         let handler = VNImageRequestHandler(cvPixelBuffer: buffer, orientation: orientation, options: [:])
         var observations: [SecretaryPoseObservation] = []
-        if (try? handler.perform([hands])) != nil {
-            for hand in (hands.results ?? []).prefix(2) {
-                let points = Self.points(Self.handJoints) { try hand.recognizedPoint($0) }
-                append(kind: "hand", points: points, to: &observations)
+
+        func analyze(kind: String, request: VNRequest, points: () -> [[SecretaryPoseJoint]]) -> SecretaryPoseRequestStatus {
+            do {
+                try handler.perform([request])
+                let candidates = points()
+                let before = observations.count
+                for candidate in candidates { append(kind: kind, points: candidate, to: &observations) }
+                return .init(observations: candidates.count, joints: candidates.reduce(0) { $0 + $1.count },
+                             rendered: observations.count - before)
+            } catch {
+                return .init(observations: 0, joints: 0, rendered: 0, failed: true)
             }
         }
-        if (try? handler.perform([people])) != nil {
-            for person in (people.results ?? []).prefix(2) {
-                let points = Self.points(Self.bodyJoints) { try person.recognizedPoint($0) }
-                append(kind: "person", points: points, to: &observations)
-            }
+
+        let handStatus = analyze(kind: "hand", request: hands) {
+            (hands.results ?? []).prefix(2).map { hand in Self.points(Self.handJoints) { try hand.recognizedPoint($0) } }
         }
-        if (try? handler.perform([animals])) != nil {
-            for animal in (animals.results ?? []).prefix(2) {
-                let points = Self.points(Self.animalJoints) { try animal.recognizedPoint($0) }
-                append(kind: "animal", points: points, to: &observations)
-            }
+        let bodyStatus = analyze(kind: "person", request: people) {
+            (people.results ?? []).prefix(2).map { person in Self.points(Self.bodyJoints) { try person.recognizedPoint($0) } }
+        }
+        let animalStatus = analyze(kind: "animal", request: animals) {
+            (animals.results ?? []).prefix(2).map { animal in Self.points(Self.animalJoints) { try animal.recognizedPoint($0) } }
         }
         previous = observations; sequence += 1
         let rotated = [.left,.right,.leftMirrored,.rightMirrored].contains(orientation)
-        let w = CVPixelBufferGetWidth(buffer), h = CVPixelBufferGetHeight(buffer)
-        return SecretaryPoseFrame(sequence: sequence, width: rotated ? h : w, height: rotated ? w : h, observations: observations)
+        let size = SecretaryPoseGeometry.orientedSize(width: CVPixelBufferGetWidth(buffer), height: CVPixelBufferGetHeight(buffer), quarterTurns: rotated ? 1 : 0)
+        let frame = SecretaryPoseFrame(sequence: sequence, width: Int(size.width), height: Int(size.height), observations: observations)
+        return .init(frame: frame, capturedAt: capturedAt, hands: handStatus, people: bodyStatus, animals: animalStatus)
     }
 
     private func append(kind: String, points: [SecretaryPoseJoint], to observations: inout [SecretaryPoseObservation]) {
