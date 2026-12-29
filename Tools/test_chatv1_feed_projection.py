@@ -67,7 +67,7 @@ POLICY_TESTS = 'Tests/ChatQuickReplyPolicyTests.swift'
 SCREEN = 'Sources/Features/ChatV1/ChatV1ChatScreen.swift'
 ROW = 'Sources/Features/ChatV1/ChatV1MessageRow.swift'
 
-SOURCES = ['Sources/Features/ChatV1/ChatV1ComposerMessage.swift', 'Sources/Features/ChatV1/ChatV1Outgoing.swift', 'Sources/Core/Models/ChatQuickReplyPolicy.swift', ATTACHMENT, CHAT_QUESTION, ATTACHMENT_METADATA, QUESTION_METADATA, PROJECTION, FEED, LOADING, AUTHOR, OLDER_PAGE, APP_JSON_VALUE, POLICY_TESTS, TESTS]
+SOURCES = ['Sources/Features/ChatV1/T3DelegationPresentation.swift', 'Sources/Features/ChatV1/ChatV1ComposerMessage.swift', 'Sources/Features/ChatV1/ChatV1Outgoing.swift', 'Sources/Core/Models/ChatQuickReplyPolicy.swift', ATTACHMENT, CHAT_QUESTION, ATTACHMENT_METADATA, QUESTION_METADATA, PROJECTION, FEED, LOADING, AUTHOR, OLDER_PAGE, APP_JSON_VALUE, POLICY_TESTS, TESTS]
 
 # Поля сохранённой строки разбирает `ChatV1MessageSavedDetails` моделями прежней
 # комнаты (`RoleChatMessage` и то, что он тянет). Файлы ниже — те же

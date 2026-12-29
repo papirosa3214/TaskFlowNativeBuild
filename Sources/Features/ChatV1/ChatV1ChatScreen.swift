@@ -675,7 +675,8 @@ struct ChatV1ChatScreen: View {
                     secretInputContent: expandedSecretInput,
                     secretInputMaxHeight: min(250, max(100, chatAvailableHeight * 0.38)),
                     onCloseSecretInput: closeSecretInput,
-                    questionContent: composerQuestionContent
+                    questionContent: composerQuestionContent,
+                    externalDelegations: feedProjection.activeT3Delegations
                 )
                 // Пилюля стояла слишком высоко у поля ввода: небольшой отступ
                 // сверху (владелец 19.11.2026).
