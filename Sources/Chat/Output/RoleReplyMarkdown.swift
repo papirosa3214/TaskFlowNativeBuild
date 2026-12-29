@@ -241,7 +241,9 @@ struct RoleReplyMarkdown: View, Equatable {
             }
             .fixedSize(horizontal: false, vertical: true)
         case .codeBlock(let language):
-            if language?.lowercased() == "plan" {
+            if MermaidRenderPolicy.disposition(language: language, source: block.plainText, streaming: isStreaming) != .code {
+                MermaidDiagramView(source: block.plainText)
+            } else if language?.lowercased() == "plan" {
                 ResolutionPlanBlock(plan: block.runs.map(\.text).joined())
             } else if allowsCommands && fade == nil && language?.lowercased() == "bash" {
                 BashCommandBlock(command: block.runs.map(\.text).joined())

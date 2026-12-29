@@ -56,6 +56,10 @@ targets:
       - path: Resources/ComposioIcons
         type: folder
         buildPhase: resources
+      # Official Mermaid 11.17.2; local, isolated renderer never requests network.
+      - path: Resources/Mermaid
+        type: folder
+        buildPhase: resources
       # Инструкция, на которую ссылается обучающая подсказка вебхуков.
       - path: docs/2026-10-18-role-external-apps.md
         buildPhase: resources
