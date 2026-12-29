@@ -20,42 +20,39 @@ struct ChatV1ActivityBlockView: View {
     var body: some View {
         switch row.payload {
         case let .step(title, state, detail, output):
-            let answer = (output ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            VStack(alignment: .leading, spacing: TFSpacing.xs) {
-                RoleLiveStepRow(
-                    step: RoleChatLiveStep(
-                        id: row.id.blockID,
-                        tool: title,
-                        detail: detail,
-                        status: ChatV1StepPresentation.resolve(state: state, blockStatus: row.status).legacyStatus
-                    ),
-                    showsDetail: true
-                )
-                if let link = row.t3Link {
-                    NavigationLink(value: AppRoute.t3Thread(hostID: link.hostId, threadID: link.threadId)) {
-                        Label("Открыть тред T3 Code", systemImage: "arrow.up.right.square")
-                            .tfText(.body).foregroundStyle(Color.tfText)
+            if let link = row.t3Link {
+                T3DelegationCard(link: link)
+            } else {
+                let answer = (output ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                VStack(alignment: .leading, spacing: TFSpacing.xs) {
+                    RoleLiveStepRow(
+                        step: RoleChatLiveStep(
+                            id: row.id.blockID,
+                            tool: title,
+                            detail: detail,
+                            status: ChatV1StepPresentation.resolve(state: state, blockStatus: row.status).legacyStatus
+                        ),
+                        showsDetail: true
+                    )
+                    if !answer.isEmpty {
+                        // Ответ инструмента открывается здесь же: раньше в ленте v1
+                        // его не было вовсе — только ссылка на артефакт, и то не
+                        // всегда (владелец 30.11.2026).
+                        TFButton(
+                            stepExpanded ? "Скрыть ответ" : "Ответ инструмента",
+                            icon: "text.alignleft",
+                            variant: .secondary
+                        ) {
+                            withAnimation(TFMotion.animation(TFMotion.standard, reduceMotion: reduceMotion)) { stepExpanded.toggle() }
+                        }
+                        .accessibilityIdentifier("chatv1.step.answerToggle")
                     }
-                    .buttonStyle(.plain)
-                }
-                if !answer.isEmpty {
-                    // Ответ инструмента открывается здесь же: раньше в ленте v1
-                    // его не было вовсе — только ссылка на артефакт, и то не
-                    // всегда (владелец 30.11.2026).
-                    TFButton(
-                        stepExpanded ? "Скрыть ответ" : "Ответ инструмента",
-                        icon: "text.alignleft",
-                        variant: .secondary
-                    ) {
-                        withAnimation(TFMotion.animation(TFMotion.standard, reduceMotion: reduceMotion)) { stepExpanded.toggle() }
+                    if stepExpanded, !answer.isEmpty {
+                        stepAnswer(answer)
+                            .transition(.opacity.combined(with: .move(edge: .top)))
                     }
-                    .accessibilityIdentifier("chatv1.step.answerToggle")
+                    stepFullOutput(output: output, detail: detail)
                 }
-                if stepExpanded, !answer.isEmpty {
-                    stepAnswer(answer)
-                        .transition(.opacity.combined(with: .move(edge: .top)))
-                }
-                stepFullOutput(output: output, detail: detail)
             }
         case let .thinking(content, collapsed):
             thinkingView(content: content, collapsed: collapsed)
