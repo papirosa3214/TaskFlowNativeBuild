@@ -130,6 +130,28 @@ precondition(foreignSeed.rows.isEmpty && foreignSeed.thread == nil)
 // Ответ без проекции — запуск не должен ломаться.
 let bare = decode(T3LaunchReceipt.self, #"{"hostId":"a","threadId":"same"}"#)
 precondition(bare.projection == nil)
+// A provider switch is a command for the same key; the authoritative event moves
+// the existing shell row and preserves native transcript identity.
+let configuredThread = decode(T3ThreadSnapshot.self, #"{"snapshotSequence":16,"projection":{"thread":{"id":"same","title":"Thread","providerInstanceId":"pi","modelSelection":{"instanceId":"pi","model":"local-model"},"runtimeMode":"approval-required","interactionMode":"default"},"runs":[],"runtimeRequests":[],"messages":[{"id":"m1","role":"user","text":"context","streaming":false,"updatedAt":"2026-12-29T04:00:00Z"}],"turnItems":[{"id":"i1","threadId":"same","type":"user_message","messageId":"m1","text":"context","ordinal":0}],"visibleTurnItems":[{"position":0,"visibility":"local","sourceThreadId":"same","sourceItemId":"i1","item":{"id":"i1","threadId":"same","type":"user_message","messageId":"m1","text":"context","ordinal":0}}]}}"#)
+var switched = T3ThreadState(key:T3ThreadKey(hostID:"a",threadID:"same"))
+precondition(switched.replace(configuredThread) && switched.canConfigureSelection)
+let input = switched.configureInput(providerInstanceId:"codex", model:"model", requestId:"change")!
+precondition(input.expectedProviderInstanceId == "pi" && input.expectedModel == "local-model" && input.requestId == "change")
+precondition(input.crossesProvider && !state.canConfigureSelection)
+precondition(switched.configureInput(providerInstanceId:"pi", model:"local-model", requestId:"noop") == nil)
+let switchEvent = decode(T3ThreadStreamRecord.self, #"{"kind":"event","sequence":17,"event":{"threadId":"same","type":"thread.provider-switched","payload":{"id":"same","title":"Thread","providerInstanceId":"codex","modelSelection":{"instanceId":"codex","model":"model"},"runtimeMode":"approval-required","interactionMode":"default"}}}"#)
+switched.apply(switchEvent); switched.apply(switchEvent)
+precondition(switched.key.hostID == "a" && switched.key.threadID == "same" && switched.rows.count == 1 && switched.text(for:switched.rows[0].item) == "context")
+precondition(switched.thread?.modelSelection?.instanceId == "codex" && switched.thread?.interactionMode == "default")
+let switchReceipt = decode(T3ConfigureReceipt.self, #"{"hostId":"a","threadId":"same","status":"confirmed","modelSelection":{"instanceId":"codex","model":"model"}}"#)
+precondition(switchReceipt.matches(key:switched.key,input:input))
+precondition(!switchReceipt.matches(key:T3ThreadKey(hostID:"b",threadID:"same"),input:input))
+let targetProvider = decode(T3Provider.self, #"{"instanceId":"codex","driver":"codex","displayName":"Codex","enabled":true,"installed":true,"models":[{"slug":"model","name":"Model"}]}"#)
+var switchCatalog = T3HostCatalog(host:hostA,providers:[providerA,targetProvider],shell:shellA)
+let regroup = decode(T3ShellStreamRecord.self, #"{"kind":"thread.updated","sequence":18,"location":"active","thread":{"id":"same","projectId":"p","title":"Mac chat","providerInstanceId":"codex","modelSelection":{"instanceId":"codex","model":"model"},"status":"completed","updatedAt":"2026-12-29T04:00:00Z"}}"#)
+precondition(switchCatalog.apply(regroup))
+let regrouped = T3Catalog.groups([switchCatalog])
+precondition(regrouped.flatMap(\.threads).count == 1 && regrouped.first(where: {$0.driver == "codex"})?.threads.first?.key == switched.key)
 print("T3 wire, driver grouping, exact host/thread identity, replay and approval checks passed")
 '''
 with tempfile.TemporaryDirectory(prefix="taskflow-t3-ios-test-") as directory:
