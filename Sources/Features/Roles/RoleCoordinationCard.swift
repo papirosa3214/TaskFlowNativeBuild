@@ -38,6 +38,14 @@ enum RoleCoordinationState {
         }
     }
 
+    /// Единая палитра состояния делегирования — внутренняя роль или T3.
+    var delegationColor: Color {
+        switch self {
+        case .working: Color.tfBlue
+        default: color
+        }
+    }
+
     var color: Color {
         switch self {
         case .queued, .stopped: Color.tfDim
@@ -144,7 +152,7 @@ struct RoleCoordinationCard: View {
         // Различаем по серверному call_kind, не по наличию child_chat_id.
         // subagent — отдельная дочерняя сессия; role_message — сообщение роли.
         case "subagent":
-            return ("Вызов субагента", "bolt.horizontal.circle", Color.tfBlue)
+            return ("Дочерний тред", "bolt.horizontal.circle", Color.tfBlue)
         case "plan_help": return ("Помощь по карточке", "person.badge.shield.checkmark", Color.tfTeal)
         case "topic_meeting": return ("Совещание в теме", "bubble.left.and.bubble.right", Color.tfCoral)
         case "role_message": return ("Сообщение роли", "envelope", Color.tfDim)
@@ -272,12 +280,12 @@ struct RoleCoordinationCard: View {
             Button {
                 openRoute?(.roleChat(id: child))
             } label: {
-                Label("Открыть сессию", systemImage: "arrow.up.forward.square")
+                Label(isSubagentCall ? "Открыть тред" : "Открыть сессию", systemImage: "arrow.up.forward.square")
                     .tfText(.action)
             }
             .buttonStyle(.plain)
             .tint(Color.tfText)
-            .accessibilityHint("Сессия, в которой работал " + coordination.recipientName)
+            .accessibilityHint("Тред, в котором работает " + coordination.recipientName)
         }
     }
 
@@ -302,7 +310,7 @@ struct RoleCoordinationCard: View {
                                 .foregroundStyle(Color.tfText)
                                 .fixedSize(horizontal: false, vertical: true)
                             Spacer(minLength: TFSpacing.xs)
-                            RoleCoordinationChip(coordination: coordination, workingTint: Color.tfBlue)
+                            RoleCoordinationChip(coordination: coordination, workingTint: RoleCoordinationState.working.delegationColor)
                         }
                     } else {
                         Text(coordination.recipientName)

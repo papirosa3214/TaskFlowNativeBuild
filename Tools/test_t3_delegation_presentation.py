@@ -37,7 +37,22 @@ assert(!T3DelegationPresentation.isVisibleAction(thread: "t", run: "external-run
 assert(!T3DelegationPresentation.isVisibleAction(thread: "t", run: "external-run", type: "reasoning", link: link("a", "running")))
 assert(T3DelegationPresentation.isVisibleAction(thread: "t", run: "external-run", type: "file_change", link: link("a", "running")))
 assert(!T3DelegationPresentation.isVisibleAction(thread: "t", run: "external-run", type: "file_change", link: link("a", "starting", run: nil)))
-print("10 T3 delegation assertions passed")
+// Устаревший результат инструмента заменяется только статусом точного хода.
+let stale = link("a", "blocked")
+assert(T3DelegationPresentation.status(link: stale, host: "h", thread: "t", run: "external-run", status: "completed", observedLinkStatus: stale.status) == "completed")
+assert(T3DelegationPresentation.status(link: stale, host: "h", thread: "t", run: "external-run", status: "running", observedLinkStatus: stale.status) == "running")
+assert(T3DelegationPresentation.status(link: stale, host: "h", thread: "t", run: "external-run", status: "failed", observedLinkStatus: stale.status) == "failed")
+assert(T3DelegationPresentation.status(link: stale, host: "h", thread: "t", run: "later-run", status: "running", observedLinkStatus: stale.status) == "blocked")
+assert(T3DelegationPresentation.status(link: stale, host: "other", thread: "t", run: "external-run", status: "completed", observedLinkStatus: stale.status) == "blocked")
+assert(T3DelegationPresentation.status(link: stale, host: "h", thread: "other", run: "external-run", status: "completed", observedLinkStatus: stale.status) == "blocked")
+assert(T3DelegationPresentation.status(link: stale, host: "h", thread: "t", run: nil, status: nil, observedLinkStatus: stale.status) == "blocked")
+assert(T3DelegationPresentation.status(link: stale, host: "h", thread: "t", run: "external-run", status: "", observedLinkStatus: stale.status) == "blocked")
+assert(T3DelegationPresentation.status(link: link("legacy", "unknown", run: nil), host: "h", thread: "t", run: "external-run", status: "completed", observedLinkStatus: "unknown") == "unknown")
+assert(T3DelegationPresentation.status(link: link("empty", "waiting", run: ""), host: "h", thread: "t", run: "", status: "completed", observedLinkStatus: "waiting") == "waiting")
+// Кеш закрытой карточки не перебивает более новое состояние родителя.
+assert(T3DelegationPresentation.status(link: link("a", "completed"), host: "h", thread: "t", run: "external-run", status: "running", observedLinkStatus: "running") == "completed")
+assert(T3DelegationPresentation.status(link: stale, host: "h", thread: "t", run: "external-run", status: "completed", observedLinkStatus: nil) == "blocked")
+print("22 T3 delegation assertions passed")
 '''
 with tempfile.TemporaryDirectory(prefix="tf-t3-delegation-") as work:
     p = Path(work)
