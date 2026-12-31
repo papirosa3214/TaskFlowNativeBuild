@@ -1,8 +1,8 @@
 # TaskFlow Native — архитектура
 
-Нативный клиент TaskFlow на SwiftUI для iPhone. Сервер (Fastify + SQLite,
-репозиторий `New-Todoist` на `.110`) и его API живут отдельно и здесь не
-правятся.
+Нативный клиент TaskFlow на SwiftUI для iPhone. Текущая фактическая карта и список требующих проверки изменений — [REPOSITORY-STATE.md](REPOSITORY-STATE.md). Этот документ сохраняет общие архитектурные ограничения и справочные детали.
+
+Сервер (Fastify + SQLite) и его API живут отдельно: канонический исходник `TaskFlow-Server-live` на Linux-ВМ, GitHub `papirosa3214/TaskFlow-Server`. В этой работе сервер не меняется.
 
 > Переписан 22.09.2026 по живому коду. Прежняя редакция описывала структуру
 > `native/…` внутри серверного репозитория и сборку через `scripts/sync-build.sh` —
@@ -55,8 +55,7 @@
 
 **Это единственный исходник клиента.** Копии на `.110` нет с 08.09.2026, код
 переносится только через git: штатный `origin` — GitHub
-`papirosa3214/TaskFlowNativeBuild` (с 05.11.2026 push идёт прямо в `main`, без PR
-и CI), дополнительно есть `gitea` — `maksim/taskflow-native-ios`.
+`papirosa3214/TaskFlowNativeBuild`. Доставка — отдельная ветка, PR, CI и ревью актуального SHA, затем merge; прямой push в `main` запрещён. Дополнительно есть `gitea` — `maksim/taskflow-native-ios`.
 Любой файловый синк в этот каталог отклоняет хук
 `.claude/hooks/guard_no_remote_sync.py` (`.claude/settings.json`, PreToolUse → Bash).
 
