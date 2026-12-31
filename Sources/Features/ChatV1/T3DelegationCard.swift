@@ -29,6 +29,21 @@ private struct T3DelegationContent: View {
             thread: store.key.threadID, run: run?.id, status: run?.status,
             observedLinkStatus: linkStatusAtLastProjection)
     }
+    /// Отдельный тип карточки, но тот же цвет состояния, что у дочернего треда.
+    private var statusTint: Color {
+        let state: RoleCoordinationState
+        switch status {
+        case "running": state = .working
+        case "completed": state = .done
+        case "failed", "timed_out", "error": state = .failed
+        case "cancelled", "interrupted", "rolled_back", "not_approved": state = .stopped
+        case "preparing", "queued", "starting", "waiting", "awaiting_approval", "waiting_approval", "blocked":
+            state = .queued
+        default: return Color.tfDim
+        }
+        return state.delegationColor
+    }
+
     @Environment(T3ExternalCatalogStore.self) private var catalog: T3ExternalCatalogStore?
     @Environment(\.openRoute) private var openRoute
     @State private var expanded = false
@@ -51,7 +66,7 @@ private struct T3DelegationContent: View {
                             .tfText(.meta).foregroundStyle(Color.tfSub).lineLimit(1)
                         Text(link.model).tfText(.meta).foregroundStyle(Color.tfSub).lineLimit(1)
                         Text(T3Presentation.status(T3DelegationPresentation.statusTitle(status)))
-                            .tfText(.meta).foregroundStyle(Color.tfText)
+                            .tfText(.meta).foregroundStyle(statusTint)
                     }
                     Spacer(minLength: 0)
                     Image(systemName: expanded ? "chevron.up" : "chevron.down")

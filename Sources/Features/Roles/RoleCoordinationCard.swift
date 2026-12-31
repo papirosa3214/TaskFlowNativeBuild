@@ -38,6 +38,14 @@ enum RoleCoordinationState {
         }
     }
 
+    /// Единая палитра состояния делегирования — внутренняя роль или T3.
+    var delegationColor: Color {
+        switch self {
+        case .working: Color.tfBlue
+        default: color
+        }
+    }
+
     var color: Color {
         switch self {
         case .queued, .stopped: Color.tfDim
@@ -302,7 +310,7 @@ struct RoleCoordinationCard: View {
                                 .foregroundStyle(Color.tfText)
                                 .fixedSize(horizontal: false, vertical: true)
                             Spacer(minLength: TFSpacing.xs)
-                            RoleCoordinationChip(coordination: coordination, workingTint: Color.tfBlue)
+                            RoleCoordinationChip(coordination: coordination, workingTint: RoleCoordinationState.working.delegationColor)
                         }
                     } else {
                         Text(coordination.recipientName)
