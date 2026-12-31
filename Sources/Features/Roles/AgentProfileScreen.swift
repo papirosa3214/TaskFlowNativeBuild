@@ -20,6 +20,7 @@ struct AgentProfileScreen: View {
     @State private var viewModel = AgentsViewModel()
     @State private var sheetTaskID: String?
     @State private var editingInstruction: RoleInstructionFile?
+    @State private var voiceInstructionsSelected = false
     @State private var expandedNativeDocument: String?
     @State private var showsNativeToolsets = false
     @State private var nativeSkillSearch = ""
@@ -187,11 +188,34 @@ struct AgentProfileScreen: View {
 
             if canEdit && !profile.isExternalAgent && profile.role != "hermes" {
                 section(title: "Инструкции") {
-                    ForEach(RoleInstructionFile.allCases) { file in
-                        if file != .role { rowDivider }
-                        infoRow(icon: "doc.text", title: file.rawValue, subtitle: file.subtitle,
-                                action: { editingInstruction = file })
-                            .accessibilityIdentifier("role.instruction-file.\(file.rawValue)")
+                    if profile.role == "secretary" {
+                        infoRow(icon: "doc.text", title: RoleInstructionFile.role.rawValue,
+                                subtitle: "Общая роль: текст и голос",
+                                action: { editingInstruction = .role })
+                            .accessibilityIdentifier("role.instruction-file.ROLE.md")
+                        rowDivider
+                        Picker("Инструкции Помощника", selection: $voiceInstructionsSelected) {
+                            Text("Текст").tag(false)
+                            Text("Голос").tag(true)
+                        }
+                        .pickerStyle(.segmented)
+                        .padding(.horizontal, TFSpacing.md)
+                        .padding(.vertical, TFSpacing.sm)
+                        .accessibilityIdentifier("role.instruction-mode")
+                        rowDivider
+                    }
+                    if profile.role == "secretary" && voiceInstructionsSelected {
+                        infoRow(icon: "doc.text", title: RoleInstructionFile.voice.rawValue,
+                                subtitle: RoleInstructionFile.voice.subtitle,
+                                action: { editingInstruction = .voice })
+                            .accessibilityIdentifier("role.instruction-file.VOICE.md")
+                    } else {
+                        ForEach(RoleInstructionFile.allCases.filter { $0 != .voice && (profile.role != "secretary" || $0 != .role) }) { file in
+                            if file != (profile.role == "secretary" ? .agents : .role) { rowDivider }
+                            infoRow(icon: "doc.text", title: file.rawValue, subtitle: file.subtitle,
+                                    action: { editingInstruction = file })
+                                .accessibilityIdentifier("role.instruction-file.\(file.rawValue)")
+                        }
                     }
                 }
             }
@@ -613,6 +637,7 @@ private extension RoleInstructionFile {
         case .role: "Назначение роли"
         case .agents: "Порядок работы"
         case .system: "Системные правила роли"
+        case .voice: "Приветствие и правила голосового общения"
         }
     }
 }
