@@ -56,6 +56,7 @@ public enum RoleInstructionFile: String, CaseIterable, Identifiable, Sendable, D
     case role = "ROLE.md"
     case agents = "AGENTS.md"
     case system = "SYSTEM.md"
+    case voice = "VOICE.md"
 
     public var id: String { rawValue }
 }
