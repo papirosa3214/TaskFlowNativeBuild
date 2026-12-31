@@ -37,7 +37,19 @@ assert(!T3DelegationPresentation.isVisibleAction(thread: "t", run: "external-run
 assert(!T3DelegationPresentation.isVisibleAction(thread: "t", run: "external-run", type: "reasoning", link: link("a", "running")))
 assert(T3DelegationPresentation.isVisibleAction(thread: "t", run: "external-run", type: "file_change", link: link("a", "running")))
 assert(!T3DelegationPresentation.isVisibleAction(thread: "t", run: "external-run", type: "file_change", link: link("a", "starting", run: nil)))
-print("10 T3 delegation assertions passed")
+// Устаревший результат инструмента заменяется только статусом точного хода.
+let stale = link("a", "blocked")
+assert(T3DelegationPresentation.status(link: stale, host: "h", thread: "t", run: "external-run", status: "completed") == "completed")
+assert(T3DelegationPresentation.status(link: stale, host: "h", thread: "t", run: "external-run", status: "running") == "running")
+assert(T3DelegationPresentation.status(link: stale, host: "h", thread: "t", run: "external-run", status: "failed") == "failed")
+assert(T3DelegationPresentation.status(link: stale, host: "h", thread: "t", run: "later-run", status: "running") == "blocked")
+assert(T3DelegationPresentation.status(link: stale, host: "other", thread: "t", run: "external-run", status: "completed") == "blocked")
+assert(T3DelegationPresentation.status(link: stale, host: "h", thread: "other", run: "external-run", status: "completed") == "blocked")
+assert(T3DelegationPresentation.status(link: stale, host: "h", thread: "t", run: nil, status: nil) == "blocked")
+assert(T3DelegationPresentation.status(link: stale, host: "h", thread: "t", run: "external-run", status: "") == "blocked")
+assert(T3DelegationPresentation.status(link: link("legacy", "unknown", run: nil), host: "h", thread: "t", run: "external-run", status: "completed") == "unknown")
+assert(T3DelegationPresentation.status(link: link("empty", "waiting", run: ""), host: "h", thread: "t", run: "", status: "completed") == "waiting")
+print("20 T3 delegation assertions passed")
 '''
 with tempfile.TemporaryDirectory(prefix="tf-t3-delegation-") as work:
     p = Path(work)

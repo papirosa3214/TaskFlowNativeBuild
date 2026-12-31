@@ -1,10 +1,32 @@
 import NewChatCore
 import SwiftUI
 
-/// Внешний аналог карточки вызова субагента. Не показывает служебный
-/// результат инструмента; оригинальный тред хранится и выполняется в T3.
+/// Оригинальный тред хранится и выполняется в T3.
 struct T3DelegationCard: View {
     let link: T3StepLink
+
+    var body: some View {
+        T3DelegationContent(link: link)
+            .id(T3DelegationRunIdentity(host: link.hostId, thread: link.threadId, run: link.runId))
+    }
+}
+
+private struct T3DelegationContent: View {
+    let link: T3StepLink
+    @State private var store: T3ExternalThreadStore
+
+    init(link: T3StepLink) {
+        self.link = link
+        _store = State(initialValue: T3ExternalThreadStore(
+            key: T3ThreadKey(hostID: link.hostId, threadID: link.threadId)
+        ))
+    }
+
+    private var status: String {
+        let run = link.runId.flatMap { store.projection.runs[$0] }
+        return T3DelegationPresentation.status(link: link, host: store.key.hostID,
+            thread: store.key.threadID, run: run?.id, status: run?.status)
+    }
     @Environment(T3ExternalCatalogStore.self) private var catalog: T3ExternalCatalogStore?
     @Environment(\.openRoute) private var openRoute
     @State private var expanded = false
@@ -26,7 +48,7 @@ struct T3DelegationCard: View {
                         Text("Внешний агент · " + machine)
                             .tfText(.meta).foregroundStyle(Color.tfSub).lineLimit(1)
                         Text(link.model).tfText(.meta).foregroundStyle(Color.tfSub).lineLimit(1)
-                        Text(T3Presentation.status(T3DelegationPresentation.statusTitle(link.status)))
+                        Text(T3Presentation.status(T3DelegationPresentation.statusTitle(status)))
                             .tfText(.meta).foregroundStyle(Color.tfText)
                     }
                     Spacer(minLength: 0)
@@ -51,8 +73,7 @@ struct T3DelegationCard: View {
 
             if expanded {
                 if let run = link.runId, !run.isEmpty {
-                    T3DelegationActions(link: link)
-                        .id(T3DelegationRunIdentity(host: link.hostId, thread: link.threadId, run: run))
+                    T3DelegationActions(link: link, store: store)
                 } else {
                     Text("T3 ещё не сообщил идентификатор хода")
                         .tfText(.meta).foregroundStyle(Color.tfSub)
@@ -72,7 +93,7 @@ struct T3DelegationCard: View {
 private struct T3DelegationRunIdentity: Hashable {
     let host: String
     let thread: String
-    let run: String
+    let run: String?
 }
 
 /// Только раскрытая карточка читает существующий bounded snapshot/NDJSON.
@@ -80,18 +101,7 @@ private struct T3DelegationRunIdentity: Hashable {
 /// решения разрешений. При закрытии SwiftUI отменяет задачу.
 private struct T3DelegationActions: View {
     let link: T3StepLink
-    @State private var store: T3ExternalThreadStore
-    @State private var snapshotError: String?
-    @State private var loading = true
-
-    init(link: T3StepLink) {
-        self.link = link
-        _store = State(initialValue: T3ExternalThreadStore(
-            key: T3ThreadKey(hostID: link.hostId, threadID: link.threadId)
-        ))
-    }
-
-    private var active: Bool { T3DelegationPresentation.isActive(link.status) }
+    let store: T3ExternalThreadStore
     private var actions: [T3ProjectedItem] {
         store.projection.rows.filter {
             T3DelegationPresentation.isVisibleAction(thread: $0.sourceThreadId,
@@ -102,11 +112,12 @@ private struct T3DelegationActions: View {
     var body: some View {
         VStack(alignment: .leading, spacing: TFSpacing.xs) {
             Text("Действия").tfText(.meta).foregroundStyle(Color.tfSub)
-            if let error = snapshotError ?? store.streamError {
+            if let error = store.streamError {
                 Text(error).tfText(.meta).foregroundStyle(Color.tfSub)
             }
             if actions.isEmpty {
-                Text(loading ? "Загрузка…" : "Нет доступных действий этого хода")
+                Text(store.projection.cursor == nil && store.streamError == nil
+                     ? "Загрузка…" : "Нет доступных действий этого хода")
                     .tfText(.meta).foregroundStyle(Color.tfSub)
             } else {
                 ScrollView {
@@ -127,19 +138,10 @@ private struct T3DelegationActions: View {
                 .scrollBounceBehavior(.basedOnSize)
             }
         }
-        .task(id: active) {
-            loading = true
-            snapshotError = nil
-            do {
-                try await store.refresh()
-                loading = false
-                if active { await store.follow() }
-            } catch is CancellationError {
-                return
-            } catch {
-                loading = false
-                snapshotError = error.localizedDescription
-            }
+        .task {
+            // Существующий store сам получает снимок, восстанавливает связь
+            // и отменяет подписку при сворачивании карточки.
+            await store.follow()
         }
     }
 }
