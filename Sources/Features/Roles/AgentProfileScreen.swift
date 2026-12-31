@@ -189,6 +189,11 @@ struct AgentProfileScreen: View {
             if canEdit && !profile.isExternalAgent && profile.role != "hermes" {
                 section(title: "Инструкции") {
                     if profile.role == "secretary" {
+                        infoRow(icon: "doc.text", title: RoleInstructionFile.role.rawValue,
+                                subtitle: "Общая роль: текст и голос",
+                                action: { editingInstruction = .role })
+                            .accessibilityIdentifier("role.instruction-file.ROLE.md")
+                        rowDivider
                         Picker("Инструкции Помощника", selection: $voiceInstructionsSelected) {
                             Text("Текст").tag(false)
                             Text("Голос").tag(true)
@@ -205,8 +210,8 @@ struct AgentProfileScreen: View {
                                 action: { editingInstruction = .voice })
                             .accessibilityIdentifier("role.instruction-file.VOICE.md")
                     } else {
-                        ForEach(RoleInstructionFile.allCases.filter { $0 != .voice }) { file in
-                            if file != .role { rowDivider }
+                        ForEach(RoleInstructionFile.allCases.filter { $0 != .voice && (profile.role != "secretary" || $0 != .role) }) { file in
+                            if file != (profile.role == "secretary" ? .agents : .role) { rowDivider }
                             infoRow(icon: "doc.text", title: file.rawValue, subtitle: file.subtitle,
                                     action: { editingInstruction = file })
                                 .accessibilityIdentifier("role.instruction-file.\(file.rawValue)")
@@ -632,7 +637,7 @@ private extension RoleInstructionFile {
         case .role: "Назначение роли"
         case .agents: "Порядок работы"
         case .system: "Системные правила роли"
-        case .voice: "Характер, приветствие и правила голосового общения"
+        case .voice: "Приветствие и правила голосового общения"
         }
     }
 }
