@@ -38,8 +38,9 @@ enum T3DelegationPresentation {
     /// Снимок/поток T3 уточняет только точный ход исходной связи.
     /// До его получения и для старых связей сохраняем серверный статус.
     static func status(link: T3StepLink, host: String, thread: String,
-                       run: String?, status: String?) -> String {
-        guard host == link.hostId, thread == link.threadId,
+                       run: String?, status: String?, observedLinkStatus: String?) -> String {
+        guard observedLinkStatus == link.status,
+              host == link.hostId, thread == link.threadId,
               let linkedRun = link.runId, !linkedRun.isEmpty, run == linkedRun,
               let status, !status.isEmpty else { return link.status }
         return status

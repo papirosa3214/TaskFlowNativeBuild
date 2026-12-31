@@ -14,6 +14,7 @@ struct T3DelegationCard: View {
 private struct T3DelegationContent: View {
     let link: T3StepLink
     @State private var store: T3ExternalThreadStore
+    @State private var linkStatusAtLastProjection: String?
 
     init(link: T3StepLink) {
         self.link = link
@@ -25,7 +26,8 @@ private struct T3DelegationContent: View {
     private var status: String {
         let run = link.runId.flatMap { store.projection.runs[$0] }
         return T3DelegationPresentation.status(link: link, host: store.key.hostID,
-            thread: store.key.threadID, run: run?.id, status: run?.status)
+            thread: store.key.threadID, run: run?.id, status: run?.status,
+            observedLinkStatus: linkStatusAtLastProjection)
     }
     @Environment(T3ExternalCatalogStore.self) private var catalog: T3ExternalCatalogStore?
     @Environment(\.openRoute) private var openRoute
@@ -87,6 +89,9 @@ private struct T3DelegationContent: View {
             RoundedRectangle(cornerRadius: TFRadius.lg).strokeBorder(Color.tfStroke, lineWidth: 1)
         }
         .accessibilityIdentifier("chat.t3.delegation")
+        .onChange(of: store.presentationRevision) {
+            linkStatusAtLastProjection = link.status
+        }
     }
 }
 
