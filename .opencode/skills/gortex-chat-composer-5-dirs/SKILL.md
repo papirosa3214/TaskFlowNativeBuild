@@ -1,11 +1,15 @@
 ---
 name: gortex-chat-composer-5-dirs
-description: "Work in the Chat/Composer +5 dirs area — 313 symbols across 12 files (89% cohesion)"
+description: "Work in the Chat/Composer +5 dirs area — 313 symbols across 8 files (89% cohesion)"
 ---
 
 # Chat/Composer +5 dirs
 
-313 symbols | 12 files | 89% cohesion
+313 symbols | 8 files | 89% cohesion
+
+> Состав файлов обновлён 27.12.2026 (MAK-331): из списка убраны файлы,
+> удалённые ранее (MAK-449). Полные числа символов и связей пересчитает
+> `gortex init --skills` при следующей генерации скиллов.
 
 ## When to Use
 
@@ -14,14 +18,10 @@ Use this skill when working on files in:
 - `Sources/Chat/Composer/ChatVoiceComposer.swift`
 - `Sources/Chat/Composer/GlyphFlight.swift`
 - `Sources/Chat/Composer/GlyphMoundCanvas.swift`
-- `Sources/Chat/Composer/RoleChatVoiceController.swift`
 - `Sources/Core/Speech/DictationEngine.swift`
 - `Sources/Core/Speech/DictationPreviewText.swift`
-- `Sources/Features/Roles/RoleChatRoomScreen.swift`
 - `Tests/RoleChatComposerTests.swift`
-- `VoiceMessageLab/Domain/LocalVoiceMessageStore.swift`
 - `VoiceMessageLab/Domain/VoiceMessage.swift`
-- `VoiceMessageLabTests/VoiceMessageTests.swift`
 
 ## Key Files
 
@@ -31,18 +31,10 @@ Use this skill when working on files in:
 | `Sources/Chat/Composer/ChatVoiceComposer.swift` | body, startVoiceRecording, scheduleGlyphErrorDismiss, micButton, glyphBaseWordCount, ... |
 | `Sources/Chat/Composer/GlyphFlight.swift` | fontSize, containerHeight, minimumTextHeight, spacing, rect, ... |
 | `Sources/Chat/Composer/GlyphMoundCanvas.swift` | GlyphMoundBackdrop, flights, scale, height, GlyphWordsView, ... |
-| `Sources/Chat/Composer/RoleChatVoiceController.swift` | recordingState, complete, phase, start, finish, ... |
 | `Sources/Core/Speech/DictationEngine.swift` | transcribing, RecordingState, idle, failed, recording |
 | `Sources/Core/Speech/DictationPreviewText.swift` | merged, DictationWordReveal, words, shared |
-| `Sources/Features/Roles/RoleChatRoomScreen.swift` | pendingVoices, voiceRowID, rowVersion, estimatedRowHeight |
 | `Tests/RoleChatComposerTests.swift` | RoleChatComposerTests, shown, testRepeatedDictationPreservesEditsAndWhitespace, decoder, researcher, ... |
-| `VoiceMessageLab/Domain/LocalVoiceMessageStore.swift` | save, load |
 | `VoiceMessageLab/Domain/VoiceMessage.swift` | VoiceMessage, id, waveform, VoiceMessage.<init>, transcript, ... |
-| `VoiceMessageLabTests/VoiceMessageTests.swift` | message, test_newVoiceMessage_startsWithPendingTranscript, VoiceMessageTests |
-
-## Entry Points
-
-- `Sources/Chat/Composer/ChatVoiceComposer.swift::ChatVoiceComposer.promptPreviewComposer`
 
 ## Connected Communities
 
@@ -56,7 +48,6 @@ Use this skill when working on files in:
 ```
 analyze(operation:"communities", id:"community-27")
 explore(operation:"context", task:"understand Chat/Composer +5 dirs", format:"gcx")
-relations(operation:"usages", target:{symbol:"Sources/Chat/Composer/ChatVoiceComposer.swift::ChatVoiceComposer.promptPreviewComposer"}, format:"gcx")
 ```
 
 _`format: "gcx"` returns the [GCX1 compact wire format](../../docs/wire-format.md) — round-trippable, ~27% fewer tokens than JSON. Drop it for JSON output; agents using `@gortex/wire` or the Go `github.com/gortexhq/gcx-go` package decode either._

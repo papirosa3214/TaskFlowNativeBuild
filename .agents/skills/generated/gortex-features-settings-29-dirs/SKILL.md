@@ -1,11 +1,15 @@
 ---
 name: gortex-features-settings-29-dirs
-description: "Work in the Features/Settings +29 dirs area — 1943 symbols across 132 files (83% cohesion)"
+description: "Work in the Features/Settings +29 dirs area — 1943 symbols across 109 files (83% cohesion)"
 ---
 
 # Features/Settings +29 dirs
 
-1943 symbols | 132 files | 83% cohesion
+1943 symbols | 109 files | 83% cohesion
+
+> Состав файлов обновлён 27.12.2026 (MAK-331): из списка убраны файлы,
+> удалённые ранее (MAK-449). Полные числа символов и связей пересчитает
+> `gortex init --skills` при следующей генерации скиллов.
 
 ## When to Use
 
@@ -15,7 +19,6 @@ Use this skill when working on files in:
 - `Sources/Chat/Composer/ChatComposerControlsView.swift`
 - `Sources/Chat/Feed/ChatFeedMarks.swift`
 - `Sources/Chat/Feed/ChatFeedParts.swift`
-- `Sources/Chat/Feed/ChatFeedVirtualList.swift`
 - `Sources/Chat/Feed/ChatHandoffCard.swift`
 - `Sources/Chat/Output/ChatComposerPill.swift`
 - `Sources/Chat/Output/ChatWidgetView.swift`
@@ -49,7 +52,6 @@ Use this skill when working on files in:
 - `Sources/DesignSystem/Components/TFTaskRow.swift`
 - `Sources/DesignSystem/Components/TFTextField.swift`
 - `Sources/DesignSystem/Components/TFToggle.swift`
-- `Sources/DesignSystem/Components/TaskCardSheet.swift`
 - `Sources/DesignSystem/Hints/HintOverlay.swift`
 - `Sources/DesignSystem/Theme/Metrics.swift`
 - `Sources/DesignSystem/Theme/TFMotion.swift`
@@ -61,42 +63,30 @@ Use this skill when working on files in:
 - `Sources/Features/ChatV1/ChatV1MessageRow.swift`
 - `Sources/Features/ChatV1/ChatV1SessionMarkerView.swift`
 - `Sources/Features/Coordination/CoordinationContextViews.swift`
-- `Sources/Features/Coordination/CoordinationScreen.swift`
-- `Sources/Features/Coordination/ExecutorWindow.swift`
 - `Sources/Features/Inbox/AttentionInboxStore.swift`
 - `Sources/Features/Inbox/AttentionScreen.swift`
 - `Sources/Features/Knowledge/KnowledgeAskSheet.swift`
 - `Sources/Features/Knowledge/KnowledgeBaseScreen.swift`
 - `Sources/Features/Knowledge/KnowledgeDatasetScreen.swift`
 - `Sources/Features/Knowledge/NoteEditorScreen.swift`
-- `Sources/Features/Knowledge/NoteExtractedTasksSheet.swift`
 - `Sources/Features/Knowledge/NotesScreen.swift`
 - `Sources/Features/Markdown/MarkdownDocumentRenderer.swift`
 - `Sources/Features/Markdown/MarkdownKeyboardAccessoryBar.swift`
-- `Sources/Features/Missions/MissionControlScreen.swift`
 - `Sources/Features/Overview/OverviewScreen.swift`
-- `Sources/Features/Projects/KnowledgeDatasetPicker.swift`
-- `Sources/Features/Projects/ProjectNotesSection.swift`
 - `Sources/Features/Roles/AgentRow.swift`
 - `Sources/Features/Roles/AgentsScreen.swift`
 - `Sources/Features/Roles/ChatStoriesHeader.swift`
 - `Sources/Features/Roles/MemoryScreen.swift`
 - `Sources/Features/Roles/RoleActionGroup.swift`
-- `Sources/Features/Roles/RoleChatDetailsSheet.swift`
 - `Sources/Features/Roles/RoleChatListRow.swift`
-- `Sources/Features/Roles/RoleChatRoomScreen.swift`
-- `Sources/Features/Roles/RoleChatStartView.swift`
 - `Sources/Features/Roles/RoleChatVoiceBubble.swift`
-- `Sources/Features/Roles/RoleChatsScreen.swift`
 - `Sources/Features/Roles/RoleCoordinationCard.swift`
 - `Sources/Features/Roles/RoleEditorSheet.swift`
 - `Sources/Features/Roles/RoleInstructionEditor.swift`
 - `Sources/Features/Roles/RoleLiveTurnView.swift`
 - `Sources/Features/Roles/RoleRuntimeContextSheet.swift`
 - `Sources/Features/Roles/SkillCatalogScreen.swift`
-- `Sources/Features/Routines/RoutineFormScreen.swift`
 - `Sources/Features/Routines/RoutinesScreen.swift`
-- `Sources/Features/Secretary/SecretaryDraftCard.swift`
 - `Sources/Features/ServiceNotifications/NotificationsScreen.swift`
 - `Sources/Features/Settings/AppIconPicker.swift`
 - `Sources/Features/Settings/ComposioIntegrationsScreen.swift`
@@ -131,17 +121,8 @@ Use this skill when working on files in:
 - `Sources/Features/Settings/VoiceModelsScreen.swift`
 - `Sources/Features/Settings/VoiceModelsSupport.swift`
 - `Sources/Features/Settings/WebhooksScreen.swift`
-- `Sources/Features/Tasks/Detail/CollaborationPlanTemplateOptions.swift`
-- `Sources/Features/Tasks/Detail/PlanStepSheets.swift`
 - `Sources/Features/Tasks/Detail/TaskCodeChangesViews.swift`
-- `Sources/Features/Tasks/Detail/TaskLiveActivityView.swift`
-- `Sources/Features/Tasks/Detail/TaskPreparationView.swift`
-- `Sources/Features/Tasks/Fields/SubtaskFormFieldView.swift`
-- `Sources/Features/Tasks/QuickAddTaskView.swift`
-- `Sources/Features/Tasks/Support/TaskToast.swift`
 - `Sources/Features/Tasks/TaskArchiveScreen.swift`
-- `Sources/Features/Tasks/TaskCardContent.swift`
-- `Sources/Features/Tasks/TaskCreateFlow.swift`
 
 ## Key Files
 
@@ -152,7 +133,6 @@ Use this skill when working on files in:
 | `Sources/Chat/Composer/ChatComposerControlsView.swift` | command, row, body, ChatCommandDetailScreen, detailRow, ... |
 | `Sources/Chat/Feed/ChatFeedMarks.swift` | body, body, GlassIDIfNeeded, namespace, glassNamespace, ... |
 | `Sources/Chat/Feed/ChatFeedParts.swift` | body, fileName, ChatFileChip |
-| `Sources/Chat/Feed/ChatFeedVirtualList.swift` | ChatFeedVirtualList.<init> |
 | `Sources/Chat/Feed/ChatHandoffCard.swift` | ChatHandoffCard, body, handoff |
 | `Sources/Chat/Output/ChatComposerPill.swift` | showsScrollDown, onSendNow, queuedSegment, n, queuedRow, ... |
 | `Sources/Chat/Output/ChatWidgetView.swift` | items, isDay, icon, name, WeatherWidget, ... |
@@ -186,7 +166,6 @@ Use this skill when working on files in:
 | `Sources/DesignSystem/Components/TFTaskRow.swift` | badge |
 | `Sources/DesignSystem/Components/TFTextField.swift` | TFFieldRow.<init>, TFTextField, valueColor, body, body, ... |
 | `Sources/DesignSystem/Components/TFToggle.swift` | TFToggle, body, isOn, TFToggle.<init> |
-| `Sources/DesignSystem/Components/TaskCardSheet.swift` | taskCardSheetPresentation, body, label, taskCardSheet, id, ... |
 | `Sources/DesignSystem/Hints/HintOverlay.swift` | dismiss, HintDocumentSheet, error, body, markdown |
 | `Sources/DesignSystem/Theme/Metrics.swift` | TFButtonMetrics, md, screenHorizontal, TFBorder, deliberate, ... |
 | `Sources/DesignSystem/Theme/TFMotion.swift` | reduced, settle, tap, standard, fling, ... |
@@ -198,42 +177,30 @@ Use this skill when working on files in:
 | `Sources/Features/ChatV1/ChatV1MessageRow.swift` | body, quickReplyRow, presentation, ChatV1TurnReviewRow, isExpanded, ... |
 | `Sources/Features/ChatV1/ChatV1SessionMarkerView.swift` | ChatV1SessionMarkerView, body |
 | `Sources/Features/Coordination/CoordinationContextViews.swift` | isExpanded, worked, context, roleTitle, sources, ... |
-| `Sources/Features/Coordination/CoordinationScreen.swift` | boardSection |
-| `Sources/Features/Coordination/ExecutorWindow.swift` | stepSection, roleSection |
 | `Sources/Features/Inbox/AttentionInboxStore.swift` | markSeen |
 | `Sources/Features/Inbox/AttentionScreen.swift` | scenePhase, ticketLink, ticketAccent, body, inbox, ... |
 | `Sources/Features/Knowledge/KnowledgeAskSheet.swift` | body, sourceLabel, openedNoteID, KnowledgeAskSheet, isQuestionFocused, ... |
 | `Sources/Features/Knowledge/KnowledgeBaseScreen.swift` | body, label, systemImage, title, KnowledgeRimButton, ... |
 | `Sources/Features/Knowledge/KnowledgeDatasetScreen.swift` | viewBinding, datasetId, title, showDiscardConfirmation, KnowledgeDocumentReader, ... |
 | `Sources/Features/Knowledge/NoteEditorScreen.swift` | body, tableGrid, content, title, selection, ... |
-| `Sources/Features/Knowledge/NoteExtractedTasksSheet.swift` | isBusy, body, rowView, apiClient, newProjectName, ... |
 | `Sources/Features/Knowledge/NotesScreen.swift` | realtime, kebabMenu, parts, body, alternateDateOrder, ... |
 | `Sources/Features/Markdown/MarkdownDocumentRenderer.swift` | typeSettingsEnabled, typeSettingsEnabled, orderedNumber, chatGroup, chatGroup, ... |
 | `Sources/Features/Markdown/MarkdownKeyboardAccessoryBar.swift` | divider, view, MarkdownKeyboardAccessoryHost.<init>, MarkdownKeyboardAccessoryHost, active, ... |
-| `Sources/Features/Missions/MissionControlScreen.swift` | run, mission, board, roleModels, prompt, ... |
 | `Sources/Features/Overview/OverviewScreen.swift` | routinesActiveText, client, loadRowValues, projected, busyRoles, ... |
-| `Sources/Features/Projects/KnowledgeDatasetPicker.swift` | isCreating, apiClient, errorMessage, createDataset, selectedName, ... |
-| `Sources/Features/Projects/ProjectNotesSection.swift` | subtreeNotes, folder, folderSection, all, updated, ... |
 | `Sources/Features/Roles/AgentRow.swift` | currentTask, profile, initials, letters, model, ... |
 | `Sources/Features/Roles/AgentsScreen.swift` | enabledSection, commonInstructionsEntry, runJobsEntry, AgentsScreen, currentTask, ... |
 | `Sources/Features/Roles/ChatStoriesHeader.swift` | actions, ChatSectionsBar, create, ids, sections, ... |
 | `Sources/Features/Roles/MemoryScreen.swift` | chip |
 | `Sources/Features/Roles/RoleActionGroup.swift` | reduceMotion, thinkingSeconds, steps, parts, items, ... |
-| `Sources/Features/Roles/RoleChatDetailsSheet.swift` | slotRow |
 | `Sources/Features/Roles/RoleChatListRow.swift` | statusColor, body, contextLabel, unread, time, ... |
-| `Sources/Features/Roles/RoleChatRoomScreen.swift` | quickReplyPillStyle, quickReplyRow |
-| `Sources/Features/Roles/RoleChatStartView.swift` | starter, onEditCommand, commandCard, member, onCommand, ... |
 | `Sources/Features/Roles/RoleChatVoiceBubble.swift` | RoleChatVoiceStyle, own, others |
-| `Sources/Features/Roles/RoleChatsScreen.swift` | avatarPhotoButton |
 | `Sources/Features/Roles/RoleCoordinationCard.swift` | RoleCoordinationCard, showsDisclosure, stopping, stop, summary, ... |
 | `Sources/Features/Roles/RoleEditorSheet.swift` | summary, trimmedPrompt, isTogglingEnabled, prompt, multiline, ... |
 | `Sources/Features/Roles/RoleInstructionEditor.swift` | instructionSection |
 | `Sources/Features/Roles/RoleLiveTurnView.swift` | meta, RoleLiveDetailSheet, content, ioSection, title, ... |
 | `Sources/Features/Roles/RoleRuntimeContextSheet.swift` | errorText, group, context, service, result, ... |
 | `Sources/Features/Roles/SkillCatalogScreen.swift` | body, roleTitle, installedSection, sort, isInstalled, ... |
-| `Sources/Features/Routines/RoutineFormScreen.swift` | planCaption, model, stages, body, isDescriptionEditorPresented, ... |
 | `Sources/Features/Routines/RoutinesScreen.swift` | body, RoutineRow, list, pendingDelete, schedule, ... |
-| `Sources/Features/Secretary/SecretaryDraftCard.swift` | card, stepRow |
 | `Sources/Features/ServiceNotifications/NotificationsScreen.swift` | incidentsPage, sectionTitle, loadSystemState, summaryRow |
 | `Sources/Features/Settings/AppIconPicker.swift` | stepBlocks, classic, glass, foldedFlight, onClose, ... |
 | `Sources/Features/Settings/ComposioIntegrationsScreen.swift` | baseline, isOn, ComposioServiceScreen, toolkit, body, ... |
@@ -268,23 +235,13 @@ Use this skill when working on files in:
 | `Sources/Features/Settings/VoiceModelsScreen.swift` | base, extractSaveTask, subtitle, value, serverModelLabel, ... |
 | `Sources/Features/Settings/VoiceModelsSupport.swift` | pendingCount, enabledKey, key, maxEntries, entriesKey, ... |
 | `Sources/Features/Settings/WebhooksScreen.swift` | WebhooksScreen, hooks, testingID, testMessage, deleting, ... |
-| `Sources/Features/Tasks/Detail/CollaborationPlanTemplateOptions.swift` | body, CollaborationPlanTemplateOptions, select |
-| `Sources/Features/Tasks/Detail/PlanStepSheets.swift` | detailRow, binding |
 | `Sources/Features/Tasks/Detail/TaskCodeChangesViews.swift` | lineRow, gapRow |
-| `Sources/Features/Tasks/Detail/TaskLiveActivityView.swift` | icon, subtaskID, loaded, refreshState, errorText, ... |
-| `Sources/Features/Tasks/Detail/TaskPreparationView.swift` | options, TaskPreparationView, allowsExecution, preparation, isApplying, ... |
-| `Sources/Features/Tasks/Fields/SubtaskFormFieldView.swift` | text, onSubmit, body, AddSubtaskRow |
-| `Sources/Features/Tasks/QuickAddTaskView.swift` | projectStore, toolsScroll, card, bodyContent, isDescriptionFocused, ... |
-| `Sources/Features/Tasks/Support/TaskToast.swift` | body |
 | `Sources/Features/Tasks/TaskArchiveScreen.swift` | closedStore, projectRow, historySection, purgeProject, busyID, ... |
-| `Sources/Features/Tasks/TaskCardContent.swift` | body, ExistingTaskDueEditor, dueDateBinding, repeatUntil, attachKnowledgeNote, ... |
-| `Sources/Features/Tasks/TaskCreateFlow.swift` | taskCreateFlow, body |
 
 ## Entry Points
 
 - `Sources/Features/Settings/JevSettingsScreen.swift::JevSettingsScreen.connection`
 - `Sources/Features/Settings/LinearImportScreen.swift::LinearImportScreen.previewSection`
-- `Sources/Features/Secretary/SecretaryDraftCard.swift::SecretaryDraftCard.card`
 - `Sources/Features/Settings/FontSettingsScreen.swift::FontSettingsScreen.sizeRow`
 - `Sources/Features/Knowledge/KnowledgeAskSheet.swift::KnowledgeAskSheet.answerSections`
 

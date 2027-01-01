@@ -107,7 +107,6 @@ BLACK_OK = {
     "DesignSystem/Components/TFRolePortrait.swift": "слой видеоплеера под маской портрета",
     "DesignSystem/Theme/Color+Palette.swift": "определение токена границы, не заливка экрана",
     "Features/Roles/RoleLiveTurnView.swift": "маска затухания окна размышлений",
-    "DesignSystem/Navigation/TFTabBar.swift": "цвет ПОДПИСИ выбранной вкладки (.foregroundStyle), а не заливка экрана",
 }
 
 NESTED_MARKERS = (".sheet(", ".sheet {", ".sheet(isPresented", ".fullScreenCover",

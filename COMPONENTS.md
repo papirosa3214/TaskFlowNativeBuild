@@ -170,19 +170,20 @@ DESIGN.md про разные наборы статус-иконок по экр
 Свои шапки (`TFScreenHeader`, `FrostedGlass` и т.п.) удалены и лежат в
 `archive/design-system-2026-09-11` — не воскрешать, см. `CLAUDE.md`.
 
-## Нижняя навигация — `Navigation/TFTabBar.swift`
+## Нижняя навигация — компонент удалён (27.12.2026, MAK-449)
 
-| Компонент | Что это | Параметры |
-|---|---|---|
-| `TFTabItem` | Данные одной вкладки: иконка, метка a11y, бейдж, «показывать дату» | `icon, accessibilityLabel, badgeCount: Int? = nil, showsTodayDate: Bool = false` |
-| `TFTodayDateIcon` | Иконка календаря с текущим числом (обновляется на смену суток) | — |
-| `TFTabBar` | Панель навигации: 2–4 вкладки симметрично + центральная кнопка создания | `items: [TFTabItem], selectedIndex: Binding<Int?>, isCreateMenuOpen: Bool, onSelect: @escaping (Int) -> Void, onCreateTap: @escaping () -> Void` |
-| `TFCreateMenuItem` | Пункт всплывающего меню создания | `icon, title, subtitle: String? = nil, action` |
-| `TFCreateMenu` | Всплывающая карточка меню создания (список пунктов + разделители) | `items: [TFCreateMenuItem]` |
-| `TFTapMenuStyle` | `ButtonStyle` для пунктов меню — подсветка фона 6% при нажатии | — |
+Нижних панелей в приложении нет: файлы `Navigation/TFTabBar.swift`,
+`Navigation/TFPillTabBar.swift`, `Navigation/TFTabDrawIcon.swift` и
+`Theme/BottomNavigationMetrics.swift` удалены из дерева, а вместе с ними —
+`TFTabItem`, `TFTodayDateIcon`, `TFTabBar`, `TFCreateMenuItem`, `TFCreateMenu`,
+`TFTapMenuStyle`. Восстанавливать их без отдельного решения владельца нельзя.
 
-Единственная нижняя навигация в приложении — горб убран владельцем
-27.08.2026, панель ровная. Боковой веер (`FanMenu`) — легаси, не используется.
+История: до 27.08.2026 в приложении была ровная нижняя панель (горб убран
+владельцем), позже — панель с холмом и центральной кнопкой создания
+(компонент `TFTabBar`). С 05.12.2026 нижних панелей нет вовсе: главный экран
+`.chat` открывает «Обзор» вторым корнем поверх (свайп `HorizontalSwipeBridge`),
+см. `docs/2026-12-05-home-navigation.md`. Боковой веер (`FanMenu`) — легаси,
+не используется.
 
 ## Индикатор хода агента — `Components/TFActivityCube.swift`, `Components/TFActivityStatus.swift`
 

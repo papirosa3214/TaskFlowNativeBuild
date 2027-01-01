@@ -1,11 +1,15 @@
 ---
 name: gortex-features-roles-4-dirs-rolechatliveturn
-description: "Work in the Features/Roles +4 dirs · RoleChatLiveTurn area — 207 symbols across 10 files (80% cohesion)"
+description: "Work in the Features/Roles +4 dirs · RoleChatLiveTurn area — 207 symbols across 8 files (80% cohesion)"
 ---
 
 # Features/Roles +4 dirs · RoleChatLiveTurn
 
-207 symbols | 10 files | 80% cohesion
+207 symbols | 8 files | 80% cohesion
+
+> Состав файлов обновлён 27.12.2026 (MAK-331): из списка убраны файлы,
+> удалённые ранее (MAK-449). Полные числа символов и связей пересчитает
+> `gortex init --skills` при следующей генерации скиллов.
 
 ## When to Use
 
@@ -15,8 +19,6 @@ Use this skill when working on files in:
 - `Sources/Core/Models/RoleChat.swift`
 - `Sources/Core/Networking/APIClient+RoleChats.swift`
 - `Sources/Features/Roles/RoleChatLiveDelta+Turn.swift`
-- `Sources/Features/Roles/RoleChatRoomScreen+Previews.swift`
-- `Sources/Features/Roles/RoleChatRoomScreen.swift`
 - `Sources/Features/Roles/RoleLiveTurnView.swift`
 - `Sources/Features/Roles/RoleWorkSheet.swift`
 - `Sources/Features/Settings/AppDiagnosticsScreen.swift`
@@ -30,8 +32,6 @@ Use this skill when working on files in:
 | `Sources/Core/Models/RoleChat.swift` | usage, completed, RoleChatSteps, end, name, ... |
 | `Sources/Core/Networking/APIClient+RoleChats.swift` | turns, RoleChatLiveEnvelope, roleChatLive |
 | `Sources/Features/Roles/RoleChatLiveDelta+Turn.swift` | liveTurn, liveItem |
-| `Sources/Features/Roles/RoleChatRoomScreen+Previews.swift` | thinking, readingPreviewTurn, shakePreviewItems, items, shakePreviewItems, ... |
-| `Sources/Features/Roles/RoleChatRoomScreen.swift` | merged, completingTurns, runShakePreview, liveTurns |
 | `Sources/Features/Roles/RoleLiveTurnView.swift` | pacer, minimal, animate, isStreaming, storageKey, ... |
 | `Sources/Features/Roles/RoleWorkSheet.swift` | items, stepCount, body, stepDetailLoader, body, ... |
 | `Sources/Features/Settings/AppDiagnosticsScreen.swift` | body, complete, AppDiagnosticsStreamPreview |

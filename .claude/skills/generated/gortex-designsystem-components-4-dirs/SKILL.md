@@ -1,11 +1,15 @@
 ---
 name: gortex-designsystem-components-4-dirs
-description: "Work in the DesignSystem/Components +4 dirs area — 190 symbols across 16 files (85% cohesion)"
+description: "Work in the DesignSystem/Components +4 dirs area — 190 symbols across 15 files (85% cohesion)"
 ---
 
 # DesignSystem/Components +4 dirs
 
-190 symbols | 16 files | 85% cohesion
+190 symbols | 15 files | 85% cohesion
+
+> Состав файлов обновлён 27.12.2026 (MAK-331): из списка убраны файлы,
+> удалённые ранее (MAK-449). Полные числа символов и связей пересчитает
+> `gortex init --skills` при следующей генерации скиллов.
 
 ## When to Use
 
@@ -20,7 +24,6 @@ Use this skill when working on files in:
 - `Sources/DesignSystem/Components/TFTaskRow.swift`
 - `Sources/DesignSystem/Components/TFTeamAvatarStack.swift`
 - `Sources/DesignSystem/Theme/Color+Palette.swift`
-- `Sources/Features/Roles/RoleChatAvatar.swift`
 - `Sources/Features/Roles/RoleChatListRow.swift`
 - `Sources/Features/Roles/TeamAppearanceSheet.swift`
 - `Sources/Features/Settings/EditProfileScreen.swift`
@@ -41,7 +44,6 @@ Use this skill when working on files in:
 | `Sources/DesignSystem/Components/TFTaskRow.swift` | title, isDone, descriptionLines, model, metadata, ... |
 | `Sources/DesignSystem/Components/TFTeamAvatarStack.swift` | side, avatar, shown, TFTeamAvatarStack, avatarAppearance, ... |
 | `Sources/DesignSystem/Theme/Color+Palette.swift` | TFHexDefault, unassigned |
-| `Sources/Features/Roles/RoleChatAvatar.swift` | tint, body, RoleChatAvatar.<init>, RoleChatAvatar.<init>, size, ... |
 | `Sources/Features/Roles/RoleChatListRow.swift` | size, body, tint, RoleMemberAvatar, initials, ... |
 | `Sources/Features/Roles/TeamAppearanceSheet.swift` | selected, secretaryVariant, dismiss, showsSecretaryVariants, animated, ... |
 | `Sources/Features/Settings/EditProfileScreen.swift` | user, body, avatarURLOverride, ProfileAccountRow, avatarURL |

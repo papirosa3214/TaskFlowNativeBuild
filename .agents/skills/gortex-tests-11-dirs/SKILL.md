@@ -1,11 +1,15 @@
 ---
 name: gortex-tests-11-dirs
-description: "Work in the Tests +11 dirs area — 470 symbols across 29 files (83% cohesion)"
+description: "Work in the Tests +11 dirs area — 470 symbols across 22 files (83% cohesion)"
 ---
 
 # Tests +11 dirs
 
-470 symbols | 29 files | 83% cohesion
+470 symbols | 22 files | 83% cohesion
+
+> Состав файлов обновлён 27.12.2026 (MAK-331): из списка убраны файлы,
+> удалённые ранее (MAK-449). Полные числа символов и связей пересчитает
+> `gortex init --skills` при следующей генерации скиллов.
 
 ## When to Use
 
@@ -25,20 +29,13 @@ Use this skill when working on files in:
 - `Sources/Features/Markdown/BlockDocumentEditor.swift`
 - `Sources/Features/Markdown/MarkdownDocumentRenderer.swift`
 - `Sources/Features/Markdown/MarkdownText.swift`
-- `Sources/Features/Roles/RoleChatRoomScreen.swift`
 - `Sources/Features/Roles/RoleLiveTurnView.swift`
-- `Sources/Features/Tasks/Fields/SubtaskFormFieldView.swift`
 - `Sources/Features/Tasks/TaskArchiveScreen.swift`
-- `Sources/Features/Tasks/TaskCardContent.swift`
-- `Sources/Features/Tasks/TaskFormScreen.swift`
-- `Sources/Features/Tasks/TaskFormViewModel.swift`
 - `Tests/ChatServerBlockTests.swift`
 - `Tests/MarkdownEncoderTests.swift`
 - `Tests/MarkdownParseIncrementalTests.swift`
 - `Tests/NoteDocumentSerializationTests.swift`
-- `Tests/TaskFormQuietReloadTests.swift`
 - `Tests/TaskReviewTests.swift`
-- `Tests/TaskStructureTests.swift`
 
 ## Key Files
 
@@ -59,20 +56,13 @@ Use this skill when working on files in:
 | `Sources/Features/Markdown/BlockDocumentEditor.swift` | insertHorizontalRule |
 | `Sources/Features/Markdown/MarkdownDocumentRenderer.swift` | chatGroup, listItem, quote, numbers, paragraph, ... |
 | `Sources/Features/Markdown/MarkdownText.swift` | runs, splitRuns |
-| `Sources/Features/Roles/RoleChatRoomScreen.swift` | roleChatPrepared |
 | `Sources/Features/Roles/RoleLiveTurnView.swift` | roleLivePrepared |
-| `Sources/Features/Tasks/Fields/SubtaskFormFieldView.swift` | id, SubtaskDraft.<init>, blocks, SubtaskDraft, title |
 | `Sources/Features/Tasks/TaskArchiveScreen.swift` | loadArchive |
-| `Sources/Features/Tasks/TaskCardContent.swift` | toggleDictation, ownerActionMenuItems, isBlank, insertSubtaskRow, startLinkedTaskQuickAdd, ... |
-| `Sources/Features/Tasks/TaskFormScreen.swift` | TaskFormScreen.<init> |
-| `Sources/Features/Tasks/TaskFormViewModel.swift` | dueDateString, creatorName, loadExecutionStatus, syncLiveActivity, requiresReviewerReview, ... |
 | `Tests/ChatServerBlockTests.swift` | testLiveSegmentsFollowShownStart, testTruncatedDocumentCutsByVisibleShare |
 | `Tests/MarkdownEncoderTests.swift` | testInlineBold, original, testCodeBlockWithLanguage, runs, testSingleParagraph, ... |
 | `Tests/MarkdownParseIncrementalTests.swift` | testКускиТекстаБерутсяИзКэша |
 | `Tests/NoteDocumentSerializationTests.swift` | data, decoded, original, testAllListKindsPreserveFollowingNonListBlocks, testNestedListStopsBeforeFollowingTable, ... |
-| `Tests/TaskFormQuietReloadTests.swift` | testOpenedDescriptionIsNotAnEdit |
 | `Tests/TaskReviewTests.swift` | TaskReviewTests, body, json, testOwnerActionPreservesServerReason, configuration, ... |
-| `Tests/TaskStructureTests.swift` | canInit, startLoading, TaskStructureTests, stopLoading, testAPIClient, ... |
 
 ## Connected Communities
 

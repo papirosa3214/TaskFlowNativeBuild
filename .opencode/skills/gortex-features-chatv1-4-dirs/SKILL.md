@@ -1,24 +1,26 @@
 ---
 name: gortex-features-chatv1-4-dirs
-description: "Work in the Features/ChatV1 +4 dirs area — 186 symbols across 12 files (82% cohesion)"
+description: "Work in the Features/ChatV1 +4 dirs area — 186 symbols across 10 files (82% cohesion)"
 ---
 
 # Features/ChatV1 +4 dirs
 
-186 symbols | 12 files | 82% cohesion
+186 symbols | 10 files | 82% cohesion
+
+> Состав файлов обновлён 27.12.2026 (MAK-331): из списка убраны файлы,
+> удалённые ранее (MAK-449). Полные числа символов и связей пересчитает
+> `gortex init --skills` при следующей генерации скиллов.
 
 ## When to Use
 
 Use this skill when working on files in:
 - `Sources/Chat/Composer/ChatVoiceComposer.swift`
 - `Sources/Core/Models/ChatComposerControls.swift`
-- `Sources/Core/Models/ChatComposerLayout.swift`
 - `Sources/Features/ChatV1/ChatV1ChatScreen.swift`
 - `Sources/Features/ChatV1/ChatV1ComposerPolicy.swift`
 - `Sources/Features/ChatV1/ChatV1ComposerSession.swift`
 - `Sources/Features/ChatV1/ChatV1HistoryLoading.swift`
 - `Sources/Features/ChatV1/ChatV1ThreadMenu.swift`
-- `Sources/Features/Roles/RoleChatRoomScreen.swift`
 - `Tests/ChatComposerControlsTests.swift`
 - `Tests/ChatComposerLayoutTests.swift`
 - `Tests/ChatV1ComposerPolicyTests.swift`
@@ -29,13 +31,11 @@ Use this skill when working on files in:
 |------|---------|
 | `Sources/Chat/Composer/ChatVoiceComposer.swift` | sessionAvailableWorkModes, glyphModeMenu, availableModes |
 | `Sources/Core/Models/ChatComposerControls.swift` | composerTitle, available, ChatComposerPolicy, actionIcon, symbol, ... |
-| `Sources/Core/Models/ChatComposerLayout.swift` | ChatSessionWorkModePolicy, allowsResearch, allModes, visibleSelection |
 | `Sources/Features/ChatV1/ChatV1ChatScreen.swift` | composerAccessories, isSending, chat, isBranching, composerAvailableHeight, ... |
 | `Sources/Features/ChatV1/ChatV1ComposerPolicy.swift` | chromeSignal, acceptedSendIsQueued, ChromeSignal, isReadOnly, modeStorageKey, ... |
 | `Sources/Features/ChatV1/ChatV1ComposerSession.swift` | takePendingAttachment |
 | `Sources/Features/ChatV1/ChatV1HistoryLoading.swift` | loadAndSave |
 | `Sources/Features/ChatV1/ChatV1ThreadMenu.swift` | chatV1ThreadMenu |
-| `Sources/Features/Roles/RoleChatRoomScreen.swift` | workMode, pendingVoiceModes |
 | `Tests/ChatComposerControlsTests.swift` | testCompactModePresentationPreservesAvailableModes, testAssistantResearchAndChatOnlyPolicyDoesNotAffectOtherRoles |
 | `Tests/ChatComposerLayoutTests.swift` | testResearchModeAllowedOnlyForResearcherAndSecretary, testHiddenResearchRestoresToWork, testThreeWorkModesInSessionWindow |
 | `Tests/ChatV1ComposerPolicyTests.swift` | testModeStorageKeyIsTheSameAsOldScreen, testForeignDirectRoomIsReadOnly, testGroupAndTaskRoomsAreWritable, testQueuedSendStaysOutOfTheFeed, testTextIsSendable, ... |
