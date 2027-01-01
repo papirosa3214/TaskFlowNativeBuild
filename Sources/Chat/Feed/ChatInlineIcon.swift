@@ -45,13 +45,20 @@ enum ChatInlineIcon {
                       capHeight: font.capHeight)
     }
 
-    static func image(_ icon: ChatLinkPresentation.Icon, pointSize: CGFloat, color: UIColor) -> UIImage {
+    static func image(_ icon: ChatLinkPresentation.Icon, pointSize: CGFloat, color: UIColor, sourceImage: UIImage? = nil) -> UIImage {
         let geometry = layout(pointSize: pointSize)
         let canvas = geometry.canvas, rect = geometry.icon
         let key = "\(identifier(icon))|\(Int(pointSize.rounded() * 10))|\(colorKey(color))" as NSString
-        if let cached = cache.object(forKey: key) { return cached }
+        if sourceImage == nil, let cached = cache.object(forKey: key) { return cached }
         let renderer = UIGraphicsImageRenderer(size: canvas)
         let image = renderer.image { context in
+            if let sourceImage {
+                let size = sourceImage.size
+                let scale = min(rect.width / max(size.width, 1), rect.height / max(size.height, 1))
+                let fit = CGSize(width: size.width * scale, height: size.height * scale)
+                sourceImage.draw(in: CGRect(x: rect.midX - fit.width / 2, y: rect.maxY - fit.height, width: fit.width, height: fit.height))
+                return
+            }
             switch icon {
             case .asset(let name):
                 if let asset = UIImage(named: name) {
@@ -64,7 +71,7 @@ enum ChatInlineIcon {
             }
             _ = context
         }
-        cache.setObject(image, forKey: key)
+        if sourceImage == nil { cache.setObject(image, forKey: key) }
         return image
     }
 

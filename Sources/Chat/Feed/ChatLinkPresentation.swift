@@ -36,6 +36,8 @@ enum ChatLinkPresentation {
         let icon: Icon
         /// Цвет подписи — у файла по языку, у внешней ссылки сиреневый, у остальных нет.
         var tint: Tint? = nil
+        /// Публичный хост для серверного кэша favicon, не URL статьи.
+        var sourceIconHost: String? = nil
     }
 
     /// Иконка по расширению — таблица T3 Code (`markdownLinks.ts`, MIT),
@@ -143,6 +145,22 @@ enum ChatLinkPresentation {
     /// Сегменты пути репозитория, после которых идёт номер.
     static let issueSegments: Set<String> = ["pull", "pulls", "issues", "merge_requests", "commit", "commits"]
 
+    /// Явная Markdown-ссылка важнее подписи: «Право.ru» — источник, не файл .ru.
+    static func presentationForRun(text: String, href: String?) -> Presentation? {
+        if let href { return presentation(href: href, text: text) }
+        return presentation(href: text, text: text)
+    }
+
+    private static func sourceHost(url: URL, rawHost: String) -> String? {
+        guard url.user == nil, url.password == nil, url.port == nil,
+              rawHost.count <= 253,
+              rawHost.range(of: #"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$"#, options: .regularExpression) != nil,
+              let suffix = rawHost.split(separator: ".").last,
+              suffix.contains(where: { $0.isLetter }),
+              !["local", "localhost", "internal", "lan", "home", "test", "invalid", "example", "onion", "arpa"].contains(String(suffix)) else { return nil }
+        return rawHost
+    }
+
     /// Как показать ссылку. `text` — то, что автор написал в разметке: если он
     /// подписал ссылку осмысленно, подпись не переписываем.
     static func presentation(href: String, text: String = "") -> Presentation? {
@@ -188,7 +206,8 @@ enum ChatLinkPresentation {
         }
         let label = hasOwnLabel(text, for: trimmed) ? text : externalLabel(url: url, host: host)
         return Presentation(kind: .external(host: host), label: label,
-                            icon: .symbol("arrow.up.right.square"), tint: .web)
+                            icon: .symbol("arrow.up.right.square"), tint: .web,
+                            sourceIconHost: sourceHost(url: url, rawHost: rawHost))
     }
 
     /// Подпись осмысленная: не пустая, не сам адрес, не «голый» URL и не длиннее 60 знаков.

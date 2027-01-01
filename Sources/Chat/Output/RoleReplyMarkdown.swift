@@ -282,16 +282,41 @@ struct RoleReplyMarkdown: View, Equatable {
     /// в заголовках нет: там жирное и так крупное, и лишний шаг вверх
     /// сбивал бы уровень (владелец 17.10.2026: жирное сливалось с текстом).
     private func inline(_ block: NoteBlock, liftBold: Bool = true, baseFont: Font? = nil, streamWindow: ChatV1RevealWindow? = nil) -> some View {
-        Self.readableText(Self.pieces(for: block), color: color, liftBold: liftBold, baseFont: baseFont, textGroup: textGroup)
+        SourceInlineText(pieces: Self.pieces(for: block), color: color, liftBold: liftBold, baseFont: baseFont, textGroup: textGroup, loadsSourceIcons: !isStreaming && textGroup != .thinking)
             .textSelection(.enabled)
             .frame(maxWidth: .infinity, alignment: .leading)
             .fixedSize(horizontal: false, vertical: true)
             .chatV1Reveal(streamWindow)
     }
 
+    /// Локальное состояние абзаца: догрузка иконки не меняет блоки сообщения,
+    /// кэш текста или соседние строки. Во время стрима ничего не запрашиваем.
+    private struct SourceInlineText: View {
+        let pieces: [RunPiece]
+        let color: Color
+        let liftBold: Bool
+        let baseFont: Font?
+        let textGroup: TFChatTypeGroup
+        let loadsSourceIcons: Bool
+        @State private var icons: [String: UIImage] = [:]
+
+        var body: some View {
+            let hosts = loadsSourceIcons ? Array(Set(pieces.compactMap { $0.link?.sourceIconHost })).sorted() : []
+            RoleReplyMarkdown.readableText(pieces, color: color, liftBold: liftBold, baseFont: baseFont, textGroup: textGroup, sourceIcons: icons)
+                .task(id: hosts) {
+                    for host in hosts.prefix(16) {
+                        guard !Task.isCancelled else { return }
+                        if icons[host] == nil, let icon = await ChatSourceIconCache.shared.icon(for: host), !Task.isCancelled {
+                            icons[host] = icon
+                        }
+                    }
+                }
+        }
+    }
+
     /// Кегли — из шкалы «Шрифт чата» (владелец 03.11.2026). Цвет у основного
     /// и жирного один; обычный чуть тише на 5%.
-    private static func readableText(_ pieces: [RunPiece], color: Color, liftBold: Bool = true, baseFont: Font? = nil, textGroup: TFChatTypeGroup = .body) -> Text {
+    private static func readableText(_ pieces: [RunPiece], color: Color, liftBold: Bool = true, baseFont: Font? = nil, textGroup: TFChatTypeGroup = .body, sourceIcons: [String: UIImage] = [:]) -> Text {
         let baseFont = textGroup == .thinking ? Font.tfChat(.thinking) : baseFont
         return pieces.reduce(Text("")) { result, piece in
             var text = Text(piece.attributed)
@@ -318,7 +343,8 @@ struct RoleReplyMarkdown: View, Equatable {
                 // запрещает перенос между ними (владелец 10.11.2026).
                 text = Self.iconText(link.icon,
                                      group: Self.pieceLinkGroup(piece, textGroup: textGroup),
-                                     color: Self.linkIconColor(link, fallback: color))
+                                     color: Self.linkIconColor(link, fallback: color),
+                                     sourceImage: link.sourceIconHost.flatMap { sourceIcons[$0] })
                     + Text("\u{00A0}") + text
             }
             return Text("\(result)\(text)")
@@ -340,14 +366,15 @@ struct RoleReplyMarkdown: View, Equatable {
 
     static func iconText(_ icon: ChatLinkPresentation.Icon,
                          group: TFChatTypeGroup = .body,
-                         color: Color = .tfText) -> Text {
+                         color: Color = .tfText,
+                         sourceImage: UIImage? = nil) -> Text {
         // Картинка собирается под кегль слова: высота канвы — как у строки,
         // сама иконка — с заглавную букву, низом ровно на базовой линии.
         // `baselineOffset` больше не нужен: раньше им подгоняли натуральный
         // размер ассета, и иконка то торчала, то проваливалась
         // (владелец 10.11.2026: «сделай, чтобы на одной линии»).
         Text(Image(uiImage: ChatInlineIcon.image(icon, pointSize: group.size,
-                                                 color: UIColor(color))))
+                                                 color: UIColor(color), sourceImage: sourceImage)))
             .baselineOffset(ChatInlineIcon.layout(pointSize: group.size).baselineOffset)
     }
 
@@ -391,10 +418,7 @@ struct RoleReplyMarkdown: View, Equatable {
         if let cached = runPieces.value(for: key) { return cached }
         let built = block.runs.map { run in
             RunPiece(attributed: attributed([run]), bold: run.bold, code: run.code,
-                     link: ChatLinkPresentation.presentation(href: run.text, text: run.text)
-                        ?? run.linkHref.flatMap {
-                            ChatLinkPresentation.presentation(href: $0, text: run.text)
-                        })
+                     link: ChatLinkPresentation.presentationForRun(text: run.text, href: run.linkHref))
         }
         runPieces.set(built, for: key)
         return built
@@ -411,10 +435,7 @@ struct RoleReplyMarkdown: View, Equatable {
             // Путь к файлу, набранный простым текстом или в обратных кавычках,
             // тоже получает иконку языка: роль не обязана делать из него
             // ссылку (владелец 10.11.2026 — роли не пользуются инструкцией).
-            let link = ChatLinkPresentation.presentation(href: run.text, text: run.text)
-                ?? run.linkHref.flatMap {
-                    ChatLinkPresentation.presentation(href: $0, text: run.text)
-                }
+            let link = ChatLinkPresentation.presentationForRun(text: run.text, href: run.linkHref)
             var piece = AttributedString(link?.label ?? run.text)
             var intent: InlinePresentationIntent = []
             if run.bold { intent.insert(.stronglyEmphasized) }

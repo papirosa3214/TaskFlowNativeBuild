@@ -10,6 +10,21 @@ final class ChatLinkPresentationTests: XCTestCase {
         ChatLinkPresentation.presentation(href: href, text: text)
     }
 
+    @objc func testNamedSourceUsesActualTargetRatherThanFileLikeLabel() {
+        let link = ChatLinkPresentation.presentationForRun(text: "Право.ru", href: "https://pravo.ru/news/123")
+        XCTAssertEqual(link?.kind, .external(host: "pravo.ru"))
+        XCTAssertEqual(link?.label, "Право.ru")
+        XCTAssertEqual(link?.sourceIconHost, "pravo.ru")
+    }
+
+    @objc func testSourceIconUsesActualHostWithoutPathOrQuery() {
+        XCTAssertEqual(present("https://www.consultant.ru/document/123?foo=bar", "Консультант")?.sourceIconHost, "www.consultant.ru")
+        XCTAssertNil(present("https://github.com/o/r/pull/7")?.sourceIconHost)
+        XCTAssertNil(present("http://192.168.1.110:8080/doc", "Локальный")?.sourceIconHost)
+        XCTAssertNil(present("https://secret.local/path", "Локальный")?.sourceIconHost)
+        XCTAssertNil(present("https://alice:secret@example.com/path", "Закрытый")?.sourceIconHost)
+    }
+
     @objc func testGitHubPullRequestGetsRepoAndNumber() {
         let link = present("https://github.com/papirosa3214/New-Todoist/pull/42")
         XCTAssertEqual(link?.label, "papirosa3214/New-Todoist#42")
